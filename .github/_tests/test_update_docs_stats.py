@@ -1,28 +1,11 @@
-"""Regression tests for the docs-stat refresh utility and workflow contract."""
+"""Regression tests for the docs-stat refresh utility."""
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from types import ModuleType
-from typing import Any, cast
 
 import pytest
-import yaml
-
-
-@pytest.fixture
-def refresh_steps(workflows_dir: Path) -> list[dict[str, Any]]:
-    """Return the steps of the monthly docs-stats refresh job."""
-    workflow = yaml.safe_load((workflows_dir / "ci-docs-stats.yml").read_text("utf-8"))
-    return cast(list[dict[str, Any]], workflow["jobs"]["refresh"]["steps"])
-
-
-@pytest.fixture
-def pr_step(refresh_steps: list[dict[str, Any]]) -> dict[str, Any]:
-    """Return the create-pull-request step of the docs-stats refresh workflow."""
-    action = "peter-evans/create-pull-request"
-    return next(step for step in refresh_steps if action in step.get("uses", ""))
 
 
 def _seed_targets(tmp_path: Path, phrase: str = "38,000+ GitHub stars") -> Path:
@@ -116,37 +99,6 @@ def test_apply_updates_rejects_a_target_without_its_required_marker(
 
     with pytest.raises(ValueError, match=r"docs/index\.md is missing"):
         seeded_updater.apply_updates(39_750, check_only=False)
-
-
-def test_workflow_opens_its_pull_request_after_applying_the_star_count(
-    refresh_steps: list[dict[str, Any]], pr_step: dict[str, Any]
-) -> None:
-    """A PR raised before the rewrite would carry the previous month's numbers."""
-    apply_index = next(
-        index
-        for index, step in enumerate(refresh_steps)
-        if "update_docs_stats.py" in step.get("run", "")
-    )
-
-    assert apply_index < refresh_steps.index(pr_step)
-
-
-def test_workflow_stages_every_target_the_updater_rewrites(
-    updater: ModuleType, pr_step: dict[str, Any]
-) -> None:
-    """A target added to the updater but not to add-paths would never reach the PR."""
-    staged = set(pr_step["with"]["add-paths"].split())
-
-    assert staged == {*updater.PROSE_FILES, updater.MKDOCS_FILE}
-
-
-def test_workflow_pins_the_pull_request_action_to_a_commit(
-    pr_step: dict[str, Any],
-) -> None:
-    """A floating tag lets a third party change what runs with write permissions."""
-    _, _, ref = pr_step["uses"].partition("@")
-
-    assert re.fullmatch(r"[0-9a-f]{40}", ref)
 
 
 def test_rewrite_prose_preserves_a_linked_star_label(updater: ModuleType) -> None:

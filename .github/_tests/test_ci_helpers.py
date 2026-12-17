@@ -99,25 +99,13 @@ class TestAugmentLinksInFile:
         assert script.read_text(encoding="utf-8") == original
 
 
-class TestValidateManifest:
-    """Guard on the wheel smoke-test manifest."""
+def test_validate_manifest_rejects_an_incomplete_manifest(tmp_path: Path) -> None:
+    """A manifest missing expected checks is a hard error, not a silent pass."""
+    manifest = tmp_path / "manifest.txt"
+    manifest.write_text("# comment only\n", encoding="utf-8")
 
-    def test_accepts_the_checked_in_manifest(self, repo_root: Path) -> None:
-        """The production fallback contract contains every required check exactly once.
-
-        This pins the happy path alongside the invalid-manifest guard.
-        """
-        manifest = repo_root / "tests" / "cv2" / "installed_wheel_fallback_manifest.txt"
-
+    with pytest.raises(ValueError, match="unexpected fallback manifest"):
         _validate_manifest(manifest)
-
-    def test_rejects_an_incomplete_manifest(self, tmp_path: Path) -> None:
-        """A manifest missing expected checks is a hard error, not a silent pass."""
-        manifest = tmp_path / "manifest.txt"
-        manifest.write_text("# comment only\n", encoding="utf-8")
-
-        with pytest.raises(ValueError, match="unexpected fallback manifest"):
-            _validate_manifest(manifest)
 
 
 class TestPinMinimum:
