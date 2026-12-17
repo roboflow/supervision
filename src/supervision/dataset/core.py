@@ -1363,6 +1363,10 @@ class DetectionDataset(BaseDataset):
         masked detections may also shift by approximately one pixel after a save-load
         cycle. Disconnected components of a mask share a ``group_id`` so they load back
         as one instance.
+        Each JSON references the copied image, or the original image if images
+        are not saved. The reference is relative to its JSON directory when the path
+        leads to the intended image. Otherwise, or when resolving the annotation
+        directory changes the directory used for relative lookup, it is absolute.
 
         Args:
             images_directory_path: The path to the directory
@@ -1429,6 +1433,7 @@ class DetectionDataset(BaseDataset):
             save_labelme_annotations(
                 dataset=self,
                 annotations_directory_path=annotations_directory_path,
+                images_directory_path=images_directory_path,
             )
 
     @classmethod
