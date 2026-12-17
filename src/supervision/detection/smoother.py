@@ -388,7 +388,35 @@ class DetectionsSmoother:
         return self._merge_smoothed_tracks(track_ids=cached_ids)
 
     def _merge_smoothed_tracks(self, track_ids: list[int]) -> Detections:
-        """Merge the smoothed tracks into one `Detections`, in `track_ids` order."""
+        """Merge the smoothed tracks into one detections object, in `track_ids` order.
+
+        Args:
+            track_ids: IDs of the cached tracks to include, in output order. IDs
+                with no cached detections are skipped.
+
+        Returns:
+            A :class:`~supervision.detection.core.Detections` with one smoothed row
+            per included track. Optional `confidence`, `class_id`, `mask`, and
+            per-detection `data` keys are kept only when every included track
+            has them.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> smoother = sv.DetectionsSmoother(length=2)
+            >>> detections = sv.Detections(
+            ...     xyxy=np.array([[0, 0, 10, 10], [50, 0, 60, 10]], dtype=float),
+            ...     tracker_id=np.array([1, 2]),
+            ... )
+            >>> _ = smoother.update_with_detections(detections)
+            >>> smoother._merge_smoothed_tracks(track_ids=[2, 1]).tracker_id.tolist()
+            [2, 1]
+            >>> smoother.get_smoothed_detections().tracker_id.tolist()
+            [1, 2]
+
+            ```
+        """
         tracked_detections = []
         for track_id in track_ids:
             # `Detections.merge` copies mask buffers into the merged array, so

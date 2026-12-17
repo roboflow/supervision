@@ -534,6 +534,33 @@ class TestDetectionsSmoother:
         assert result.tracker_id.tolist() == expected_ids
         assert result.xyxy[:, 0].tolist() == [50 * (i - 1) for i in expected_ids]
 
+    @pytest.mark.parametrize(
+        ("track_ids", "expected_ids"),
+        [
+            pytest.param(None, [1, 2], id="all-cached-tracks"),
+            pytest.param({1, 2}, [1, 2], id="both-requested"),
+            pytest.param({2}, [2], id="filter-excludes-a-track"),
+        ],
+    )
+    def test_get_smoothed_detections_keeps_cached_track_order(
+        self, track_ids: set[int] | None, expected_ids: list[int]
+    ) -> None:
+        """A cached query lists tracks in cache order, not the last frame's order."""
+        smoother = DetectionsSmoother(length=3)
+        smoother.update_with_detections(_both_tracks())
+        swapped = Detections.merge(
+            [_track(50 * (i - 1), 0.5, tracker_id=i) for i in (2, 1)]
+        )
+        updated = smoother.update_with_detections(swapped)
+
+        result = smoother.get_smoothed_detections(track_ids=track_ids)
+
+        assert updated.tracker_id is not None
+        assert updated.tracker_id.tolist() == [2, 1]
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == expected_ids
+        assert result.xyxy[:, 0].tolist() == [50 * (i - 1) for i in expected_ids]
+
     def test_smoother_keeps_current_frame_metadata_across_tracks(self) -> None:
         """Tracks first seen on different frames merge with this frame's metadata."""
         smoother = DetectionsSmoother(length=3)
