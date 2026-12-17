@@ -1,7 +1,7 @@
 """Tests for overlay, effect, crop, icon and comparison annotators."""
 
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -1634,6 +1634,23 @@ class TestAnnotatorsOnComplement:
         assert result[painted_pixel].any()
 
 
+class _IndexedRuns(list[npt.NDArray[np.int32]]):
+    """Expose the stored runs only through indexed access.
+
+    Example:
+        ```pycon
+        >>> runs = _IndexedRuns([np.array([0, 1], dtype=np.int32)])
+        >>> runs[0].tolist(), list(runs)
+        ([0, 1], [])
+
+        ```
+    """
+
+    def __iter__(self) -> Iterator[npt.NDArray[np.int32]]:
+        """Yield no runs even when indexed entries exist."""
+        return iter(())
+
+
 class TestBackgroundOverlayAnnotator:
     """Tests for BackgroundOverlayAnnotator class."""
 
@@ -1658,7 +1675,7 @@ class TestBackgroundOverlayAnnotator:
         ],
     ) -> None:
         """Overlaps and edges keep their pixels while holes and empty masks do not."""
-        scene = np.full((9, 12, 4), (24, 50, 80, 60), dtype=np.uint8)[:, ::-1]
+        scene = np.arange(9 * 12 * 4).astype(np.uint8).reshape(9, 12, 4)[:, ::-1]
         masks = np.zeros((3, 9, 12), dtype=bool)
         masks[0, 2:6, 1:6] = True
         masks[0, 3, 2] = False
@@ -1667,7 +1684,8 @@ class TestBackgroundOverlayAnnotator:
         boxes = np.array([[1, 2, 3, 4], [4, 4, 8, 7], [0, 0, 1, 1]], dtype=float)
         detections = Detections(xyxy=boxes, mask=mask_factory(masks))
         expected = np.full_like(scene, (0, 0, 0, 255))
-        expected[masks.any(axis=0)] = (24, 50, 80, 60)
+        foreground = masks.any(axis=0)
+        expected[foreground] = scene[foreground]
         annotator = BackgroundOverlayAnnotator(opacity=1.0)
 
         result = annotator.annotate(scene, detections)
@@ -1724,6 +1742,28 @@ class TestBackgroundOverlayAnnotator:
                 0,
                 id="non-int32-offsets",
             ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: CompactMask(
+                    rles=[np.array([0, 1], dtype=np.int32)] * 2,
+                    crop_shapes=np.ones((2, 2), dtype=np.int32).view(np.matrix),
+                    offsets=np.array([[1, 1], [4, 4]], dtype=np.int32),
+                    image_shape=(8, 10),
+                ),
+                0,
+                id="matrix-crop-shapes",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: CompactMask(
+                    rles=_IndexedRuns([np.array([0, 1], dtype=np.int32)] * 2),
+                    crop_shapes=np.ones((2, 2), dtype=np.int32),
+                    offsets=np.array([[1, 1], [4, 4]], dtype=np.int32),
+                    image_shape=(8, 10),
+                ),
+                0,
+                id="indexed-runs",
+            ),
         ],
     )
     def test_only_eligible_scenes_get_bounded_restoration(
@@ -1739,7 +1779,8 @@ class TestBackgroundOverlayAnnotator:
         scene = make_scene()
         masks = np.zeros((1, 8, 10), dtype=bool)
         masks[0, 1:3, 1:3] = True
-        detections = Detections(xyxy=np.array([[1, 1, 3, 3]]), mask=make_mask(masks))
+        mask = make_mask(masks)
+        detections = Detections(xyxy=np.tile([1, 1, 3, 3], (len(mask), 1)), mask=mask)
         restore = Mock(wraps=annotators_core._restore_mask_crops)
         monkeypatch.setattr(annotators_core, "_restore_mask_crops", restore)
         annotator = BackgroundOverlayAnnotator(color=Color.WHITE, opacity=1.0)
@@ -1828,6 +1869,9 @@ class TestBackgroundOverlayAnnotator:
             np.copyto(source, overlay)
             return source
 
+        # Warm both paths before tracing the NumPy backend's cached blend.
+        whole_frame()
+        annotator.annotate(scene=scene.copy(), detections=detections)
         expected, reference_peak = peak_traced_bytes(whole_frame)
 
         result, peak = peak_traced_bytes(

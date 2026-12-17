@@ -4976,7 +4976,26 @@ class CropAnnotator(BaseAnnotator):
 def _restores_mask_crops(
     scene: npt.NDArray[Any], masks: CompactMask | npt.NDArray[Any]
 ) -> bool:
-    """Check whether restoring foreground crops preserves full-mask indexing."""
+    """Check whether restoring foreground crops preserves full-mask indexing.
+
+    Args:
+        scene: Working image after conversion to a NumPy array.
+        masks: Dense or compact masks in scene coordinates.
+
+    Returns:
+        True when restoring individual crops preserves the original blend.
+
+    Example:
+        ```pycon
+        >>> scene = np.zeros((2, 3, 3), dtype=np.uint8)
+        >>> masks = np.ones((1, 2, 3), dtype=bool)
+        >>> _restores_mask_crops(scene, masks)
+        True
+        >>> _restores_mask_crops(scene[..., 0], masks)
+        False
+
+        ```
+    """
     # Only plain, nonempty 8-bit color scenes support channel-wise restoration.
     if (
         # Subclasses can customize indexing and assignment.
@@ -4996,22 +5015,19 @@ def _restores_mask_crops(
         # Other casts can raise or warn before the next mask is processed.
         return masks.dtype.kind in "biu"
 
-    offsets = masks.offsets
-    # Preserve dense indexing for malformed compact metadata.
-    if (
-        # Custom indexing can change how coordinates are read.
-        type(offsets) is not np.ndarray
-        # Crop arithmetic expects one pair of signed 32-bit coordinates per mask.
-        or offsets.dtype != np.int32
-        or offsets.shape != (len(masks), 2)
-    ):
+    # Plain coordinate pairs keep crop arithmetic and broadcasting predictable.
+    for pairs in (masks.offsets, masks._crop_shapes):
+        if type(pairs) is not np.ndarray or pairs.dtype != np.int32:
+            return False
+        if pairs.shape != (len(masks), 2):
+            return False
+    runs = masks._rles
+    # Area calculation iterates runs, whereas dense decoding indexes them.
+    if type(runs) is not list or any(type(run) is not np.ndarray for run in runs):
         return False
-    # _mask_boxes clips crops or skips them, hiding out-of-bounds assignment errors.
-    try:
-        boxes = masks.bbox_xyxy
-    except (IndexError, ValueError, TypeError):
-        # Let dense decoding report its original error for malformed crop shapes.
-        return False
+
+    # Clipping a crop could hide an out-of-bounds assignment error.
+    boxes = masks.bbox_xyxy
     # Every inclusive crop box must fit the scene before clipping.
     return (
         # No negative origins or reversed bounds from coordinate overflow.
@@ -5027,7 +5043,23 @@ def _restore_mask_crops(
     overlay: npt.NDArray[np.uint8],
     masks: CompactMask | npt.NDArray[Any],
 ) -> None:
-    """Restore original foreground pixels within each mask's bounds."""
+    """Restore original foreground pixels within each mask's bounds.
+
+    Args:
+        scene: Original color image supplying the foreground pixels.
+        overlay: Tinted image updated in place only where a mask is true.
+        masks: Dense or compact masks eligible for crop restoration.
+
+    Example:
+        ```pycon
+        >>> scene = np.array([[[1, 2, 3], [4, 5, 6]]], dtype=np.uint8)
+        >>> overlay = np.zeros_like(scene)
+        >>> _restore_mask_crops(scene, overlay, np.array([[[True, False]]]))
+        >>> overlay.tolist()
+        [[[1, 2, 3], [0, 0, 0]]]
+
+        ```
+    """
     for index, box in enumerate(_mask_boxes(masks, scene.shape[:2])):
         if box is None:
             # An empty compact mask can still raise while decoding invalid runs.

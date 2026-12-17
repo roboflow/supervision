@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: On eligible plain 8-bit NumPy color images, `sv.BackgroundOverlayAnnotator` restores foreground pixels only within the bounds of each dense or compact mask. Output is identical, and grayscale images, array subclasses and other inputs keep the previous path. With 10 masks spread over a 1080p BGR frame in 192×108 regions, annotation is about 9× faster with dense masks and 10× faster with compact masks. ([#3353](https://github.com/roboflow/supervision/pull/3353))
+- **Annotators**: For eligible plain 8-bit color image data, including Pillow images after conversion, `sv.BackgroundOverlayAnnotator` restores foreground pixels only within the bounds of each dense or compact mask. Output is identical, and grayscale images, array subclasses and other inputs keep the previous path. With 10 masks spread over a 1080p BGR frame in 192×108 regions, annotation is about 9× faster with dense masks and 10× faster with compact masks. ([#3353](https://github.com/roboflow/supervision/pull/3353))
 
 ## Releases
 
