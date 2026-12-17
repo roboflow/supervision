@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: Added `sv.InferenceSlicer.predict_slices(image)` to return unmerged per-slice `(slice_xyxy, detections)` pairs in source slice order with boxes, masks, oriented boxes, and packed keypoints translated into full-image coordinates, matching the slicing, batching, threading, and windowed-raster behavior of `slicer(image)`.
+- **Detections**: Added `sv.InferenceSlicer.predict_slices(image)` to return unmerged per-slice `(slice_xyxy, detections)` pairs in source slice order with boxes, masks, oriented boxes, and packed keypoints translated into full-image coordinates, matching the slicing, batching, threading, and windowed-raster behavior of `slicer(image)`. ([#3366](https://github.com/roboflow/supervision/pull/3366))
 
 - **Detections**: `sv.DetectionsSmoother.update_with_detections` returns the smoothed tracks in the order of the input rows; before, they came back in the order the tracks first appeared, so labels or other per-row values built before smoothing could end up on the wrong boxes. Detections with a negative `tracker_id` still come last. ([#3357](https://github.com/roboflow/supervision/pull/3357))
 
