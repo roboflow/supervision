@@ -51,7 +51,9 @@ from packaging.version import InvalidVersion, Version
 # Up to the last closing tag: a notebook output can hold an article of its own.
 _ARTICLE_RE = re.compile(r"<article\b.*</article>", re.DOTALL)
 _NAVIGATION_RE = re.compile(
-    r'<header\b.*?</header>|<nav class="?md-tabs\b.*?</nav>|<footer\b.*?</footer>',
+    r"<header\b.*?</header>|"
+    r"""<nav\b[^>]*\sclass\s*=\s*["']?md-tabs\b[^>]*>.*?</nav>|"""
+    r"<footer\b.*?</footer>",
     re.DOTALL,
 )
 _LINK_RE = re.compile(r'<a\b[^>]*?\bhref="?([^" >]*)[^>]*>(.*?)</a>', re.DOTALL)
@@ -267,6 +269,8 @@ def _copy_missing_files(source_page: Path, source_dir: Path, version_dir: Path) 
         if target is None or target.suffix == ".html":
             continue
         twin = version_dir / target.relative_to(source_dir)
+        if not twin.resolve().is_relative_to(version_dir.resolve()):
+            continue
         if not twin.exists():
             twin.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(target, twin)
