@@ -19,6 +19,10 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Masks and key points**: `sv.InferenceSlicer` now translates packed `keypoints_xy` into full-image coordinates alongside boxes in single and batched callbacks. In `0.34.0`, converted pose detections kept tile-local key points after their boxes moved, producing incorrect joint positions. Real joints now receive the box offset, including invisible joints; padding receives no offset. Integer coordinates and offsets use `int64` when translated values fit, otherwise `float64`; other inputs follow NumPy addition. Floating-point conversion may round large integers, including padding values. ([#3351](https://github.com/roboflow/supervision/pull/3351))
 
+- **Datasets and metrics**: LabelMe exports now write `imagePath` relative to the JSON directory, pointing to copied images or the original images for annotations-only exports. Previously, `0.34.0` wrote only the basename, so Labelme could not open exports with images in another directory, or could read an unrelated same-named image beside the JSON. The exporter uses an absolute path when a relative reference would not identify the intended image, such as across Windows drives or when resolving the annotation directory changes the directory used for relative lookup. ([#3350](https://github.com/roboflow/supervision/pull/3350))
+
+- **Video and utilities**: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct `.ipynb` downloads. ([#3352](https://github.com/roboflow/supervision/pull/3352))
+
 ## Releases
 
 Each release links to its GitHub release page.

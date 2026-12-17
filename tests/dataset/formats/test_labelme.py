@@ -1,8 +1,11 @@
 """Tests for the LabelMe dataset format loader and exporter."""
 
 import json
+import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -56,6 +59,31 @@ def _write_labelme(
 def _write_image(path: Path, width: int, height: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (width, height)).save(path)
+
+
+def _supports_directory_symlinks() -> bool:
+    """Check whether the temporary filesystem permits a directory symlink."""
+    with TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        try:
+            (root / "alias").symlink_to(root, target_is_directory=True)
+        except OSError:
+            return False
+    return True
+
+
+def _dataset_with_image(image_path: Path) -> DetectionDataset:
+    """Create a file-backed dataset with one rectangle for export tests."""
+    _write_image(image_path, 64, 48)
+    detections = Detections(
+        xyxy=np.array([[10, 20, 30, 40]], dtype=np.float32),
+        class_id=np.array([0], dtype=int),
+    )
+    return DetectionDataset(
+        classes=["dog"],
+        images=[str(image_path)],
+        annotations={str(image_path): detections},
+    )
 
 
 class TestLabelmeShapesToDetections:
@@ -893,30 +921,203 @@ class TestAsLabelmeRoundTrip:
             loaded[image_paths[1]].xyxy, np.array([[5, 6, 7, 8]], dtype=np.float32)
         )
 
-    def test_creates_directory_and_writes_envelope(self, tmp_path: Path) -> None:
-        """as_labelme creates the output directory and writes correct JSON envelope."""
-        images_dir = tmp_path / "images"
-        annotations_dir = tmp_path / "nested" / "annotations"
-        _write_image(images_dir / "a.jpg", 64, 48)
-        image_paths = [str(images_dir / "a.jpg")]
-        annotations = {
-            image_paths[0]: Detections(
-                xyxy=np.array([[10, 20, 30, 40]], dtype=np.float32),
-                class_id=np.array([0], dtype=int),
-            )
-        }
-        dataset = DetectionDataset(
-            classes=["dog"], images=image_paths, annotations=annotations
+    @pytest.mark.parametrize(
+        ("images_subdirectory", "annotations_subdirectory"),
+        [
+            pytest.param(None, "nested/annotations", id="annotations-only"),
+            pytest.param("export/images", "export/annotations", id="separate-folders"),
+            pytest.param("export", "export", id="same-folder"),
+        ],
+    )
+    @pytest.mark.parametrize("relative_paths", [False, True])
+    def test_creates_directory_and_writes_envelope(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        images_subdirectory: str | None,
+        annotations_subdirectory: str,
+        relative_paths: bool,
+    ) -> None:
+        """Exported JSON resolves its actual image from the annotation directory."""
+        monkeypatch.chdir(tmp_path)
+        root = Path(".") if relative_paths else tmp_path
+        image_path = root / "source images" / "café.png"
+        dataset = _dataset_with_image(image_path)
+        annotations_dir = root / annotations_subdirectory
+        images_directory = None
+        expected_image = image_path
+        if images_subdirectory is not None:
+            images_dir = root / images_subdirectory
+            images_directory = str(images_dir)
+            expected_image = images_dir / image_path.name
+
+        dataset.as_labelme(
+            images_directory_path=images_directory,
+            annotations_directory_path=str(annotations_dir),
         )
 
-        dataset.as_labelme(annotations_directory_path=str(annotations_dir))
-
-        output = json.loads((annotations_dir / "a.json").read_text())
-        assert output["imagePath"] == "a.jpg"
+        output = json.loads((annotations_dir / "café.json").read_text())
+        referenced_image = annotations_dir / output["imagePath"]
+        assert referenced_image.resolve() == expected_image.resolve()
+        assert referenced_image.read_bytes() == image_path.read_bytes()
+        assert not Path(output["imagePath"]).is_absolute()
+        assert output["imageData"] is None
         assert output["imageWidth"] == 64
         assert output["imageHeight"] == 48
         assert output["version"] == "5.5.0"
         assert output["shapes"][0]["shape_type"] == "rectangle"
+
+    def test_creates_requested_directory_before_resolving_path(
+        self, tmp_path: Path
+    ) -> None:
+        """Export creates missing path components before normalising the path."""
+        image_path = tmp_path / "source" / "a.png"
+        dataset = _dataset_with_image(image_path)
+        annotations_dir = tmp_path / "missing" / ".." / "annotations"
+
+        dataset.as_labelme(annotations_directory_path=str(annotations_dir))
+
+        annotation_path = annotations_dir / "a.json"
+        assert annotation_path.is_file()
+        output = json.loads(annotation_path.read_text())
+        assert (annotations_dir / output["imagePath"]).resolve() == image_path
+
+    @pytest.mark.parametrize("copy_images", [False, True])
+    def test_ignores_unrelated_image_beside_annotation(
+        self, tmp_path: Path, copy_images: bool
+    ) -> None:
+        """A same-named image beside the JSON cannot replace the intended image."""
+        image_path = tmp_path / "source" / "a.png"
+        dataset = _dataset_with_image(image_path)
+        annotations_dir = tmp_path / "annotations"
+        annotations_dir.mkdir()
+        Image.new("RGB", (64, 48), color="red").save(annotations_dir / "a.png")
+        images_dir = tmp_path / "images"
+        images_directory = str(images_dir) if copy_images else None
+        expected_image = images_dir / "a.png" if copy_images else image_path
+
+        dataset.as_labelme(
+            images_directory_path=images_directory,
+            annotations_directory_path=str(annotations_dir),
+        )
+
+        output = json.loads((annotations_dir / "a.json").read_text())
+        referenced_image = annotations_dir / output["imagePath"]
+        assert referenced_image.resolve() == expected_image.resolve()
+        assert referenced_image.read_bytes() == image_path.read_bytes()
+        assert referenced_image.read_bytes() != (annotations_dir / "a.png").read_bytes()
+
+    @pytest.mark.parametrize(
+        "extra_root_slash",
+        [
+            "",
+            pytest.param(
+                "/",
+                id="equivalent-posix-double-root",
+                marks=pytest.mark.skipif(
+                    Path("//").anchor != "//" or not Path("//").samefile("/"),
+                    reason="Double-slash POSIX root does not alias the ordinary root",
+                ),
+            ),
+        ],
+    )
+    def test_copied_image_reference_survives_relocation(
+        self, tmp_path: Path, extra_root_slash: str
+    ) -> None:
+        """Moving an export tree preserves the relative link to its copied image."""
+        image_path = tmp_path / "source" / "a.png"
+        dataset = _dataset_with_image(image_path)
+        export_dir = tmp_path / "export"
+        annotations_path = extra_root_slash + str(export_dir / "annotations")
+        dataset.as_labelme(
+            images_directory_path=str(export_dir / "images"),
+            annotations_directory_path=annotations_path,
+        )
+        moved_dir = tmp_path / "moved"
+
+        shutil.move(str(export_dir), moved_dir)
+
+        annotations_dir = moved_dir / "annotations"
+        output = json.loads((annotations_dir / "a.json").read_text())
+        referenced_image = annotations_dir / output["imagePath"]
+        assert referenced_image.resolve() == moved_dir / "images" / "a.png"
+        assert referenced_image.read_bytes() == image_path.read_bytes()
+
+    @pytest.mark.skipif(
+        not _supports_directory_symlinks(), reason="Directory symlinks unavailable"
+    )
+    def test_reference_through_annotation_directory_symlink(
+        self, tmp_path: Path
+    ) -> None:
+        """Opening JSON through a directory link or its target finds the same image."""
+        image_path = tmp_path / "source" / "a.png"
+        dataset = _dataset_with_image(image_path)
+        physical_dir = tmp_path / "deep" / "nested" / "annotations"
+        physical_dir.mkdir(parents=True)
+        annotations_dir = tmp_path / "annotations"
+        annotations_dir.symlink_to(physical_dir, target_is_directory=True)
+
+        dataset.as_labelme(annotations_directory_path=str(annotations_dir))
+
+        output = json.loads((annotations_dir / "a.json").read_text())
+        assert Path(output["imagePath"]).is_absolute()
+        assert (annotations_dir / output["imagePath"]).resolve() == image_path
+        assert (physical_dir / output["imagePath"]).resolve() == image_path
+
+    def test_preserves_image_symlink_basename(self, tmp_path: Path) -> None:
+        """An image symlink retains its name for basename-based dataset imports."""
+        image_path = tmp_path / "source" / "original.png"
+        dataset = _dataset_with_image(image_path)
+        image_link = image_path.with_name("alias.png")
+        try:
+            image_link.symlink_to(image_path)
+        except OSError:
+            pytest.skip("File symlinks unavailable")
+        dataset = DetectionDataset(
+            classes=dataset.classes,
+            images=[str(image_link)],
+            annotations={str(image_link): dataset.annotations[str(image_path)]},
+        )
+        annotations_dir = tmp_path / "annotations"
+
+        dataset.as_labelme(annotations_directory_path=str(annotations_dir))
+
+        output = json.loads((annotations_dir / "alias.json").read_text())
+        assert Path(output["imagePath"]).name == "alias.png"
+        assert (annotations_dir / output["imagePath"]).resolve() == image_path
+
+    @pytest.mark.parametrize(
+        ("relative_reference", "relative_error"),
+        [
+            pytest.param(None, ValueError("different drive"), id="different-drive"),
+            pytest.param("a.png", None, id="relative-path-selects-decoy"),
+        ],
+    )
+    def test_uses_absolute_reference_when_relative_lookup_fails(
+        self,
+        tmp_path: Path,
+        relative_reference: str | None,
+        relative_error: ValueError | None,
+    ) -> None:
+        """The export references the intended image when a relative path cannot."""
+        image_path = tmp_path / "source" / "a.png"
+        dataset = _dataset_with_image(image_path)
+        annotations_dir = tmp_path / "annotations"
+        annotations_dir.mkdir()
+        Image.new("RGB", (64, 48), color="red").save(annotations_dir / "a.png")
+
+        with patch(
+            "supervision.dataset.formats.labelme.os.path.relpath",
+            autospec=True,
+            return_value=relative_reference,
+            side_effect=relative_error,
+        ):
+            save_labelme_annotations(
+                dataset=dataset, annotations_directory_path=str(annotations_dir)
+            )
+
+        output = json.loads((annotations_dir / "a.json").read_text())
+        assert Path(output["imagePath"]) == image_path
 
     def test_float_coordinates_round_trip(self, tmp_path: Path) -> None:
         """Sub-pixel float coordinates are preserved across a save-load cycle."""
