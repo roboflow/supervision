@@ -18,6 +18,8 @@ from PIL import Image
 from supervision.config import (
     CLASS_HEADING_METADATA_FIELD,
     IMAGE_DIMENSIONS_METADATA_FIELD,
+    KEYPOINTS_CLASS_NAME_DATA_FIELD,
+    KEYPOINTS_XY_DATA_FIELD,
     NATIVE_OBB_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
     SOURCE_IMAGE_METADATA_FIELD,
@@ -26,13 +28,18 @@ from supervision.detection._data import (
     merge_metadata_lenient,
     metadata_values_equal,
 )
+from supervision.detection._keypoints import _named_joints
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import (
     OverlapFilter,
     OverlapMetric,
     _validate_iou_threshold,
 )
-from supervision.detection.shapes.boxes import move_boxes, move_oriented_boxes
+from supervision.detection.shapes.boxes import (
+    _add_integer_offset,
+    move_boxes,
+    move_oriented_boxes,
+)
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.masks import move_masks
 from supervision.image.ops import crop_image, get_image_resolution_wh
@@ -218,7 +225,14 @@ def move_detections(
     *,
     round_mask_offset: bool = False,
 ) -> Detections:
-    """Translate detections by a pixel offset, repositioning boxes and masks.
+    """Translate detections by an offset, repositioning boxes, masks and key points.
+
+    Packed ``keypoints_xy`` coordinates follow the box offset. Empty text or byte
+    class names mark padding; without names, ``[0, 0]`` marks padding. Padding
+    receives no offset, and invisible joints that are present still move.
+    Integer coordinates and offsets produce ``int64`` when translated values
+    fit, otherwise ``float64``; other inputs follow NumPy addition. Conversion
+    to floating point can round large integers, including padding values.
 
     Args:
         detections: Detections object to be moved. The input is left unchanged;
@@ -259,6 +273,16 @@ def move_detections(
         moved_data[ORIENTED_BOX_COORDINATES] = move_oriented_boxes(
             xyxyxyxy=cast(npt.NDArray[np.number], moved_data[ORIENTED_BOX_COORDINATES]),
             offset=offset,
+        )
+    if KEYPOINTS_XY_DATA_FIELD in moved_data:
+        keypoints_xy = np.asarray(moved_data[KEYPOINTS_XY_DATA_FIELD])
+        present = ~(keypoints_xy == 0).all(axis=-1)
+        keypoint_names = moved_data.get(KEYPOINTS_CLASS_NAME_DATA_FIELD)
+        if keypoint_names is not None:
+            present = _named_joints(np.asarray(keypoint_names, dtype=object))
+        keypoint_offsets = np.where(present[..., None], offset, 0)
+        moved_data[KEYPOINTS_XY_DATA_FIELD] = _add_integer_offset(
+            keypoints_xy, keypoint_offsets
         )
     moved_mask: npt.NDArray[np.bool_] | CompactMask | None
     # Only masks follow the pixel grid. In-memory crops round, raster reads truncate.

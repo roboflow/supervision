@@ -1274,16 +1274,19 @@ def _boxes_with_corners(
 class TestMeanAveragePrecisionOrientedBoxesCrowdBranch:
     """Crowd targets use the COCO crowd IoU for oriented boxes, as for boxes."""
 
-    def test_exact_threshold_crowd_overlap_is_ignored(self) -> None:
+    @pytest.mark.parametrize(
+        "metric_target", [MetricTarget.BOXES, MetricTarget.ORIENTED_BOUNDING_BOXES]
+    )
+    def test_exact_threshold_crowd_overlap_is_ignored(
+        self, metric_target: MetricTarget
+    ) -> None:
         """A crowd overlap exactly at 0.5 does not lower mAP at 0.5."""
         # Arrange
         targets = _boxes_with_corners([[2, 0, 3, 1], [0, 0, 0.5, 1]], iscrowd=[0, 1])
         predictions = _boxes_with_corners(
             [[0, 0, 1, 1], [2, 0, 3, 1]], confidence=[0.9, 0.8]
         )
-        metric = MeanAveragePrecision(
-            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES
-        )
+        metric = MeanAveragePrecision(metric_target=metric_target)
 
         # Act
         result = metric.update(predictions, targets).compute()
@@ -1791,14 +1794,19 @@ class TestMeanAveragePrecisionPycocotoolsParity:
         reference = evaluate_detections(predictions, targets)
         assert result.map50 == pytest.approx(reference.stats[1], abs=1e-6)
 
+    @pytest.mark.parametrize(
+        "scale", [pytest.param(1, id="pixels"), pytest.param(0.01, id="normalized")]
+    )
     @pytest.mark.parametrize("prediction_width", [65, 70, 90, 95])
     def test_iou_landing_on_iou_threshold_matches_pycocotools(
-        self, prediction_width: int
+        self, prediction_width: int, scale: float
     ) -> None:
         """An IoU equal to a threshold counts as a match at it, as in pycocotools."""
-        targets = Detections(xyxy=np.array([[0, 0, 100, 10]]), class_id=np.array([0]))
+        targets = Detections(
+            xyxy=np.array([[0, 0, 100, 10]]) * scale, class_id=np.array([0])
+        )
         predictions = Detections(
-            xyxy=np.array([[0, 0, prediction_width, 10]]),
+            xyxy=np.array([[0, 0, prediction_width, 10]]) * scale,
             class_id=np.array([0]),
             confidence=np.array([0.9]),
         )
