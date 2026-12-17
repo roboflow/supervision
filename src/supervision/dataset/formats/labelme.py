@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import warnings
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
@@ -394,16 +395,25 @@ def detections_to_labelme_shapes(
 def save_labelme_annotations(
     dataset: DetectionDataset,
     annotations_directory_path: str,
+    *,
+    images_directory_path: str | None = None,
 ) -> None:
     """Export a :class:`~supervision.dataset.core.DetectionDataset` to per-image LabelMe
     ``.json`` files.
 
     Image dimensions are read from grayscale or color arrays without changing pixels.
+    Each ``imagePath`` is relative to its JSON directory when the relative path
+    leads to the intended image. It is absolute when the relative path cannot
+    represent the target, such as across Windows drives, or when resolving the
+    annotation directory changes the directory used for relative lookup.
+    Images are referenced, not copied by this function.
 
     Args:
         dataset: The :class:`~supervision.dataset.core.DetectionDataset` to write.
         annotations_directory_path: Directory where the LabelMe ``.json`` files
             are written (created if it does not exist).
+        images_directory_path: Directory containing images already copied for this
+            export. If ``None``, reference the dataset's original image paths.
 
     Raises:
         ValueError: If two image paths map to the same output .json stem,
@@ -440,21 +450,43 @@ def save_labelme_annotations(
         key=lambda image_path: f"{Path(image_path).stem}.json",
         output_kind="LabelMe annotation",
     )
-    Path(annotations_directory_path).mkdir(parents=True, exist_ok=True)
+    requested_annotations_directory = Path(annotations_directory_path)
+    requested_annotations_directory.mkdir(parents=True, exist_ok=True)
+    annotations_directory = requested_annotations_directory.resolve()
+    lexical_directory = Path(os.path.abspath(requested_annotations_directory))
+    same_directory = lexical_directory.parts == annotations_directory.parts
+    if lexical_directory.anchor == "//":
+        # POSIX can treat a double slash as a separate root, so verify the alias.
+        single_root = Path("/", *lexical_directory.parts[1:])
+        if single_root == annotations_directory:
+            try:
+                same_directory = lexical_directory.samefile(annotations_directory)
+            except OSError:
+                same_directory = False
     for image_path, image, detections in dataset:
         image_height, image_width = image.shape[:2]
+        image_target = Path(image_path)
+        if images_directory_path is not None:
+            image_target = Path(images_directory_path) / image_target.name
+        image_target = image_target.parent.resolve() / image_target.name
+        try:
+            image_reference = os.path.relpath(image_target, annotations_directory)
+        except ValueError:
+            image_reference = str(image_target)
+        # Windows relpath can fold distinct directory components into one prefix.
+        relative_target = os.path.normpath(annotations_directory / image_reference)
+        if not same_directory or relative_target != str(image_target):
+            image_reference = str(image_target)
         labelme_dict: LabelMeDict = {
             "version": _LABELME_EXPORT_VERSION,
             "flags": {},
             "shapes": detections_to_labelme_shapes(
                 detections=detections, classes=dataset.classes
             ),
-            "imagePath": Path(image_path).name,
+            "imagePath": image_reference,
             "imageData": None,
             "imageHeight": int(image_height),
             "imageWidth": int(image_width),
         }
-        annotation_path = (
-            Path(annotations_directory_path) / f"{Path(image_path).stem}.json"
-        )
+        annotation_path = annotations_directory / f"{Path(image_path).stem}.json"
         save_json_file(data=labelme_dict, file_path=str(annotation_path))

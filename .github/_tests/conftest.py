@@ -63,6 +63,8 @@ def load_script() -> Callable[[str], ModuleType]:
         assert spec is not None
         assert spec.loader is not None
         module = importlib.util.module_from_spec(spec)
+        # Dataclasses look their module up here while the class body runs.
+        sys.modules[name] = module
         spec.loader.exec_module(module)
         return module
 
