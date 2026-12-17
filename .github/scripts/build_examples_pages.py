@@ -46,7 +46,25 @@ _NON_PROSE = re.compile(r"(?:#{1,6}(?:\s|$)|[-_*]{3,}$|https?://\S+$)")
 
 @dataclass(frozen=True)
 class Example:
-    """Keep the original README and its card metadata together with tracked files."""
+    """Keep the original README and its card metadata together with tracked files.
+
+    Attributes:
+        name: Folder name under ``examples/``, also the page name.
+        title: Text of the first H1 outside code fences.
+        summary: First prose paragraph after the title, as plain text.
+        readme: README source, unchanged.
+        heading_line: Zero-based index of the H1 line in ``readme``.
+        files: Tracked files to link, relative to the example folder.
+
+    Example:
+        ```pycon
+        >>> readme = "# Demo\\n\\nRun it.\\n"
+        >>> example = Example("demo", "Demo", "Run it.", readme, 0, ("run.py",))
+        >>> example.readme.splitlines()[example.heading_line]
+        '# Demo'
+
+        ```
+    """
 
     name: str
     title: str
@@ -123,7 +141,7 @@ def transform(readme: str) -> str:
 
 def _summary(lines: Iterable[_Line], path: Path) -> str:
     """Read the first complete prose paragraph, stripping images and link targets."""
-    paragraph = []
+    paragraph: list[str] = []
     continuation = False
     for line in lines:
         text = line.text.strip()
@@ -134,13 +152,17 @@ def _summary(lines: Iterable[_Line], path: Path) -> str:
             continuation = True
         if line.fenced or continuation or _NON_PROSE.match(text):
             text = ""
+        # A blank or non-prose line ends the paragraph once it has started.
+        if not text:
+            if paragraph:
+                break
+            continue
         # Remove images first so linked badges reduce to empty links.
         text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
         text = _LINK.sub(r"\1", text).strip()
+        # A line holding only images adds no words and keeps the paragraph open.
         if text:
             paragraph.append(text)
-        elif paragraph:
-            break
 
     if not paragraph:
         raise ValueError(f"{path.as_posix()} has no prose paragraph after the H1")
@@ -161,7 +183,26 @@ def _tracked(root: Path, pathspec: str) -> list[Path]:
 
 
 def example_paths(paths: Iterable[Path]) -> list[Path]:
-    """Keep direct, visible example READMEs and reserve the index page name."""
+    """Keep direct, visible example READMEs and reserve the index page name.
+
+    Args:
+        paths: README paths relative to the repository root.
+
+    Returns:
+        Paths shaped ``examples/<name>/README.md``, without folders that start
+        with ``.`` or ``_``.
+
+    Raises:
+        ValueError: A folder is named ``index``, the generated index page.
+
+    Example:
+        ```pycon
+        >>> paths = [Path("examples/demo/README.md"), Path("examples/_wip/README.md")]
+        >>> [path.as_posix() for path in example_paths(paths)]
+        ['examples/demo/README.md']
+
+        ```
+    """
     sources = []
     for path in paths:
         name = path.parent.name
@@ -179,7 +220,8 @@ def _files(root: Path, folder: Path) -> tuple[str, ...]:
     visible = []
     for path in paths:
         relative = path.relative_to(folder)
-        if relative.name == "README.md":
+        # The top README is the page itself; deeper ones stay linked.
+        if relative.as_posix() == "README.md":
             continue
         if not any(part.startswith(".") for part in relative.parts):
             visible.append(relative.as_posix())
@@ -222,6 +264,12 @@ def discover(root: Path) -> list[Example]:
     Raises:
         ValueError: A source is missing, lacks prose or a title, or conflicts
             with another page.
+
+    Example:
+        ```python
+        # The root must be a Git checkout, and only tracked READMEs are found.
+        names = [example.name for example in discover(Path("."))]
+        ```
     """
     if (root / "docs/examples").exists():
         raise ValueError("docs/examples/ conflicts with generated example pages")
@@ -230,7 +278,20 @@ def discover(root: Path) -> list[Example]:
 
 
 def source_ref() -> str:
-    """Prefer a local override, then the built commit, then the development branch."""
+    """Prefer a local override, then the built commit, then the development branch.
+
+    Returns:
+        ``DOCS_SOURCE_REF``, else ``GITHUB_SHA``, else ``develop``.
+
+    Example:
+        ```pycon
+        >>> from unittest.mock import patch
+        >>> with patch.dict(os.environ, {"DOCS_SOURCE_REF": "v1"}):
+        ...     source_ref()
+        'v1'
+
+        ```
+    """
     return os.getenv("DOCS_SOURCE_REF") or os.getenv("GITHUB_SHA") or "develop"
 
 
@@ -243,6 +304,19 @@ def render_page(example: Example, ref: str) -> str:
 
     Returns:
         Markdown ready for MkDocs, including the original H1.
+
+    Example:
+        ```pycon
+        >>> example = Example("demo", "Demo", "Run it.", "# Demo\\n", 0, ())
+        >>> print(render_page(example, "abc123"))
+        # Demo
+        <BLANKLINE>
+        [View source on GitHub](https://github.com/.../tree/abc123/examples/demo)...
+        <BLANKLINE>
+        Source ref: `abc123`
+        <BLANKLINE>
+
+        ```
     """
     folder = quote(f"{ref}/examples/{example.name}")
     links = [f"[{name}]({_REPO}/blob/{folder}/{quote(name)})" for name in example.files]
@@ -265,6 +339,14 @@ def render_index(examples: Iterable[Example]) -> str:
 
     Returns:
         Markdown for the Examples tab.
+
+    Example:
+        ```pycon
+        >>> example = Example("demo", "Demo", "Run it.", "# Demo\\n", 0, ())
+        >>> "[**Demo**](demo.md)" in render_index([example])
+        True
+
+        ```
     """
     cards = [
         f"-   [**{example.title}**]({quote(example.name)}.md)\n\n"
@@ -287,6 +369,15 @@ def on_files(files: Files, config: MkDocsConfig) -> Files:
 
     Returns:
         The collection extended with the index and editable example pages.
+
+    Example:
+        MkDocs calls the hook once it is listed in ``mkdocs.yml``. The config
+        must sit in a Git checkout with tracked example READMEs.
+
+        ```yaml
+        hooks:
+          - .github/scripts/build_examples_pages.py
+        ```
     """
     from mkdocs.structure.files import File  # type: ignore[import-not-found, unused-ignore]
 

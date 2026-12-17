@@ -141,6 +141,14 @@ class TestDiscovery:
 
         assert [example.name for example in examples] == ["alpha", "zone"]
 
+    def test_lists_nested_readme_among_files(
+        self, generator: ModuleType, checkout: Path
+    ) -> None:
+        """Only the top README becomes the page, so a deeper one stays linked."""
+        examples = generator.discover(checkout)
+
+        assert examples[0].files == ("docs/README.md",)
+
     def test_skips_hidden_and_nested_readmes(self, generator: ModuleType) -> None:
         """A nested document or an opted-out example never gets a page."""
         paths = [
@@ -223,6 +231,24 @@ class TestDiscovery:
 
         assert example.title == "lowercase"
         assert example.summary == "Use this and that. Keep this sentence too."
+
+    @pytest.mark.parametrize(
+        "image",
+        [
+            pytest.param("![Preview](preview.png)", id="image"),
+            pytest.param("[![A](a.svg)](one)", id="linked-badge"),
+        ],
+    )
+    def test_keeps_paragraph_around_image_line(
+        self, generator: ModuleType, checkout: Path, image: str
+    ) -> None:
+        """An image on its own line does not end the paragraph around it."""
+        source = f"# Demo\n\nUse the tool\n{image}\non your video.\n\nMore.\n"
+        (checkout / _README).write_text(source, encoding="utf-8")
+
+        example = generator.discover(checkout)[0]
+
+        assert example.summary == "Use the tool on your video."
 
 
 @pytest.mark.parametrize(
