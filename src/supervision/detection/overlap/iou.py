@@ -604,6 +604,15 @@ def _coco_box_side(
 
     Returns:
         ``(N,)`` array of sides for the area, at least 0.
+
+    Examples:
+        ```pycon
+        >>> start = np.array([2.0**53])
+        >>> side = np.array([1.25])
+        >>> _coco_box_side(start, side, start + side)
+        array([2.])
+
+        ```
     """
     # A product, unlike `np.spacing(0)`, cannot underflow when `end` is 0.
     coarse = np.abs(end) * _SQRT_FLOAT64_EPS > np.abs(side)
