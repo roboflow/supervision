@@ -1466,6 +1466,9 @@ def from_moondream(
           ]
       }
 
+    Items that are not dicts, lack any coordinate key, or have non-finite
+    coordinates before or after scaling are skipped.
+
     Args:
         result: Dictionary containing the JSON output from the model.
         resolution_wh: (output_width, output_height) to which we rescale the boxes.
@@ -1486,26 +1489,39 @@ def from_moondream(
     xyxy = []
 
     for item in result["objects"]:
-        if not all(k in item for k in ["x_min", "y_min", "x_max", "y_max"]):
+        if not isinstance(item, dict) or not all(
+            k in item for k in ("x_min", "y_min", "x_max", "y_max")
+        ):
             continue
 
-        x_min = item["x_min"]
-        y_min = item["y_min"]
-        x_max = item["x_max"]
-        y_max = item["y_max"]
+        box = _as_finite_box(
+            [item["x_min"], item["y_min"], item["x_max"], item["y_max"]]
+        )
+        if box is None:
+            continue
 
-        xyxy.append([x_min, y_min, x_max, y_max])
+        xyxy.append(box)
 
     if len(xyxy) == 0:
-        return cast(npt.NDArray[Any], np.empty((0, 4)))
+        return cast(npt.NDArray[Any], np.empty((0, 4), dtype=float))
 
-    return cast(
-        npt.NDArray[Any],
-        denormalize_boxes(
-            np.array(xyxy).astype(np.float64),
-            resolution_wh=(w, h),
-        ),
-    )
+    with np.errstate(over="ignore", invalid="ignore"):
+        scaled = np.asarray(
+            denormalize_boxes(
+                np.array(xyxy, dtype=np.float64),
+                resolution_wh=(w, h),
+            ),
+            dtype=np.float64,
+        )
+
+    # Scaling can overflow finite coordinates to inf; drop only those rows.
+    finite = np.isfinite(scaled).all(axis=1)
+    if not finite.all():
+        if not finite.any():
+            return cast(npt.NDArray[Any], np.empty((0, 4), dtype=float))
+        scaled = scaled[finite]
+
+    return cast(npt.NDArray[Any], scaled)
 
 
 def from_kosmos_2(
