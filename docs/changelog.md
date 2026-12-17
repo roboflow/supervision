@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: LabelMe exports now write `imagePath` relative to the JSON directory, pointing to copied images or the original images for annotations-only exports. Previously, `0.34.0` wrote only the basename, so Labelme could not open exports with images in another directory, or could read an unrelated same-named image beside the JSON. Images on another Windows drive and exports through symlinked annotation directories use absolute image paths. ([#3350](https://github.com/roboflow/supervision/pull/3350))
+- **Datasets and metrics**: LabelMe exports now write `imagePath` relative to the JSON directory, pointing to copied images or the original images for annotations-only exports. Previously, `0.34.0` wrote only the basename, so Labelme could not open exports with images in another directory, or could read an unrelated same-named image beside the JSON. The exporter uses an absolute path when a relative reference would not identify the intended image, such as across Windows drives or when resolving the annotation directory changes the directory used for relative lookup. ([#3350](https://github.com/roboflow/supervision/pull/3350))
 
 ## Releases
 

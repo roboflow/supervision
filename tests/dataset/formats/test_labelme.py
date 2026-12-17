@@ -3,6 +3,7 @@
 import json
 import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
@@ -58,6 +59,17 @@ def _write_labelme(
 def _write_image(path: Path, width: int, height: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (width, height)).save(path)
+
+
+def _supports_directory_symlinks() -> bool:
+    """Check whether the temporary filesystem permits a directory symlink."""
+    with TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        try:
+            (root / "alias").symlink_to(root, target_is_directory=True)
+        except OSError:
+            return False
+    return True
 
 
 def _dataset_with_image(image_path: Path) -> DetectionDataset:
@@ -995,14 +1007,31 @@ class TestAsLabelmeRoundTrip:
         assert referenced_image.read_bytes() == image_path.read_bytes()
         assert referenced_image.read_bytes() != (annotations_dir / "a.png").read_bytes()
 
-    def test_copied_image_reference_survives_relocation(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "extra_root_slash",
+        [
+            "",
+            pytest.param(
+                "/",
+                id="equivalent-posix-double-root",
+                marks=pytest.mark.skipif(
+                    Path("//").anchor != "//" or not Path("//").samefile("/"),
+                    reason="Double-slash POSIX root does not alias the ordinary root",
+                ),
+            ),
+        ],
+    )
+    def test_copied_image_reference_survives_relocation(
+        self, tmp_path: Path, extra_root_slash: str
+    ) -> None:
         """Moving an export tree preserves the relative link to its copied image."""
         image_path = tmp_path / "source" / "a.png"
         dataset = _dataset_with_image(image_path)
         export_dir = tmp_path / "export"
+        annotations_path = extra_root_slash + str(export_dir / "annotations")
         dataset.as_labelme(
             images_directory_path=str(export_dir / "images"),
-            annotations_directory_path=str(export_dir / "annotations"),
+            annotations_directory_path=annotations_path,
         )
         moved_dir = tmp_path / "moved"
 
@@ -1014,6 +1043,9 @@ class TestAsLabelmeRoundTrip:
         assert referenced_image.resolve() == moved_dir / "images" / "a.png"
         assert referenced_image.read_bytes() == image_path.read_bytes()
 
+    @pytest.mark.skipif(
+        not _supports_directory_symlinks(), reason="Directory symlinks unavailable"
+    )
     def test_reference_through_annotation_directory_symlink(
         self, tmp_path: Path
     ) -> None:
@@ -1023,14 +1055,12 @@ class TestAsLabelmeRoundTrip:
         physical_dir = tmp_path / "deep" / "nested" / "annotations"
         physical_dir.mkdir(parents=True)
         annotations_dir = tmp_path / "annotations"
-        try:
-            annotations_dir.symlink_to(physical_dir, target_is_directory=True)
-        except OSError:
-            pytest.skip("Directory symlinks unavailable")
+        annotations_dir.symlink_to(physical_dir, target_is_directory=True)
 
         dataset.as_labelme(annotations_directory_path=str(annotations_dir))
 
         output = json.loads((annotations_dir / "a.json").read_text())
+        assert Path(output["imagePath"]).is_absolute()
         assert (annotations_dir / output["imagePath"]).resolve() == image_path
         assert (physical_dir / output["imagePath"]).resolve() == image_path
 
@@ -1056,15 +1086,31 @@ class TestAsLabelmeRoundTrip:
         assert Path(output["imagePath"]).name == "alias.png"
         assert (annotations_dir / output["imagePath"]).resolve() == image_path
 
-    def test_uses_absolute_image_reference_across_drives(self, tmp_path: Path) -> None:
-        """An unrepresentable relative path falls back to an absolute image path."""
+    @pytest.mark.parametrize(
+        ("relative_reference", "relative_error"),
+        [
+            pytest.param(None, ValueError("different drive"), id="different-drive"),
+            pytest.param("a.png", None, id="relative-path-selects-decoy"),
+        ],
+    )
+    def test_uses_absolute_reference_when_relative_lookup_fails(
+        self,
+        tmp_path: Path,
+        relative_reference: str | None,
+        relative_error: ValueError | None,
+    ) -> None:
+        """The export references the intended image when a relative path cannot."""
         image_path = tmp_path / "source" / "a.png"
         dataset = _dataset_with_image(image_path)
         annotations_dir = tmp_path / "annotations"
+        annotations_dir.mkdir()
+        Image.new("RGB", (64, 48), color="red").save(annotations_dir / "a.png")
 
         with patch(
             "supervision.dataset.formats.labelme.os.path.relpath",
-            side_effect=ValueError("path is on another drive"),
+            autospec=True,
+            return_value=relative_reference,
+            side_effect=relative_error,
         ):
             save_labelme_annotations(
                 dataset=dataset, annotations_directory_path=str(annotations_dir)

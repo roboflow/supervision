@@ -402,9 +402,10 @@ def save_labelme_annotations(
     ``.json`` files.
 
     Image dimensions are read from grayscale or color arrays without changing pixels.
-    Each ``imagePath`` is relative to its JSON directory. It is absolute when the
-    image is on another Windows drive or the annotation directory resolves through
-    a symlink, so opening the JSON through either directory path finds the image.
+    Each ``imagePath`` is relative to its JSON directory when the relative path
+    leads to the intended image. It is absolute when the relative path cannot
+    represent the target, such as across Windows drives, or when resolving the
+    annotation directory changes the directory used for relative lookup.
     Images are referenced, not copied by this function.
 
     Args:
@@ -452,6 +453,16 @@ def save_labelme_annotations(
     requested_annotations_directory = Path(annotations_directory_path)
     requested_annotations_directory.mkdir(parents=True, exist_ok=True)
     annotations_directory = requested_annotations_directory.resolve()
+    lexical_directory = Path(os.path.abspath(requested_annotations_directory))
+    same_directory = lexical_directory.parts == annotations_directory.parts
+    if lexical_directory.anchor == "//":
+        # POSIX can treat a double slash as a separate root, so verify the alias.
+        single_root = Path("/", *lexical_directory.parts[1:])
+        if single_root == annotations_directory:
+            try:
+                same_directory = lexical_directory.samefile(annotations_directory)
+            except OSError:
+                same_directory = False
     for image_path, image, detections in dataset:
         image_height, image_width = image.shape[:2]
         image_target = Path(image_path)
@@ -462,7 +473,9 @@ def save_labelme_annotations(
             image_reference = os.path.relpath(image_target, annotations_directory)
         except ValueError:
             image_reference = str(image_target)
-        if annotations_directory != Path(os.path.abspath(annotations_directory_path)):
+        # Windows relpath can fold distinct directory components into one prefix.
+        relative_target = os.path.normpath(annotations_directory / image_reference)
+        if not same_directory or relative_target != str(image_target):
             image_reference = str(image_target)
         labelme_dict: LabelMeDict = {
             "version": _LABELME_EXPORT_VERSION,
