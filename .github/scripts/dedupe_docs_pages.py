@@ -53,6 +53,7 @@ _ARTICLE_RE = re.compile(r"<article\b.*</article>", re.DOTALL)
 _NAVIGATION_RE = re.compile(
     r"<header\b.*?</header>|"
     r"""<nav\b[^>]*\sclass\s*=\s*["']?md-tabs\b[^>]*>.*?</nav>|"""
+
     r"<footer\b.*?</footer>",
     re.DOTALL,
 )
@@ -68,7 +69,8 @@ _MARKER_RE = re.compile(r"<!-- sv:docs-dedupe:1 source=(\S+) digest=(\w+) -->")
 _EMBED_ATTRIBUTES = ("src", "srcset", "poster", "data")
 _LOAD_ATTRIBUTES = (*_EMBED_ATTRIBUTES, "href")
 
-_LOADER = Template("""<!DOCTYPE html>
+_LOADER = Template(\
+                   """<!DOCTYPE html>
 <!-- sv:docs-dedupe:1 source=$source digest=$digest -->
 <html>
 <head>
