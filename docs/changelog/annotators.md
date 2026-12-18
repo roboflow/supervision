@@ -5,7 +5,7 @@ date_modified: 2026-12-16
 
 # Changelog: Annotators and drawing
 
-Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
 
 ### 0.34.0
 
