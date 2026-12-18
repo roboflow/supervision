@@ -105,6 +105,7 @@ class _Line:
     fenced: bool
     visible: str
     commented: bool = False
+    comment_open: bool = False
 
 
 def _uncommented(line: str, comment: bool) -> tuple[str, bool]:
@@ -191,7 +192,26 @@ def _lines(readme: str) -> Iterator[_Line]:
         visible, now_open = _uncommented(line, comment)
         hidden = (comment or now_open or visible != line) and not visible.strip()
         comment = now_open
-        yield _Line(line, padding, False, visible, commented=hidden)
+        yield _Line(line, padding, False, visible, hidden, comment_open=now_open)
+
+
+def _heading_end(readme: str, heading_line: int) -> int:
+    """Return the index of the line after the H1, past a comment the H1 line opens.
+
+    Example:
+        ```pycon
+        >>> _heading_end("# Demo\\n\\nRun it.\\n", 0)
+        1
+        >>> _heading_end("# Demo <!-- note\\nmore -->\\n\\nRun it.\\n", 0)
+        2
+
+        ```
+    """
+    for number, line in enumerate(_lines(readme)):
+        # A header placed inside an open comment would never render.
+        if number >= heading_line and not line.comment_open:
+            return number + 1
+    return len(readme.splitlines())
 
 
 def transform(readme: str) -> str:
@@ -549,7 +569,7 @@ def render_page(example: Example, ref: str) -> str:
         tree = _file_tree(example.files, f"{_REPO}/blob/{folder}")
         header += "**Files**\n\n" + "\n".join(tree) + "\n\n"
     lines = example.readme.splitlines(keepends=True)
-    split = example.heading_line + 1
+    split = _heading_end(example.readme, example.heading_line)
     # Install steps must fetch the code the source button links, not a moving branch.
     body = "".join(_checkout(line, ref) for line in lines[split:])
     # The header is written for Python-Markdown already, so only the README is adapted.

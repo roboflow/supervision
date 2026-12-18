@@ -457,6 +457,23 @@ class TestPages:
         assert "local.pt" not in page
         assert page.endswith("Run the demo.\n")
 
+    def test_header_follows_comment_opened_on_h1_line(
+        self, generator: ModuleType, checkout: Path
+    ) -> None:
+        """A comment the H1 line opens closes before the source button appears."""
+        (checkout / _README).write_text(
+            "# Demo <!-- note\nmore -->\n\nRun the demo.\n", encoding="utf-8"
+        )
+        example = next(
+            item
+            for item in generator.discover(checkout)
+            if item.name == _README.parent.name
+        )
+
+        page = generator.render_page(example, "abc123")
+
+        assert page.index("more -->") < page.index("[View source on GitHub]")
+
     def test_files_form_a_tree_without_preview(
         self, generator: ModuleType, checkout: Path
     ) -> None:
