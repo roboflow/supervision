@@ -1435,6 +1435,59 @@ def test_overlap_batch_accepts_metric_name(
     assert np.allclose(result, [[expected]])
 
 
+class TestOrientedBoxOrigins:
+    """Check pairwise translation through the public overlap function."""
+
+    def test_signed_int8_does_not_wrap(self) -> None:
+        """A 150-unit origin shift must survive signed int8 subtraction."""
+        box_a = np.array(
+            [[[-100, -100], [100, -100], [100, 100], [-100, 100]]], dtype=np.int8
+        )
+        box_b = np.array([[[50, 50], [100, 50], [100, 100], [50, 100]]], dtype=np.int8)
+
+        # _oriented_box_pair_intersections must widen the shift before it wraps to -106.
+        result = oriented_box_iou_batch(box_a, box_b)
+
+        np.testing.assert_array_equal(result, [[0.0625]])
+
+    @pytest.mark.parametrize("reverse", [False, True])
+    def test_real_coordinates_in_complex_array(self, reverse: bool) -> None:
+        """A zero imaginary part preserves the overlap with an integer square."""
+        first = np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=np.int32)
+        second = first.astype(np.complex128)
+        boxes_true, boxes_detection = (second, first) if reverse else (first, second)
+
+        result = oriented_box_iou_batch(boxes_true, boxes_detection)
+
+        np.testing.assert_array_equal(result, [[1.0]])
+
+    @pytest.mark.parametrize("reverse", [False, True])
+    @pytest.mark.parametrize(
+        ("width", "shift", "metric", "expected"),
+        [
+            pytest.param(4, 1, "iou", 0.6, id="one-unit-offset"),
+            pytest.param(4, 1, "ios", 0.75, id="intersection-over-smaller"),
+            pytest.param(1, 0, "iou", 1.0, id="one-unit-envelope"),
+        ],
+    )
+    def test_mixed_integer_origins(
+        self, reverse: bool, width: int, shift: int, metric: str, expected: float
+    ) -> None:
+        """Mixed signed and unsigned coordinates retain unit precision above 2**53."""
+        x = 2**53
+        first = np.array(
+            [[[x, 0], [x + width, 0], [x + width, 2], [x, 2]]], dtype=np.int64
+        )
+        second = (first + np.array([shift, 0])).astype(np.uint64)
+        boxes_true, boxes_detection = (second, first) if reverse else (first, second)
+
+        result = oriented_box_iou_batch(
+            boxes_true, boxes_detection, overlap_metric=metric
+        )
+
+        np.testing.assert_array_equal(result, [[expected]])
+
+
 class TestBoxIouBatchWithJaccard:
     """Verify the vectorized COCO-style Jaccard IoU batch."""
 

@@ -271,6 +271,18 @@ def test_from_paligemma(
             (640, 480),
             np.array([[320.0, 288.0, 448.0, 384.0]]),
         ),  # partial valid boxes
+        pytest.param(
+            does_not_raise(),
+            {
+                "objects": [
+                    {"x_min": 0, "y_min": 0, "x_max": 10**400, "y_max": 1},
+                    {"x_min": "0.125", "y_min": 0.25, "x_max": 0.75, "y_max": 0.5},
+                ]
+            },
+            (640, 480),
+            np.array([[80.0, 120.0, 480.0, 240.0]]),
+            id="skip-float64-conversion-overflow-keep-numeric-string",
+        ),
         (
             does_not_raise(),
             {
@@ -321,6 +333,7 @@ def test_from_moondream(
     resolution_wh: tuple[int, int],
     expected_results: np.ndarray | None,
 ) -> None:
+    """Check raw Moondream box coordinates and resolution validation."""
     with exception:
         xyxy = from_moondream(
             result=result,
