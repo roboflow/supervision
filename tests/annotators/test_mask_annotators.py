@@ -38,6 +38,7 @@ from supervision.annotators.utils import ColorLookup
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.masks import _masks_to_roi
 from supervision.draw.color import Color, ColorPalette
 from supervision.image.ops import (
     _composite_coverage_over_bgra,
@@ -143,6 +144,102 @@ def _corner_pixel_frame() -> tuple[npt.NDArray[np.uint8], Detections]:
 
 class TestMaskAnnotator:
     """Tests for MaskAnnotator class."""
+
+    @pytest.mark.parametrize(
+        ("make_masks", "shared"),
+        [
+            pytest.param(np.asarray, True, id="dense"),
+            pytest.param(np.asfortranarray, True, id="column-major"),
+            pytest.param(np.ma.asarray, False, id="subclass"),
+            pytest.param(np.ones_like, False, id="full-frame"),
+            pytest.param(
+                lambda _: np.zeros((4, 256, 256), dtype=bool),
+                True,
+                id="all-empty",
+            ),
+            pytest.param(
+                lambda masks: np.pad(masks, ((0, 0), (0, 136), (0, 96))),
+                True,
+                id="coincident-crops",
+            ),
+        ],
+    )
+    def test_only_eligible_masks_share_foreground_bounds(
+        self, make_masks: Callable[[np.ndarray], np.ndarray], shared: bool
+    ) -> None:
+        """Only eligible dense foregrounds share bounds across the two stages."""
+        data = np.zeros((4, 120, 160), dtype=bool)
+        data[:, 12:27, 33:57] = True
+        masks = make_masks(data)
+        boxes = np.tile([33, 12, 56, 26], (4, 1))
+        detections = Detections(xyxy=boxes, mask=masks)
+        scene = np.zeros((*masks.shape[1:], 3), dtype=np.uint8)
+        expected = scene.copy()
+        expected[masks[0].astype(bool)] = Color.RED.as_bgr()
+        annotator = MaskAnnotator(
+            color=Color.RED, opacity=1.0, color_lookup=ColorLookup.INDEX
+        )
+        # Coincident crops reject the sparse NumPy blend after it checks the bounds.
+        with (
+            patch.object(cv2, "_IS_CV2_AVAILABLE", False),
+            patch.object(core, "_mask_boxes", wraps=core._mask_boxes) as bounds,
+            patch.object(core, "_masks_to_roi", wraps=_masks_to_roi) as roi,
+        ):
+            result = annotator.annotate(scene, detections)
+
+        assert result is scene
+        np.testing.assert_array_equal(result, expected)
+        assert bounds.call_count == int(shared)
+        assert (roi.call_args.args[3] is not None) == shared
+
+    def test_small_foreground_needs_less_memory_than_a_full_frame_union(self) -> None:
+        """Coincident masks keep their holes without a scene-sized foreground map."""
+        masks = np.zeros((6, 480, 800), dtype=bool)
+        masks[:, 12:27, 33:57] = True
+        masks[:, 17:20, 42:44] = False
+        detections = Detections(xyxy=np.tile([33, 12, 56, 26], (6, 1)), mask=masks)
+        scene = np.full((480, 800), 23, dtype=np.uint8)
+        annotated = scene.copy()
+        annotator = MaskAnnotator(
+            color=Color.WHITE, opacity=1.0, color_lookup=ColorLookup.INDEX
+        )
+
+        with patch.object(core, "_can_reuse_mask_bounds", return_value=False):
+            expected, baseline = peak_traced_bytes(
+                lambda: annotator.annotate(scene, detections)
+            )
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator.annotate(annotated, detections)
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        assert result[12, 33] == 255
+        assert result[17, 42] == 23
+        assert peak < baseline * 3 // 4
+
+    def test_loose_detections_keep_the_smaller_mask_on_top(self) -> None:
+        """Count occupied pixels even if boxes miss a mask or cover a hole."""
+        masks = np.zeros((4, 120, 160), dtype=bool)
+        masks[0, 10:41, 20:61] = True
+        masks[1, 8:50, 15:68] = True
+        masks[1, 12:49, 16:65] = False
+        masks[2, 70:76, 80:85] = True
+        detections = Detections(
+            xyxy=np.tile([21, 20, 30, 25], (4, 1)),
+            mask=masks,
+            class_id=np.array([0, 1, 0, 1]),
+        )
+        scene = np.zeros((120, 160, 3), dtype=np.uint8)
+        palette = ColorPalette(colors=[Color.RED, Color.BLUE])
+        expected = scene.copy()
+        expected[masks[0] | masks[2]] = Color.RED.as_bgr()
+        expected[masks[1]] = Color.BLUE.as_bgr()
+
+        result = MaskAnnotator(color=palette, opacity=1.0).annotate(scene, detections)
+
+        np.testing.assert_array_equal(result, expected)
+        assert result[10, 20].tolist() == [255, 0, 0]
 
     @pytest.mark.parametrize(
         "compact", [pytest.param(False, id="dense"), pytest.param(True, id="compact")]

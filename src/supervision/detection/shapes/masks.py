@@ -674,6 +674,7 @@ def _masks_to_roi(
     masks: CompactMask | npt.NDArray[Any],
     image_shape: tuple[int, int],
     xyxy: npt.NDArray[np.number] | None = None,
+    boxes: list[tuple[int, int, int, int] | None] | None = None,
 ) -> tuple[int, int, int, int] | None:
     """Return exclusive true-pixel bounds for dense or compact masks.
 
@@ -686,6 +687,9 @@ def _masks_to_roi(
             first checks whether all true pixels fall within the union of
             boxes whose masks have true pixels; if so the box bounds are
             returned without a full pixel scan.
+        boxes: Tight exclusive bounds matching the dense mask rows, with None
+            for empty masks. Use their union when ``xyxy`` is absent or its box
+            union misses foreground. Otherwise keep the loose detection bounds.
 
     Returns:
         Exclusive ``(x1, y1, x2, y2)`` bounds, or ``None`` when no true
@@ -694,7 +698,16 @@ def _masks_to_roi(
     if isinstance(masks, CompactMask):
         return _compact_masks_to_roi(masks=masks, image_shape=image_shape)
     mask_array = np.asarray(masks, dtype=bool)
-    if mask_array.size == 0 or not mask_array.any():
+    tight = None
+    if boxes is not None:
+        present = [box for box in boxes if box is not None]
+        if not present:
+            return None
+        left, top, right, bottom = zip(*present)
+        tight = min(left), min(top), max(right), max(bottom)
+        if xyxy is None:
+            return tight
+    elif mask_array.size == 0 or not mask_array.any():
         return None
     # Fast path: union of detection boxes (O(N)) avoids a full N·H·W pixel scan
     # when boxes are mask-derived. Guard it with an `any()` check over the ROI so
@@ -703,7 +716,11 @@ def _masks_to_roi(
         if mask_array.ndim == 3 and len(xyxy) == len(mask_array):
             # All-False masks cover no pixels, so their boxes must not widen
             # the union; at least one box remains because some pixel is true.
-            xyxy = xyxy[mask_array.any(axis=(1, 2))]
+            # Reuse the empty-mask check made while finding the bounds.
+            if boxes is not None:
+                xyxy = xyxy[[b is not None for b in boxes]]
+            else:
+                xyxy = xyxy[mask_array.any(axis=(1, 2))]
         image_h, image_w = image_shape
         box_roi = (
             max(0, int(np.floor(xyxy[:, 0].min()))),
@@ -712,6 +729,13 @@ def _masks_to_roi(
             min(image_h, int(np.floor(xyxy[:, 3].max())) + 1),
         )
         x1, y1, x2, y2 = box_roi
+        if tight is not None:
+            inside_x = x1 <= tight[0] and x2 >= tight[2]
+            inside_y = y1 <= tight[1] and y2 >= tight[3]
+            # Keep loose detection bounds only when they contain all foreground.
+            if inside_x and inside_y:
+                return box_roi
+            return tight
         if x1 < x2 and y1 < y2:
             union = mask_array if mask_array.ndim == 2 else np.any(mask_array, axis=0)
             # Return box bounds only when all true pixels fall within the box.
