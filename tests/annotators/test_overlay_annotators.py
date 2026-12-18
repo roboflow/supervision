@@ -5,8 +5,8 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
-from typing import Any
-from unittest.mock import patch
+from typing import Any, cast
+from unittest.mock import Mock, patch
 
 import numpy as np
 import numpy.typing as npt
@@ -15,6 +15,7 @@ from PIL import Image
 
 import supervision.annotators.core as annotators_core
 from supervision import _cv2 as cv2
+from supervision._cv2._image import _convert_scale_abs
 from supervision.annotators._masked_regions import (
     blur_inside_mask,
     pixelate_inside_mask,
@@ -1795,8 +1796,254 @@ np.testing.assert_array_equal(result, np.full((2, 2, 1, 1), 60, dtype=np.uint8))
         assert result.getpixel((2, 2)) == 100
 
 
+class _CustomColor(Color):
+    """Represent a user-defined color with ordinary channel values."""
+
+
 class TestComparisonAnnotator:
     """Tests for ComparisonAnnotator class."""
+
+    @pytest.fixture
+    def comparison_blend(self, monkeypatch: pytest.MonkeyPatch) -> Mock:
+        """Record bounded blends without replacing their pixel operations."""
+        blend = Mock(wraps=annotators_core._blend_comparison)
+        monkeypatch.setattr(annotators_core, "_blend_comparison", blend)
+        return blend
+
+    @pytest.mark.parametrize(
+        ("scene", "mask", "coverage", "opacity"),
+        [
+            pytest.param(
+                np.zeros((3, 10, 3), np.uint8)[:, ::2],
+                np.ones((3, 5), bool),
+                None,
+                0.5,
+                id="strided",
+            ),
+            pytest.param(
+                np.frombuffer(bytes(45), np.uint8).reshape(3, 5, 3),
+                np.ones((3, 5), bool),
+                None,
+                0.5,
+                id="read-only",
+            ),
+            pytest.param(
+                np.zeros((3, 5, 3), np.uint8),
+                np.ones((3, 5), bool),
+                np.zeros((3, 5), np.uint8),
+                0.5,
+                id="coverage",
+            ),
+            pytest.param(
+                np.zeros((3, 5, 3), np.uint8),
+                np.ones((3, 5), np.uint8),
+                None,
+                0.5,
+                id="integer-mask",
+            ),
+            pytest.param(
+                np.zeros((3, 5, 4), np.uint8),
+                np.ones((3, 5), bool),
+                None,
+                2.0**-149,
+                id="subnormal-alpha",
+            ),
+        ],
+    )
+    def test_sensitive_inputs_keep_whole_frame_blending(
+        self,
+        scene: npt.NDArray[np.uint8],
+        mask: npt.NDArray[Any],
+        coverage: npt.NDArray[np.uint8] | None,
+        opacity: float,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Reject unsafe layouts and masks before any conversion by the wrapper."""
+        monkeypatch.setattr(
+            annotators_core, "_annotation_coverage_for", lambda _: coverage
+        )
+        colors = (Color.RED, Color.GREEN, Color.BLUE)
+
+        with np.errstate(all="warn"):
+            eligible = annotators_core._can_blend_comparison(
+                scene, (mask, mask), colors, opacity
+            )
+
+        assert not eligible
+
+    @pytest.mark.parametrize(
+        ("make_scene", "opacity", "overlap", "expected_calls"),
+        [
+            pytest.param(
+                lambda: np.zeros((7, 9, 3), np.uint8), 0.5, Color.BLUE, 1, id="bgr"
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9, 4), np.uint8), 0.5, Color.BLUE, 1, id="bgra"
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9), np.uint8), 0.5, Color.BLUE, 0, id="gray"
+            ),
+            pytest.param(
+                lambda: Image.new("La", (9, 7)), 0.5, Color.BLUE, 0, id="gray-coverage"
+            ),
+            pytest.param(
+                lambda: np.ma.zeros((7, 9, 3), dtype=np.uint8),
+                0.5,
+                Color.BLUE,
+                0,
+                id="subclass",
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9, 3), np.uint8),
+                np.float64(0.5),
+                Color.BLUE,
+                0,
+                id="numpy-opacity",
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9, 3), np.uint16),
+                0.5,
+                Color.BLUE,
+                0,
+                id="wide-channels",
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9, 3), np.uint8),
+                0.5,
+                _CustomColor(10, 20, 30),
+                0,
+                id="color-subclass",
+            ),
+            pytest.param(
+                lambda: np.zeros((7, 9, 3), np.uint8),
+                0.5,
+                Color(cast(int, np.int64(10)), 20, 30),
+                0,
+                id="numpy-channel",
+            ),
+        ],
+    )
+    def test_overlap_changes_only_the_shared_pixels(
+        self,
+        make_scene: Callable[[], npt.NDArray[Any] | Image.Image],
+        opacity: float,
+        overlap: Color,
+        expected_calls: int,
+        comparison_blend: Mock,
+    ) -> None:
+        """Only the shared region changes for identical detections."""
+        scene = make_scene()
+        detections = Detections(xyxy=np.array([[1, 2, 4, 5]]))
+        annotator = ComparisonAnnotator(opacity=opacity, color_overlap=overlap)
+        reference = make_scene()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with patch.object(
+                annotators_core, "_can_blend_comparison", return_value=False
+            ):
+                expected_result = annotator.annotate(reference, detections, detections)
+
+            result = annotator.annotate(scene, detections, detections)
+
+        assert comparison_blend.call_count == expected_calls
+        assert expected_result is reference
+        assert result is scene
+        np.testing.assert_array_equal(np.asarray(result), np.asarray(reference))
+        changed = np.any(np.asarray(scene).reshape(7, 9, -1) != 0, axis=2)
+        expected = np.zeros((7, 9), dtype=bool)
+        expected[2:6, 1:5] = True
+        np.testing.assert_array_equal(changed, expected)
+
+    def test_uncovered_pixels_keep_numpy_underflow_errors(
+        self, comparison_blend: Mock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Strict NumPy conversion must see the zero channels outside opaque boxes."""
+        monkeypatch.setattr(cv2, "_IS_CV2_AVAILABLE", False)
+        scene = np.zeros((7, 9, 4), dtype=np.uint8)
+        scene[2:6, 1:5] = 255
+        detections = Detections(xyxy=np.array([[1, 2, 4, 5]]))
+        annotator = ComparisonAnnotator(opacity=0.5)
+        monkeypatch.setattr(cv2, "convertScaleAbs", _convert_scale_abs)
+
+        with (
+            np.errstate(all="raise"),
+            pytest.raises(FloatingPointError, match="nextafter"),
+        ):
+            annotator.annotate(scene, detections, detections)
+
+        comparison_blend.assert_not_called()
+        assert np.all(scene[2:6, 1:5] == 255)
+
+    def test_legend_remains_visible_above_compared_regions(
+        self, comparison_blend: Mock
+    ) -> None:
+        """Comparing nonempty sets still draws the legend after the blend."""
+        scene = np.zeros((240, 480, 3), dtype=np.uint8)
+        detections = Detections(xyxy=np.array([[0, 0, 479, 239]]))
+        annotator = ComparisonAnnotator(label_1="First", opacity=1.0)
+
+        with np.errstate(all="raise"):
+            result = annotator.annotate(scene, detections, detections)
+
+        comparison_blend.assert_called_once()
+        assert result[-1, -1].tolist() == [255, 0, 0]
+        assert np.any(result[..., 2] > 0)
+
+    def test_overlap_preserves_alpha_and_truncates_opaque_colors(
+        self, comparison_blend: Mock
+    ) -> None:
+        """Overlaps cross band edges without changing alpha or rounding rules."""
+        scene = np.full((65, 9, 4), (2, 4, 6, 255), dtype=np.uint8)
+        scene[32, 4] = (60, 70, 80, 0)
+        scene[33, 5] = (0, 0, 0, 128)
+        first = Detections(xyxy=np.array([[0, 31, 5, 33]]))
+        second = Detections(xyxy=np.array([[4, 32, 8, 64]]))
+        expected = scene.copy()
+        expected[31:34, :6] = (1, 2, 130, 255)
+        expected[32:, 4:] = (1, 129, 3, 255)
+        expected[32:34, 4:6] = (128, 2, 3, 255)
+        expected[32, 4] = (255, 0, 0, 128)
+        expected[33, 5] = (170, 0, 0, 192)
+        annotator = ComparisonAnnotator(opacity=0.5)
+
+        result = annotator.annotate(scene, first, second)
+
+        comparison_blend.assert_called_once()
+        assert result is scene
+        np.testing.assert_array_equal(result, expected)
+
+    def test_compared_masks_keep_the_same_colors_with_less_memory(self) -> None:
+        """All three regions match a full blend at lower peak memory."""
+        scene = np.full((480, 800, 3), (2, 4, 6), dtype=np.uint8)
+        masks = np.zeros((2, 480, 800), dtype=bool)
+        masks[0, 5:50, 3:100] = True
+        masks[1, 35:80, 80:160] = True
+        masks[1, -1, -1] = True
+        first = Detections(xyxy=np.array([[3, 5, 99, 49]]), mask=masks[:1])
+        second = Detections(xyxy=np.array([[80, 35, 799, 479]]), mask=masks[1:])
+        annotator = ComparisonAnnotator(opacity=0.5)
+
+        def whole_frame() -> npt.NDArray[np.uint8]:
+            """Stand in for develop's full-frame overlay on the same inputs."""
+            result: npt.NDArray[np.uint8] = scene.copy()
+            overlay = np.zeros_like(scene)
+            overlay[masks[0]] = (0, 0, 255)
+            overlay[masks[1]] = (0, 255, 0)
+            overlay[masks[0] & masks[1]] = (255, 0, 0)
+            union = masks[0] | masks[1]
+            result[union] = 0.5 * scene[union] + 0.5 * overlay[union]
+            return result
+
+        expected, reference_peak = peak_traced_bytes(whole_frame)
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene.copy(), first, second)
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        assert result[35, 80].tolist() == [128, 2, 3]
+        assert result[-1, -1].tolist() == [1, 129, 3]
+        assert peak + masks[0].nbytes < reference_peak
 
     def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
         """Test that annotate method returns unmodified image when no detections."""
