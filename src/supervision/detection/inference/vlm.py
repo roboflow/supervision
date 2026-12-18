@@ -1548,6 +1548,11 @@ def from_kosmos_2(
     )
     ```
 
+    Each entity must be a three-element `(phrase, span, boxes)` sequence with a
+    string phrase and an iterable of boxes. Each box must convert to four finite
+    `float64` coordinates and remain finite after scaling. Malformed entities,
+    non-finite boxes, and boxes that overflow scaling are skipped.
+
     Args:
         result: The `(caption, entities)` pair returned by the model's post-processor.
         resolution_wh: (output_width, output_height) to which we rescale the boxes.
@@ -1582,20 +1587,46 @@ def from_kosmos_2(
         )
     _, entities = result
 
-    normalized_xyxy: list[Any] = []
+    normalized_xyxy: list[npt.NDArray[np.float64]] = []
     class_name_list: list[str] = []
-    for phrase, _span, boxes in entities:
-        # One phrase grounds to every region it matches, so an entity carries a list
-        # of boxes; each becomes its own detection under the shared phrase.
-        for box in boxes:
-            normalized_xyxy.append(box)
-            class_name_list.append(phrase)
+    if isinstance(entities, Iterable) and not isinstance(entities, (str, bytes)):
+        for entry in entities:
+            if not isinstance(entry, (tuple, list)) or len(entry) != 3:
+                continue
+            phrase, _span, boxes = entry
+            if (
+                not isinstance(phrase, str)
+                or isinstance(boxes, (str, bytes))
+                or not isinstance(boxes, Iterable)
+            ):
+                continue
+            # One phrase grounds to every region it matches, so an entity carries an
+            # iterable of boxes; each valid box becomes a detection under that phrase.
+            for box in boxes:
+                parsed_box = _as_finite_box(box)
+                if parsed_box is None:
+                    continue
+                normalized_xyxy.append(parsed_box)
+                class_name_list.append(phrase)
 
     if normalized_xyxy:
-        xyxy = denormalize_boxes(
-            np.array(normalized_xyxy, dtype=np.float64), resolution_wh=(w, h)
+        with np.errstate(over="ignore", invalid="ignore"):
+            xyxy = np.asarray(
+                denormalize_boxes(
+                    np.array(normalized_xyxy, dtype=np.float64),
+                    resolution_wh=(w, h),
+                ),
+                dtype=np.float64,
+            )
+        finite = cast(npt.NDArray[np.bool_], np.isfinite(xyxy).all(axis=1))
+        if not finite.all():
+            xyxy = xyxy[finite]
+            class_name_list = [
+                name for name, keep in zip(class_name_list, finite.tolist()) if keep
+            ]
+        class_name = (
+            np.array(class_name_list) if class_name_list else np.array([], dtype=object)
         )
-        class_name = np.array(class_name_list)
     else:
         xyxy = np.empty((0, 4), dtype=np.float64)
         class_name = np.array([], dtype=object)
