@@ -882,8 +882,19 @@ def _oriented_box_pair_intersections(
             origin_i = local_origins_true[i]
             origin_j = local_origins_detection[j]
         pair_origin = np.minimum(origin_i, origin_j)
-        offset_i = (origin_i - pair_origin).astype(np.float32, copy=False)
-        offset_j = (origin_j - pair_origin).astype(np.float32, copy=False)
+        if np.issubdtype(origin_i.dtype, np.integer) or np.issubdtype(
+            origin_j.dtype, np.integer
+        ):
+            pair_origin_obj = pair_origin.astype(object)
+            offset_i = np.asarray(
+                origin_i.astype(object) - pair_origin_obj, dtype=np.float32
+            )
+            offset_j = np.asarray(
+                origin_j.astype(object) - pair_origin_obj, dtype=np.float32
+            )
+        else:
+            offset_i = (origin_i - pair_origin).astype(np.float32, copy=False)
+            offset_j = (origin_j - pair_origin).astype(np.float32, copy=False)
         np.add(local_polygons_true[i], offset_i, out=polygon_i_buffer)
         np.add(local_polygons_detection[j], offset_j, out=polygon_j_buffer)
         # Not cv2.intersectConvexConvex: it returns wrong areas for nearly collinear

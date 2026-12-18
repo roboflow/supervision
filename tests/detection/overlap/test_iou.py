@@ -1435,6 +1435,18 @@ def test_overlap_batch_accepts_metric_name(
     assert np.allclose(result, [[expected]])
 
 
+def test_oriented_box_iou_batch_signed_int8_does_not_wrap() -> None:
+    """Signed integer origins spanning >127 units must not wrap before float cast."""
+    box_a = np.array(
+        [[[-100, -100], [100, -100], [100, 100], [-100, 100]]], dtype=np.int8
+    )
+    box_b = np.array([[[50, 50], [100, 50], [100, 100], [50, 100]]], dtype=np.int8)
+
+    result = oriented_box_iou_batch(box_a, box_b)
+
+    assert np.allclose(result, [[0.0625]])
+
+
 class TestBoxIouBatchWithJaccard:
     """Verify the vectorized COCO-style Jaccard IoU batch."""
 
