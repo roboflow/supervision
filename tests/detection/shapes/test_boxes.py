@@ -186,18 +186,45 @@ class TestMoveBoxesIntegerCoordinates:
         assert result.dtype == np.int64
         np.testing.assert_array_equal(result, np.array(expected, dtype=np.int64))
 
-    def test_move_oriented_boxes_promotes_integer_coordinates(self) -> None:
-        """Oriented-box translations use the same overflow-safe arithmetic."""
-        corners = np.array([[[250, 0], [255, 0], [255, 10], [250, 10]]], dtype=np.uint8)
+    @pytest.mark.parametrize(
+        ("corners_data", "expected_data"),
+        [
+            pytest.param(
+                [[[250, 0], [255, 0], [255, 10], [250, 10]]],
+                [[[260, 0], [265, 0], [265, 10], [260, 10]]],
+                id="corners-4x2",
+            ),
+            pytest.param(
+                [[250, 0, 255, 0, 255, 10, 250, 10]],
+                [[260, 0, 265, 0, 265, 10, 260, 10]],
+                id="flat-8",
+            ),
+        ],
+    )
+    def test_move_oriented_boxes_promotes_integer_coordinates(
+        self,
+        corners_data: list[list[int]] | list[list[list[int]]],
+        expected_data: list[list[int]] | list[list[list[int]]],
+    ) -> None:
+        """Oriented-box translations preserve shape and avoid overflow."""
+        corners = np.array(corners_data, dtype=np.uint8)
         offset = np.array([10, 0], dtype=np.uint8)
 
         result = move_oriented_boxes(xyxyxyxy=corners, offset=offset)
 
         assert result.dtype == np.int64
-        np.testing.assert_array_equal(
-            result,
-            np.array([[[260, 0], [265, 0], [265, 10], [260, 10]]], dtype=np.int64),
+        np.testing.assert_array_equal(result, np.array(expected_data, dtype=np.int64))
+
+    def test_move_oriented_boxes_preserves_empty_flat_shape(self) -> None:
+        """Empty flat (0, 8) inputs return shape (0, 8) without reshaping."""
+        corners = np.empty((0, 8), dtype=np.float32)
+
+        result = move_oriented_boxes(
+            xyxyxyxy=corners, offset=np.array([5, 5], dtype=np.int32)
         )
+
+        assert result.shape == (0, 8)
+        assert result.dtype == np.float64
 
     def test_move_boxes_uses_float_when_result_exceeds_int64(self) -> None:
         """Translations beyond int64 use float64 after exact integer addition."""
