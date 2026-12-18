@@ -353,9 +353,8 @@ def recover_truncated_qwen_2_5_vl_response(text: str) -> Any | None:
         return None
 
 
-#: Brackets and quoted ``bbox_2d`` keys, matched in document order to find the
-#: array that a Qwen detection object sits in.
-_QWEN_ARRAY_TOKENS = re.compile(
+#: Consume quoted strings and keys whole so their brackets do not affect nesting.
+_ARRAY_TOKENS = re.compile(
     r'[\[\]{}]|"(?:\\.|[^"\\])*"\s*:?|(?<!\w)\'(?:\\.|[^\'\\])*\'\s*:?'
 )
 
@@ -404,7 +403,7 @@ def _find_qwen_detection_array(text: str) -> int:
     # before that object, so a stray ``[`` inside a label preceding the key is ignored.
     # A key outside every array (e.g. quoted in prose) defers to the next key.
     open_brackets: list[re.Match[str]] = []
-    for token in _QWEN_ARRAY_TOKENS.finditer(text):
+    for token in _ARRAY_TOKENS.finditer(text):
         symbol = token.group()
         if symbol in ("[", "{"):
             open_brackets.append(token)
@@ -601,6 +600,46 @@ def from_qwen_3_vl(
     )
 
 
+def _deepseek_box_tokens(blob: str) -> Iterator[list[str]]:
+    """Yield coordinates from direct box items without flattening nested lists.
+
+    A malformed token can invalidate the whole response as JSON. Track brackets
+    instead so each sibling goes through numeric validation independently.
+
+    Args:
+        blob: Contents of one DeepSeek detection tag.
+
+    Yields:
+        Comma-separated tokens for one box at a time.
+
+    Example:
+        ```pycon
+        >>> list(_deepseek_box_tokens("[null, [1,2,3,4]]"))
+        [['1', '2', '3', '4']]
+
+        ```
+    """
+    stack: list[re.Match[str]] = []
+    for token in _ARRAY_TOKENS.finditer(blob):
+        symbol = token.group()
+        if symbol in ("[", "{"):
+            stack.append(token)
+            continue
+        if symbol not in ("]", "}") or not stack:
+            continue
+        opening = stack.pop()
+        if symbol != "]" or opening.group() != "[":
+            continue
+        # Accept a standalone box or a direct child of the outer array only.
+        if len(stack) > 1:
+            continue
+        if stack and stack[0].group() != "[":
+            continue
+        contents = blob[opening.end() : token.start()]
+        if "[" not in contents:
+            yield contents.split(",")
+
+
 def from_deepseek_vl_2(
     result: str, resolution_wh: tuple[int, int], classes: list[str] | None = None
 ) -> tuple[npt.NDArray[Any], npt.NDArray[Any] | None, npt.NDArray[Any]]:
@@ -648,38 +687,27 @@ def from_deepseek_vl_2(
     class_name_list: list[str] = []
     for label, detection_blob in zip(label_segments, detection_segments):
         current_class_name = label.strip()
-        for box in re.findall(r"\[(.*?)\]", detection_blob):
-            parts = [token.strip() for token in box.strip("[]").split(",")]
+        for parts in _deepseek_box_tokens(detection_blob):
             parsed_box = _as_finite_box(parts)
             if parsed_box is None:
                 continue
             xyxy_list.append(parsed_box)
             class_name_list.append(current_class_name)
 
+    class_name = np.asarray(class_name_list)
     if xyxy_list:
-        with np.errstate(over="ignore", invalid="ignore"):
-            scaled = (
-                np.array(xyxy_list, dtype=np.float64)
-                / 999.0
-                * [
-                    width,
-                    height,
-                    width,
-                    height,
-                ]
-            )
+        # Tiny finite coordinates may round to zero even with strict caller settings.
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            scaled = np.asarray(xyxy_list) / 999.0 * [width, height, width, height]
             xyxy = np.asarray(scaled, dtype=np.float32)
-        finite = cast(npt.NDArray[np.bool_], np.isfinite(xyxy).all(axis=1))
+        finite = np.isfinite(xyxy).all(axis=1)
         if not finite.all():
             xyxy = xyxy[finite]
-            class_name_list = [
-                name for name, keep in zip(class_name_list, finite.tolist()) if keep
-            ]
-        class_name = (
-            np.array(class_name_list) if class_name_list else np.array([], dtype=object)
-        )
+            class_name = class_name[finite]
     else:
         xyxy = np.empty((0, 4), dtype=np.float32)
+
+    if class_name.size == 0:
         class_name = np.array([], dtype=object)
 
     if classes is not None:

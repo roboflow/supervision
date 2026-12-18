@@ -1044,6 +1044,52 @@ def test_from_deepseek_vl_2_skips_malformed_and_non_finite_boxes_keeping_valid_s
     np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
 
+class TestDeepSeekBoxRecovery:
+    @pytest.mark.parametrize(
+        "boxes",
+        [
+            pytest.param("[ [1,2,3,4], []]", id="outer-space"),
+            pytest.param("[null, [1,2,3,4]]", id="unbracketed-item"),
+            pytest.param("[[], [1,2,\n3,4]]", id="multiline"),
+            pytest.param("[[[5,6,7,8]], [1,2,3,4]]", id="nested-item"),
+            pytest.param('[[5,6,"[",8], [1,2,3,4]]', id="quoted-bracket"),
+            pytest.param('["[5,6,7,8]", [1,2,3,4]]', id="quoted-box"),
+            pytest.param('[{"box":[5,6,7,8]}, [1,2,3,4]]', id="object-item"),
+            pytest.param("[1,2,3,4]", id="single-flat-box"),
+        ],
+    )
+    def test_keeps_only_valid_boxes(self, boxes: str) -> None:
+        """Valid boxes survive malformed siblings without promoting nested lists."""
+        result = f"<|ref|>cat<|/ref|><|det|>{boxes}<|/det|>"
+
+        detections = Detections.from_vlm(
+            vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+        np.testing.assert_array_equal(detections.class_id, [0])
+
+    def test_underflow_preserves_finite_rows_and_labels(self) -> None:
+        """Tiny coordinates round to zero while overflow removes only its own label."""
+        result = (
+            "<|ref|>dog<|/ref|><|det|>[[5e-324,0,500,500]]<|/det|>"
+            "<|ref|>huge<|/ref|><|det|>[[0,0,5e38,5e38]]<|/det|>"
+            "<|ref|>cat<|/ref|><|det|>[[1,2,3,4]]<|/det|>"
+        )
+
+        with np.errstate(under="raise"):
+            detections = Detections.from_vlm(
+                vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+            )
+
+        np.testing.assert_array_equal(detections.xyxy, [[0, 0, 500, 500], [1, 2, 3, 4]])
+        np.testing.assert_array_equal(
+            detections.data[CLASS_NAME_DATA_FIELD], ["dog", "cat"]
+        )
+        np.testing.assert_array_equal(detections.class_id, [1, 0])
+
+
 @pytest.mark.parametrize(
     "overflow_box",
     [
