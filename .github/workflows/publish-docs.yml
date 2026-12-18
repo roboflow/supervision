@@ -231,6 +231,8 @@ jobs:
 
       # Only the committed Pages tree is checked. The checkout can still contain
       # untracked leftovers from the source branch such as .venv.
+      # The 900 MB budget is on the compressed upload, the size actions/deploy-pages
+      # compares with its 1 GiB limit; it leaves headroom for the estimate.
       - name: 🗜️ Deduplicate unchanged notebook pages
         if: >
           (github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
