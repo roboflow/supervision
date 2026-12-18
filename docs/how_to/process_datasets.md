@@ -699,7 +699,7 @@ names: [person]
 kpt_shape: [3, 3]
 ```
 
-`value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values. The box and the key point `x` and `y` values are normalized to the image size, while the class id and each visibility flag are written unchanged (a visible point has flag `2`). `from_yolo()` converts the coordinates back to pixels with each image's own resolution:
+`value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values. The box and the key point `x` and `y` values are normalized to the image size; the class id and the visibility flags are not. A key point read by `from_yolo()` is written back with its stored flag, formatted to six significant digits. On a dataset you built or edited, a point whose `visible` is cleared is written with flag `0`, and a point newly marked visible is written with flag `2`. `from_yolo()` converts the coordinates back to pixels with each image's own resolution:
 
 <!--phmdoctest-share-names-->
 
@@ -725,7 +725,7 @@ print(sorted(key_points.data))
 ['class_name', 'keypoint_visibility', 'xyxy']
 ```
 
-`key_points.xy` has shape `(objects, K, 2)`. The box of each object is in `data["xyxy"]` and the raw visibility values in `data["keypoint_visibility"]`. `key_points.visible` is true for every key point with a positive raw value, so occluded key points (flag `1`) count as visible; see the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again.
+With `D` of `3`, `key_points.xy` has shape `(objects, K, 2)`, the box of each object is in `data["xyxy"]` and the raw visibility values are in `data["keypoint_visibility"]`. `key_points.visible` is true for every key point with a positive raw value, so occluded key points (flag `1`) count as visible. With `D` of `2` there are no flags, so `keypoint_visibility` is absent and `visible` is unset. An image with no label file or an empty one gets `sv.KeyPoints.empty()`, whose `xy` has shape `(0, 0, 2)` and which carries no `xyxy` or visibility data. See the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again.
 
 `split()` and `merge()` work as for detection datasets, and a merge remaps `class_id` values onto the merged class list:
 
@@ -744,7 +744,7 @@ print(len(sv.KeyPointsDataset.merge([pose_train, pose_test])))
 
 ### Raster windows
 
-`sv.WindowedRasterDataset` is not a dataset class and has no relation to the classes above. It is a structural type, a `Protocol`, for an object that exposes `width`, `height`, `crs` and a `read(window)` method, such as an open `rasterio` GeoTIFF reader. [sv.InferenceSlicer][supervision.detection.tools.inference_slicer.InferenceSlicer] accepts such an object so it can read one tile at a time instead of loading the whole image. See the [InferenceSlicer reference](../detection/tools/inference_slicer.md) for the GeoTIFF example.
+`sv.WindowedRasterDataset` is not a dataset class and has no relation to the classes above. It is a structural type, a `Protocol`, for an object that exposes `width`, `height`, `crs` and a `read(window)` method, such as an open `rasterio` GeoTIFF reader. A raster that satisfies the protocol must still have a projected coordinate reference system, or none: `sv.InferenceSlicer` raises `ValueError` for a geographic one, so reproject it first. [sv.InferenceSlicer][supervision.detection.tools.inference_slicer.InferenceSlicer] accepts such an object so it can read one tile at a time instead of loading the whole image. See the [InferenceSlicer reference](../detection/tools/inference_slicer.md) for the GeoTIFF example.
 
 ## Augment Dataset
 
