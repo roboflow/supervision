@@ -1,0 +1,534 @@
+"""Report how many names of ``supervision.__all__`` the docs actually use.
+
+Purpose:
+    Show which exported names a reader can only find in the API reference, so new
+    guides can target them and a newly exported name without any guide is noticed.
+Scope:
+    Learn pages are ``docs/how_to/*.md`` without the hub ``docs/how_to/index.md``;
+    cookbooks are ``docs/notebooks/*.ipynb``; examples are ``examples/**/*.md`` and
+    ``examples/**/*.py``. Front matter and every ``## Related`` section are removed
+    before matching, so a name in ``description:`` or in a footer link does not count.
+    Notebooks contribute their cell sources, never their outputs. Paths with a
+    dot-prefixed part are skipped.
+Matching:
+    A name counts as mentioned when it appears as a whole word, so ``box_iou`` is not
+    found inside ``box_iou_batch``. The three headline numbers ignore the allow-list,
+    which only decides which uncovered names are warned about. A stricter figure counts
+    only code blocks, notebook code cells, ``.py`` files and ``[sv.X][...]``
+    cross-references, and is printed beside the headline numbers.
+Usage:
+    Run ``python .github/scripts/docs_coverage.py``; ``--root`` and ``--allow-list``
+    point it at another tree or another allow-list file.
+Outputs:
+    The figures on stdout, and one GitHub ``::warning::`` annotation listing every name
+    that no page mentions and the allow-list does not cover.
+Failure:
+    Warn only: the command always exits 0. An unreadable ``__all__``, source file or
+    allow-list line becomes a ``::warning::`` annotation instead of an error.
+Used by:
+    ``.github/workflows/ci-build-docs.yml`` runs it before the docs build.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import re
+import sys
+from collections.abc import Collection, Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ALLOW_LIST_FILE = Path(__file__).resolve().with_name("docs_coverage_allowlist.txt")
+
+INIT_FILE = Path("src", "supervision", "__init__.py")
+LEARN_DIR = Path("docs", "how_to")
+LEARN_HUB = "index.md"
+NOTEBOOKS_DIR = Path("docs", "notebooks")
+EXAMPLES_DIR = Path("examples")
+
+WARNING_TITLE = "Docs coverage"
+# The footer heading to remove; a heading of this level or higher ends its section.
+RELATED_LEVEL = "##"
+RELATED_TITLE = "Related"
+
+# A maximal run of word characters; a name is mentioned as a whole word exactly when it
+# equals one of these runs, which is what the regex ``\bname\b`` tests for identifiers.
+WORD_RE = re.compile(r"\w+")
+# An opening code fence, indented when it sits inside a content tab.
+FENCE_RE = re.compile(r"^[ \t]*(?P<marker>`{3,}|~{3,})")
+# An ATX heading: at most three spaces of indent, then the hashes and the title.
+HEADING_RE = re.compile(r"^ {0,3}(?P<level>#{1,6})(?:[ \t]+(?P<title>.*?))?[ \t#]*$")
+# Front matter opens on the first line and closes on the next ``---`` or ``...`` line.
+FRONT_MATTER_OPEN_RE = re.compile(r"^-{3}[ \t]*$")
+FRONT_MATTER_CLOSE_RE = re.compile(r"^(?:-{3}|\.{3})[ \t]*$")
+# An API cross-reference such as ``[sv.Detections][supervision.Detections]``.
+CROSS_REFERENCE_RE = re.compile(r"\[`?(?P<label>sv\.[\w.]+)`?\]\[[^\]]*\]")
+
+
+@dataclass(frozen=True)
+class Mentions:
+    """Whole words found in docs sources, split by how strongly they count.
+
+    Attributes:
+        words: Every word outside front matter and ``## Related`` sections.
+        code_words: Words inside code blocks, notebook code cells, ``.py`` files and
+            ``[sv.X][...]`` cross-references, used by the stricter figure.
+    """
+
+    words: frozenset[str] = frozenset()
+    code_words: frozenset[str] = frozenset()
+
+    def __or__(self, other: Mentions) -> Mentions:
+        """Return the words of both sources combined."""
+        return Mentions(
+            words=self.words | other.words,
+            code_words=self.code_words | other.code_words,
+        )
+
+
+@dataclass(frozen=True)
+class CoverageReport:
+    """Coverage figures of the exported names, each list kept in ``__all__`` order.
+
+    Attributes:
+        exported: Every exported name, without duplicates.
+        not_in_learn: Names no Learn page mentions.
+        not_anywhere: Names no Learn page, cookbook or example mentions.
+        strict_not_in_learn: Names no Learn page uses in code or a cross-reference.
+        strict_not_anywhere: Names no Learn page, cookbook or example uses in code or a
+            cross-reference.
+        allow_list_size: How many names the allow-list holds.
+        uncovered: Names of ``not_anywhere`` that are not on the allow-list.
+    """
+
+    exported: tuple[str, ...]
+    not_in_learn: tuple[str, ...]
+    not_anywhere: tuple[str, ...]
+    strict_not_in_learn: tuple[str, ...]
+    strict_not_anywhere: tuple[str, ...]
+    allow_list_size: int
+    uncovered: tuple[str, ...]
+
+
+def _words(text: str) -> frozenset[str]:
+    """Return the set of whole words in ``text``."""
+    return frozenset(WORD_RE.findall(text))
+
+
+def _is_all_target(node: ast.expr) -> bool:
+    """Return whether an assignment target is the plain name ``__all__``."""
+    return isinstance(node, ast.Name) and node.id == "__all__"
+
+
+def _all_assignment_values(module: ast.Module) -> list[ast.expr | None]:
+    """Return the value of each top-level ``__all__`` assignment.
+
+    An augmented assignment, or an annotation without a value, is returned as ``None``
+    because its result cannot be read without running the module.
+    """
+    values: list[ast.expr | None] = []
+    for node in module.body:
+        if isinstance(node, ast.Assign) and any(map(_is_all_target, node.targets)):
+            values.append(node.value)
+        elif isinstance(node, ast.AnnAssign) and _is_all_target(node.target):
+            values.append(node.value)
+        elif isinstance(node, ast.AugAssign) and _is_all_target(node.target):
+            values.append(None)
+    return values
+
+
+def read_exported_names(init_file: Path) -> tuple[str, ...]:
+    """Return the names a package ``__init__.py`` lists in its literal ``__all__``.
+
+    The file is parsed, not imported, so none of the package's dependencies has to be
+    installed. Duplicates are dropped; the first occurrence keeps its position.
+
+    Args:
+        init_file: The ``__init__.py`` file holding ``__all__``.
+
+    Returns:
+        The exported names in ``__all__`` order.
+
+    Raises:
+        ValueError: If ``__all__`` is missing, assigned more than once, extended, or
+            not a literal list or tuple of strings, since the count would be unreliable.
+
+    Examples:
+        ```pycon
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> with tempfile.TemporaryDirectory() as folder:
+        ...     init_file = Path(folder, "__init__.py")
+        ...     _ = init_file.write_text('__all__ = ["Detections", "box_iou"]\\n')
+        ...     read_exported_names(init_file)
+        ('Detections', 'box_iou')
+
+        ```
+    """
+    module = ast.parse(init_file.read_text(encoding="utf-8"), filename=str(init_file))
+    values = _all_assignment_values(module)
+    if len(values) != 1 or values[0] is None:
+        raise ValueError(
+            f"{init_file} must assign `__all__` exactly once, as a literal list of "
+            f"strings; found {len(values)} assignment(s) or an extension of it"
+        )
+    try:
+        names = ast.literal_eval(values[0])
+    except ValueError as error:
+        raise ValueError(f"{init_file}: `__all__` is not a literal value") from error
+    if not isinstance(names, (list, tuple)):
+        raise ValueError(f"{init_file}: `__all__` is not a list or tuple")
+    if not all(isinstance(name, str) for name in names):
+        raise ValueError(f"{init_file}: `__all__` holds a value that is not a string")
+    return tuple(dict.fromkeys(names))
+
+
+def _front_matter_length(lines: Sequence[str]) -> int:
+    """Return how many leading lines form a front matter block, or 0 without one.
+
+    The block is found by its delimiters, never parsed as YAML, so front matter that is
+    not valid YAML is still removed.
+    """
+    if not lines or not FRONT_MATTER_OPEN_RE.match(lines[0]):
+        return 0
+    for index in range(1, len(lines)):
+        if FRONT_MATTER_CLOSE_RE.match(lines[index]):
+            return index + 1
+    return 0
+
+
+def _closes_fence(line: str, marker: str) -> bool:
+    """Return whether ``line`` closes a code fence opened with ``marker``."""
+    stripped = line.strip()
+    return len(stripped) >= len(marker) and stripped == marker[0] * len(stripped)
+
+
+def _in_related_after(line: str, in_related: bool) -> bool:
+    """Return whether ``line`` and the lines after it are in a ``## Related`` section.
+
+    Only a heading of level one or two starts or ends a section, so a ``###`` heading
+    inside the Related section stays part of it.
+    """
+    match = HEADING_RE.match(line)
+    if match is None or len(match.group("level")) > len(RELATED_LEVEL):
+        return in_related
+    heading = (match.group("level"), match.group("title"))
+    return heading == (RELATED_LEVEL, RELATED_TITLE)
+
+
+def _kept_markdown_lines(
+    text: str, *, front_matter: bool
+) -> Iterator[tuple[bool, str]]:
+    """Yield ``(is_code, line)`` for lines outside front matter and Related sections.
+
+    Fences are tracked before headings, so a ``# comment`` inside a code block never
+    ends a section or starts one.
+    """
+    lines = text.splitlines()
+    start = _front_matter_length(lines) if front_matter else 0
+    fence = ""
+    in_related = False
+    for line in lines[start:]:
+        if fence:
+            is_code = True
+            if _closes_fence(line, fence):
+                fence = ""
+        elif match := FENCE_RE.match(line):
+            is_code = True
+            fence = match.group("marker")
+        else:
+            is_code = False
+            in_related = _in_related_after(line, in_related)
+        if not in_related:
+            yield is_code, line
+
+
+def read_markdown(text: str, *, front_matter: bool = True) -> Mentions:
+    r"""Return the words of a Markdown page, without front matter and Related sections.
+
+    Args:
+        text: The Markdown source.
+        front_matter: Whether to remove a leading ``---`` front matter block. Notebook
+            Markdown cells pass ``False``, since a cell may start with a rule.
+
+    Returns:
+        Every kept word, and the words of code blocks and ``[sv.X][...]`` references.
+
+    Examples:
+        ```pycon
+        >>> page = (
+        ...     "---\ndescription: Use sv.box_iou.\n---\n"
+        ...     "Call [sv.Detections][supervision.Detections].\n"
+        ...     "```python\nsv.LabelAnnotator()\n```\n"
+        ...     "## Related\n- sv.ImageSink\n"
+        ... )
+        >>> mentions = read_markdown(page)
+        >>> sorted(name for name in mentions.words if name[0].isupper())
+        ['Call', 'Detections', 'LabelAnnotator']
+        >>> sorted(name for name in mentions.code_words if name[0].isupper())
+        ['Detections', 'LabelAnnotator']
+
+        ```
+    """
+    kept: list[str] = []
+    code: list[str] = []
+    for is_code, line in _kept_markdown_lines(text, front_matter=front_matter):
+        kept.append(line)
+        if is_code:
+            code.append(line)
+        else:
+            code.extend(ref.group("label") for ref in CROSS_REFERENCE_RE.finditer(line))
+    return Mentions(words=_words("\n".join(kept)), code_words=_words("\n".join(code)))
+
+
+def _cell_source(cell: object) -> tuple[str, str]:
+    """Return a notebook cell's type and its source joined into one string.
+
+    Raises:
+        ValueError: If the cell is not a JSON object or its source is not text.
+    """
+    if not isinstance(cell, dict):
+        raise ValueError("a notebook cell is not a JSON object")
+    source = cell.get("source", "")
+    if isinstance(source, list) and all(isinstance(part, str) for part in source):
+        source = "".join(source)
+    if not isinstance(source, str):
+        raise ValueError("a notebook cell source is not text")
+    return str(cell.get("cell_type", "")), source
+
+
+def read_notebook(text: str) -> Mentions:
+    """Return the words of a notebook's code and Markdown cells, never of its outputs.
+
+    Args:
+        text: The ``.ipynb`` JSON document.
+
+    Returns:
+        The words of every code and Markdown cell; only code cells add code words.
+
+    Raises:
+        ValueError: If ``text`` is not JSON or holds no list of cells.
+    """
+    notebook = json.loads(text)
+    cells = notebook.get("cells") if isinstance(notebook, dict) else None
+    if not isinstance(cells, list):
+        raise ValueError("the notebook holds no list of cells")
+    mentions = Mentions()
+    for cell in cells:
+        cell_type, source = _cell_source(cell)
+        if cell_type == "code":
+            words = _words(source)
+            mentions |= Mentions(words=words, code_words=words)
+        elif cell_type == "markdown":
+            mentions |= read_markdown(source, front_matter=False)
+    return mentions
+
+
+def read_source(path: Path) -> Mentions:
+    """Return the words of one Markdown page, notebook or Python file.
+
+    A ``.py`` file counts as code throughout, comments and docstrings included.
+
+    Raises:
+        OSError: If the file cannot be read.
+        ValueError: If the file is not UTF-8, or a notebook is malformed.
+    """
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".ipynb":
+        return read_notebook(text)
+    if path.suffix == ".py":
+        words = _words(text)
+        return Mentions(words=words, code_words=words)
+    return read_markdown(text)
+
+
+def _visible_files(directory: Path, pattern: str) -> list[Path]:
+    """Return the files under ``directory`` matching ``pattern``, without hidden paths.
+
+    ``pathlib`` globbing, unlike ``glob.glob``, enters dot-prefixed directories, so a
+    local virtual environment under ``examples/`` would otherwise count as an example.
+    """
+    files = (path for path in directory.glob(pattern) if path.is_file())
+    return sorted(path for path in files if not _is_hidden(path, directory))
+
+
+def _is_hidden(path: Path, directory: Path) -> bool:
+    """Return whether any part of ``path`` below ``directory`` starts with a dot."""
+    return any(part.startswith(".") for part in path.relative_to(directory).parts)
+
+
+def learn_pages(root: Path) -> list[Path]:
+    """Return the Learn pages under ``root``, without the hub page."""
+    pages = _visible_files(root / LEARN_DIR, "*.md")
+    return [page for page in pages if page.name != LEARN_HUB]
+
+
+def other_sources(root: Path) -> list[Path]:
+    """Return the cookbook notebooks and example pages and scripts under ``root``."""
+    return [
+        *_visible_files(root / NOTEBOOKS_DIR, "*.ipynb"),
+        *_visible_files(root / EXAMPLES_DIR, "**/*.md"),
+        *_visible_files(root / EXAMPLES_DIR, "**/*.py"),
+    ]
+
+
+def _read_sources(paths: Iterable[Path], root: Path) -> tuple[Mentions, list[str]]:
+    """Combine the words of the readable files and describe each skipped file."""
+    mentions = Mentions()
+    problems: list[str] = []
+    for path in paths:
+        try:
+            mentions |= read_source(path)
+        except (OSError, ValueError) as error:
+            problems.append(f"{path.relative_to(root).as_posix()} was skipped: {error}")
+    return mentions, problems
+
+
+def read_allow_list(path: Path) -> tuple[dict[str, str], list[str]]:
+    """Return the allow-listed names with their reasons, and a problem per invalid line.
+
+    Each entry is one line ``<name>: <reason>``; blank lines and lines starting with
+    ``#`` are ignored. A malformed or repeated entry is reported and skipped.
+
+    Raises:
+        OSError: If the file cannot be read.
+        ValueError: If the file is not UTF-8.
+    """
+    entries: dict[str, str] = {}
+    problems: list[str] = []
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for number, raw_line in enumerate(lines, start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, _, reason = (part.strip() for part in line.partition(":"))
+        if not name.isidentifier() or not reason:
+            problems.append(
+                f"{path.name}:{number}: expected `<name>: <reason>`, got {line!r}"
+            )
+        elif name in entries:
+            problems.append(f"{path.name}:{number}: {name} is listed twice")
+        else:
+            entries[name] = reason
+    return entries, problems
+
+
+def _missing(names: Sequence[str], words: Collection[str]) -> tuple[str, ...]:
+    """Return the names, in their original order, that ``words`` does not contain."""
+    return tuple(name for name in names if name not in words)
+
+
+def measure(
+    exported: Sequence[str],
+    learn: Mentions,
+    other: Mentions,
+    allowed: Collection[str],
+) -> CoverageReport:
+    """Return the coverage figures of ``exported`` names.
+
+    Args:
+        exported: The exported names, in ``__all__`` order.
+        learn: Words of the Learn pages.
+        other: Words of the cookbooks and examples.
+        allowed: Names that need no guide; they only shrink ``uncovered``.
+
+    Returns:
+        The coverage report.
+    """
+    not_anywhere = _missing(exported, learn.words | other.words)
+    return CoverageReport(
+        exported=tuple(exported),
+        not_in_learn=_missing(exported, learn.words),
+        not_anywhere=not_anywhere,
+        strict_not_in_learn=_missing(exported, learn.code_words),
+        strict_not_anywhere=_missing(exported, learn.code_words | other.code_words),
+        allow_list_size=len(allowed),
+        uncovered=tuple(name for name in not_anywhere if name not in allowed),
+    )
+
+
+def _annotation(message: str) -> str:
+    """Return a GitHub Actions warning annotation carrying ``message`` on one line."""
+    escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return f"::warning title={WARNING_TITLE}::{escaped}"
+
+
+def format_report(report: CoverageReport) -> list[str]:
+    """Return the printed figures, then one warning naming every uncovered name."""
+    lines = [
+        "Docs coverage of supervision.__all__ (whole words; front matter, the Learn "
+        "hub and '## Related' sections removed)",
+        f"Exported names: {len(report.exported)}",
+        f"Not mentioned in any Learn page: {len(report.not_in_learn)}",
+        f"Not mentioned in Learn, cookbooks or examples: {len(report.not_anywhere)}",
+        f"Allow-list size: {report.allow_list_size}",
+        f"Not covered after the allow-list: {len(report.uncovered)}",
+        "Stricter figure (code blocks, notebook code cells, .py files, [sv.X][...] "
+        f"references): {len(report.strict_not_in_learn)} not in any Learn page, "
+        f"{len(report.strict_not_anywhere)} not in Learn, cookbooks or examples",
+    ]
+    if report.uncovered:
+        lines.append(
+            _annotation(
+                "Exported names in no Learn page, cookbook or example and not on the "
+                f"allow-list ({len(report.uncovered)}): {', '.join(report.uncovered)}"
+            )
+        )
+    return lines
+
+
+def run(root: Path, allow_list_file: Path) -> list[str]:
+    """Measure the docs under ``root`` and return every output line.
+
+    Args:
+        root: The repository root.
+        allow_list_file: The allow-list of names that need no guide.
+
+    Returns:
+        The figures and the warning annotations; a single warning when ``__all__``
+        cannot be read.
+    """
+    try:
+        exported = read_exported_names(root / INIT_FILE)
+    except (OSError, SyntaxError, ValueError) as error:
+        return [_annotation(f"docs coverage was not measured: {error}")]
+    try:
+        allowed, problems = read_allow_list(allow_list_file)
+    except (OSError, ValueError) as error:
+        allowed, problems = {}, [f"the allow-list was not read: {error}"]
+    problems += [
+        f"allow-list entry {name} is not in supervision.__all__; remove it"
+        for name in allowed
+        if name not in exported
+    ]
+    learn, learn_problems = _read_sources(learn_pages(root), root)
+    other, other_problems = _read_sources(other_sources(root), root)
+    report = measure(exported, learn=learn, other=other, allowed=allowed)
+    issues = [*problems, *learn_problems, *other_problems]
+    return [*format_report(report), *map(_annotation, issues)]
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Print the docs coverage figures; always return 0, since the check only warns."""
+    parser = argparse.ArgumentParser(
+        description="Report how many names of supervision.__all__ the docs use."
+    )
+    parser.add_argument(
+        "--root", type=Path, default=REPO_ROOT, help="repository root to measure"
+    )
+    parser.add_argument(
+        "--allow-list",
+        type=Path,
+        default=ALLOW_LIST_FILE,
+        help="file of names that need no guide, one '<name>: <reason>' per line",
+    )
+    args = parser.parse_args(argv)
+    print("\n".join(run(args.root, args.allow_list)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
