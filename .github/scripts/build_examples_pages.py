@@ -6,6 +6,7 @@ Purpose:
 Scope:
     Read tracked sources under ``examples/`` relative to the MkDocs configuration.
     Adapt GitHub list indentation and standalone video links for Python-Markdown.
+    Point README clones of ``develop`` at the ref each page links.
 Usage:
     MkDocs dispatches ``on_files`` on build and serve. Set ``DOCS_SOURCE_REF`` to
     override the build's ``GITHUB_SHA`` or the local default, ``develop``.
@@ -44,6 +45,17 @@ _LINK = re.compile(r"\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)")
 _LIST_OR_QUOTE = re.compile(r"(?:>|(?:[-*+]|\d+[.)])\s)")
 _NON_PROSE = re.compile(r"(?:#{1,6}(?:\s|$)|[-_*]{3,}$|https?://\S+$)")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+# A code span opens and closes on backtick runs of the same length.
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
+# A backtick fence's info string cannot hold a backtick; such a line is inline code.
+_FENCE_OPENER = re.compile(r"`{3,}(?=[^`]*$)|~{3,}")
+_CLONE = re.compile(
+    r"(?P<indent>[ \t]*)git clone"
+    # The README checks out the development branch ...
+    r"(?=.*\s(?:-b|--branch)[ =]develop\s)"
+    # ... of this repository, into the default folder its next command enters.
+    rf".*\s{re.escape(_REPO)}(?:\.git)?[ \t]*"
+)
 # An example folder may hold this tracked image, shown on its index card.
 _PREVIEW = "preview.svg"
 # Examples are one flat page set, so the site's left navigation adds nothing.
@@ -57,7 +69,7 @@ class Example:
 
     Attributes:
         name: Folder name under ``examples/``, also the page name.
-        title: Text of the first H1 outside code fences.
+        title: Text of the first H1 outside code fences and HTML comments.
         summary: First prose paragraph after the title, as plain text.
         readme: README source, unchanged.
         heading_line: Zero-based index of the H1 line in ``readme``.
@@ -91,20 +103,24 @@ class _Line:
     text: str
     padding: int
     fenced: bool
+    commented: bool = False
 
 
 def _lines(readme: str) -> Iterator[_Line]:
-    """Share fence boundaries between title detection, summaries and re-indentation.
+    """Share fence and comment boundaries between title, summary and re-indentation.
 
     Example:
         ```pycon
         >>> [(line.padding, line.fenced) for line in _lines("  ~~~\\n  x\\n  ~~~\\n")]
         [(2, True), (2, True), (2, True)]
+        >>> [line.commented for line in _lines("<!--\\n# Draft\\n-->\\n# Title\\n")]
+        [True, True, True, False]
 
         ```
     """
     fence = ""
     padding = 0
+    comment = False
     for line in readme.splitlines(keepends=True):
         content = line.lstrip(" ")
         if fence:
@@ -117,7 +133,12 @@ def _lines(readme: str) -> Iterator[_Line]:
             continue
 
         padding = len(line) - len(content)
-        opener = re.match(r"`{3,}|~{3,}", content)
+        # An HTML comment hides every line up to its closing marker, headings included.
+        if comment or content.startswith("<!--"):
+            comment = "-->" not in content
+            yield _Line(line, padding, fenced=False, commented=True)
+            continue
+        opener = _FENCE_OPENER.match(content)
         if opener:
             fence = opener.group()
         yield _Line(line, padding, bool(fence))
@@ -168,13 +189,11 @@ def _summary(lines: Iterable[_Line], path: Path) -> str:
     """
     paragraph: list[str] = []
     continuation = False
-    in_comment = False
     for line in lines:
-        text = line.text.strip()
         # An HTML comment is invisible, so it is neither prose nor a paragraph break.
-        if in_comment or (not line.fenced and text.startswith("<!--")):
-            in_comment = "-->" not in text
+        if line.commented:
             continue
+        text = line.text.strip()
         # Wrapped list and quote paragraphs can continue without another marker.
         if not text or line.fenced or text.startswith("#"):
             continuation = False
@@ -209,18 +228,22 @@ def _brief(summary: str) -> str:
 
         ```
     """
+    spans = [match.span() for match in _CODE_SPAN.finditer(summary)]
     text = summary
     for boundary in _SENTENCE_END.finditer(summary):
         # A period inside a code span does not end the sentence.
-        if summary[: boundary.start()].count("`") % 2 == 0:
+        if not any(start < boundary.start() < end for start, end in spans):
             text = summary[: boundary.start()]
             break
     if len(text) <= _BRIEF_LIMIT:
         return text
     text = text[:_BRIEF_LIMIT].rsplit(" ", 1)[0].rstrip(",;:")
-    # A cut inside a code span would leave an open backtick and break the card.
-    if text.count("`") % 2:
-        text = text[: text.rindex("`")].rstrip()
+    # Every cut is a prefix of the summary, so its length is its position in the spans.
+    for start, end in spans:
+        # A cut inside a code span would leave an open backtick run and break the card.
+        if start < len(text) < end:
+            text = text[:start].rstrip()
+            break
     return text + "…"
 
 
@@ -299,7 +322,7 @@ def _files(root: Path, folder: Path) -> tuple[str, ...]:
 
 
 def _read_example(root: Path, path: Path) -> Example:
-    """Locate the first unfenced title and take the introduction that follows it.
+    """Find the first title outside code and comments, then the introduction after it.
 
     Example:
         ```python
@@ -314,7 +337,7 @@ def _read_example(root: Path, path: Path) -> Example:
 
     lines = _lines(readme)
     for number, line in enumerate(lines):
-        if line.fenced:
+        if line.fenced or line.commented:
             continue
         heading = re.fullmatch(r"#\s+(.+)", line.text.strip())
         if heading:
@@ -328,7 +351,7 @@ def _read_example(root: Path, path: Path) -> Example:
                 files=tuple(name for name in files if name != _PREVIEW),
                 preview=_PREVIEW in files,
             )
-    raise ValueError(f"{path.as_posix()} has no H1 outside code fences")
+    raise ValueError(f"{path.as_posix()} has no H1 outside code fences or comments")
 
 
 def discover(root: Path) -> list[Example]:
@@ -405,6 +428,35 @@ def _file_tree(files: tuple[str, ...], url: str) -> list[str]:
     return lines
 
 
+def _checkout(line: str, ref: str) -> str:
+    """Swap a README's shallow clone of ``develop`` for a shallow fetch of ``ref``.
+
+    ``git clone -b`` cannot take a commit, so the commands fetch ``ref`` into a new
+    ``supervision`` folder, the one the README's next ``cd`` enters.
+
+    Example:
+        ```pycon
+        >>> line = f"  git clone --depth 1 -b develop {_REPO}.git\\n"
+        >>> print(_checkout(line, "abc123"), end="")
+          git init supervision
+          git -C supervision fetch --depth 1 https://.../supervision.git abc123
+          git -C supervision checkout FETCH_HEAD
+
+        ```
+    """
+    command = line.rstrip("\r\n")
+    clone = _CLONE.fullmatch(command)
+    if ref == "develop" or not clone:
+        return line
+    ending = line[len(command) :]
+    steps = (
+        "git init supervision",
+        f"git -C supervision fetch --depth 1 {_REPO}.git {ref}",
+        "git -C supervision checkout FETCH_HEAD",
+    )
+    return (ending or "\n").join(clone["indent"] + step for step in steps) + ending
+
+
 def render_page(example: Example, ref: str) -> str:
     """Insert a source button and the tracked files as a tree after the README title.
 
@@ -413,7 +465,8 @@ def render_page(example: Example, ref: str) -> str:
 
     Args:
         example: Source and metadata for one page.
-        ref: Git ref matching the published code.
+        ref: Git ref matching the published code. README clones of ``develop``
+            fetch this ref instead, unless it is ``develop``.
 
     Returns:
         Markdown ready for MkDocs, including the original H1.
@@ -447,13 +500,10 @@ def render_page(example: Example, ref: str) -> str:
         header += "**Files**\n\n" + "\n".join(tree) + "\n\n"
     lines = example.readme.splitlines(keepends=True)
     split = example.heading_line + 1
+    # Install steps must fetch the code the source button links, not a moving branch.
+    body = "".join(_checkout(line, ref) for line in lines[split:])
     # The header is written for Python-Markdown already, so only the README is adapted.
-    return (
-        _FRONT_MATTER
-        + transform("".join(lines[:split]))
-        + header
-        + transform("".join(lines[split:]))
-    )
+    return _FRONT_MATTER + transform("".join(lines[:split])) + header + transform(body)
 
 
 def render_index(examples: Iterable[Example]) -> str:

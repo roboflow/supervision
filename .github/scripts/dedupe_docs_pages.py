@@ -14,21 +14,30 @@ Scope:
 
     Compare article markup, local embedded files, and navigation links. Each loader
     keeps the requested release's HTML around the article, including styles and scripts.
-    Keep a real page when a local embedded file cannot be checked, or is a notebook
-    page that could itself be replaced.
-    The loader records a digest so restore can detect changes before source redeploys.
+    A page that cannot be compared is skipped and stays real: it has no article, or a
+    local embedded file is missing, outside its release, or a notebook page that could
+    itself be replaced.
+    No embedded file is copied: the shared article loads them from the requested
+    release. The loader records a digest of the source's article and navigation links
+    with the requested release's embedded files, so dedupe and restore can detect a
+    change on either side before a source redeploys.
 Usage:
     ``python .github/scripts/dedupe_docs_pages.py <gh-pages checkout root>``. Add
     ``--dry-run`` to report without writing, ``--report PATH`` to append the
     replaced-with table, ``--restore VERSION`` (or ``all``) to turn the loaders of
     that source back into real pages, or ``--check-size-mb N`` to only verify: it
-    fails when the compressed site exceeds ``N`` or a loader's source has changed. It
-    only warns when the uncompressed site is over the documented Pages limit.
+    fails when the compressed site exceeds ``N`` or a loader is stale. It only warns
+    when the compressed site is over the upload size at which GitHub Pages warns that
+    a deployment might fail.
     Safe to re-run.
 Outputs:
     Loader HTML, restored notebook pages, and a summary of changes.
 Failure:
-    The CLI fails if a loader can no longer be restored or the size check fails.
+    A loader is stale when its recorded content changed or is missing, it lacks its
+    stored shell, or it sits in a release that ``latest`` or ``develop`` serves. One
+    stale loader stops the whole run before any write: no page is replaced or
+    restored, and no ``.ipynb`` copy is removed. The CLI then fails. It also fails
+    when the size check is over its budget.
 Used by:
     ``.github/workflows/publish-docs.yml`` and ``.github/workflows/docs-backfill.yml``.
 """
@@ -75,8 +84,13 @@ _LOADER_SHELL_RE = re.compile(
     r'<script id="sv-docs-shell" type="application/json">(.*?)</script>', re.DOTALL
 )
 _EMBED_ATTRIBUTES = ("src", "srcset", "poster", "data")
-#: Documented GitHub Pages limit for the uncompressed site.
-_PAGES_LIMIT_MB = 1000
+#: Upload size in MB above which ``actions/deploy-pages`` warns that a deployment might
+#: fail. It compares the compressed artifact with 1 GiB.
+_PAGES_LIMIT_MB = 2**30 / 1e6
+#: Every reason a loader is reported as stale.
+_STALE_CAUSES = (
+    "changed or missing content, no stored shell, or served by latest/develop"
+)
 
 _LOADER = Template(
     """<!DOCTYPE html>
@@ -172,7 +186,11 @@ class Report:
             f"{sum(self.notebooks.values())} notebook copies removed.",
         ]
         if self.stale:
-            lines += ["", "**Loaders whose source content changed or is missing:**", ""]
+            lines += [
+                "",
+                f"**Stale loaders ({_STALE_CAUSES}); nothing was written:**",
+                "",
+            ]
             lines += [f"- `{page}`" for page in self.stale]
         if self.replaced:
             lines += ["", "| Replaced page | Content now from |", "|---|---|"]
@@ -255,8 +273,21 @@ def _can_be_replaced(target: Path, data: bytes, version_dir: Path) -> bool:
     return _marker(html) is not None or _ARTICLE_RE.search(html) is not None
 
 
-def page_key(page: Path, version_dir: Path) -> str | None:
+def page_key(
+    page: Path, version_dir: Path, *, files_from: Path | None = None
+) -> str | None:
     """Hash the article and its dependencies, or return None for an uncomparable page.
+
+    Args:
+        page: The page whose article and navigation links are hashed.
+        version_dir: The release holding `page`.
+        files_from: The release whose local embedded files the article loads, by
+            default `version_dir`. A loader shows another release's article with the
+            embedded files of the requested release, at the same relative path.
+
+    Returns:
+        A short digest, or None when the page has no article or one of its local
+        embedded files is missing, outside the release, or a replaceable notebook page.
 
     Examples:
         >>> from tempfile import TemporaryDirectory
@@ -272,6 +303,8 @@ def page_key(page: Path, version_dir: Path) -> str | None:
     article = _ARTICLE_RE.search(html)
     if article is None:
         return None
+    files_dir = version_dir if files_from is None else files_from.resolve()
+    files_page = files_dir / page.relative_to(version_dir)
     content = article.group(0)
     digest = hashlib.sha256(content.encode())
     digest.update(_navigation(html).encode())
@@ -286,11 +319,12 @@ def page_key(page: Path, version_dir: Path) -> str | None:
         # Remote references and same-page anchors are already compared in the markup.
         if url.scheme or url.netloc or not url.path:
             continue
-        target = _local_target(url.path, page, version_dir)
+        target = _local_target(url.path, files_page, files_dir)
+        # A file that is missing or outside the release cannot be compared.
         if target is None:
             return None
         data = target.read_bytes()
-        if _can_be_replaced(target, data, version_dir):
+        if _can_be_replaced(target, data, files_dir):
             return None
         digest.update(f"\0{reference}\0{len(data)}\0".encode() + data)
     return digest.hexdigest()[:16]
@@ -318,6 +352,22 @@ def _origin(versions: dict[str, Path], relative: Path, name: str) -> Path | None
         seen.add(name)
         name = marker[0]
     return None
+
+
+def _verified_origin(
+    versions: dict[str, Path], page: Path, version_dir: Path, marker: tuple[str, str]
+) -> Path | None:
+    """Return the release a loader shows, or None if it no longer shows its content.
+
+    A loader shows the source's article and navigation links with the embedded files of
+    its own release, so its recorded digest is checked against that combination.
+    """
+    relative = page.relative_to(version_dir)
+    origin_dir = _origin(versions, relative, marker[0])
+    if origin_dir is None:
+        return None
+    key = page_key(origin_dir / relative, origin_dir, files_from=version_dir)
+    return origin_dir if key == marker[1] else None
 
 
 def _page_shell(html: str, *, loader: bool) -> tuple[str, str] | None:
@@ -404,7 +454,8 @@ def dedupe(root: Path, *, dry_run: bool = False) -> Report:
         dry_run: Report what would change without writing anything.
 
     Returns:
-        The pages replaced, notebooks removed, and loaders that no longer match.
+        The pages replaced, notebooks removed, and stale loaders. If any loader is
+        stale, nothing is written and only the stale loaders are reported.
 
     Examples:
         >>> from tempfile import TemporaryDirectory
@@ -429,20 +480,18 @@ def dedupe(root: Path, *, dry_run: bool = False) -> Report:
             marker = _marker(html)
             shell = _page_shell(html, loader=marker is not None)
             if marker:
-                origin_dir, key = _origin(versions, relative, marker[0]), marker[1]
-                # Another page sits where the replaced content was.
-                # Reject older loaders without the destination release's shell.
-                if (
-                    shell is None
-                    or origin_dir is None
-                    or page_key(origin_dir / relative, origin_dir) != key
-                ):
+                origin_dir = _verified_origin(versions, page, version_dir, marker)
+                key = marker[1]
+                # Another page sits where the shown content was, or an older loader
+                # lacks the destination release's shell.
+                if shell is None or origin_dir is None:
                     report.stale.append(page.relative_to(root).as_posix())
                     continue
                 # An older release may have taken that origin over earlier in this walk.
                 origin_dir = moved.get(origin_dir / relative, origin_dir)
             elif shell is not None:
                 origin_dir, own_key = version_dir, page_key(page, version_dir)
+                # A page that cannot be compared is skipped and stays a real page.
                 if own_key is None:
                     latest_change.pop(relative, None)
                     continue
@@ -475,6 +524,7 @@ def dedupe(root: Path, *, dry_run: bool = False) -> Report:
             loader = render_loader(page, version_dir, source_dir, key, shell)
             updates.append((page, loader))
 
+    # One stale loader aborts every replacement and notebook removal before any write.
     if report.stale:
         report.replaced.clear()
         return report
@@ -504,7 +554,8 @@ def restore(root: Path, source: str, *, dry_run: bool = False) -> Report:
         dry_run: Report what would change without writing anything.
 
     Returns:
-        The pages restored, and loaders that no longer match and were left alone.
+        The pages restored, and stale loaders. If any loader is stale, no page is
+        restored and only the stale loaders are reported.
 
     Examples:
         >>> from tempfile import TemporaryDirectory
@@ -524,17 +575,14 @@ def restore(root: Path, source: str, *, dry_run: bool = False) -> Report:
             if marker is None or source not in ("all", marker[0]):
                 continue
             relative = page.relative_to(version_dir)
-            source_dir = _origin(versions, relative, marker[0])
+            source_dir = _verified_origin(versions, page, version_dir, marker)
             shell = _page_shell(html, loader=True)
-            # A loader must preserve its own HTML and still have the expected article.
-            if (
-                shell is None
-                or source_dir is None
-                or page_key(source_dir / relative, source_dir) != marker[1]
-            ):
+            # A loader must preserve its own HTML and still show its recorded content.
+            if shell is None or source_dir is None:
                 report.stale.append(page.relative_to(root).as_posix())
                 continue
             updates.append((page, source_dir / relative, shell))
+    # One stale loader aborts every restore before any write.
     if report.stale:
         return report
     for page, source_page, shell in updates:
@@ -599,21 +647,21 @@ def compressed_size_mb(root: Path) -> float:
 
 
 def _check(root: Path, max_size_mb: float) -> int:
-    """Fail on a loader with a changed source, or on a site over its size budget."""
+    """Fail on a stale loader, or when the compressed site is over its size budget."""
     stale = dedupe(root, dry_run=True).stale
     for page in stale:
         print(
-            f"::error::{page} shows other content than its version had. "
+            f"::error::{page} is a stale loader ({_STALE_CAUSES}). "
             "Restore it from the gh-pages history."
         )
     size = compressed_size_mb(root)
     print(f"compressed site size {size:.0f} MB, budget {max_size_mb:.0f} MB")
-    unpacked = sum(path.stat().st_size for path in _published_files(root)) / 1e6
-    # A warning only: dropping duplicate notebook pages cannot reach this limit.
-    if unpacked > _PAGES_LIMIT_MB:
+    # A warning only, like GitHub's own deploy step; the budget is what fails a run.
+    if size > _PAGES_LIMIT_MB:
         print(
-            f"::warning::site is {unpacked:.0f} MB uncompressed, over the documented "
-            f"GitHub Pages limit of {_PAGES_LIMIT_MB} MB"
+            f"::warning::compressed site is {size:.0f} MB, over the "
+            f"{_PAGES_LIMIT_MB:.0f} MB upload size at which GitHub Pages warns that a "
+            "deployment might fail"
         )
     return 1 if stale or size > max_size_mb else 0
 
@@ -653,7 +701,10 @@ def main(argv: list[str] | None = None) -> int:
             f"{sum(report.notebooks.values())} notebook copies"
         )
     for page in report.stale:
-        print(f"::error::{page} has a missing or changed loader source.")
+        print(
+            f"::error::{page} is a stale loader ({_STALE_CAUSES}), "
+            "so no page was written."
+        )
     print(f"{summary}, {len(report.stale)} stale loader(s)")
     return int(bool(report.stale))
 
