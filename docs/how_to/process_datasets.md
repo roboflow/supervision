@@ -5,10 +5,10 @@ authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
     github: https://github.com/SkalskiP
-date_modified: 2026-06-25
+date_modified: 2026-12-18
 ---
 
-With Supervision, you can load and manipulate classification, object detection, and segmentation datasets. This tutorial will walk you through how to load, split, merge, visualize, and augment datasets in Supervision.
+With Supervision, you can load and manipulate classification, object detection, segmentation, and key point datasets. This tutorial will walk you through how to load, split, merge, visualize, and augment datasets in Supervision, using detection datasets for most examples. [Other Dataset Types](#other-dataset-types) covers classification and key point datasets.
 
 ## Download Dataset
 
@@ -583,6 +583,169 @@ sv.plot_images_grid(
     )
     ```
 
+## Other Dataset Types
+
+`sv.DetectionDataset` is not the only dataset class. [sv.ClassificationDataset][supervision.dataset.core.ClassificationDataset] and [sv.KeyPointsDataset][supervision.dataset.core.KeyPointsDataset] follow the same pattern: they hold image paths and annotations, read each image from disk only when you ask for it, and offer `split()`. Both derive from the abstract `BaseDataset`, which only requires `__len__` and `split()`.
+
+### Classification datasets
+
+A [sv.ClassificationDataset][supervision.dataset.core.ClassificationDataset] reads a folder with one subfolder per class. The folder names become `classes` in sorted order, and each image gets a [sv.Classifications][supervision.classification.core.Classifications] with that class id and no confidence. Hidden entries, files in the root and files without an image extension are ignored. The example builds two tiny classes in a temporary directory.
+
+<!--phmdoctest-share-names-->
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import supervision as sv
+from PIL import Image
+
+class_directory = TemporaryDirectory()
+for class_name in ("cat", "dog"):
+    Path(class_directory.name, "pets", class_name).mkdir(parents=True)
+    for i in range(3):
+        image_file = Path(
+            class_directory.name, "pets", class_name, f"{class_name}_{i}.png"
+        )
+        Image.new("RGB", (8, 8)).save(image_file)
+
+cds = sv.ClassificationDataset.from_folder_structure(
+    root_directory_path=f"{class_directory.name}/pets"
+)
+print(cds.classes, len(cds))
+
+for image_path, image, classifications in cds:
+    print(Path(image_path).name, image.shape, classifications.class_id)
+```
+
+```
+['cat', 'dog'] 6
+cat_0.png (8, 8, 3) [0]
+cat_1.png (8, 8, 3) [0]
+cat_2.png (8, 8, 3) [0]
+dog_0.png (8, 8, 3) [1]
+dog_1.png (8, 8, 3) [1]
+dog_2.png (8, 8, 3) [1]
+```
+
+Iteration and indexing return `(image_path, image, classifications)`, as in a detection dataset. `split()` takes the same `split_ratio`, `random_state` and `shuffle` arguments. `as_folder_structure()` writes a dataset back as one folder per class.
+
+<!--phmdoctest-share-names-->
+
+```python
+ds_train, ds_test = cds.split(split_ratio=0.5, random_state=0)
+print(len(ds_train), len(ds_test))
+
+ds_train.as_folder_structure(root_directory_path=f"{class_directory.name}/train")
+saved = list(Path(class_directory.name, "train").rglob("*.png"))
+print(len(saved), {path.parent.name for path in saved} <= {"cat", "dog"})
+```
+
+```
+3 3
+3 True
+```
+
+[Classify Images](classify_images.md) covers loading model results into `sv.Classifications` and sorting unlabeled images into class folders.
+
+### Key point datasets
+
+A [sv.KeyPointsDataset][supervision.dataset.core.KeyPointsDataset] pairs each image with a [sv.KeyPoints][supervision.key_points.core.KeyPoints] holding one skeleton per object. It reads and writes the YOLO pose format with `from_yolo()` and `as_yolo()`; no other format is supported. The `data.yaml` file must declare `kpt_shape: [K, D]`: `K` key points per object, and `D` of `2` (`x`, `y`) or `3` (`x`, `y` and a visibility flag). It may declare `flip_idx`, which the dataset exposes as `flip_idx`.
+
+Build a small dataset by hand, write it in YOLO pose format and read it back:
+
+<!--phmdoctest-share-names-->
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+import supervision as sv
+from PIL import Image
+
+pose_directory = TemporaryDirectory()
+pose_paths = []
+pose_annotations = {}
+for i in range(4):
+    image_path = f"{pose_directory.name}/person_{i}.png"
+    Image.new("RGB", (20, 10)).save(image_path)
+    pose_paths.append(image_path)
+    pose_annotations[image_path] = sv.KeyPoints(
+        xy=np.array([[[2.0 + i, 2.0], [8.0, 8.0], [12.0, 5.0]]]),
+        class_id=np.array([0]),
+    )
+
+kds = sv.KeyPointsDataset(
+    classes=["person"],
+    images=pose_paths,
+    annotations=pose_annotations,
+    keypoint_count=3,
+)
+print(len(kds), kds.keypoint_count, kds.value_dim)
+
+kds.as_yolo(
+    images_directory_path=f"{pose_directory.name}/out/images",
+    annotations_directory_path=f"{pose_directory.name}/out/labels",
+    data_yaml_path=f"{pose_directory.name}/out/data.yaml",
+)
+print(Path(pose_directory.name, "out", "data.yaml").read_text(), end="")
+```
+
+```
+4 3 3
+nc: 1
+names: [person]
+kpt_shape: [3, 3]
+```
+
+`value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values, all normalized to the image size. `from_yolo()` converts them back to pixels with each image's own resolution:
+
+<!--phmdoctest-share-names-->
+
+```python
+loaded = sv.KeyPointsDataset.from_yolo(
+    images_directory_path=f"{pose_directory.name}/out/images",
+    annotations_directory_path=f"{pose_directory.name}/out/labels",
+    data_yaml_path=f"{pose_directory.name}/out/data.yaml",
+)
+image_path, image, key_points = loaded[0]
+print(loaded.classes, len(loaded), image.shape)
+print(key_points.xy.shape)
+print(key_points.xy[0])
+print(sorted(key_points.data))
+```
+
+```
+['person'] 4 (10, 20, 3)
+(1, 3, 2)
+[[ 2.  2.]
+ [ 8.  8.]
+ [12.  5.]]
+['class_name', 'keypoint_visibility', 'xyxy']
+```
+
+`key_points.xy` has shape `(objects, K, 2)`. The box of each object is in `data["xyxy"]` and the raw visibility values in `data["keypoint_visibility"]`. `key_points.visible` is true for every key point with a positive raw value, so occluded key points (flag `1`) count as visible; see the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again.
+
+`split()` and `merge()` work as for detection datasets, and a merge remaps `class_id` values onto the merged class list:
+
+<!--phmdoctest-share-names-->
+
+```python
+pose_train, pose_test = loaded.split(split_ratio=0.75, random_state=0)
+print(len(pose_train), len(pose_test))
+print(len(sv.KeyPointsDataset.merge([pose_train, pose_test])))
+```
+
+```
+3 1
+4
+```
+
+### Raster windows
+
+`sv.WindowedRasterDataset` is not a dataset class and has no relation to the classes above. It is a structural type, a `Protocol`, for an object that exposes `width`, `height`, `crs` and a `read(window)` method, such as an open `rasterio` GeoTIFF reader. [sv.InferenceSlicer][supervision.detection.tools.inference_slicer.InferenceSlicer] accepts such an object so it can read one tile at a time instead of loading the whole image. See the [InferenceSlicer reference](../detection/tools/inference_slicer.md) for the GeoTIFF example.
+
 ## Augment Dataset
 
 In this section, we'll explore using Supervision in combination with Albumentations to augment our dataset. Data augmentation is a common technique in computer vision to increase the size and diversity of training datasets, leading to improved model performance and generalization.
@@ -644,7 +807,7 @@ augmented_annotations = replace(
 
 ### What dataset formats does supervision support?
 
-For detection datasets, supervision supports YOLO, COCO JSON, Pascal VOC, CreateML, and LabelMe. Use `DetectionDataset.from_yolo()`, `from_coco()`, `from_pascal_voc()`, `from_createml()`, or `from_labelme()` to load, and `as_yolo()`, `as_coco()`, `as_pascal_voc()`, `as_createml()`, or `as_labelme()` to save. Classification datasets use `ClassificationDataset.from_folder_structure()` and `as_folder_structure()`.
+For detection datasets, supervision supports YOLO, COCO JSON, Pascal VOC, CreateML, and LabelMe. Use `DetectionDataset.from_yolo()`, `from_coco()`, `from_pascal_voc()`, `from_createml()`, or `from_labelme()` to load, and `as_yolo()`, `as_coco()`, `as_pascal_voc()`, `as_createml()`, or `as_labelme()` to save. Classification datasets use `ClassificationDataset.from_folder_structure()` and `as_folder_structure()`. Key point datasets use `KeyPointsDataset.from_yolo()` and `as_yolo()` with the YOLO pose format.
 
 ### Can I split a dataset into train/val/test sets?
 
