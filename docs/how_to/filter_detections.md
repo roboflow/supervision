@@ -5,7 +5,7 @@ authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
     github: https://github.com/SkalskiP
-date_modified: 2026-04-22
+date_modified: 2026-12-18
 ---
 
 # Filter Detections
@@ -307,6 +307,125 @@ Allows you to use `Detections` in combination with `PolygonZone` to weed out bou
     ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
 
     </div>
+
+## Filter in Code
+
+Each filter above is one case of the same operation: build a boolean array with one entry per detection, then index `Detections` with it. The code below runs on four hand-made detections, so every number can be checked without a model. The image is 240 pixels wide and 135 high.
+
+<!--phmdoctest-share-names-->
+
+```python
+import numpy as np
+import supervision as sv
+
+detections = sv.Detections(
+    xyxy=np.array(
+        [[10, 10, 60, 50], [70, 20, 90, 40], [100, 30, 220, 130], [5, 100, 25, 118]],
+        dtype=float,
+    ),
+    confidence=np.array([0.9, 0.4, 0.8, 0.65]),
+    class_id=np.array([0, 2, 0, 3]),
+    data={"class_name": np.array(["car", "bus", "car", "truck"])},
+)
+
+print(len(detections), detections.area)
+```
+
+```
+4 [ 2000.   400. 12000.   360.]
+```
+
+### Boolean masks
+
+A comparison on a `Detections` property gives one `True` or `False` per detection. Indexing keeps the `True` rows of every field at once, including `data` entries such as `class_name`.
+
+<!--phmdoctest-share-names-->
+
+```python
+cars = detections[detections.class_id == 0]
+print(cars.class_id, cars["class_name"])
+
+selected = detections[np.isin(detections.class_id, [0, 3])]
+print(selected.class_id)
+
+confident = detections[detections.confidence > 0.5]
+print(confident.confidence)
+
+large = detections[detections.area > 1000]
+print(large.area)
+
+image_area = 240 * 135
+small_share = detections[(detections.area / image_area) < 0.3]
+print(small_share.class_id)
+```
+
+```
+[0 0] ['car' 'car']
+[0 0 3]
+[0.9  0.8  0.65]
+[ 2000. 12000.]
+[0 2 3]
+```
+
+Combine conditions with `&` (and), `|` (or) and `~` (not). Put each comparison in parentheses, because `&` binds tighter than `>` and `==`.
+
+<!--phmdoctest-share-names-->
+
+```python
+sure_cars = detections[(detections.class_id == 0) & (detections.confidence > 0.85)]
+print(sure_cars.confidence)
+
+xyxy = detections.xyxy
+wide = detections[(xyxy[:, 2] - xyxy[:, 0]) > 30]
+print(wide.class_id)
+```
+
+```
+[0.9]
+[0 0]
+```
+
+### Integers, slices and lists
+
+`Detections.__getitem__` also takes positions. An integer, a slice or a list of integers returns a `Detections` object, so the result keeps every field. An integer gives a `Detections` with one detection, not a bare row; on an empty `Detections` it returns an empty object instead of raising.
+
+<!--phmdoctest-share-names-->
+
+```python
+print(detections[0].class_id)
+print(detections[1:3].class_id)
+print(detections[[0, 3]].class_id)
+print(detections[np.array([True, False, False, True])].class_id)
+```
+
+```
+[0]
+[2 0]
+[0 3]
+[0 3]
+```
+
+A string key reads the `data` dict instead and returns the stored value, usually an array: `detections["class_name"]`. The value can be a list, and a key that is not in `data` returns `None`. A Python `True` or `False` scalar as a row index is deprecated; use an integer.
+
+### Empty results
+
+A filter that matches nothing returns an empty `Detections`, not an error. `is_empty()` tells you whether it holds any detection:
+
+<!--phmdoctest-share-names-->
+
+```python
+nothing = detections[detections.class_id == 9]
+print(nothing.is_empty(), len(nothing), detections.is_empty())
+```
+
+```
+True 0 False
+```
+
+### Overlaps and zones
+
+- `detections.with_nms(threshold=0.5)` drops duplicate boxes and `detections.with_nmm(threshold=0.5)` merges them. To choose between NMS, NMM and fusing the outputs of several models, see [Fuse Detections from Several Models](fuse_detections.md).
+- To keep detections inside a region, build a `sv.PolygonZone`, as in the sections above, and index with the array its `trigger` method returns. See [Count Objects in a Zone](count_in_zone.md).
 
 ## Frequently Asked Questions
 
