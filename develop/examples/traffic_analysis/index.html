@@ -3702,14 +3702,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="traffic-analysis">Traffic analysis<a class="headerlink" href="#traffic-analysis" title="Permanent link">&para;</a></h1>
-<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/traffic_analysis">View source on GitHub</a> <code>497a59c1565b4590076b8f10642541dcd53cbdcc</code></p>
+<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/traffic_analysis">View source on GitHub</a> <code>47790dcfd6eab3990880170a07e0ea800c2986a2</code></p>
 <p><strong>Files</strong></p>
 <ul>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/traffic_analysis/inference_example.py"><code>inference_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/traffic_analysis/requirements.txt"><code>requirements.txt</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/traffic_analysis/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/traffic_analysis/setup.sh"><code>setup.sh</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/traffic_analysis/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/traffic_analysis/inference_example.py"><code>inference_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/traffic_analysis/requirements.txt"><code>requirements.txt</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/traffic_analysis/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/traffic_analysis/setup.sh"><code>setup.sh</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/traffic_analysis/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
 </ul>
 <h2 id="hello">👋 hello<a class="headerlink" href="#hello" title="Permanent link">&para;</a></h2>
 <p>This script performs traffic flow analysis using an object-detection model and ByteTrack, a simple yet effective online multi-object tracking method. It uses the supervision package for multiple tasks such as tracking, annotations, etc. <a href="https://github.com/roboflow/rf-detr">RF-DETR</a> is the recommended detection model — its <code>predict</code> method returns a <code>Detections</code> object directly, no conversion step needed, and it's distributed under the permissive Apache-2.0 license. YOLOv8 (via Ultralytics) and Roboflow Inference are also supported as alternatives.</p>
@@ -3719,8 +3719,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <ul>
 <li>
 <p>clone repository and navigate to example directory</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>-b<span class="w"> </span>develop<span class="w"> </span>https://github.com/roboflow/supervision.git
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd</span><span class="w"> </span>supervision/examples/traffic_analysis
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>init<span class="w"> </span>supervision
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>fetch<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/roboflow/supervision.git<span class="w"> </span>47790dcfd6eab3990880170a07e0ea800c2986a2
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>checkout<span class="w"> </span>FETCH_HEAD
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nb">cd</span><span class="w"> </span>supervision/examples/traffic_analysis
 </span></code></pre></div>
 </li>
 <li>
@@ -3773,7 +3775,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>--source_video_path</code>: Required. The path to the source video file that will be analyzed. This is the input video on which traffic flow analysis will be performed.</p>
 </li>
 <li>
-<p><code>--target_video_path</code> (optional): The path to save the output video with annotations. If not specified, the processed video will be displayed in real-time without being saved.</p>
+<p><code>--target_video_path</code>: Required. The path to save the output video with annotations.</p>
 </li>
 <li>
 <p><code>--confidence_threshold</code> (optional): Sets the confidence threshold for the YOLO model to filter detections. Default is <code>0.3</code>. This determines how confident the model should be to recognize an object in the video.</p>
@@ -3787,7 +3789,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>inference</p>
 <ul>
 <li>
-<p><code>--roboflow_api_key</code> (optional): The API key for Roboflow services. If not provided directly, the script tries to fetch it from the <code>ROBOFLOW_API_KEY</code> environment variable. Follow <a href="https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key">this guide</a> to acquire your <code>API KEY</code>.</p>
+<p><code>--roboflow_api_key</code>: Required. The API key for Roboflow services. When the <code>ROBOFLOW_API_KEY</code> environment variable is set, the script uses its value instead. Follow <a href="https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key">this guide</a> to acquire your <code>API KEY</code>.</p>
 </li>
 <li>
 <p><code>--model_id</code> (optional): Designates the Roboflow model ID to be used. The default value is <code>"vehicle-count-in-drone-video/6"</code>.</p>
@@ -3797,7 +3799,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>--source_video_path</code>: Required. The path to the source video file that will be analyzed. This is the input video on which traffic flow analysis will be performed.</p>
 </li>
 <li>
-<p><code>--target_video_path</code> (optional): The path to save the output video with annotations. If not specified, the processed video will be displayed in real-time without being saved.</p>
+<p><code>--target_video_path</code>: Required. The path to save the output video with annotations.</p>
 </li>
 <li>
 <p><code>--confidence_threshold</code> (optional): Sets the confidence threshold for the YOLO model to filter detections. Default is <code>0.3</code>. This determines how confident the model should be to recognize an object in the video.</p>

@@ -3702,15 +3702,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="speed-estimation">Speed estimation<a class="headerlink" href="#speed-estimation" title="Permanent link">&para;</a></h1>
-<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/speed_estimation">View source on GitHub</a> <code>497a59c1565b4590076b8f10642541dcd53cbdcc</code></p>
+<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/speed_estimation">View source on GitHub</a> <code>47790dcfd6eab3990880170a07e0ea800c2986a2</code></p>
 <p><strong>Files</strong></p>
 <ul>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/speed_estimation/inference_example.py"><code>inference_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/speed_estimation/requirements.txt"><code>requirements.txt</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/speed_estimation/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/speed_estimation/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/speed_estimation/video_downloader.py"><code>video_downloader.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/497a59c1565b4590076b8f10642541dcd53cbdcc/examples/speed_estimation/yolo_nas_example.py"><code>yolo_nas_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/speed_estimation/inference_example.py"><code>inference_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/speed_estimation/requirements.txt"><code>requirements.txt</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/speed_estimation/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/speed_estimation/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/speed_estimation/video_downloader.py"><code>video_downloader.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/47790dcfd6eab3990880170a07e0ea800c2986a2/examples/speed_estimation/yolo_nas_example.py"><code>yolo_nas_example.py</code></a></li>
 </ul>
 <p><a href="https://colab.research.google.com/github/roboflow-ai/notebooks/blob/main/notebooks/how-to-estimate-vehicle-speed-with-computer-vision.ipynb"><img alt="Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a> <a href="https://youtu.be/uWP6UjDeZvY"><img alt="YouTube" src="https://badges.aleen42.com/src/youtube.svg" /></a></p>
 <h2 id="hello">👋 hello<a class="headerlink" href="#hello" title="Permanent link">&para;</a></h2>
@@ -3724,8 +3724,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <ul>
 <li>
 <p>clone repository and navigate to example directory</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>-b<span class="w"> </span>develop<span class="w"> </span>https://github.com/roboflow/supervision.git
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd</span><span class="w"> </span>supervision/examples/speed_estimation
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>init<span class="w"> </span>supervision
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>fetch<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/roboflow/supervision.git<span class="w"> </span>47790dcfd6eab3990880170a07e0ea800c2986a2
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>checkout<span class="w"> </span>FETCH_HEAD
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nb">cd</span><span class="w"> </span>supervision/examples/speed_estimation
 </span></code></pre></div>
 </li>
 <li>
@@ -3749,7 +3751,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="script-arguments">🛠️ script arguments<a class="headerlink" href="#script-arguments" title="Permanent link">&para;</a></h2>
 <ul>
 <li>
-<p><code>--device</code> (optional, rfdetr/ultralytics only): Computation device (<code>cpu</code>, <code>mps</code> or <code>cuda</code>). Default is <code>cpu</code>.</p>
+<p><code>--device</code> (optional, rfdetr only): Computation device (<code>cpu</code>, <code>mps</code> or <code>cuda</code>). Default is <code>cpu</code>.</p>
 </li>
 <li>
 <p><code>--roboflow_api_key</code> (optional, inference only): The API key for Roboflow services. If not provided directly, the script tries to fetch it from the <code>ROBOFLOW_API_KEY</code> environment variable. Follow <a href="https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key">this guide</a> to acquire your <code>API KEY</code>.</p>
@@ -3758,13 +3760,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>--model_id</code> (optional, inference only): Designates the Roboflow model ID to be used. The default value is <code>"rfdetr-small"</code>.</p>
 </li>
 <li>
-<p><code>--source_weights_path</code>: Required. Specifies the path to the YOLO model's weights file, which is essential for the object detection process. This file contains the data that the model uses to identify objects in the video.</p>
-</li>
-<li>
 <p><code>--source_video_path</code>: Required. The path to the source video file that will be analyzed. This is the input video on which traffic flow analysis will be performed.</p>
 </li>
 <li>
-<p><code>--target_video_path</code>: The path to save the output video with annotations. If not specified, the processed video will be displayed in real-time without being saved.</p>
+<p><code>--target_video_path</code>: The path to save the output video with annotations. Required for the inference, ultralytics and yolo-nas scripts. Optional for the rfdetr script: if not specified, the processed video will be displayed in real-time without being saved.</p>
 </li>
 <li>
 <p><code>--confidence_threshold</code> (optional): Sets the confidence threshold for the YOLO model to filter detections. Default is <code>0.3</code>. This determines how confident the model should be to recognize an object in the video.</p>
