@@ -69,8 +69,8 @@ Each model has one response type and its own arguments. `from_vlm` raises `Value
 | Florence-2                     | `FLORENCE_2`                                                  | `dict` keyed by the task      | `resolution_wh`             |           |
 | Qwen2.5-VL                     | `QWEN_2_5_VL`                                                 | `str` with a JSON list        | `resolution_wh`, `input_wh` | `classes` |
 | Qwen3-VL                       | `QWEN_3_VL`                                                   | `str` with a JSON list        | `resolution_wh`             | `classes` |
-| Google Gemini 2.0 and 2.5      | `GOOGLE_GEMINI_2_0`, `GOOGLE_GEMINI_2_5`                      | `str` with a JSON list        | `resolution_wh`             | `classes` |
-| Google Gemini 3.5, 3.6 and 3.7 | `GOOGLE_GEMINI_3_5`, `GOOGLE_GEMINI_3_6`, `GOOGLE_GEMINI_3_7` | `str` with a JSON object      | `resolution_wh`             | `classes` |
+| Google Gemini 2.0, 2.5 and 3.5 | `GOOGLE_GEMINI_2_0`, `GOOGLE_GEMINI_2_5`, `GOOGLE_GEMINI_3_5` | `str` with a JSON list        | `resolution_wh`             | `classes` |
+| Google Gemini 3.6 and 3.7      | `GOOGLE_GEMINI_3_6`, `GOOGLE_GEMINI_3_7`                      | `str` with a JSON object      | `resolution_wh`             | `classes` |
 | DeepSeek-VL2                   | `DEEPSEEK_VL_2`                                               | `str` with `<\|det\|>` tokens | `resolution_wh`             | `classes` |
 | Kosmos-2                       | `KOSMOS_2`                                                    | `(caption, entities)` `tuple` | `resolution_wh`             | `classes` |
 | Moondream                      | `MOONDREAM`                                                   | `dict` with `objects`         | `resolution_wh`             |           |
@@ -165,7 +165,7 @@ Each tab shows a hand-written response in the model's format.
 
 === "Gemini"
 
-    Gemini 2.0 and 2.5 return a JSON list where `box_2d` is `[y_min, x_min, y_max, x_max]` on a 0 to 1000 grid. Gemini 3.5 and later return a JSON object with a `boxes` list in the same box format. Ask the model for exactly this format in your prompt. A Markdown code fence around the JSON, which models often add, is accepted.
+    Gemini 2.0, 2.5 and 3.5 return a JSON list where `box_2d` is `[y_min, x_min, y_max, x_max]` on a 0 to 1000 grid. Gemini 3.6 and 3.7 return a JSON object with a `boxes` list in the same box format. Ask the model for exactly this format in your prompt. A Markdown code fence around the JSON, which models often add, is accepted.
 
     ```python
     gemini_response = """[
@@ -242,7 +242,7 @@ Qwen3-VL takes the same JSON list as Qwen2.5-VL without `input_wh`. DeepSeek-VL2
 
 ## Match Model Text to Class Names
 
-`classes` needs the exact label. A model may write `cats`, `Cat` or a typo, and those detections are dropped. [sv.edit_distance][supervision.detection.inference.vlms.edit_distance] counts the single-character edits between two strings, and [sv.fuzzy_match_index][supervision.detection.inference.vlms.fuzzy_match_index] returns the index of the first candidate within a distance `threshold`, or `None`.
+`classes` needs the exact label. A model may write `cats`, `Cat` or a typo, and those detections are dropped. [sv.edit_distance][supervision.detection.inference.vlms.edit_distance] counts the single-character edits between two strings, and [sv.fuzzy_match_index][supervision.detection.inference.vlms.fuzzy_match_index] returns the index of the first candidate, in list order, within a distance `threshold`, or `None`. The result depends on the order: with candidates `["cats", "cat"]` and threshold 1, the query `"cat"` selects index 0 although index 1 matches exactly.
 
 <!--phmdoctest-share-names-->
 
@@ -264,20 +264,20 @@ print(sv.fuzzy_match_index(classes, "bird", threshold=1))
 None
 ```
 
-Parse without `classes`, then map each label to the nearest class yourself and keep the detections that matched. A label with no match inside `threshold` is dropped, as `classes` does for an exact miss.
+Parse without `classes`, then map each label to the first class within `threshold` yourself and keep the detections that matched. A label with no match inside `threshold` is dropped, as `classes` does for an exact miss.
 
 <!--phmdoctest-share-names-->
 
 ```python
 import numpy as np
 
-response = (
+fuzzy_response = (
     "<loc0256><loc0256><loc0768><loc0768> Cat ; "
     "<loc0100><loc0600><loc0500><loc0900> dogg ; "
     "<loc0000><loc0000><loc0100><loc0100> bird"
 )
 detections = sv.Detections.from_vlm(
-    sv.VLM.PALIGEMMA, response, resolution_wh=(640, 480)
+    sv.VLM.PALIGEMMA, fuzzy_response, resolution_wh=(640, 480)
 )
 
 matches = [
@@ -316,6 +316,7 @@ annotated = sv.LabelAnnotator().annotate(
     annotated, matched, labels=[classes[class_id] for class_id in matched.class_id]
 )
 
+assert (annotated != scene).any()
 print(annotated.shape)
 ```
 
@@ -331,7 +332,7 @@ No. `from_vlm` only parses a response you already have. Call the model with its 
 
 ### Which response format does each model need?
 
-The one in the [table above](#choose-the-model). Prompt the model to answer in that format: a JSON list for Qwen and Gemini, location tokens for PaliGemma, a grounding prompt for Kosmos-2. The prompt hints on the [Detections.from_vlm][supervision.detection.core.Detections.from_vlm] API page show prompts that work.
+The one in the [table above](#choose-the-model). Prompt the model to answer in that format: a JSON list for Qwen and Gemini 2.0, 2.5 and 3.5, a JSON object for Gemini 3.6 and 3.7, location tokens for PaliGemma, a grounding prompt for Kosmos-2. The prompt hints on the [Detections.from_vlm][supervision.detection.core.Detections.from_vlm] API page show prompts that work.
 
 ### Why are my boxes in the wrong place?
 

@@ -162,7 +162,7 @@ assert torso.xyxy.tolist() == [[80, 70, 120, 130], [230, 80, 270, 140]]
 
 ## Draw the Skeleton
 
-The annotators take the image and the `KeyPoints`, and return an annotated copy. They draw on a blank image here; with a real photo, pass the photo. Each annotator skips joints at `[0, 0]`, joints with non-finite coordinates and joints marked hidden through `visible`.
+The annotators take the image and the `KeyPoints`, draw on the NumPy image you pass in and return it, so the original changes too. Pass `image.copy()` to keep the original untouched, as the examples below do. They draw on a blank image here; with a real photo, pass the photo. Each annotator skips joints at `[0, 0]`, joints with non-finite coordinates and joints marked hidden through `visible`.
 
 - [sv.EdgeAnnotator][supervision.key_points.annotators.EdgeAnnotator] draws the lines between joints.
 - [sv.VertexAnnotator][supervision.key_points.annotators.VertexAnnotator] draws a dot on every joint.

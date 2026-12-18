@@ -77,12 +77,12 @@ An angle is `NaN` when it cannot be measured, so a missing joint never produces 
 - sits at `[0, 0]`, which many models write for a joint they could not place;
 - coincides with the middle joint when it is an end point, leaving no direction to measure.
 
-These are the same rules `as_detections()` uses to ignore joints.
+The first three rules are the same ones `as_detections()` uses to ignore joints. The last one is specific to angles: `as_detections()` still keeps a joint that coincides with another, so the last skeleton below gets a box even though its angle is `NaN`.
 
 <!--phmdoctest-share-names-->
 
 ```python
-xy = np.array(
+xy_with_gaps = np.array(
     [
         [[100, 50], [100, 100], [150, 100]],  # all joints usable
         [[0, 100], [100, 100], [150, 100]],  # one joint at [0, 0]
@@ -92,16 +92,17 @@ xy = np.array(
     ],
     dtype=np.float32,
 )
-xy[1, 0] = 0
-visible = np.ones((5, 3), dtype=bool)
-visible[3, 0] = False
+xy_with_gaps[1, 0] = 0
+visible_with_gaps = np.ones((5, 3), dtype=bool)
+visible_with_gaps[3, 0] = False
 
-angles = sv.joint_angles(sv.KeyPoints(xy=xy, visible=visible), [knee])
+key_points_with_gaps = sv.KeyPoints(xy=xy_with_gaps, visible=visible_with_gaps)
+angles_with_gaps = sv.joint_angles(key_points_with_gaps, [knee])
 
-print(angles.ravel())
+print(angles_with_gaps.ravel())
 # [90. nan nan nan nan]
-assert np.isnan(angles[1:]).all()
-assert angles[0, 0] == 90.0
+assert np.isnan(angles_with_gaps[1:]).all()
+assert angles_with_gaps[0, 0] == 90.0
 ```
 
 Check for `NaN` before you compare or average angles: `np.isnan(angles)` marks the unmeasurable ones, and `np.nanmean(angles, axis=0)` skips them. A comparison such as `angles < 90` is `False` for `NaN`, so it silently drops those rows.
@@ -109,9 +110,9 @@ Check for `NaN` before you compare or average angles: `np.isnan(angles)` marks t
 Confidence is not a rule here. A joint the model is unsure about still gets an angle unless you hide it first:
 
 ```python
-visible = np.ones((3, 3), dtype=bool)
-visible[0, 0] = False  # for example, keypoint_confidence < 0.3
-trusted = sv.KeyPoints(xy=key_points.xy, visible=visible)
+visible_trusted = np.ones((3, 3), dtype=bool)
+visible_trusted[0, 0] = False  # for example, keypoint_confidence < 0.3
+trusted = sv.KeyPoints(xy=key_points.xy, visible=visible_trusted)
 
 assert np.isnan(sv.joint_angles(trusted, [knee])[0, 0])
 ```
@@ -125,7 +126,7 @@ The angles are measured in the image plane, from the `x` and `y` of each joint. 
 ```python
 with_depth = sv.KeyPoints(
     xy=np.array(
-        [[[100, 50, 0], [100, 100, 0], [150, 100, 500]]],
+        [[[100, 50, 300], [100, 100, 0], [150, 100, 500]]],
         dtype=np.float32,
     )
 )
@@ -199,7 +200,7 @@ No. The angles use `x` and `y` only; a third coordinate is ignored. See [Mind th
 
 ### Why do the numbers show no degree sign?
 
-The `°` sign needs OpenCV 5 or newer. With OpenCV below 5 the annotator draws the plain number.
+With the OpenCV backend, the `°` sign needs OpenCV 5 or newer; below 5 the annotator draws the plain number. Without OpenCV installed, supervision's fallback backend draws the sign.
 
 ## Related
 
