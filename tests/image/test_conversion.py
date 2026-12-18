@@ -1025,6 +1025,17 @@ class TestAnnotatePillowScene:
             ),
             pytest.param(
                 20,
+                lambda scene: BackgroundOverlayAnnotator().annotate(
+                    scene,
+                    _make_detections(mask=_make_mask(np.s_[6:10, 6:10])),
+                ),
+                [(2, 2), (5, 7)],
+                128,
+                [(7, 7)],
+                id="background-overlay-mask",
+            ),
+            pytest.param(
+                20,
                 # the halo surrounds the mask and leaves its interior alone
                 lambda scene: HaloAnnotator(
                     color=Color.RED, opacity=0.5, kernel_size=3

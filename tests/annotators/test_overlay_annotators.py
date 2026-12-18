@@ -1,12 +1,12 @@
 """Tests for overlay, effect, crop, icon and comparison annotators."""
 
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import numpy.typing as npt
@@ -1634,8 +1634,300 @@ class TestAnnotatorsOnComplement:
         assert result[painted_pixel].any()
 
 
+def _single_run_mask(run: npt.NDArray[Any]) -> CompactMask:
+    """Build a one-pixel crop without normalizing its run array.
+
+    Example:
+        ```pycon
+        >>> mask = _single_run_mask(np.array([0, 1], dtype=np.int64))
+        >>> mask.crop(0).tolist()
+        [[True]]
+
+        ```
+    """
+    return CompactMask(
+        rles=[run],
+        crop_shapes=np.ones((1, 2), dtype=np.int32),
+        offsets=np.array([[1, 1]], dtype=np.int32),
+        image_shape=(8, 10),
+    )
+
+
+class _IndexedRuns(list[npt.NDArray[np.int32]]):
+    """Expose the stored runs only through indexed access.
+
+    Example:
+        ```pycon
+        >>> runs = _IndexedRuns([np.array([0, 1], dtype=np.int32)])
+        >>> runs[0].tolist(), list(runs)
+        ([0, 1], [])
+
+        ```
+    """
+
+    def __iter__(self) -> Iterator[npt.NDArray[np.int32]]:
+        """Yield no runs even when indexed entries exist."""
+        return iter(())
+
+
 class TestBackgroundOverlayAnnotator:
     """Tests for BackgroundOverlayAnnotator class."""
+
+    @pytest.mark.parametrize(
+        "mask_factory",
+        [
+            pytest.param(np.asarray, id="dense"),
+            pytest.param(
+                lambda masks: CompactMask.from_crops(
+                    crops=[masks[0, 2:6, 1:6], masks[1, 4:, 4:], masks[2, :1, :1]],
+                    offsets=np.array([[1, 2], [4, 4], [0, 0]], dtype=np.int32),
+                    image_shape=masks.shape[1:],
+                ),
+                id="compact",
+            ),
+        ],
+    )
+    def test_only_foreground_keeps_original_color_and_alpha(
+        self,
+        mask_factory: Callable[
+            [npt.NDArray[np.bool_]], CompactMask | npt.NDArray[np.bool_]
+        ],
+    ) -> None:
+        """Overlaps and edges keep their pixels while holes and empty masks do not."""
+        scene = np.arange(9 * 12 * 4).astype(np.uint8).reshape(9, 12, 4)[:, ::-1]
+        masks = np.zeros((3, 9, 12), dtype=bool)
+        masks[0, 2:6, 1:6] = True
+        masks[0, 3, 2] = False
+        masks[1, 4:, 4:] = True
+        # The boxes omit foreground pixels, including the bottom right corner.
+        boxes = np.array([[1, 2, 3, 4], [4, 4, 8, 7], [0, 0, 1, 1]], dtype=float)
+        detections = Detections(xyxy=boxes, mask=mask_factory(masks))
+        expected = np.full_like(scene, (0, 0, 0, 255))
+        foreground = masks.any(axis=0)
+        expected[foreground] = scene[foreground]
+        annotator = BackgroundOverlayAnnotator(opacity=1.0)
+
+        result = annotator.annotate(scene, detections)
+
+        assert result is scene
+        np.testing.assert_array_equal(scene, expected)
+
+    @pytest.mark.parametrize(
+        ("make_scene", "make_mask", "expected_calls"),
+        [
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8), np.asarray, 1, id="bgr"
+            ),
+            pytest.param(
+                lambda: Image.new("La", (10, 8)), np.asarray, 0, id="grayscale-alpha"
+            ),
+            pytest.param(
+                lambda: np.ma.zeros((8, 10, 3), dtype=np.uint8),
+                np.asarray,
+                0,
+                id="subclass",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                np.ma.asarray,
+                0,
+                id="mask-subclass",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda masks: masks[:, :-1],
+                0,
+                id="different-mask-height",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: CompactMask(
+                    rles=[np.array([0, 4], dtype=np.int32)],
+                    crop_shapes=np.empty((0, 2), dtype=np.int32),
+                    offsets=np.array([[1, 1]], dtype=np.int32),
+                    image_shape=(8, 10),
+                ),
+                0,
+                id="missing-crop-shape",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: CompactMask(
+                    rles=[np.array([0, 4], dtype=np.int32)],
+                    crop_shapes=np.array([[2, 2]], dtype=np.int32),
+                    offsets=np.array([[1, 1]], dtype=np.int64),
+                    image_shape=(8, 10),
+                ),
+                0,
+                id="non-int32-offsets",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: CompactMask(
+                    rles=[np.array([0, 1], dtype=np.int32)] * 2,
+                    crop_shapes=np.ones((2, 2), dtype=np.int32).view(np.matrix),
+                    offsets=np.array([[1, 1], [4, 4]], dtype=np.int32),
+                    image_shape=(8, 10),
+                ),
+                0,
+                id="matrix-crop-shapes",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: CompactMask(
+                    rles=_IndexedRuns([np.array([0, 1], dtype=np.int32)] * 2),
+                    crop_shapes=np.ones((2, 2), dtype=np.int32),
+                    offsets=np.array([[1, 1], [4, 4]], dtype=np.int32),
+                    image_shape=(8, 10),
+                ),
+                0,
+                id="indexed-runs",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: _single_run_mask(np.array(1, dtype=np.int32)),
+                0,
+                id="scalar-runs",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: _single_run_mask(np.array([[0], [1]], dtype=np.int32)),
+                0,
+                id="column-runs",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: _single_run_mask(np.array([0, 1], dtype=float)),
+                0,
+                id="float-runs",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), dtype=np.uint8),
+                lambda _: _single_run_mask(np.array([0, 1], dtype=np.int64)),
+                0,
+                id="int64-runs",
+            ),
+        ],
+    )
+    def test_only_eligible_scenes_get_bounded_restoration(
+        self,
+        make_scene: Callable[[], npt.NDArray[np.uint8] | Image.Image],
+        make_mask: Callable[
+            [npt.NDArray[np.bool_]], CompactMask | npt.NDArray[np.bool_]
+        ],
+        expected_calls: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Only ordinary color scenes with compatible masks use bounded restoration."""
+        scene = make_scene()
+        masks = np.zeros((1, 8, 10), dtype=bool)
+        masks[0, 1:3, 1:3] = True
+        mask = make_mask(masks)
+        detections = Detections(xyxy=np.tile([1, 1, 3, 3], (len(mask), 1)), mask=mask)
+        restore = Mock(wraps=annotators_core._restore_mask_crops)
+        monkeypatch.setattr(annotators_core, "_restore_mask_crops", restore)
+        annotator = BackgroundOverlayAnnotator(color=Color.WHITE, opacity=1.0)
+
+        def annotate(
+            image: npt.NDArray[np.uint8] | Image.Image,
+        ) -> tuple[type[Exception], str] | None:
+            """Capture dense indexing errors and check successful in-place results."""
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                try:
+                    result = annotator.annotate(image, detections)
+                except (IndexError, TypeError, ValueError) as error:
+                    return type(error), str(error)
+            assert result is image
+            assert np.all(np.asarray(result)[1, 1] == 0)
+            assert np.all(np.asarray(result)[0, 0] == 255)
+            return None
+
+        reference = make_scene()
+        with patch.object(annotators_core, "_restores_mask_crops", return_value=False):
+            expected_error = annotate(reference)
+
+        error = annotate(scene)
+
+        assert restore.call_count == expected_calls
+        assert error == expected_error
+        np.testing.assert_array_equal(np.asarray(scene), np.asarray(reference))
+
+    def test_invalid_runs_raise_before_changing_scene(self) -> None:
+        """A negative run still fails even when the mask has no foreground."""
+        scene = np.full((8, 10, 3), 100, dtype=np.uint8)
+        masks = CompactMask(
+            rles=[np.array([2, -1, 2], dtype=np.int32)],
+            crop_shapes=np.array([[2, 2]], dtype=np.int32),
+            offsets=np.array([[1, 1]], dtype=np.int32),
+            image_shape=scene.shape[:2],
+        )
+        detections = Detections(xyxy=np.array([[1, 1, 3, 3]]), mask=masks)
+        annotator = BackgroundOverlayAnnotator()
+
+        with pytest.raises(ValueError, match="negative"):
+            annotator.annotate(scene, detections)
+
+        assert np.all(scene == 100)
+
+    @pytest.mark.parametrize(
+        "x",
+        [pytest.param(8, id="partly-outside"), pytest.param(10, id="fully-outside")],
+    )
+    def test_invalid_crop_raises_before_changing_scene(self, x: int) -> None:
+        """A second crop extending past the right edge fails before copy-back."""
+        scene = np.full((8, 10, 3), 100, dtype=np.uint8)
+        masks = CompactMask.from_crops(
+            crops=[np.ones((3, 3), dtype=bool)] * 2,
+            offsets=np.array([[0, 0], [5, 2]], dtype=np.int32),
+            image_shape=scene.shape[:2],
+        )
+        masks.offsets[1, 0] = x
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 3], [x, 2, x + 3, 5]]), mask=masks
+        )
+        annotator = BackgroundOverlayAnnotator()
+
+        with pytest.raises(ValueError, match="broadcast"):
+            annotator.annotate(scene, detections)
+
+        assert np.all(scene == 100)
+
+    def test_distant_masks_keep_the_same_pixels_with_less_memory(self) -> None:
+        """Small compact masks match whole-frame restoration at lower peak memory."""
+        scene = np.full((480, 800, 3), 100, dtype=np.uint8)
+        masks = CompactMask.from_crops(
+            crops=[np.ones((20, 30), dtype=bool)] * 2,
+            offsets=np.array([[0, 0], [770, 460]], dtype=np.int32),
+            image_shape=scene.shape[:2],
+        )
+        detections = Detections(xyxy=masks.bbox_xyxy, mask=masks)
+        annotator = BackgroundOverlayAnnotator()
+
+        def whole_frame() -> npt.NDArray[np.uint8]:
+            """Restore each mask on a full copy of the same tinted frame."""
+            source: npt.NDArray[np.uint8] = scene.copy()
+            overlay = np.zeros_like(source)
+            cv2.addWeighted(source, 0.5, overlay, 0.5, 0, dst=overlay)
+            for mask in masks:
+                overlay[mask] = source[mask]
+            np.copyto(source, overlay)
+            return source
+
+        # Warm both paths before tracing the NumPy backend's cached blend.
+        whole_frame()
+        annotator.annotate(scene=scene.copy(), detections=detections)
+        expected, reference_peak = peak_traced_bytes(whole_frame)
+
+        result, peak = peak_traced_bytes(
+            lambda: annotator.annotate(scene=scene.copy(), detections=detections)
+        )
+
+        np.testing.assert_array_equal(result, expected)
+        assert result[0, 0].tolist() == [100, 100, 100]
+        assert result[240, 400].tolist() == [50, 50, 50]
+        # Save at least one full boolean mask, independent of object overhead.
+        assert peak + scene.shape[0] * scene.shape[1] < reference_peak
 
     def test_background_overlay_without_detections_dims_whole_scene(self) -> None:
         """Without detections, the default overlay dims every pixel."""
