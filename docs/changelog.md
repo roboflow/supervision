@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.oriented_box_iou_batch` now preserves integer offsets when signed coordinates would wrap around or when mixing signed and unsigned coordinates above `2**53`. Previously, overlapping boxes could score zero or distinct boxes could score as identical. ([#3371](https://github.com/roboflow/supervision/pull/3371))
+
 - **Detections**: `sv.InferenceSlicer` now translates flat `(N, 8)` oriented box coordinates from each tile into full-image coordinates without a broadcasting error. The coordinates stay flat during translation. ([#3369](https://github.com/roboflow/supervision/pull/3369))
 
 - **Detections**: `sv.Detections.from_vlm` with `sv.VLM.MOONDREAM` and `supervision.detection.inference.vlm.from_moondream` now skip malformed boxes and keep valid boxes from the same response. Each box must be a dictionary with four scalar coordinates that convert to finite `float64` values and remain finite after scaling. ([#3367](https://github.com/roboflow/supervision/pull/3367))
