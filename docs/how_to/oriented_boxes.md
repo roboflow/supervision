@@ -79,8 +79,10 @@ A few functions also accept the flat `(N, 8)` layout that YOLO label files use, 
     model = YOLO("yolo11n-obb.pt")
     result = model("<SOURCE_IMAGE_PATH>")[0]
 
-    detections = sv.Detections.from_ultralytics(result)
+    loaded = sv.Detections.from_ultralytics(result)
     ```
+
+    Keep the loaded result under its own name, as `loaded` here. The later examples pair the synthetic `detections` with `corners`, and a result with a different box count would break `oriented_box_non_max_merge`, which needs equal lengths.
 
 === "Inference"
 
@@ -94,8 +96,10 @@ A few functions also accept the flat `(N, 8)` layout that YOLO label files use, 
     model = get_model(model_id="<OBB_MODEL_ID>")
     result = model.infer("<SOURCE_IMAGE_PATH>")[0]
 
-    detections = sv.Detections.from_inference(result)
+    loaded = sv.Detections.from_inference(result)
     ```
+
+    Keep the loaded result under its own name, as `loaded` here, so the later examples still pair `detections` with `corners`.
 
 === "By hand"
 
@@ -197,7 +201,7 @@ print(detections.get_anchors_coordinates(sv.Position.CENTER).round(1).tolist())
 [[60.0, 60.0], [64.0, 62.0], [150.0, 140.0]]
 ```
 
-`detections.area` is the area of the rotated rectangle (`80 * 30 = 2400`), not of its axis-aligned bounds. `get_anchors_coordinates` places anchors on the rotated body when the corners are present, so a `TOP_CENTER` anchor sits on the box's top edge.
+`detections.area` is the area of the rotated rectangle (`80 * 30 = 2400`), not of its axis-aligned bounds. `get_anchors_coordinates` places anchors on the rotated body when the corners are present, so a `TOP_CENTER` anchor sits on the box's top edge. Both change when masks are also present: `area` then counts mask pixels, so an empty mask has area 0, and `Position.CENTER_OF_MASS` uses the mask rather than the corners.
 
 ## Frequently Asked Questions
 
@@ -207,7 +211,7 @@ Most of the library, from `BoxAnnotator` to tracking, reads `xyxy`. Keep it as t
 
 ### Which corner is the first one?
 
-Corners are stored in winding order, and the order is kept unchanged. Native Inference boxes keep their ordered corners so the first edge points toward the box's front, and `data["heading"]` records it. Boxes you build by hand can start at any corner.
+Corners are stored in winding order, and the order is kept unchanged. Native Inference boxes keep their ordered corners, and for a class that has a front the first edge points toward it. `data["heading"]` is a boolean per box, not an angle: it says whether the box's class has a meaningful front. Boxes of two different rotations can both have `heading=True`, and a class with `heading=False` has no front, so read the direction from the ordered first edge, never from the flag. Boxes you build by hand can start at any corner.
 
 ### How do I merge a flat `(N, 8)` array into `Detections`?
 

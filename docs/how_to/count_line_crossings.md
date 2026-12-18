@@ -64,13 +64,16 @@ The direction follows the order of `start` and `end`. For a horizontal line draw
 reversed_line = sv.LineZone(start=sv.Point(200, 100), end=sv.Point(0, 100))
 
 for xyxy in frames:
-    reversed_line.trigger(sv.Detections(xyxy=xyxy, tracker_id=tracker_ids))
+    detections = sv.Detections(xyxy=xyxy, tracker_id=tracker_ids)
+    crossed_in, crossed_out = reversed_line.trigger(detections)
 
 print(reversed_line.in_count, reversed_line.out_count)
+print(detections.tracker_id[crossed_in], detections.tracker_id[crossed_out])
 # 1 1
+# [2] [1]
 ```
 
-The totals look unchanged here because one object crossed each way, but now object 2 is the one counted "in". When no anchor lies exactly on the line, reversing the endpoints always swaps the directions. An anchor exactly on the line counts as being on one fixed side, so such a crossing can count in only one orientation.
+The totals look unchanged here because one object crossed each way, but now object 2 is the one counted "in" and object 1 is counted "out". When no anchor lies exactly on the line, reversing the endpoints always swaps the directions. An anchor exactly on the line counts as being on one fixed side, so such a crossing can count in only one orientation.
 
 ### Tracker IDs
 
@@ -90,7 +93,7 @@ print(unconfirmed.in_count, unconfirmed.out_count)
 
 Tracker IDs must be non-negative integers. Fractional, non-finite and boolean IDs are ignored the same way. If one ID appears twice in a frame, only its first detection is considered.
 
-A tracker can lose an object for a few frames, for example behind an obstacle. `LineZone` keeps the last side of an ID for `max_absent_frames` frames (30 by default, or more for a large `minimum_crossing_threshold`), so an object that reappears on the other side is still counted. Set it to match your tracker's lost-track buffer.
+A tracker can lose an object for a few frames, for example behind an obstacle. `LineZone` forgets an ID once it has been missing for `max_absent_frames` consecutive frames (30 by default, or more for a large `minimum_crossing_threshold`). The history survives up to `max_absent_frames - 1` missing frames, so an object that reappears on the other side within that gap is still counted, and one that reappears after the full 30 frames is not. Set it to match your tracker's lost-track buffer.
 
 ### Anchors and noise
 
@@ -111,6 +114,36 @@ for xyxy in frames:
 print(bottom_center.in_count, bottom_center.out_count)
 # 1 1
 ```
+
+The three frames above give the same totals with either anchor choice. A box that straddles the line tells them apart: its bottom edge is below the line in the first frame and above it in the second, while its top edge stays above the line throughout.
+
+<!--phmdoctest-share-names-->
+
+```python
+straddling = [
+    np.array([[20, 80, 40, 120]]),
+    np.array([[20, 60, 40, 95]]),
+]
+
+corner_zone = sv.LineZone(start=sv.Point(0, 100), end=sv.Point(200, 100))
+bottom_zone = sv.LineZone(
+    start=sv.Point(0, 100),
+    end=sv.Point(200, 100),
+    triggering_anchors=[sv.Position.BOTTOM_CENTER],
+)
+
+for xyxy in straddling:
+    straddler = sv.Detections(xyxy=xyxy, tracker_id=np.array([1]))
+    corner_zone.trigger(straddler)
+    bottom_zone.trigger(straddler)
+
+print("corners", corner_zone.in_count, corner_zone.out_count)
+print("bottom center", bottom_zone.in_count, bottom_zone.out_count)
+# corners 0 0
+# bottom center 1 0
+```
+
+With the default corners the box has corners on both sides of the line in the first frame, so it has no side yet and nothing counts. The bottom-center anchor counts one crossing.
 
 `minimum_crossing_threshold` is the number of consecutive observations an object must be seen on the other side before the crossing counts. The default is 1. A higher value filters boxes that flicker across the line. Here an object steps over the line for one frame and steps back:
 
@@ -180,6 +213,8 @@ In a real pipeline, run the detector and a tracker inside the callback of [sv.pr
 <!--phmdoctest-skip-->
 
 ```python
+import tempfile
+
 line = sv.LineZone(start=sv.Point(0, 540), end=sv.Point(1920, 540))
 line_annotator = sv.LineZoneAnnotator()
 box_annotator = sv.BoxAnnotator()
@@ -193,7 +228,8 @@ def callback(frame: np.ndarray, frame_index: int) -> np.ndarray:
     return line_annotator.annotate(frame, line_counter=line)
 
 
-sv.process_video("input.mp4", "output.mp4", callback)
+with tempfile.TemporaryDirectory() as workdir:
+    sv.process_video("input.mp4", f"{workdir}/output.mp4", callback)
 ```
 
 See [Read and Write Video Frames](process_video.md) for the video helpers.

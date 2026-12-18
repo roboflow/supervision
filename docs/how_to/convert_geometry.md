@@ -78,7 +78,7 @@ print(sv.polygon_to_xyxy(polygons[0]).tolist())
 [2, 3, 7, 6]
 ```
 
-The round trip returns the box you started with. The outline comes back counter-clockwise on screen, so do not rely on the corner order. To get a mask straight from boxes, call `sv.xyxy_to_mask(boxes, resolution_wh)`, which returns an `(N, H, W)` boolean array. It treats `x_max` and `y_max` as part of the box by default, as above. Pass `coordinate_convention="exclusive"` for half-open boxes that match box area and IoU calculations.
+The round trip returns the box you started with. The outline comes back counter-clockwise on screen, so do not rely on the corner order. To get a mask straight from boxes, call `sv.xyxy_to_mask(boxes, resolution_wh)`, which returns an `(N, H, W)` boolean array. It treats `x_max` and `y_max` as part of the box by default, as above. Pass `coordinate_convention="exclusive"` for half-open boxes whose integer, in-image pixel count matches the box area.
 
 ```python
 inclusive = sv.xyxy_to_mask(boxes, resolution_wh=(10, 8))
@@ -198,11 +198,11 @@ The result is the `counts` value of a COCO RLE, not the whole object. A COCO ann
 
 ### Why do I get several polygons for one object?
 
-The mask has separate regions, or a hole. `mask_to_polygons` returns an outline for each one, with a hole as its own polygon. Check with `sv.contains_multiple_segments`, join the regions with `sv.merge_multi_segment`, or drop the small ones with `sv.filter_polygons_by_area`.
+The mask has separate regions, or a hole. `mask_to_polygons` returns an outline for each one, with a hole as its own polygon. The two causes need different checks: `sv.contains_multiple_segments` is true only for disconnected foreground regions and is false for a connected ring, while `sv.contains_holes` detects the hole. Join the regions with `sv.merge_multi_segment`, or drop the small ones with `sv.filter_polygons_by_area`.
 
-### Why is the mask one pixel larger than the box area?
+### Why is the mask larger than the box area?
 
-`polygon_to_mask` and `sv.xyxy_to_mask` include the pixels on the boundary. Pass `coordinate_convention="exclusive"` to `xyxy_to_mask` for a mask whose pixel count equals the box area.
+`polygon_to_mask` and `sv.xyxy_to_mask` include the pixels on the boundary, so the mask covers a row and a column more than the box area counts (24 against 15 pixels in the example above). Pass `coordinate_convention="exclusive"` to `xyxy_to_mask` for a mask whose pixel count equals the box area, for boxes with integer coordinates that lie inside the image. Fractional coordinates are truncated and boxes are clipped to the image, so their pixel count can differ from the continuous area.
 
 ### Which order does the run-length encoding use?
 
