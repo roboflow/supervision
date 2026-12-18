@@ -2198,28 +2198,49 @@ class TestInferenceSlicerDroppedMetadataWarning:
 
 
 class TestInferenceSlicerPredictSlices:
-    """Tests for `InferenceSlicer.predict_slices` per-slice unmerged outputs."""
+    """Tests for
+    :meth:`~supervision.detection.inference.inference_slicer.InferenceSlicer.predict_slices`.
+    """
+
+    @staticmethod
+    def _make_fake_raster(data: np.ndarray, is_projected: bool) -> Any:
+        """Build a minimal WindowedRasterDataset stub for raster tests."""
+
+        class _FakeRaster:
+            width: int = data.shape[2]
+            height: int = data.shape[1]
+            crs: object | None = SimpleNamespace(is_projected=is_projected)
+
+            def read(self, window: Any) -> np.ndarray:
+                (r0, r1), (c0, c1) = window
+                return data[:, r0:r1, c0:c1]
+
+        return _FakeRaster()
 
     @pytest.mark.parametrize("batch_size", [1, 2])
     @pytest.mark.parametrize("thread_workers", [1, 4])
     def test_returns_unmerged_full_image_slices_in_source_order(
         self, batch_size: int, thread_workers: int
     ) -> None:
-        """Overlapping slices stay separate and preserve source grid order."""
+        """Overlapping detections stay unmerged in source order while call merges."""
         image = np.zeros((64, 96, 3), dtype=np.uint8)
-        for col_idx in range(2):
-            image[:, col_idx * 48 : (col_idx + 1) * 48, 0] = col_idx + 1
+        image[:, :32, 0] = 1
+        image[:, 64:, 0] = 2
 
         def single_callback(tile: np.ndarray) -> Detections:
-            """Return an overlapping box in the left half or empty on right."""
-            # Mark tile index cleanly from left pixel value when inside tile bounds.
-            if int(tile[0, 0, 0]) == 2 and int(tile[0, -1, 0]) == 2:
-                return Detections.empty()
+            """Emit the same full-image object `[38, 10, 56, 30]` in both tiles."""
+            if int(tile[0, 0, 0]) == 1:
+                return Detections(
+                    xyxy=np.array([[38.0, 10.0, 56.0, 30.0]], dtype=np.float32),
+                    confidence=np.array([0.9], dtype=np.float32),
+                    class_id=np.array([1]),
+                    tracker_id=np.array([1]),
+                )
             return Detections(
-                xyxy=np.array([[2.0, 4.0, 14.0, 20.0]], dtype=np.float32),
-                confidence=np.array([0.9], dtype=np.float32),
+                xyxy=np.array([[6.0, 10.0, 24.0, 30.0]], dtype=np.float32),
+                confidence=np.array([0.7], dtype=np.float32),
                 class_id=np.array([1]),
-                tracker_id=np.array([int(tile[0, 0, 0])]),
+                tracker_id=np.array([2]),
             )
 
         def batch_callback(tiles: list[np.ndarray]) -> list[Detections]:
@@ -2244,22 +2265,23 @@ class TestInferenceSlicerPredictSlices:
         )
         assert len(slices) == len(expected_regions)
 
+        expected_box = np.array([[38.0, 10.0, 56.0, 30.0]], dtype=np.float32)
         for (slice_xyxy, det), expected_xyxy in zip(
             slices, expected_regions, strict=True
         ):
             assert np.array_equal(slice_xyxy, expected_xyxy)
-            if len(det) > 0:
-                expected_box = np.array(
-                    [[2.0 + expected_xyxy[0], 4.0, 14.0 + expected_xyxy[0], 20.0]],
-                    dtype=np.float32,
-                )
-                assert np.allclose(det.xyxy, expected_box)
+            assert len(det) == 1
+            assert np.allclose(det.xyxy, expected_box)
 
-        # Manual merge matches slicer(image) on the shared detections.
+        merged_call = slicer(image)
+        assert len(merged_call) == 1
+        assert np.allclose(merged_call.xyxy, expected_box)
+        assert merged_call.tracker_id is not None
+        assert merged_call.tracker_id.tolist() == [1]
+
         merged_direct = Detections.merge([d for _, d in slices]).with_nms(
             threshold=0.5, class_agnostic=False
         )
-        merged_call = slicer(image)
         assert np.allclose(merged_direct.xyxy, merged_call.xyxy)
         assert merged_direct.class_id is not None
         assert merged_call.class_id is not None
@@ -2272,12 +2294,13 @@ class TestInferenceSlicerPredictSlices:
             image[:, idx * 32 : (idx + 1) * 32, 0] = idx + 1
 
         gate = threading.Event()
+        gate_signaled: list[bool] = []
 
         def callback(tile: np.ndarray) -> Detections:
             """Delay slice index 1 until slice index 3 signals completion."""
             marker = int(tile[0, 0, 0])
             if marker == 2:
-                gate.wait(timeout=2.0)
+                gate_signaled.append(gate.wait(timeout=2.0))
             elif marker == 4:
                 gate.set()
             return Detections(
@@ -2294,6 +2317,7 @@ class TestInferenceSlicerPredictSlices:
         )
         slices = slicer.predict_slices(image)
 
+        assert gate_signaled == [True]
         assert [box.tolist() for box, _ in slices] == [
             [0, 0, 32, 32],
             [32, 0, 64, 32],
@@ -2306,12 +2330,12 @@ class TestInferenceSlicerPredictSlices:
         assert [float(det.xyxy[0, 0]) for _, det in slices] == [1.0, 33.0, 65.0, 97.0]
 
     def test_preserves_compact_masks_and_skipped_empty_slices(self) -> None:
-        """Empty slices remain paired and compact masks relocate per slice."""
+        """Empty slices stay paired and non-origin compact masks translate offset."""
         image = np.zeros((32, 64, 3), dtype=np.uint8)
-        image[:, :32, 0] = 1
+        image[:, 32:, 0] = 1
 
         def callback(tile: np.ndarray) -> Detections:
-            """Return a dense mask on the left half and empty on the right."""
+            """Return empty on the left origin slice and a mask on the right slice."""
             if int(tile[0, 0, 0]) == 0:
                 return Detections.empty()
             mask = np.zeros((1, 32, 32), dtype=bool)
@@ -2335,44 +2359,43 @@ class TestInferenceSlicerPredictSlices:
         box0, det0 = slices[0]
         box1, det1 = slices[1]
         assert box0.tolist() == [0, 0, 32, 32]
-        assert len(det0) == 1
-        assert isinstance(det0.mask, CompactMask)
-        assert det0.mask.image_shape == (32, 64)
-        dense = det0.mask.to_dense()
-        assert dense.shape == (1, 32, 64)
-        assert dense[0, 4:12, 6:14].all()
-        assert int(dense.sum()) == 8 * 8
+        assert det0.is_empty()
 
         assert box1.tolist() == [32, 0, 64, 32]
-        assert det1.is_empty()
+        assert len(det1) == 1
+        assert np.allclose(det1.xyxy, [[38.0, 4.0, 46.0, 12.0]])
+        assert isinstance(det1.mask, CompactMask)
+        assert det1.mask.image_shape == (32, 64)
+        dense = det1.mask.to_dense()
+        assert dense.shape == (1, 32, 64)
+        assert dense[0, 4:12, 38:46].all()
+        assert int(dense.sum()) == 8 * 8
 
-    def test_raster_dataset_supported_and_geog_crs_rejected(self) -> None:
-        """Windowed rasters slice lazily and reject geographic CRSs."""
+    def test_predicts_projected_raster_dataset(self) -> None:
+        """Windowed rasters with projected CRSs slice lazily without full load."""
         data = np.zeros((3, 32, 64), dtype=np.uint16)
-
-        class _FakeProjectedRaster:
-            width: int = 64
-            height: int = 32
-            crs: object | None = SimpleNamespace(is_projected=True)
-
-            def read(self, window: Any) -> np.ndarray:
-                (r0, r1), (c0, c1) = window
-                return data[:, r0:r1, c0:c1]
+        raster = self._make_fake_raster(data, is_projected=True)
 
         def callback(tile: np.ndarray) -> Detections:
             assert tile.dtype == np.uint16
             return Detections(xyxy=np.array([[2.0, 3.0, 10.0, 12.0]], dtype=np.float32))
 
         slicer = InferenceSlicer(callback=callback, slice_wh=32, overlap_wh=0)
-        slices = slicer.predict_slices(_FakeProjectedRaster())
+        slices = slicer.predict_slices(raster)
         assert [box.tolist() for box, _ in slices] == [[0, 0, 32, 32], [32, 0, 64, 32]]
         assert [det.xyxy.tolist() for _, det in slices] == [
             [[2.0, 3.0, 10.0, 12.0]],
             [[34.0, 3.0, 42.0, 12.0]],
         ]
 
-        class _FakeGeographicRaster(_FakeProjectedRaster):
-            crs: object | None = SimpleNamespace(is_projected=False)
+    def test_raises_for_geographic_crs_raster_dataset(self) -> None:
+        """Windowed rasters with geographic CRSs raise a ValueError."""
+        data = np.zeros((3, 32, 64), dtype=np.uint16)
+        raster = self._make_fake_raster(data, is_projected=False)
 
+        def callback(tile: np.ndarray) -> Detections:
+            return Detections.empty()
+
+        slicer = InferenceSlicer(callback=callback, slice_wh=32, overlap_wh=0)
         with pytest.raises(ValueError, match="projected coordinate reference system"):
-            slicer.predict_slices(_FakeGeographicRaster())
+            slicer.predict_slices(raster)

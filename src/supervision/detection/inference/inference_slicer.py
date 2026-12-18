@@ -649,9 +649,10 @@ class InferenceSlicer:
 
         Returns:
             One ``(slice_xyxy, detections)`` pair per slice in source order,
-            where ``slice_xyxy`` is an integer array of shape ``(4,)``
-            ``[x_min, y_min, x_max, y_max]`` in full-image coordinates and
-            ``detections`` holds that slice's
+            where ``slice_xyxy`` is a NumPy array of shape ``(4,)``
+            ``[x_min, y_min, x_max, y_max]`` in full-image coordinates (integer
+            when ``slice_wh`` and ``overlap_wh`` are integers, or floating-point
+            for legacy float inputs) and ``detections`` holds that slice's
             :class:`~supervision.detection.core.Detections` translated into the
             full-image coordinate frame.
 
@@ -684,7 +685,42 @@ class InferenceSlicer:
     def _run_slices(
         self, image: ImageType | WindowedRasterDataset
     ) -> tuple[npt.NDArray[Any], list[Detections]]:
-        """Execute callbacks across all slices and translate to full-image coords."""
+        """Execute callbacks across all slices and translate to full-image coords.
+
+        Args:
+            image: The full image or open ``rasterio``-style dataset to slice and
+                run inference on.
+
+        Returns:
+            An ``(offsets, detections_list)`` tuple where ``offsets`` is a NumPy
+            array of shape ``(N, 4)`` containing ``[x_min, y_min, x_max, y_max]``
+            slice bounds in source order (integer or floating-point depending on
+            ``slice_wh`` and ``overlap_wh``) and ``detections_list`` holds one
+            :class:`~supervision.detection.core.Detections` per slice translated
+            into full-image coordinates.
+
+        Raises:
+            ValueError: If ``image`` is a rasterio-style dataset whose CRS is
+                geographic (non-projected).
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> def callback(tile: np.ndarray) -> sv.Detections:
+            ...     return sv.Detections(xyxy=np.array([[2, 2, 10, 10]]))
+            >>> slicer = sv.InferenceSlicer(
+            ...     callback=callback, slice_wh=32, overlap_wh=0
+            ... )
+            >>> image = np.zeros((32, 64, 3), dtype=np.uint8)
+            >>> offsets, detections_list = slicer._run_slices(image)
+            >>> offsets.tolist()
+            [[0, 0, 32, 32], [32, 0, 64, 32]]
+            >>> [det.xyxy.tolist() for det in detections_list]
+            [[[2, 2, 10, 10]], [[34, 2, 42, 10]]]
+
+            ```
+        """
         if isinstance(image, Image.Image):
             warn_deprecated(
                 "Receiving Pillow tiles in an InferenceSlicer callback is deprecated "
