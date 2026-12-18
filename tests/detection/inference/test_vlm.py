@@ -1036,10 +1036,10 @@ def test_from_deepseek_vl_2_skips_malformed_and_non_finite_boxes_keeping_valid_s
     )
 
     detections = Detections.from_vlm(
-        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(1998, 1998)
     )
 
-    np.testing.assert_allclose(detections.xyxy, [[250.0, 125.0, 500.0, 750.0]])
+    np.testing.assert_allclose(detections.xyxy, [[500.0, 250.0, 1000.0, 1500.0]])
     np.testing.assert_array_equal(detections.class_id, [0])
     np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
@@ -1059,10 +1059,10 @@ def test_from_deepseek_vl_2_keeps_boxes_that_stay_finite_after_scaling(
     result = f"<|ref|>huge<|/ref|><|det|>[{overflow_box}, [250, 125, 500, 750]]<|/det|>"
 
     detections = Detections.from_vlm(
-        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(1998, 1998)
     )
 
-    np.testing.assert_allclose(detections.xyxy, [[250.0, 125.0, 500.0, 750.0]])
+    np.testing.assert_allclose(detections.xyxy, [[500.0, 250.0, 1000.0, 1500.0]])
     np.testing.assert_array_equal(detections.class_id, [0])
     np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["huge"])
     assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
