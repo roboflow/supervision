@@ -454,6 +454,21 @@ class TestResizeImageKeepAspectRatio:
         # then
         assert result.shape == (*expected_hw, 3)
 
+    @pytest.mark.parametrize(
+        "image_hw",
+        [
+            pytest.param((0, 0), id="zero-by-zero"),
+            pytest.param((0, 10), id="zero-height"),
+            pytest.param((10, 0), id="zero-width"),
+        ],
+    )
+    def test_empty_image_raises_value_error(self, image_hw: tuple[int, int]) -> None:
+        """Aspect-preserving resize rejects zero source width or height."""
+        image = np.zeros((*image_hw, 3), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="Resize dimensions must be positive"):
+            resize_image(image=image, resolution_wh=(10, 10), keep_aspect_ratio=True)
+
 
 @pytest.mark.parametrize(
     ("image_hw", "scale_factor", "expected_hw"),
