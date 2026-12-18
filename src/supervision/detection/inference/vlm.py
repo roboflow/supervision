@@ -1635,18 +1635,21 @@ def from_kosmos_2(
     class_name_list: list[str] = []
     if isinstance(entities, Iterable) and not isinstance(entities, (str, bytes)):
         for entry in entities:
-            if not isinstance(entry, (tuple, list)) or len(entry) != 3:
+            if isinstance(entry, (str, bytes)):
                 continue
-            phrase, _span, boxes = entry
-            if (
-                not isinstance(phrase, str)
-                or isinstance(boxes, (str, bytes))
-                or not isinstance(boxes, Iterable)
-            ):
+            try:
+                phrase, _span, boxes = entry
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(phrase, str) or isinstance(boxes, (str, bytes)):
+                continue
+            try:
+                box_iter = iter(boxes)
+            except TypeError:
                 continue
             # One phrase grounds to every region it matches, so an entity carries an
             # iterable of boxes; each valid box becomes a detection under that phrase.
-            for box in boxes:
+            for box in box_iter:
                 parsed_box = _as_finite_box(box)
                 if parsed_box is None:
                     continue

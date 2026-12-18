@@ -1,3 +1,4 @@
+from collections import UserList
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -1408,6 +1409,17 @@ class TestFromKosmos2:
                 np.array(["a cat"]),
                 id="transposed-corners-ordered",
             ),
+            # Non-tuple/list three-element sequences remain accepted as entities.
+            pytest.param(
+                (
+                    "A cat.",
+                    [UserList(["a cat", (0, 5), [(0.25, 0.125, 0.5, 0.75)]])],
+                ),
+                (800, 400),
+                np.array([[200.0, 50.0, 400.0, 300.0]]),
+                np.array(["a cat"]),
+                id="userlist-entity-sequence",
+            ),
         ],
     )
     def test_parses_entities(
@@ -1563,9 +1575,11 @@ class TestFromKosmos2:
         "bad_entity",
         [
             None,
+            pytest.param("abc", id="str-entity"),
             pytest.param(("only-two", (0, 8)), id="wrong-entity-arity"),
             pytest.param((123, (0, 3), [(0.1, 0.1, 0.2, 0.2)]), id="non-str-phrase"),
             pytest.param(("bad", (0, 3), None), id="null-boxes"),
+            pytest.param(("bad", (0, 3), np.array(0.5)), id="zero-dim-array-boxes"),
         ],
     )
     def test_skips_malformed_entity_entries_keeping_valid_sibling(
