@@ -27,6 +27,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 - **Video and utilities**: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct `.ipynb` downloads. ([#3352](https://github.com/roboflow/supervision/pull/3352))
 
+- **Video and utilities**: The documentation site has a new **Examples** tab with a card and a page for every runnable example in `examples/`, built from its `README.md` and linked to the source files on GitHub. ([#3363](https://github.com/roboflow/supervision/pull/3363))
+
 ## Releases
 
 Each release links to its GitHub release page.
