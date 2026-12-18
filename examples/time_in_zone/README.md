@@ -1,4 +1,4 @@
-# time in zone
+# Time in zone
 
 [![YouTube](https://badges.aleen42.com/src/youtube.svg)](https://www.youtube.com/watch?v=hAWpsIuem10)
 

@@ -189,8 +189,9 @@ def match_detections(
     predictions in confidence order, with the latter evaluating the top 1, 10
     and 100 predictions per image and class.
 
-    A pair's computed IoU must be positive and at least ``iou_threshold``,
-    even when ``iou_threshold=0``.
+    A pair needs positive IoU and must pass NumPy's ``iou >= iou_threshold``
+    comparison. For axis-aligned boxes, NumPy compares the float32 IoU
+    array with a Python float threshold at float32 precision.
     By default a pair also requires equal ``class_id``
     values. ``confidence`` is ignored. Input order only breaks exact IoU ties.
 

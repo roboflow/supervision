@@ -17,6 +17,14 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `sv.resize_image(..., keep_aspect_ratio=True)` and `sv.letterbox_image` now raise `ValueError` when the source image has zero width or height. When both dimensions were zero, these calls previously raised `ZeroDivisionError`. ([#3373](https://github.com/roboflow/supervision/pull/3373))
+
+- **Detections**: `sv.oriented_box_iou_batch` now preserves integer offsets when signed coordinates would wrap around or when mixing signed and unsigned coordinates above `2**53`. Previously, overlapping boxes could score zero or distinct boxes could score as identical. ([#3371](https://github.com/roboflow/supervision/pull/3371))
+
+- **Detections**: `sv.InferenceSlicer` now translates flat `(N, 8)` oriented box coordinates from each tile into full-image coordinates without a broadcasting error. The coordinates stay flat during translation. ([#3369](https://github.com/roboflow/supervision/pull/3369))
+
+- **Detections**: `sv.Detections.from_vlm` with `sv.VLM.MOONDREAM` and `supervision.detection.inference.vlm.from_moondream` now skip malformed boxes and keep valid boxes from the same response. Each box must be a dictionary with four scalar coordinates that convert to finite `float64` values and remain finite after scaling. ([#3367](https://github.com/roboflow/supervision/pull/3367))
+
 - **Detections**: `sv.match_detections(..., use_shared_geometry=True)` compares masks when both inputs have them, then oriented boxes if available on both sides, otherwise `xyxy`. Matching still uses `xyxy` by default. ([#3362](https://github.com/roboflow/supervision/pull/3362))
 
 - **Detections**: `sv.DetectionsSmoother.update_with_detections` returns the smoothed tracks in the order of the input rows; before, they came back in the order the tracks first appeared, so labels or other per-row values built before smoothing could end up on the wrong boxes. Detections with a negative `tracker_id` still come last. ([#3357](https://github.com/roboflow/supervision/pull/3357))
@@ -28,6 +36,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 - **Datasets and metrics**: LabelMe exports now write `imagePath` relative to the JSON directory, pointing to copied images or the original images for annotations-only exports. Previously, `0.34.0` wrote only the basename, so Labelme could not open exports with images in another directory, or could read an unrelated same-named image beside the JSON. The exporter uses an absolute path when a relative reference would not identify the intended image, such as across Windows drives or when resolving the annotation directory changes the directory used for relative lookup. ([#3350](https://github.com/roboflow/supervision/pull/3350))
 
 - **Video and utilities**: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct `.ipynb` downloads. ([#3352](https://github.com/roboflow/supervision/pull/3352))
+
+- **Video and utilities**: The documentation site has a new **Examples** tab with a card and a page for every runnable example in `examples/`, built from its `README.md` and linked to the source files on GitHub. ([#3363](https://github.com/roboflow/supervision/pull/3363))
 
 ## Releases
 
