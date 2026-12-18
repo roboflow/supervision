@@ -78,7 +78,7 @@ False
 
 ## Build a Palette
 
-A palette is a list of colors that annotators cycle through. Two ship with the library, `sv.ColorPalette.DEFAULT` with 21 colors and `sv.ColorPalette.ROBOFLOW`. Build your own from hex strings:
+A palette is a list of colors that annotators cycle through. Three ship with the library: `sv.ColorPalette.DEFAULT` with 21 colors, `sv.ColorPalette.ROBOFLOW` and `sv.ColorPalette.LEGACY`. Build your own from hex strings:
 
 <!--phmdoctest-share-names-->
 
@@ -100,7 +100,7 @@ Color(r=0, g=0, b=255)
 21 Color(r=163, g=81, b=251)
 ```
 
-`by_idx` wraps around: index 4 in a palette of 3 is index 1, and -1 is the last color. A palette with fewer colors than objects therefore repeats colors; it does not fail.
+`by_idx` wraps around: index 4 in a palette of 3 is index 1, and -1 is the last color. A nonempty palette with fewer colors than objects therefore repeats colors; it does not fail. An empty palette raises `ValueError` on `by_idx`.
 
 `sv.ColorPalette.from_matplotlib(name, color_count)` samples `color_count` evenly spaced colors from a Matplotlib colormap, which gives a smooth range:
 
@@ -163,8 +163,8 @@ Read the rows against the palette `red, green, blue`, which is `(0, 0, 255), (0,
 
 - `index` gives the three boxes red, green and blue in order.
 - `class` gives both class 0 boxes red and the class 1 box green.
-- `track` uses ids 5, 6 and 7, which wrap to palette indexes 2, 0 and 1: blue, red, green. A tracked object keeps its color across frames; with `index` the color follows the row order, which can change from frame to frame.
-- A single color gives every box the same color, whatever the lookup picks. `#ff8000` is `(0, 128, 255)` in BGR. The lookup is still resolved first, so detections without `class_id` raise `ValueError` under the default `CLASS` lookup: pass `color_lookup=sv.ColorLookup.INDEX` for them.
+- `track` uses ids 5, 6 and 7, which wrap to palette indexes 2, 0 and 1: blue, red, green. A confirmed tracked object keeps its color across frames (a pending track with id `-1` is drawn grey); with `index` the color follows the row order, which can change from frame to frame.
+- A single color gives every box the same color, whatever the lookup picks, except that a pending track (`tracker_id` `-1`) under `TRACK` is drawn grey. `#ff8000` is `(0, 128, 255)` in BGR. The lookup is still resolved first, so detections without `class_id` raise `ValueError` under the default `CLASS` lookup: pass `color_lookup=sv.ColorLookup.INDEX` for them.
 
 Use `CLASS` when the color should name the category, and `TRACK` when you need to follow individual objects in a video.
 
@@ -174,7 +174,7 @@ Use `CLASS` when the color should name the category, and `TRACK` when you need t
 
 **Does `from_hex` accept a leading `#`?** Yes, one `#` is optional. A second `#`, a non-hex character or a length other than 3, 4, 6 or 8 digits raises `ValueError`.
 
-**Can I use a palette with fewer colors than classes?** Yes. `by_idx` wraps around, so two classes can share a color. Add colors to the palette when classes must differ.
+**Can I use a palette with fewer colors than classes?** Yes, as long as it holds at least one color. `by_idx` wraps around, so two classes can share a color. Add colors to the palette when classes must differ.
 
 **What does `ColorLookup.KEYPOINT` do?** It colors by the joint index within each skeleton, and only the key point annotators accept it.
 

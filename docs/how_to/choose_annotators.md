@@ -11,39 +11,39 @@ Every supervision annotator draws one kind of mark from a [sv.Detections][superv
 
 ## Pick an Annotator
 
-Each annotator is a class with an `annotate(scene, detections)` method. Rows below list the options that change the look the most; each class has more, see the [annotators reference](../detection/annotators.md).
+Most annotators are classes with an `annotate(scene, detections)` method. Two differ: `sv.ComparisonAnnotator` takes two `Detections` objects, and `sv.LabelMapAnnotator` takes a class-id map instead of `Detections`. Rows below list the options that change the look the most; each class has more, see the [annotators reference](../detection/annotators.md).
 
-| To show                                   | Annotator                                                                                   | Reads from `Detections`                                                                       | Key options                                     |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Boxes                                     | \[`sv.BoxAnnotator`\][supervision.annotators.core.BoxAnnotator]                             | `xyxy`                                                                                        | `thickness`, `color`, `color_lookup`            |
-| Rounded boxes                             | \[`sv.RoundBoxAnnotator`\][supervision.annotators.core.RoundBoxAnnotator]                   | `xyxy`                                                                                        | `roundness` (above 0, at most 1)                |
-| Corner brackets                           | \[`sv.BoxCornerAnnotator`\][supervision.annotators.core.BoxCornerAnnotator]                 | `xyxy`                                                                                        | `corner_length`, `thickness`                    |
-| Rotated boxes                             | \[`sv.OrientedBoxAnnotator`\][supervision.annotators.core.OrientedBoxAnnotator]             | the oriented-box corners stored under `supervision.config.ORIENTED_BOX_COORDINATES` in `data` | `thickness`, `color`                            |
-| Ellipse arcs under objects                | \[`sv.EllipseAnnotator`\][supervision.annotators.core.EllipseAnnotator]                     | `xyxy`                                                                                        | `start_angle`, `end_angle`                      |
-| Circles around objects                    | \[`sv.CircleAnnotator`\][supervision.annotators.core.CircleAnnotator]                       | `xyxy`                                                                                        | `thickness`                                     |
-| Masks filled with a colour                | \[`sv.MaskAnnotator`\][supervision.annotators.core.MaskAnnotator]                           | `mask`                                                                                        | `opacity`                                       |
-| Mask outlines                             | \[`sv.PolygonAnnotator`\][supervision.annotators.core.PolygonAnnotator]                     | `mask`                                                                                        | `thickness`                                     |
-| Glow around masks                         | \[`sv.HaloAnnotator`\][supervision.annotators.core.HaloAnnotator]                           | `mask`                                                                                        | `opacity`, `kernel_size`                        |
-| Filled boxes                              | \[`sv.ColorAnnotator`\][supervision.annotators.core.ColorAnnotator]                         | `xyxy`                                                                                        | `opacity`                                       |
-| Blurred objects                           | \[`sv.BlurAnnotator`\][supervision.annotators.core.BlurAnnotator]                           | `xyxy`, or `mask` with `use_mask=True`                                                        | `kernel_size`, `use_mask`                       |
-| Pixelated objects                         | \[`sv.PixelateAnnotator`\][supervision.annotators.core.PixelateAnnotator]                   | `xyxy`, or `mask` with `use_mask=True`                                                        | `pixel_size`, `use_mask`                        |
-| Text labels                               | \[`sv.LabelAnnotator`\][supervision.annotators.core.LabelAnnotator]                         | `xyxy`; the label text comes from the `labels` argument                                       | `text_position`, `text_scale`, `smart_position` |
-| Labels in any font or script              | \[`sv.RichLabelAnnotator`\][supervision.annotators.core.RichLabelAnnotator]                 | `xyxy`; the label text comes from the `labels` argument                                       | `font_path`, `font_size`                        |
-| Icon images above objects                 | \[`sv.IconAnnotator`\][supervision.annotators.core.IconAnnotator]                           | `xyxy`; the image file comes from the `icon_path` argument                                    | `icon_resolution_wh`, `icon_position`           |
-| Enlarged crops of objects                 | \[`sv.CropAnnotator`\][supervision.annotators.core.CropAnnotator]                           | `xyxy`                                                                                        | `scale_factor`, `position`                      |
-| Confidence bars                           | \[`sv.PercentageBarAnnotator`\][supervision.annotators.core.PercentageBarAnnotator]         | `confidence`, or the `custom_values` argument                                                 | `width`, `height`, `position`                   |
-| Dot markers                               | \[`sv.DotAnnotator`\][supervision.annotators.core.DotAnnotator]                             | `xyxy`                                                                                        | `radius`, `position`, `outline_thickness`       |
-| Triangle markers                          | \[`sv.TriangleAnnotator`\][supervision.annotators.core.TriangleAnnotator]                   | `xyxy`                                                                                        | `base`, `height`, `position`                    |
-| Paths over time                           | \[`sv.TraceAnnotator`\][supervision.annotators.core.TraceAnnotator]                         | `tracker_id`, one call per frame                                                              | `trace_length`, `smooth`, `position`            |
-| Heat map of positions                     | \[`sv.HeatMapAnnotator`\][supervision.annotators.core.HeatMapAnnotator]                     | `xyxy`, one call per frame                                                                    | `radius`, `opacity`                             |
-| Dim or tint the background                | \[`sv.BackgroundOverlayAnnotator`\][supervision.annotators.core.BackgroundOverlayAnnotator] | `xyxy`, or `mask` when present                                                                | `color`, `opacity`, `force_box`                 |
-| Two result sets compared in one overlay   | \[`sv.ComparisonAnnotator`\][supervision.annotators.core.ComparisonAnnotator]               | two `Detections`; oriented boxes first, then `mask`, then `xyxy`                              | `color_1`, `color_2`, `color_overlap`           |
-| A class-id map from semantic segmentation | \[`sv.LabelMapAnnotator`\][supervision.annotators.label_map.LabelMapAnnotator]              | none: it takes an `(H, W)` class-id array, not `Detections`                                   | `opacity`, `background_id`                      |
+| To show                                   | Annotator                                                                               | Reads from `Detections`                                                                       | Key options                                     |
+| ----------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Boxes                                     | [sv.BoxAnnotator][supervision.annotators.core.BoxAnnotator]                             | `xyxy`                                                                                        | `thickness`, `color`, `color_lookup`            |
+| Rounded boxes                             | [sv.RoundBoxAnnotator][supervision.annotators.core.RoundBoxAnnotator]                   | `xyxy`                                                                                        | `roundness` (above 0, at most 1)                |
+| Corner brackets                           | [sv.BoxCornerAnnotator][supervision.annotators.core.BoxCornerAnnotator]                 | `xyxy`                                                                                        | `corner_length`, `thickness`                    |
+| Rotated boxes                             | [sv.OrientedBoxAnnotator][supervision.annotators.core.OrientedBoxAnnotator]             | the oriented-box corners stored under `supervision.config.ORIENTED_BOX_COORDINATES` in `data` | `thickness`, `color`                            |
+| Ellipse arcs under objects                | [sv.EllipseAnnotator][supervision.annotators.core.EllipseAnnotator]                     | `xyxy`                                                                                        | `start_angle`, `end_angle`                      |
+| Circles around objects                    | [sv.CircleAnnotator][supervision.annotators.core.CircleAnnotator]                       | `xyxy`                                                                                        | `thickness`                                     |
+| Masks filled with a colour                | [sv.MaskAnnotator][supervision.annotators.core.MaskAnnotator]                           | `mask`                                                                                        | `opacity`                                       |
+| Mask outlines                             | [sv.PolygonAnnotator][supervision.annotators.core.PolygonAnnotator]                     | `mask`                                                                                        | `thickness`                                     |
+| Glow around masks                         | [sv.HaloAnnotator][supervision.annotators.core.HaloAnnotator]                           | `mask`                                                                                        | `opacity`, `kernel_size`                        |
+| Filled boxes                              | [sv.ColorAnnotator][supervision.annotators.core.ColorAnnotator]                         | `xyxy`                                                                                        | `opacity`                                       |
+| Blurred objects                           | [sv.BlurAnnotator][supervision.annotators.core.BlurAnnotator]                           | `xyxy`, or `mask` with `use_mask=True`                                                        | `kernel_size`, `use_mask`                       |
+| Pixelated objects                         | [sv.PixelateAnnotator][supervision.annotators.core.PixelateAnnotator]                   | `xyxy`, or `mask` with `use_mask=True`                                                        | `pixel_size`, `use_mask`                        |
+| Text labels                               | [sv.LabelAnnotator][supervision.annotators.core.LabelAnnotator]                         | `xyxy`; the label text comes from the `labels` argument                                       | `text_position`, `text_scale`, `smart_position` |
+| Labels in any font or script              | [sv.RichLabelAnnotator][supervision.annotators.core.RichLabelAnnotator]                 | `xyxy`; the label text comes from the `labels` argument                                       | `font_path`, `font_size`                        |
+| Icon images above objects                 | [sv.IconAnnotator][supervision.annotators.core.IconAnnotator]                           | `xyxy`; the image file comes from the `icon_path` argument                                    | `icon_resolution_wh`, `icon_position`           |
+| Enlarged crops of objects                 | [sv.CropAnnotator][supervision.annotators.core.CropAnnotator]                           | `xyxy`, plus `class_id` for the default border colours                                        | `scale_factor`, `position`, `border_color`      |
+| Confidence bars                           | [sv.PercentageBarAnnotator][supervision.annotators.core.PercentageBarAnnotator]         | `confidence`, or the `custom_values` argument                                                 | `width`, `height`, `position`                   |
+| Dot markers                               | [sv.DotAnnotator][supervision.annotators.core.DotAnnotator]                             | `xyxy`                                                                                        | `radius`, `position`, `outline_thickness`       |
+| Triangle markers                          | [sv.TriangleAnnotator][supervision.annotators.core.TriangleAnnotator]                   | `xyxy`                                                                                        | `base`, `height`, `position`                    |
+| Paths over time                           | [sv.TraceAnnotator][supervision.annotators.core.TraceAnnotator]                         | confirmed `tracker_id` (not `-1`), one call per frame                                         | `trace_length`, `smooth`, `position`            |
+| Heat map of positions                     | [sv.HeatMapAnnotator][supervision.annotators.core.HeatMapAnnotator]                     | `xyxy`, one call per frame                                                                    | `radius`, `opacity`                             |
+| Dim or tint the background                | [sv.BackgroundOverlayAnnotator][supervision.annotators.core.BackgroundOverlayAnnotator] | `xyxy`, or `mask` when present                                                                | `color`, `opacity`, `force_box`                 |
+| Two result sets compared in one overlay   | [sv.ComparisonAnnotator][supervision.annotators.core.ComparisonAnnotator]               | two `Detections`; oriented boxes first, then `mask`, then `xyxy`                              | `color_1`, `color_2`, `color_overlap`           |
+| A class-id map from semantic segmentation | [sv.LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator]              | none: it takes an `(H, W)` class-id array, not `Detections`                                   | `opacity`, `background_id`                      |
 
 Two more notes on the table:
 
 - Annotators that need `mask` return the scene unchanged, with no error, when `Detections.mask` is `None`. Check that your model returns masks before you pick one.
-- Annotators that take `color_lookup` read `class_id` by default. Without it they raise a `ValueError` until you set `color_lookup` to `sv.ColorLookup.INDEX` or `sv.ColorLookup.TRACK`.
+- Annotators that take `color_lookup` read `class_id` by default. Without it they raise a `ValueError` until you set `color_lookup` to `sv.ColorLookup.INDEX` or `sv.ColorLookup.TRACK`. `sv.CropAnnotator` names it `border_color_lookup`.
 
 ## Set Up a Test Scene
 
@@ -131,7 +131,7 @@ Most annotators with a `color` option take a `sv.ColorPalette`, and `color_looku
 
 - `sv.ColorLookup.INDEX`: the position of the detection in the `Detections` object.
 - `sv.ColorLookup.CLASS`: its `class_id`. This is the default.
-- `sv.ColorLookup.TRACK`: its `tracker_id`. Use it so an object keeps its colour across frames.
+- `sv.ColorLookup.TRACK`: its `tracker_id`. Use it so an object keeps its colour across frames. A pending track with `tracker_id` `-1` is drawn grey, even when `color` is a single colour.
 
 The two detections below share `class_id` 0 but have `tracker_id` 4 and 9. The code prints the colour of one pixel on each box outline, then the palette entries it should come from.
 
@@ -174,7 +174,7 @@ Could not resolve color by track because Detections do not have tracker_id. Did 
 
 ## Annotators Draw in Place
 
-An annotator draws on the `scene` you pass in and returns that same object. It does not copy the image. Pass `scene.copy()` when you need to keep the original:
+An annotator draws on the `scene` you pass in and returns that same object. Some annotators copy part of the image while they draw, and a `PIL.Image.Image` is converted and copied internally, but the object you get back is the one you passed in. Pass `scene.copy()` when you need to keep the original:
 
 <!--phmdoctest-share-names-->
 
@@ -213,7 +213,7 @@ print(changed_pixels(scene, out))
 
 ## Act on the Background
 
-\[`Detections.complement`\][supervision.detection.core.Detections.complement] returns one detection that covers every pixel the others do not. Annotate it to blur, pixelate or tint the negative space (`sv.MaskAnnotator` tints it). `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` and an explicit size for that; the objects themselves stay untouched:
+[Detections.complement][supervision.detection.core.Detections.complement] returns one detection that covers every pixel the others do not. Annotate it to blur, pixelate or tint the negative space (`sv.MaskAnnotator` tints it). `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` and an explicit size for that; the objects themselves stay untouched:
 
 <!--phmdoctest-share-names-->
 
@@ -236,7 +236,7 @@ print(
 
 ## Draw Tracks Over Frames
 
-`sv.TraceAnnotator` keeps the recent positions of each `tracker_id` between calls, so use one instance for the whole video and call it once per frame. The first call has a single point per track and draws nothing:
+`sv.TraceAnnotator` keeps the recent positions of each `tracker_id` between calls, so use one instance for the whole video and call it once per frame. Detections with a negative `tracker_id` (pending tracks) are left out of the history. The first call has a single point per track and draws nothing:
 
 <!--phmdoctest-share-names-->
 
@@ -274,7 +274,7 @@ Annotators draw in place. Pass `scene.copy()` to keep the original.
 
 ### How do I give the same object the same colour in every frame?
 
-Run a tracker so `Detections` has `tracker_id`, then pass `color_lookup=sv.ColorLookup.TRACK` to the annotators.
+Run a tracker so `Detections` has `tracker_id`, then pass `color_lookup=sv.ColorLookup.TRACK` to the annotators. Confirmed tracks keep their colour; a pending track (`tracker_id` `-1`) is drawn grey until the tracker confirms it.
 
 ## Related
 

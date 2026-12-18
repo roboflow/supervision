@@ -387,7 +387,7 @@ print(wide.class_id)
 
 ### Integers, slices and lists
 
-`Detections.__getitem__` also takes positions. An integer, a slice or a list of integers returns a `Detections` object, so the result keeps every field. An integer gives a `Detections` with one detection, not a bare row.
+`Detections.__getitem__` also takes positions. An integer, a slice or a list of integers returns a `Detections` object, so the result keeps every field. An integer gives a `Detections` with one detection, not a bare row; on an empty `Detections` it returns an empty object instead of raising.
 
 <!--phmdoctest-share-names-->
 
@@ -405,7 +405,7 @@ print(detections[np.array([True, False, False, True])].class_id)
 [0 3]
 ```
 
-A string key reads the `data` dict instead and returns the array: `detections["class_name"]`. A Python `True` or `False` scalar as a row index is deprecated; use an integer.
+A string key reads the `data` dict instead and returns the stored value, usually an array: `detections["class_name"]`. The value can be a list, and a key that is not in `data` returns `None`. A Python `True` or `False` scalar as a row index is deprecated; use an integer.
 
 ### Empty results
 
