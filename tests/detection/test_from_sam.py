@@ -114,25 +114,26 @@ def test_from_sam(
         assert detections.mask is None
 
 
-def test_from_sam_decodes_coco_rle_masks() -> None:
-    """COCO RLE SAM outputs are decoded to dense boolean masks."""
-    small_mask = np.zeros((4, 4), dtype=bool)
-    small_mask[3, 3] = True
-    large_mask = np.zeros((4, 4), dtype=bool)
+@pytest.mark.parametrize("compressed", [True, False])
+def test_from_sam_decodes_coco_rle_masks(compressed: bool) -> None:
+    """SAM RLE masks keep their shape and stay aligned with the sorted boxes."""
+    small_mask = np.zeros((4, 6), dtype=bool)
+    small_mask[3, 5] = True
+    large_mask = np.zeros_like(small_mask)
     large_mask[:2, :2] = True
     sam_result = [
         {
             "segmentation": {
-                "size": [4, 4],
-                "counts": mask_to_rle(small_mask, compressed=True),
+                "size": [4, 6],
+                "counts": mask_to_rle(small_mask, compressed=compressed),
             },
-            "bbox": [3, 3, 1, 1],
+            "bbox": [5, 3, 1, 1],
             "area": 1,
         },
         {
             "segmentation": {
-                "size": [4, 4],
-                "counts": mask_to_rle(large_mask, compressed=True),
+                "size": [4, 6],
+                "counts": mask_to_rle(large_mask, compressed=compressed),
             },
             "bbox": [0, 0, 2, 2],
             "area": 4,
@@ -144,11 +145,11 @@ def test_from_sam_decodes_coco_rle_masks() -> None:
     assert len(detections) == 2
     assert isinstance(detections.mask, np.ndarray)
     assert detections.mask.dtype == bool
-    assert detections.mask.shape == (2, 4, 4)
+    assert detections.mask.shape == (2, 4, 6)
     np.testing.assert_array_equal(detections.mask, np.stack([large_mask, small_mask]))
     np.testing.assert_array_equal(
         detections.xyxy,
-        np.array([[0, 0, 2, 2], [3, 3, 4, 4]], dtype=np.float32),
+        np.array([[0, 0, 2, 2], [5, 3, 6, 4]], dtype=np.float32),
     )
 
 
