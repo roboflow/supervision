@@ -616,6 +616,9 @@ def from_deepseek_vl_2(
     <|ref|>The giraffe at the back<|/ref|><|det|>[[580, 270, 999, 904]]<|/det|><|ref|>The giraffe at the front<|/ref|><|det|>[[26, 31, 632, 998]]<|/det|><|end▁of▁sentence|>
     ```
 
+    Items that lack four coordinates or contain coordinates that do not convert to
+    finite `float64` values or overflow `float32` after scaling are skipped.
+
     Args:
         result: String containing deepseek-vl2-formatted locations and labels.
         resolution_wh: Tuple (width, height) to which we scale the box coordinates.
@@ -641,30 +644,43 @@ def from_deepseek_vl_2(
             f"and det tags ({len(detection_segments)}) in the result must be equal."
         )
 
-    xyxy_list: list[list[float]] = []
+    xyxy_list: list[npt.NDArray[np.float64]] = []
     class_name_list: list[str] = []
     for label, detection_blob in zip(label_segments, detection_segments):
         current_class_name = label.strip()
         for box in re.findall(r"\[(.*?)\]", detection_blob):
-            x1, y1, x2, y2 = map(float, box.strip("[]").split(","))
-            xyxy_list.append(
-                [
-                    (x1 / 999 * width),
-                    (y1 / 999 * height),
-                    (x2 / 999 * width),
-                    (y2 / 999 * height),
-                ]
-            )
+            parts = [token.strip() for token in box.strip("[]").split(",")]
+            parsed_box = _as_finite_box(parts)
+            if parsed_box is None:
+                continue
+            xyxy_list.append(parsed_box)
             class_name_list.append(current_class_name)
 
-    xyxy = (
-        np.array(xyxy_list, dtype=np.float32)
-        if xyxy_list
-        else np.empty((0, 4), dtype=np.float32)
-    )
-    class_name = (
-        np.array(class_name_list) if class_name_list else np.array([], dtype=object)
-    )
+    if xyxy_list:
+        with np.errstate(over="ignore", invalid="ignore"):
+            scaled = (
+                np.array(xyxy_list, dtype=np.float64)
+                / 999.0
+                * [
+                    width,
+                    height,
+                    width,
+                    height,
+                ]
+            )
+            xyxy = np.asarray(scaled, dtype=np.float32)
+        finite = cast(npt.NDArray[np.bool_], np.isfinite(xyxy).all(axis=1))
+        if not finite.all():
+            xyxy = xyxy[finite]
+            class_name_list = [
+                name for name, keep in zip(class_name_list, finite.tolist()) if keep
+            ]
+        class_name = (
+            np.array(class_name_list) if class_name_list else np.array([], dtype=object)
+        )
+    else:
+        xyxy = np.empty((0, 4), dtype=np.float32)
+        class_name = np.array([], dtype=object)
 
     if classes is not None:
         xyxy, class_name, class_id = _filter_by_classes(xyxy, class_name, classes)

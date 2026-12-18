@@ -17,6 +17,8 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.Detections.from_vlm` with `sv.VLM.DEEPSEEK_VL_2` and `supervision.detection.inference.vlm.from_deepseek_vl_2` now skip malformed boxes, non-finite coordinates, and boxes that overflow `float32` during scaling while keeping valid detections from the same response. Each box must provide four finite coordinates and stay finite after scaling. ([#TBD](https://github.com/roboflow/supervision/pull/TBD))
+
 - **Video and utilities**: `sv.resize_image(..., keep_aspect_ratio=True)` and `sv.letterbox_image` now raise `ValueError` when the source image has zero width or height. When both dimensions were zero, these calls previously raised `ZeroDivisionError`. ([#3373](https://github.com/roboflow/supervision/pull/3373))
 
 - **Detections**: `sv.oriented_box_iou_batch` now preserves integer offsets when signed coordinates would wrap around or when mixing signed and unsigned coordinates above `2**53`. Previously, overlapping boxes could score zero or distinct boxes could score as identical. ([#3371](https://github.com/roboflow/supervision/pull/3371))

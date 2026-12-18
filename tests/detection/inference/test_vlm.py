@@ -1013,6 +1013,75 @@ def test_from_deepseek_vl_2_rejects_non_positive_resolution(
         )
 
 
+@pytest.mark.parametrize(
+    "bad_box",
+    [
+        pytest.param("[]", id="empty-brackets"),
+        pytest.param("[100, 200, 300]", id="three-coordinates"),
+        pytest.param("[100, 200, 300, 400, 500]", id="five-coordinates"),
+        pytest.param("[100, 200, bad, 400]", id="non-numeric"),
+        pytest.param("[100, 200, , 400]", id="missing-coordinate-token"),
+        pytest.param("[100, 200, nan, 400]", id="nan"),
+        pytest.param("[100, 200, inf, 400]", id="infinite"),
+        pytest.param(f"[0, 0, {10**400}, 400]", id="float64-conversion-overflow"),
+    ],
+)
+def test_from_deepseek_vl_2_skips_malformed_and_non_finite_boxes_keeping_valid_sibling(
+    bad_box: str,
+) -> None:
+    """A malformed DeepSeek box does not discard or alter its valid sibling."""
+    result = (
+        f"<|ref|>dog<|/ref|><|det|>[{bad_box}]<|/det|>"
+        "<|ref|>cat<|/ref|><|det|>[[250, 125, 500, 750]]<|/det|>"
+    )
+
+    detections = Detections.from_vlm(
+        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+    )
+
+    np.testing.assert_allclose(detections.xyxy, [[250.0, 125.0, 500.0, 750.0]])
+    np.testing.assert_array_equal(detections.class_id, [0])
+    np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+
+
+@pytest.mark.parametrize(
+    "overflow_box",
+    [
+        pytest.param("[0, 0, 5e38, 5e38]", id="float32-cast-overflow"),
+        pytest.param("[0, 0, 1e308, 1e308]", id="float64-scaling-overflow"),
+    ],
+)
+def test_from_deepseek_vl_2_keeps_boxes_that_stay_finite_after_scaling(
+    overflow_box: str,
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    """Boxes that overflow float32 or scaling are dropped without RuntimeWarning."""
+    result = f"<|ref|>huge<|/ref|><|det|>[{overflow_box}, [250, 125, 500, 750]]<|/det|>"
+
+    detections = Detections.from_vlm(
+        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+    )
+
+    np.testing.assert_allclose(detections.xyxy, [[250.0, 125.0, 500.0, 750.0]])
+    np.testing.assert_array_equal(detections.class_id, [0])
+    np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["huge"])
+    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+
+def test_from_deepseek_vl_2_all_boxes_overflow_returns_empty_detections() -> None:
+    """When every DeepSeek box overflows scaling, return empty integer-id result."""
+    result = "<|ref|>huge<|/ref|><|det|>[[0, 0, 5e38, 5e38]]<|/det|>"
+
+    detections = Detections.from_vlm(
+        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+    )
+
+    assert len(detections) == 0
+    assert detections.xyxy.shape == (0, 4)
+    assert detections.class_id is not None
+    assert detections.class_id.dtype == int
+
+
 def test_from_vlm_unsupported_future_enum_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
