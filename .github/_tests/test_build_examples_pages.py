@@ -10,7 +10,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import markdown  # type: ignore[import-untyped, unused-ignore]
 import pytest
@@ -21,12 +21,25 @@ _VIDEO = "https://github.com/org/repo/assets/12/12345678-1234-1234-1234-12345678
 _GIT = shutil.which("git") or "git"
 _README = Path("examples/alpha/README.md")
 _HIDE_NAVIGATION = "---\nhide:\n  - navigation\n---\n\n"
+_REPO_GIT = "https://github.com/roboflow/supervision.git"
+_CLONE_DEVELOP = f"git clone --depth 1 -b develop {_REPO_GIT}"
+_FENCE = re.compile(r"( *)(`{3,}|~{3,})(.*)")
 
 
 @pytest.fixture
 def generator(load_script: Callable[[str], ModuleType]) -> ModuleType:
     """Load the generator independently of the MkDocs plugin collection."""
     return load_script("build_examples_pages")
+
+
+@pytest.fixture
+def site_markdown(repo_root: Path) -> markdown.Markdown:
+    """Build a renderer with the site's Markdown extensions and their settings."""
+    config = load_config(str(repo_root / "mkdocs.yml"))
+    return markdown.Markdown(
+        extensions=config["markdown_extensions"],
+        extension_configs=config["mdx_configs"],
+    )
 
 
 @pytest.fixture
@@ -105,6 +118,29 @@ class TestTransform:
         page = generator.transform(source)
 
         assert page == "- item\n\n    ~~~sh\n    run\n    ~~~\n"
+
+    def test_pairs_fences_by_character_and_length(self, generator: ModuleType) -> None:
+        """Fence-like lines inside a longer or another kind of fence stay code."""
+        source = (
+            "- item\n\n  ~~~md\n    ```\n  ~~~\n\n"
+            "  ````md\n    ```py\n    ```\n  ````\n"
+            "\n  ```x``` is inline code\n    - nested\n"
+        )
+
+        page = generator.transform(source)
+
+        assert page == (
+            "- item\n\n    ~~~md\n      ```\n    ~~~\n\n"
+            "    ````md\n      ```py\n      ```\n    ````\n"
+            "\n    ```x``` is inline code\n        - nested\n"
+        )
+        # The real-README check relies on this pairing of the rendered fences.
+        assert _fences(page) == [
+            ("    ", "~~~md"),
+            ("    ", "~~~"),
+            ("    ", "````md"),
+            ("    ", "````"),
+        ]
 
     def test_aligns_closing_fence_with_opener(self, generator: ModuleType) -> None:
         """A less indented closer still belongs to the same list item."""
@@ -238,6 +274,13 @@ class TestDiscovery:
         "content",
         [
             pytest.param("```sh\n# comment\n```\n\nText.", id="fenced-title"),
+            pytest.param("<!--\n# Draft\n-->\n\nText.", id="commented-title"),
+            pytest.param(
+                "Intro <!--\n# Draft\n-->\n\nText.", id="comment-opened-after-prose"
+            ),
+            pytest.param(
+                "<!-- first --> <!--\n# Draft\n-->\n\nText.", id="comment-reopened"
+            ),
             pytest.param("# Title\n\n- install\n  the package", id="only-wrapped-list"),
             pytest.param("# Title\n\n<!-- note -->\n", id="only-html-comment"),
             pytest.param(
@@ -270,9 +313,10 @@ class TestDiscovery:
     def test_selects_first_full_prose_paragraph(
         self, generator: ModuleType, checkout: Path, intro: str
     ) -> None:
-        """Ignore fenced comments and non-prose, preserving the entire introduction."""
+        """Skip code, comments and non-prose, preserving the entire introduction."""
         source = (
-            f"```sh\n# comment\n```\n\n# lowercase\n\n{intro}\n\n"
+            "```sh\n# comment\n```\n\n```py``` is inline code.\n\n"
+            f"<!--\n# Draft\n-->\n\n# lowercase\n\n{intro}\n\n"
             "Use [this](https://one) and [that](https://two).\n"
             "Keep this sentence too.\n\nNext paragraph."
         )
@@ -281,6 +325,8 @@ class TestDiscovery:
         example = generator.discover(checkout)[0]
 
         assert example.title == "lowercase"
+        # The page header goes after this line, so it must be the visible title.
+        assert example.readme.splitlines()[example.heading_line] == "# lowercase"
         assert example.summary == "Use this and that. Keep this sentence too."
 
     @pytest.mark.parametrize(
@@ -341,21 +387,46 @@ def _edit_url(base: str, edit_uri: str | None) -> str | None:
     return url._replace(path=posixpath.normpath(url.path)).geturl()
 
 
-def _expected_fences(path: Path) -> list[str]:
-    """Compute expected nested fences directly from the source indentation."""
+def _fences(text: str) -> list[tuple[str, str]]:
+    """Pair fence openers and closers as Markdown does, keeping each line's indent."""
+    found = []
+    opener = ""
+    for line in text.splitlines():
+        match = _FENCE.fullmatch(line)
+        if not match:
+            continue
+        indent, marker, info = match.groups()
+        if not opener:
+            # A backtick in a backtick fence's info string makes the line inline code.
+            if marker[0] == "`" and "`" in info:
+                continue
+            opener = marker
+        # Only a bare run of the opener's character, at least as long, closes it.
+        elif marker[0] == opener[0] and len(marker) >= len(opener) and not info.strip():
+            opener = ""
+        else:
+            continue
+        found.append((indent, marker + info))
+    return found
+
+
+def _doubled_fences(source: str) -> list[str]:
+    """Expect each fence at twice its opener's indent, the closer aligned to it."""
     expected = []
     opener_indent = ""
-    fenced = False
-    for line in path.read_text(encoding="utf-8").splitlines():
-        match = re.match(r"( *)(```.*)", line)
-        if match and not fenced:
-            opener_indent, fenced = match[1], True
-        elif match and fenced:
-            fenced = False
-        # A closer takes the opener's indentation, so both are doubled alike.
-        if match and opener_indent:
-            expected.append(opener_indent * 2 + match[2])
+    for position, (indent, fence) in enumerate(_fences(source)):
+        # Openers and closers alternate, so even positions hold the openers.
+        if position % 2 == 0:
+            opener_indent = indent
+        expected.append(opener_indent * 2 + fence)
     return expected
+
+
+def _rendered_text(renderer: markdown.Markdown, source: str, tag: str) -> list[str]:
+    """Render Markdown as the site does and return the visible text of each ``tag``."""
+    html = renderer.reset().convert(source)
+    bodies = re.findall(rf"<{tag}(?:\s[^>]*)?>(.*?)</{tag}>", html, re.DOTALL)
+    return [" ".join(re.sub(r"<[^>]+>", "", body).split()) for body in bodies]
 
 
 class TestPages:
@@ -386,6 +457,23 @@ class TestPages:
         assert "local.pt" not in page
         assert page.endswith("Run the demo.\n")
 
+    def test_header_follows_comment_opened_on_h1_line(
+        self, generator: ModuleType, checkout: Path
+    ) -> None:
+        """A comment the H1 line opens closes before the source button appears."""
+        (checkout / _README).write_text(
+            "# Demo <!-- note\nmore -->\n\nRun the demo.\n", encoding="utf-8"
+        )
+        example = next(
+            item
+            for item in generator.discover(checkout)
+            if item.name == _README.parent.name
+        )
+
+        page = generator.render_page(example, "abc123")
+
+        assert page.index("more -->") < page.index("[View source on GitHub]")
+
     def test_files_form_a_tree_without_preview(
         self, generator: ModuleType, checkout: Path
     ) -> None:
@@ -409,17 +497,54 @@ class TestPages:
         assert "![" not in page
         assert "zone.svg" not in page
 
+    @pytest.mark.parametrize(
+        ("ref", "commands"),
+        [
+            pytest.param("develop", [_CLONE_DEVELOP], id="develop-unchanged"),
+            pytest.param(
+                "abc123",
+                [
+                    "git init supervision",
+                    f"git -C supervision fetch --depth 1 {_REPO_GIT} abc123",
+                    "git -C supervision checkout FETCH_HEAD",
+                ],
+                id="commit-fetched",
+            ),
+        ],
+    )
+    def test_clone_fetches_linked_ref(
+        self, generator: ModuleType, ref: str, commands: list[str]
+    ) -> None:
+        """Install steps fetch the linked ref; clones of other repositories stay."""
+        other = "git clone -b develop https://github.com/roboflow/rf-detr.git"
+        readme = (
+            f"# Demo\n\n- install\n\n  ```bash\n  {_CLONE_DEVELOP}\n  {other}\n  ```\n"
+        )
+        example = generator.Example("demo", "Demo", "Run it.", readme, 0, ())
+
+        page = generator.render_page(example, ref)
+
+        steps = "".join(f"    {command}\n" for command in [*commands, other])
+        assert page.endswith(f"- install\n\n    ```bash\n{steps}    ```\n")
+
+    @pytest.mark.parametrize(
+        ("name", "stem"),
+        [
+            pytest.param("demo", "demo", id="plain"),
+            pytest.param("demo#1", "demo%231", id="reserved-character"),
+        ],
+    )
     def test_index_hides_navigation_and_links_preview(
-        self, generator: ModuleType
+        self, generator: ModuleType, name: str, stem: str
     ) -> None:
         """A card shows the preview as a link, then the title, above its rule."""
-        example = generator.Example("demo", "Demo", "Run it.", "# Demo\n", 0, (), True)
+        example = generator.Example(name, "Demo", "Run it.", "# Demo\n", 0, (), True)
 
         index = generator.render_index([example])
 
         assert index.startswith(_HIDE_NAVIGATION + "# Examples\n")
         assert (
-            "-   [![Demo preview](demo.svg)](demo.md)\n\n    [**Demo**](demo.md)"
+            f"-   [![Demo preview]({stem}.svg)]({stem}.md)\n\n    [**Demo**]({stem}.md)"
             in index
         )
 
@@ -439,11 +564,26 @@ class TestPages:
                 "Run `echo Hello. World` now.",
                 id="period-in-code-span",
             ),
+            pytest.param(
+                "Run ``echo Hello. World`` now. Then stop.",
+                "Run ``echo Hello. World`` now.",
+                id="period-in-double-backtick-span",
+            ),
+            pytest.param(
+                "Run ``a ` b. C`` now. Then stop.",
+                "Run ``a ` b. C`` now.",
+                id="backtick-inside-double-backtick-span",
+            ),
             pytest.param("word " * 50, " ".join(["word"] * 32) + "…", id="cut-at-word"),
             pytest.param(
                 "Intro text " * 12 + "`some very long code span that keeps going`",
                 ("Intro text " * 12).rstrip() + "…",
                 id="open-code-span",
+            ),
+            pytest.param(
+                "Intro text " * 12 + "``some very long code span that keeps going``",
+                ("Intro text " * 12).rstrip() + "…",
+                id="open-double-backtick-span",
             ),
         ],
     )
@@ -458,47 +598,59 @@ class TestPages:
         assert f"---\n\n    {expected}\n\n" in index
 
     def test_cards_have_rule_and_only_relative_title_link(
-        self, generator: ModuleType, repo_root: Path
+        self,
+        generator: ModuleType,
+        repo_root: Path,
+        site_markdown: markdown.Markdown,
     ) -> None:
         """Render real summaries through the site's Markdown extension pipeline."""
         examples = generator.discover(repo_root)
-        config = load_config(str(repo_root / "mkdocs.yml"))
-        renderer = markdown.Markdown(
-            extensions=config["markdown_extensions"],
-            extension_configs=config["mdx_configs"],
-        )
 
-        html = renderer.convert(generator.render_index(examples))
+        html = site_markdown.convert(generator.render_index(examples))
 
         assert '<div class="grid cards">' in html
         cards = re.findall(r"<li>(.*?)</li>", html, re.DOTALL)
         assert cards
         assert [card.count("<hr />") for card in cards] == [1] * len(examples)
         for card, example in zip(cards, examples, strict=True):
-            link = f'<a href="{example.name}.md">'
+            page = f"{quote(example.name)}.md"
+            link = f'<a href="{page}">'
             # The title always links to its page; a preview adds a second, same link.
             assert f"{link}<strong>{example.title}</strong></a>" in card
             assert card.count(link) == 1 + example.preview
             assert (f"{link}<img" in card) == example.preview
-            assert set(re.findall(r'<a href="([^"]+)"', card)) == {f"{example.name}.md"}
+            assert set(re.findall(r'<a href="([^"]+)"', card)) == {page}
 
     def test_real_readmes_keep_titles_summaries_and_indented_fences(
-        self, generator: ModuleType, repo_root: Path, readmes: list[Path]
+        self,
+        generator: ModuleType,
+        repo_root: Path,
+        readmes: list[Path],
+        site_markdown: markdown.Markdown,
     ) -> None:
-        """Every source contributes prose and doubles every nested fence indent."""
-        expected = {p.parent.name: _expected_fences(repo_root / p) for p in readmes}
+        """Each source keeps its visible H1, a whole paragraph and fence indents."""
+        sources = {
+            path.parent.name: (repo_root / path).read_text(encoding="utf-8")
+            for path in readmes
+        }
 
         examples = generator.discover(repo_root)
-        fences = {
-            example.name: re.findall(
-                r"^ +```.*", generator.render_page(example, "develop"), re.MULTILINE
-            )
+        pages = {
+            example.name: generator.render_page(example, "abc123")
             for example in examples
         }
 
-        assert examples
-        assert all(example.title and example.summary for example in examples)
-        assert fences == expected
+        assert sorted(pages) == sorted(sources)
+        for example in examples:
+            source, page = sources[example.name], pages[example.name]
+            # Rendering is the oracle: it hides code and comments as readers see them.
+            title = _rendered_text(site_markdown, f"# {example.title}", "h1")
+            assert title == _rendered_text(site_markdown, source, "h1")[:1]
+            summary = _rendered_text(site_markdown, example.summary, "p")
+            assert summary[0] in _rendered_text(site_markdown, source, "p")
+            fences = ["".join(fence) for fence in _fences(page)]
+            assert fences == _doubled_fences(source)
+            assert f"-b develop {_REPO_GIT}" not in page
 
     def test_hook_generates_expected_pages_and_edit_links(
         self, repo_root: Path, readmes: list[Path]
@@ -507,7 +659,7 @@ class TestPages:
         config = load_config(str(repo_root / "mkdocs.yml"))
         base = "https://github.com/roboflow/supervision/edit/develop/"
         expected = {
-            f"examples/{p.parent.name}.md": base + p.as_posix() for p in readmes
+            f"examples/{p.parent.name}.md": base + quote(p.as_posix()) for p in readmes
         }
         # Each folder with a tracked preview publishes it beside its page.
         tracked = subprocess.check_output(

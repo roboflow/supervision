@@ -8,7 +8,7 @@ authors:
   - name: Soumik Mandal
     role: ML Engineer, Roboflow
     github: https://github.com/soumik12345
-date_modified: 2026-12-17
+date_modified: 2026-12-18
 ---
 
 # Track Objects
@@ -130,7 +130,7 @@ We will define a `callback` function, which will process each frame of the video
 
 ### Tracking
 
-After running inference and obtaining predictions, the next step is to track the detected objects throughout the video. The code samples below use `ByteTrackTracker` (see the removal note below), each detected object is assigned a unique tracker ID, enabling the continuous following of the object's motion path across different frames.
+After running inference and obtaining predictions, the next step is to track the detected objects throughout the video. The code samples below use `ByteTrackTracker` (see the removal note below). It assigns each confirmed track a unique tracker ID, enabling the continuous following of the object's motion path across different frames. A detection whose track is not confirmed yet, or that matches no track, gets `tracker_id=-1`, so not every detection has a unique ID.
 
 !!! warning "Removed tracker wrapper"
 
@@ -689,7 +689,7 @@ Let's convert to detections and visualize the results with our [`BoxAnnotator`](
 
 ### Keypoint Tracking
 
-Now that we have a `Detections` object, we can track it throughout the video. The code samples below use `ByteTrackTracker` (see the removal note above), each detected object is assigned a unique tracker ID, enabling the continuous following of the object's motion path across different frames. We shall visualize the result with `TraceAnnotator`.
+Now that we have a `Detections` object, we can track it throughout the video. The code samples below use `ByteTrackTracker` (see the removal note above). It assigns each confirmed track a unique tracker ID, enabling the continuous following of the object's motion path across different frames; detections without a confirmed track get `tracker_id=-1`, and the samples drop them. We shall visualize the result with `TraceAnnotator`.
 
 === "RF-DETR"
 

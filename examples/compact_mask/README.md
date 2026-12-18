@@ -64,7 +64,7 @@ Crop-RLE beats Local Crop because it only encodes actual pixel runs, skipping th
 
 **Decode time: format → full (H, W) mask**
 
-Required by `MaskAnnotator`, `mask_iou_batch`, `merge()`, etc. Dominant cost at 4K is **allocating and zeroing a 8.29 MB array**, which is identical across all in-memory formats once full materialisation is needed.
+Required only when a caller asks for full-frame masks: `CompactMask.to_dense()`, `np.asarray(compact_mask)`, integer indexing such as `compact_mask[i]`, and `mask_iou_batch` when only one of its inputs is a `CompactMask`. `MaskAnnotator` paints each mask's crop, `mask_iou_batch` on two `CompactMask` inputs compares crops, and `Detections.merge` of `CompactMask` inputs concatenates the encoded masks, so none of them decode full frames. Dominant cost at 4K is **allocating and zeroing a 8.29 MB array**, which is identical across all in-memory formats once full materialisation is needed.
 
 | Format                | N=10      | N=100      | N=1 000     |
 | --------------------- | --------- | ---------- | ----------- |
