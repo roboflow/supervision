@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t">
+  <title id="t">A tracked car gets its speed after it crosses two calibrated lines</title>
+  <style>
+    .bg { fill: #0f172a }
+    .road { fill: #1e293b }
+    .edge { stroke: #475569; stroke-width: 3; stroke-dasharray: 16 12 }
+    .line { stroke: #22d3ee; stroke-width: 3 }
+    .lbl { font: 700 14px system-ui, sans-serif; fill: #67e8f9 }
+    .tag { font: 700 16px system-ui, sans-serif; fill: #0f172a }
+    .box { fill: none; stroke: #34d399; stroke-width: 4 }
+    .car { animation: drive 6s linear infinite }
+    .early { animation: early 6s linear infinite }
+    .late { opacity: 0; animation: late 6s linear infinite }
+    @keyframes drive {
+      from { transform: translate(322px, 90px) scale(.4) }
+      to { transform: translate(332px, 335px) scale(1.15) }
+    }
+    @keyframes early { 0%, 66% { opacity: 1 } 66.7%, 100% { opacity: 0 } }
+    @keyframes late { 0%, 66% { opacity: 0 } 66.7%, 100% { opacity: 1 } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <rect class="bg" width="640" height="360" rx="16"/>
+  <polygon class="road" points="250,60 390,60 620,360 20,360"/>
+  <line class="edge" x1="320" y1="60" x2="320" y2="360"/>
+  <line class="line" x1="190" y1="140" x2="450" y2="140"/>
+  <line class="line" x1="120" y1="250" x2="520" y2="250"/>
+  <text class="lbl" x="458" y="136">A</text>
+  <text class="lbl" x="528" y="246">B</text>
+
+  <g class="car">
+    <rect fill="#64748b" x="-40" y="-40" width="80" height="26" rx="9"/>
+    <rect fill="#94a3b8" x="-24" y="-52" width="48" height="16" rx="6"/>
+    <circle cx="-24" cy="-14" r="8" fill="#0f172a"/>
+    <circle cx="24" cy="-14" r="8" fill="#0f172a"/>
+    <rect class="box" x="-52" y="-62" width="104" height="62" rx="6"/>
+    <rect fill="#34d399" x="-52" y="-92" width="104" height="30" rx="5"/>
+    <text class="tag early" x="-44" y="-71">#7</text>
+    <text class="tag late" x="-44" y="-71">62 km/h</text>
+  </g>
+</svg>

@@ -20,6 +20,7 @@ from mkdocs.structure.files import Files
 _VIDEO = "https://github.com/org/repo/assets/12/12345678-1234-1234-1234-123456789abc"
 _GIT = shutil.which("git") or "git"
 _README = Path("examples/alpha/README.md")
+_HIDE_NAVIGATION = "---\nhide:\n  - navigation\n---\n\n"
 
 
 @pytest.fixture
@@ -65,6 +66,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "examples/zone/.gitignore": "*.pt\n",
         "examples/zone/data/zone.json": "{}\n",
         "examples/zone/setup.sh": "true\n",
+        "examples/zone/preview.svg": "<svg/>\n",
     }
     for name, content in files.items():
         path = tmp_path / name
@@ -148,6 +150,18 @@ class TestDiscovery:
         examples = generator.discover(checkout)
 
         assert examples[0].files == ("docs/README.md",)
+
+    def test_flags_preview_without_listing_it(
+        self, generator: ModuleType, checkout: Path
+    ) -> None:
+        """A tracked preview.svg is drawn on the page, not linked as a file."""
+        examples = generator.discover(checkout)
+
+        assert [(example.name, example.preview) for example in examples] == [
+            ("alpha", False),
+            ("zone", True),
+        ]
+        assert "preview.svg" not in examples[1].files
 
     def test_skips_hidden_and_nested_readmes(self, generator: ModuleType) -> None:
         """A nested document or an opted-out example never gets a page."""
@@ -314,7 +328,8 @@ class TestPages:
         page = generator.render_page(example, "abc123")
 
         tree = f"{repo}/tree/abc123/examples/{folder.name}"
-        assert page.startswith(f"# Demo\n\n[View source on GitHub]({tree})")
+        assert page.startswith(_HIDE_NAVIGATION + "# Demo\n\n")
+        assert f"[View source on GitHub]({tree})" in page
         assert "`abc123`" in page
         data = f"{repo}/blob/abc123/examples/{folder.name}/data/zone.json"
         assert f"[data/zone.json]({data})" in page
@@ -323,6 +338,71 @@ class TestPages:
         assert ".gitignore" not in page
         assert "local.pt" not in page
         assert page.endswith("Run the demo.\n")
+
+    def test_header_is_one_line_below_preview(
+        self, generator: ModuleType, checkout: Path
+    ) -> None:
+        """The preview comes first, then one line with button, ref and file links."""
+        example = next(
+            item for item in generator.discover(checkout) if item.name == "zone"
+        )
+
+        page = generator.render_page(example, "abc123")
+
+        lines = page.removeprefix(_HIDE_NAVIGATION).splitlines()
+        assert lines[:5] == [
+            "# Demo",
+            "",
+            '![Demo preview](zone.svg){ width="360" }',
+            "",
+            lines[4],
+        ]
+        assert lines[4].startswith("[View source on GitHub](")
+        assert " `abc123` · [data/zone.json](" in lines[4]
+        assert lines[4].endswith("/examples/zone/setup.sh)")
+
+    def test_index_hides_navigation_and_links_preview(
+        self, generator: ModuleType
+    ) -> None:
+        """A card shows the preview as a link, then the title, above its rule."""
+        example = generator.Example("demo", "Demo", "Run it.", "# Demo\n", 0, (), True)
+
+        index = generator.render_index([example])
+
+        assert index.startswith(_HIDE_NAVIGATION + "# Examples\n")
+        assert (
+            "-   [![Demo preview](demo.svg)](demo.md)\n\n    [**Demo**](demo.md)"
+            in index
+        )
+
+    @pytest.mark.parametrize(
+        ("summary", "expected"),
+        [
+            pytest.param(
+                "Count cars. Then report.", "Count cars.", id="first-sentence"
+            ),
+            pytest.param(
+                "Use e.g. a camera and more. Next.",
+                "Use e.g. a camera and more.",
+                id="abbreviation",
+            ),
+            pytest.param("word " * 50, " ".join(["word"] * 32) + "…", id="cut-at-word"),
+            pytest.param(
+                "Intro text " * 12 + "`some very long code span that keeps going`",
+                ("Intro text " * 12).rstrip() + "…",
+                id="open-code-span",
+            ),
+        ],
+    )
+    def test_card_summary_is_brief(
+        self, generator: ModuleType, summary: str, expected: str
+    ) -> None:
+        """A card keeps one sentence, cut at a word and never inside a code span."""
+        example = generator.Example("demo", "Demo", summary, "# Demo\n", 0, ())
+
+        index = generator.render_index([example])
+
+        assert f"---\n\n    {expected}\n\n" in index
 
     def test_cards_have_rule_and_only_relative_title_link(
         self, generator: ModuleType, repo_root: Path
@@ -341,8 +421,8 @@ class TestPages:
         cards = re.findall(r"<li>(.*?)</li>", html, re.DOTALL)
         assert cards
         assert [card.count("<hr />") for card in cards] == [1] * len(examples)
-        assert [re.findall(r'<a href="([^"]+)"', card) for card in cards] == [
-            [f"{example.name}.md"] for example in examples
+        assert [set(re.findall(r'<a href="([^"]+)"', card)) for card in cards] == [
+            {f"{example.name}.md"} for example in examples
         ]
 
     def test_real_readmes_keep_titles_summaries_and_indented_fences(
@@ -372,6 +452,12 @@ class TestPages:
         expected = {
             f"examples/{p.parent.name}.md": base + p.as_posix() for p in readmes
         }
+        # Each folder with a tracked preview publishes it beside its page.
+        previews = {
+            f"examples/{p.parent.name}.svg": None
+            for p in readmes
+            if (repo_root / p.parent / "preview.svg").is_file()
+        }
 
         files = config.plugins.run_event("files", Files([]), config=config)
 
@@ -379,4 +465,4 @@ class TestPages:
         assert all((repo_root / path).is_file() for path in readmes)
         assert {
             file.src_uri: _edit_url(config["edit_uri"], file.edit_uri) for file in files
-        } == {"examples/index.md": None, **expected}
+        } == {"examples/index.md": None, **expected, **previews}

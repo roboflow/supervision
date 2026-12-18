@@ -10,7 +10,8 @@ Usage:
     MkDocs dispatches ``on_files`` on build and serve. Set ``DOCS_SOURCE_REF`` to
     override the build's ``GITHUB_SHA`` or the local default, ``develop``.
 Outputs:
-    Virtual Markdown files only. The checkout and the Git index stay unchanged.
+    Virtual Markdown files, and each example's tracked ``preview.svg`` as a page
+    asset. The checkout and the Git index stay unchanged.
 Failure:
     Git errors, collisions, missing sources and incomplete introductions stop the
     build so a broken index cannot silently replace the published examples.
@@ -42,6 +43,12 @@ _VIDEO = re.compile(
 _LINK = re.compile(r"\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)")
 _LIST_OR_QUOTE = re.compile(r"(?:>|(?:[-*+]|\d+[.)])\s)")
 _NON_PROSE = re.compile(r"(?:#{1,6}(?:\s|$)|[-_*]{3,}$|https?://\S+$)")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+# An example folder may hold this tracked image, shown on its page and card.
+_PREVIEW = "preview.svg"
+# Examples are one flat page set, so the site's left navigation adds nothing.
+_FRONT_MATTER = "---\nhide:\n  - navigation\n---\n\n"
+_BRIEF_LIMIT = 160
 
 
 @dataclass(frozen=True)
@@ -54,7 +61,9 @@ class Example:
         summary: First prose paragraph after the title, as plain text.
         readme: README source, unchanged.
         heading_line: Zero-based index of the H1 line in ``readme``.
-        files: Tracked files to link, relative to the example folder.
+        files: Tracked files to link, relative to the example folder, without
+            the preview image.
+        preview: Whether the folder tracks a ``preview.svg`` illustration.
 
     Example:
         ```pycon
@@ -72,6 +81,7 @@ class Example:
     readme: str
     heading_line: int
     files: tuple[str, ...]
+    preview: bool = False
 
 
 @dataclass(frozen=True)
@@ -169,6 +179,18 @@ def _summary(lines: Iterable[_Line], path: Path) -> str:
     return " ".join(paragraph)
 
 
+def _brief(summary: str) -> str:
+    """Shorten a card summary to its first sentence, cut at a word under the limit."""
+    text = _SENTENCE_END.split(summary, maxsplit=1)[0]
+    if len(text) <= _BRIEF_LIMIT:
+        return text
+    text = text[:_BRIEF_LIMIT].rsplit(" ", 1)[0].rstrip(",;:")
+    # A cut inside a code span would leave an open backtick and break the card.
+    if text.count("`") % 2:
+        text = text[: text.rindex("`")].rstrip()
+    return text + "…"
+
+
 def _tracked(root: Path, pathspec: str) -> list[Path]:
     """Read NUL-delimited paths relative to the config, even in a subdirectory."""
     git = shutil.which("git") or "git"
@@ -241,13 +263,15 @@ def _read_example(root: Path, path: Path) -> Example:
             continue
         heading = re.fullmatch(r"#\s+(.+)", line.text.strip())
         if heading:
+            files = _files(root, path.parent)
             return Example(
                 name=path.parent.name,
                 title=heading[1],
                 summary=_summary(lines, path),
                 readme=readme,
                 heading_line=number,
-                files=_files(root, path.parent),
+                files=tuple(name for name in files if name != _PREVIEW),
+                preview=_PREVIEW in files,
             )
     raise ValueError(f"{path.as_posix()} has no H1 outside code fences")
 
@@ -296,7 +320,10 @@ def source_ref() -> str:
 
 
 def render_page(example: Example, ref: str) -> str:
-    """Insert a GitHub source button and tracked file links after the README title.
+    """Insert the preview, a source button and file links after the README title.
+
+    The page hides the left navigation, and its header is one line: the button,
+    the ref, then the tracked files.
 
     Args:
         example: Source and metadata for one page.
@@ -307,54 +334,66 @@ def render_page(example: Example, ref: str) -> str:
 
     Example:
         ```pycon
-        >>> example = Example("demo", "Demo", "Run it.", "# Demo\\n", 0, ())
+        >>> example = Example("demo", "Demo", "Run it.", "# Demo\\n", 0, ("run.py",))
         >>> print(render_page(example, "abc123"))
+        ---
+        hide:
+          - navigation
+        ---
+        <BLANKLINE>
         # Demo
         <BLANKLINE>
         [View source on GitHub](https://github.com/.../tree/abc123/examples/demo)...
-        <BLANKLINE>
-        Source ref: `abc123`
         <BLANKLINE>
 
         ```
     """
     folder = quote(f"{ref}/examples/{example.name}")
+    button = f"[View source on GitHub]({_REPO}/tree/{folder}){{ .md-button }}"
     links = [f"[{name}]({_REPO}/blob/{folder}/{quote(name)})" for name in example.files]
-    header = (
-        f"\n[View source on GitHub]({_REPO}/tree/{folder}){{ .md-button }}\n\n"
-        f"Source ref: `{ref}`\n\n"
-    )
-    if links:
-        header += "**Files:** " + " · ".join(links) + "\n\n"
+    header = "\n"
+    if example.preview:
+        alt = f"{example.title} preview"
+        header += f'![{alt}]({quote(example.name)}.svg){{ width="360" }}\n\n'
+    header += " · ".join([f"{button} `{ref}`", *links]) + "\n\n"
     lines = example.readme.splitlines(keepends=True)
     lines.insert(example.heading_line + 1, header)
-    return transform("".join(lines))
+    return _FRONT_MATTER + transform("".join(lines))
 
 
 def render_index(examples: Iterable[Example]) -> str:
-    """Present each example as a Material card with one version-relative link.
+    """Present each example as a Material card: preview, title and a short summary.
 
     Args:
         examples: Sources in display order.
 
     Returns:
-        Markdown for the Examples tab.
+        Markdown for the Examples tab, with the left navigation hidden.
 
     Example:
         ```pycon
-        >>> example = Example("demo", "Demo", "Run it.", "# Demo\\n", 0, ())
-        >>> "[**Demo**](demo.md)" in render_index([example])
+        >>> example = Example("demo", "Demo", "Run it. Then stop.", "# Demo\\n", 0, ())
+        >>> cards = render_index([example])
+        >>> "[**Demo**](demo.md)" in cards and "Then stop" not in cards
         True
 
         ```
     """
-    cards = [
-        f"-   [**{example.title}**]({quote(example.name)}.md)\n\n"
-        f"    ---\n\n    {example.summary}\n\n"
-        for example in examples
-    ]
+    cards = []
+    for example in examples:
+        stem = quote(example.name)
+        page = f"{stem}.md"
+        image = ""
+        if example.preview:
+            alt = f"{example.title} preview"
+            image = f"[![{alt}]({stem}.svg)]({page})\n\n    "
+        cards.append(
+            f"-   {image}[**{example.title}**]({page})\n\n"
+            f"    ---\n\n    {_brief(example.summary)}\n\n"
+        )
     return (
-        '# Examples\n\n<div class="grid cards" markdown>\n\n'
+        _FRONT_MATTER
+        + '# Examples\n\n<div class="grid cards" markdown>\n\n'
         + "".join(cards)
         + "</div>\n"
     )
@@ -381,12 +420,21 @@ def on_files(files: Files, config: MkDocsConfig) -> Files:
     """
     from mkdocs.structure.files import File  # type: ignore[import-not-found, unused-ignore]
 
-    examples = discover(Path(config.config_file_path).parent)
+    root = Path(config.config_file_path).parent
+    examples = discover(root)
     ref = source_ref()
     files.append(
         File.generated(config, "examples/index.md", content=render_index(examples))
     )
     for example in examples:
+        if example.preview:
+            files.append(
+                File.generated(
+                    config=config,
+                    src_uri=f"examples/{example.name}.svg",
+                    abs_src_path=str(root / "examples" / example.name / _PREVIEW),
+                )
+            )
         page = File.generated(
             config=config,
             src_uri=f"examples/{example.name}.md",

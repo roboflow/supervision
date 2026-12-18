@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t">
+  <title id="t">A timer grows for a person who stays inside a zone, while a passer-by is not timed for long</title>
+  <style>
+    .bg { fill: #0f172a }
+    .zone { fill: #a78bfa; fill-opacity: .14; stroke: #a78bfa; stroke-width: 3; stroke-dasharray: 10 8 }
+    .p { fill: #94a3b8 }
+    .box { fill: none; stroke-width: 3 }
+    .tag { font: 700 14px system-ui, sans-serif; fill: #0f172a }
+    .tick { opacity: 0; animation: tick 8s linear infinite }
+    .bob { animation: bob 2s ease-in-out infinite }
+    .pass { animation: pass 8s linear infinite }
+    .fill { transform-box: fill-box; transform-origin: left center; animation: fill 8s linear infinite }
+    @keyframes tick { 0%, 24.9% { opacity: 1 } 25%, 100% { opacity: 0 } }
+    @keyframes bob { 50% { transform: translateY(-4px) } }
+    @keyframes pass { from { transform: translateX(-80px) } to { transform: translateX(720px) } }
+    @keyframes fill { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <symbol id="person" viewBox="0 0 50 110" overflow="visible">
+      <circle class="p" cx="25" cy="16" r="12"/>
+      <rect class="p" x="8" y="32" width="34" height="48" rx="14"/>
+      <rect class="p" x="12" y="76" width="10" height="30" rx="5"/>
+      <rect class="p" x="28" y="76" width="10" height="30" rx="5"/>
+    </symbol>
+  </defs>
+  <rect class="bg" width="640" height="360" rx="16"/>
+  <rect class="zone" x="190" y="60" width="260" height="230" rx="10"/>
+
+  <g class="pass">
+    <use href="#person" x="0" y="190" width="50" height="110"/>
+    <rect class="box" stroke="#fb923c" x="-4" y="184" width="58" height="122" rx="6"/>
+  </g>
+
+  <g class="bob">
+    <use href="#person" x="295" y="150" width="50" height="110"/>
+    <rect class="box" stroke="#34d399" x="291" y="144" width="58" height="122" rx="6"/>
+    <rect fill="#34d399" x="283" y="118" width="74" height="26" rx="5"/>
+    <g class="tag">
+      <text class="tick" style="animation-delay:0s" x="291" y="136">#3 · 0 s</text>
+      <text class="tick" style="animation-delay:2s" x="291" y="136">#3 · 2 s</text>
+      <text class="tick" style="animation-delay:4s" x="291" y="136">#3 · 4 s</text>
+      <text class="tick" style="animation-delay:6s" x="291" y="136">#3 · 6 s</text>
+    </g>
+  </g>
+
+  <rect x="40" y="318" width="560" height="10" rx="5" fill="#1e293b"/>
+  <rect class="fill" x="40" y="318" width="560" height="10" rx="5" fill="#34d399"/>
+</svg>

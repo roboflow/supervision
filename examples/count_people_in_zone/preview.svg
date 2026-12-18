@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t">
+  <title id="t">People are counted while they walk through a polygon zone</title>
+  <style>
+    .bg { fill: #0f172a }
+    .zone { fill: #22d3ee; fill-opacity: .14; stroke: #22d3ee; stroke-width: 3; stroke-dasharray: 10 8 }
+    .zlabel { font: 700 14px system-ui, sans-serif; fill: #67e8f9 }
+    .count { font: 700 22px system-ui, sans-serif; fill: #f8fafc }
+    .p { fill: #94a3b8 }
+    .box { fill: none; stroke-width: 3; animation: color 8s linear infinite }
+    .walk { animation: walk 8s linear infinite }
+    .one { animation: one 8s linear infinite }
+    .two { animation: two 8s linear infinite; opacity: 0 }
+    @keyframes walk { from { transform: translateX(-60px) } to { transform: translateX(700px) } }
+    @keyframes color { 0%, 25% { stroke: #fb923c } 26%, 62% { stroke: #34d399 } 63%, 100% { stroke: #fb923c } }
+    @keyframes two { 0%, 25.5% { opacity: 0 } 25.6%, 29.1% { opacity: 1 } 29.2%, 58.9% { opacity: 0 } 59%, 62.4% { opacity: 1 } 62.5%, 92.2% { opacity: 0 } 92.3%, 95.7% { opacity: 1 } 95.8%, 100% { opacity: 0 } }
+    @keyframes one { 0%, 25.5% { opacity: 1 } 25.6%, 29.1% { opacity: 0 } 29.2%, 58.9% { opacity: 1 } 59%, 62.4% { opacity: 0 } 62.5%, 92.2% { opacity: 1 } 92.3%, 95.7% { opacity: 0 } 95.8%, 100% { opacity: 1 } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <symbol id="person" viewBox="0 0 50 110" overflow="visible">
+      <circle class="p" cx="25" cy="16" r="12"/>
+      <rect class="p" x="8" y="32" width="34" height="48" rx="14"/>
+      <rect class="p" x="12" y="76" width="10" height="30" rx="5"/>
+      <rect class="p" x="28" y="76" width="10" height="30" rx="5"/>
+    </symbol>
+  </defs>
+  <rect class="bg" width="640" height="360" rx="16"/>
+  <polygon class="zone" points="190,90 450,90 500,320 140,320"/>
+  <text class="zlabel" x="206" y="116">zone 1</text>
+
+  <g class="walk" style="animation-delay:0s">
+    <use href="#person" x="0" y="170" width="50" height="110"/>
+    <rect class="box" x="-4" y="164" width="58" height="122" rx="6"/>
+  </g>
+  <g class="walk" style="animation-delay:-2.667s">
+    <use href="#person" x="0" y="130" width="50" height="110"/>
+    <rect class="box" style="animation-delay:-2.667s" x="-4" y="124" width="58" height="122" rx="6"/>
+  </g>
+  <g class="walk" style="animation-delay:-5.333s">
+    <use href="#person" x="0" y="200" width="50" height="110"/>
+    <rect class="box" style="animation-delay:-5.333s" x="-4" y="194" width="58" height="122" rx="6"/>
+  </g>
+
+  <rect x="470" y="24" width="150" height="48" rx="10" fill="#1e293b"/>
+  <text class="count" x="486" y="56">in zone:</text>
+  <text class="count one" x="584" y="56">1</text>
+  <text class="count two" x="584" y="56">2</text>
+</svg>

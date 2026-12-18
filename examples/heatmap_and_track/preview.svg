@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t">
+  <title id="t">A tracked object leaves a growing heatmap along its path</title>
+  <style>
+    .bg { fill: #0f172a }
+    .grid { stroke: #1e293b; stroke-width: 1 }
+    .path { fill: none; stroke: #a78bfa; stroke-width: 3; stroke-dasharray: 3 8; stroke-linecap: round }
+    .heat { opacity: 0; animation: heat 8s linear infinite }
+    .box { fill: none; stroke: #a78bfa; stroke-width: 3 }
+    .tag { font: 700 13px system-ui, sans-serif; fill: #0f172a }
+    .walker { animation: walk 8s linear infinite }
+    @keyframes heat { 0% { opacity: 0 } 6%, 85% { opacity: .9 } 100% { opacity: 0 } }
+    @keyframes walk {
+      0% { transform: translate(100px, 270px); opacity: 0 }
+      3% { opacity: 1 }
+      20% { transform: translate(200px, 210px) }
+      40% { transform: translate(300px, 240px) }
+      60% { transform: translate(400px, 170px) }
+      80% { transform: translate(500px, 210px) }
+      97% { opacity: 1 }
+      100% { transform: translate(540px, 130px); opacity: 0 }
+    }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <radialGradient id="h">
+      <stop offset="0" stop-color="#fde047"/>
+      <stop offset=".45" stop-color="#fb923c" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#ef4444" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect class="bg" width="640" height="360" rx="16"/>
+  <g class="grid">
+    <path d="M0 90H640M0 180H640M0 270H640M160 0V360M320 0V360M480 0V360"/>
+  </g>
+  <polyline class="path" points="100,230 200,170 300,200 400,130 500,170 540,90"/>
+
+  <circle class="heat" style="animation-delay:0s" cx="100" cy="230" r="58" fill="url(#h)"/>
+  <circle class="heat" style="animation-delay:1.6s" cx="200" cy="170" r="58" fill="url(#h)"/>
+  <circle class="heat" style="animation-delay:3.2s" cx="300" cy="200" r="58" fill="url(#h)"/>
+  <circle class="heat" style="animation-delay:4.8s" cx="400" cy="130" r="58" fill="url(#h)"/>
+  <circle class="heat" style="animation-delay:6.4s" cx="500" cy="170" r="58" fill="url(#h)"/>
+
+  <g class="walker">
+    <rect class="box" x="-22" y="-80" width="44" height="80" rx="5"/>
+    <rect fill="#a78bfa" x="-22" y="-102" width="44" height="22" rx="4"/>
+    <text class="tag" x="-14" y="-86">#4</text>
+    <circle cx="0" cy="-58" r="9" fill="#cbd5e1"/>
+    <rect x="-12" y="-46" width="24" height="36" rx="10" fill="#cbd5e1"/>
+  </g>
+</svg>

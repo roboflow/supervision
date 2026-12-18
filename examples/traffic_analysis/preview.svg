@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t">
+  <title id="t">Vehicles are counted in and out as they cross a counting line</title>
+  <style>
+    .bg { fill: #0f172a }
+    .road { fill: #1e293b }
+    .lane { stroke: #475569; stroke-width: 3; stroke-dasharray: 18 14 }
+    .line { stroke: #fb923c; stroke-width: 4 }
+    .body { fill: #64748b }
+    .box { fill: none; stroke-width: 3 }
+    .num { font: 700 22px system-ui, sans-serif; fill: #f8fafc }
+    .in { animation: right 8s linear infinite }
+    .out { animation: left 8s linear infinite }
+    .a { animation: before 8s linear infinite }
+    .b { opacity: 0; animation: after 8s linear infinite }
+    .c { animation: before2 8s linear infinite }
+    .d { opacity: 0; animation: after2 8s linear infinite }
+    @keyframes right { from { transform: translateX(-120px) } to { transform: translateX(760px) } }
+    @keyframes left { from { transform: translateX(760px) } to { transform: translateX(-120px) } }
+    @keyframes before { 0%, 44.2% { opacity: 1 } 44.3%, 100% { opacity: 0 } }
+    @keyframes after { 0%, 44.2% { opacity: 0 } 44.3%, 100% { opacity: 1 } }
+    @keyframes before2 { 0%, 55.6% { opacity: 1 } 55.7%, 100% { opacity: 0 } }
+    @keyframes after2 { 0%, 55.6% { opacity: 0 } 55.7%, 100% { opacity: 1 } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <symbol id="car" viewBox="0 0 100 50" overflow="visible">
+      <rect class="body" x="6" y="14" width="88" height="26" rx="9"/>
+      <rect fill="#94a3b8" x="26" y="6" width="44" height="16" rx="6"/>
+      <circle cx="28" cy="42" r="7" fill="#0f172a"/>
+      <circle cx="74" cy="42" r="7" fill="#0f172a"/>
+    </symbol>
+  </defs>
+  <rect class="bg" width="640" height="360" rx="16"/>
+  <rect class="road" y="100" width="640" height="190"/>
+  <line class="lane" x1="0" y1="195" x2="640" y2="195"/>
+  <line class="line" x1="320" y1="90" x2="320" y2="300"/>
+
+  <g class="in">
+    <use href="#car" x="0" y="130" width="100" height="50"/>
+    <rect class="box" stroke="#34d399" x="-4" y="124" width="108" height="60" rx="6"/>
+  </g>
+  <g class="out">
+    <use href="#car" x="0" y="215" width="100" height="50"/>
+    <rect class="box" stroke="#a78bfa" x="-4" y="209" width="108" height="60" rx="6"/>
+  </g>
+
+  <rect x="24" y="24" width="190" height="48" rx="10" fill="#1e293b"/>
+  <text class="num" x="40" y="56" style="fill:#34d399">in</text>
+  <text class="num a" x="76" y="56">0</text>
+  <text class="num b" x="76" y="56">1</text>
+  <text class="num" x="124" y="56" style="fill:#a78bfa">out</text>
+  <text class="num c" x="176" y="56">0</text>
+  <text class="num d" x="176" y="56">1</text>
+</svg>

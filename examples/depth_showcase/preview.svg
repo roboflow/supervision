@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t">
+  <title id="t">Three depth models colour the same scene on a shared depth range</title>
+  <style>
+    .bg { fill: #0f172a }
+    .name { font: 700 14px system-ui, sans-serif; fill: #e2e8f0; text-anchor: middle }
+    .hint { font: 600 12px system-ui, sans-serif; fill: #94a3b8 }
+    .blob { animation: move 6s ease-in-out infinite alternate }
+    .near { animation: closer 6s ease-in-out infinite alternate }
+    .scan { animation: scan 4s linear infinite }
+    @keyframes move { from { transform: translateX(-40px) } to { transform: translateX(40px) } }
+    @keyframes closer { from { transform: translateX(34px) scale(.8) } to { transform: translateX(-34px) scale(1.15) } }
+    @keyframes scan { from { transform: translateX(-60px) } to { transform: translateX(220px) } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#440154"/>
+      <stop offset=".5" stop-color="#21918c"/>
+      <stop offset="1" stop-color="#fde725"/>
+    </linearGradient>
+    <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000004"/>
+      <stop offset=".5" stop-color="#b73779"/>
+      <stop offset="1" stop-color="#fcfdbf"/>
+    </linearGradient>
+    <linearGradient id="g3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#30123b"/>
+      <stop offset=".5" stop-color="#1ac7c2"/>
+      <stop offset="1" stop-color="#f9a73e"/>
+    </linearGradient>
+    <clipPath id="c1"><rect x="20" y="40" width="190" height="230" rx="10"/></clipPath>
+    <clipPath id="c2"><rect x="225" y="40" width="190" height="230" rx="10"/></clipPath>
+    <clipPath id="c3"><rect x="430" y="40" width="190" height="230" rx="10"/></clipPath>
+  </defs>
+  <rect class="bg" width="640" height="360" rx="16"/>
+
+  <g clip-path="url(#c1)">
+    <rect x="20" y="40" width="190" height="230" fill="url(#g1)"/>
+    <ellipse class="blob" cx="115" cy="190" rx="38" ry="22" fill="#a3e635" fill-opacity=".85"/>
+    <ellipse class="near" cx="115" cy="238" rx="48" ry="26" fill="#fde725"/>
+    <rect class="scan" x="20" y="40" width="40" height="230" fill="#fff" fill-opacity=".12"/>
+  </g>
+  <g clip-path="url(#c2)">
+    <rect x="225" y="40" width="190" height="230" fill="url(#g2)"/>
+    <ellipse class="blob" cx="320" cy="190" rx="38" ry="22" fill="#fb8761" fill-opacity=".85"/>
+    <ellipse class="near" cx="320" cy="238" rx="48" ry="26" fill="#fcfdbf"/>
+    <rect class="scan" x="225" y="40" width="40" height="230" fill="#fff" fill-opacity=".12" style="animation-delay:-.4s"/>
+  </g>
+  <g clip-path="url(#c3)">
+    <rect x="430" y="40" width="190" height="230" fill="url(#g3)"/>
+    <ellipse class="blob" cx="525" cy="190" rx="38" ry="22" fill="#a4fc3c" fill-opacity=".85"/>
+    <ellipse class="near" cx="525" cy="238" rx="48" ry="26" fill="#f9a73e"/>
+    <rect class="scan" x="430" y="40" width="40" height="230" fill="#fff" fill-opacity=".12" style="animation-delay:-.8s"/>
+  </g>
+
+  <text class="name" x="115" y="298">Depth Anything V2</text>
+  <text class="name" x="320" y="298">Depth Pro</text>
+  <text class="name" x="525" y="298">YOLO26 depth</text>
+  <text class="hint" x="20" y="334">top is far, bottom is near, on one colour range shared by the whole clip</text>
+</svg>

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t">
+  <title id="t">Tracked vehicles keep their ID while they move across the frame</title>
+  <style>
+    .bg { fill: #0f172a }
+    .road { fill: #1e293b }
+    .lane { stroke: #475569; stroke-width: 3; stroke-dasharray: 18 14 }
+    .body { fill: #64748b }
+    .box { fill: none; stroke-width: 3 }
+    .trail { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 2 8 }
+    .tag { font: 700 13px system-ui, sans-serif; fill: #0f172a }
+    .right { animation: right 7s linear infinite }
+    .left { animation: left 9s linear infinite }
+    @keyframes right { from { transform: translateX(-200px) } to { transform: translateX(680px) } }
+    @keyframes left { from { transform: translateX(680px) } to { transform: translateX(-200px) } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important } }
+  </style>
+  <defs>
+    <symbol id="car" viewBox="0 0 110 54" overflow="visible">
+      <rect class="body" x="8" y="14" width="94" height="28" rx="9"/>
+      <rect fill="#94a3b8" x="30" y="6" width="46" height="16" rx="6"/>
+      <circle cx="30" cy="44" r="8" fill="#0f172a"/>
+      <circle cx="82" cy="44" r="8" fill="#0f172a"/>
+    </symbol>
+  </defs>
+  <rect class="bg" width="640" height="360" rx="16"/>
+  <rect class="road" y="100" width="640" height="200"/>
+  <line class="lane" x1="0" y1="167" x2="640" y2="167"/>
+  <line class="lane" x1="0" y1="234" x2="640" y2="234"/>
+
+  <g class="right" style="animation-delay:-3s">
+    <line class="trail" stroke="#a78bfa" x1="-150" y1="143" x2="-8" y2="143"/>
+    <use href="#car" x="0" y="116" width="110" height="54"/>
+    <rect class="box" stroke="#a78bfa" x="0" y="112" width="110" height="62" rx="6"/>
+    <rect fill="#a78bfa" x="0" y="90" width="64" height="22" rx="4"/>
+    <text class="tag" x="8" y="106">#1 car</text>
+  </g>
+  <g class="right" style="animation-delay:-6.2s">
+    <line class="trail" stroke="#34d399" x1="-150" y1="210" x2="-8" y2="210"/>
+    <use href="#car" x="0" y="183" width="110" height="54"/>
+    <rect class="box" stroke="#34d399" x="0" y="179" width="110" height="62" rx="6"/>
+    <rect fill="#34d399" x="0" y="157" width="64" height="22" rx="4"/>
+    <text class="tag" x="8" y="173">#2 car</text>
+  </g>
+  <g class="left" style="animation-delay:-2s">
+    <line class="trail" stroke="#fb923c" x1="260" y1="277" x2="118" y2="277"/>
+    <use href="#car" x="0" y="250" width="110" height="54"/>
+    <rect class="box" stroke="#fb923c" x="0" y="246" width="110" height="62" rx="6"/>
+    <rect fill="#fb923c" x="46" y="224" width="64" height="22" rx="4"/>
+    <text class="tag" x="54" y="240">#3 car</text>
+  </g>
+</svg>
