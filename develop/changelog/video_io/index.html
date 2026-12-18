@@ -3563,6 +3563,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0341" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0340" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4127,6 +4138,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0341" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0340" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4605,7 +4627,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="changelog-video-images-and-utilities">Changelog: Video, images and utilities<a class="headerlink" href="#changelog-video-images-and-utilities" title="Permanent link">&para;</a></h1>
-<p>Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and unreleased changes, see the <a href="../">changelog</a>.</p>
+<p>Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0341">0.34.1<a class="headerlink" href="#0341" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.resize_image(..., keep_aspect_ratio=True)</code> and <code>sv.letterbox_image</code> now raise <code>ValueError</code> when the source image has zero width or height. Before, an image with both dimensions zero raised <code>ZeroDivisionError</code>, and with OpenCV an image with one zero dimension raised <code>cv2.error</code>; code that catches either exception here must now catch <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3373">#3373</a>)</li>
+<li><strong>Changed</strong>: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct <code>.ipynb</code> downloads. Pages of older releases whose content matches another release share one page through a JavaScript loader, so those pages need JavaScript enabled. (<a href="https://github.com/roboflow/supervision/pull/3352">#3352</a>, <a href="https://github.com/roboflow/supervision/pull/3375">#3375</a>)</li>
+<li><strong>Added</strong>: The documentation site has a new <strong>Examples</strong> tab with a card and a page for every runnable example in <code>examples/</code>, built from its <code>README.md</code> and linked to the source files on GitHub. (<a href="https://github.com/roboflow/supervision/pull/3363">#3363</a>)</li>
+</ul>
 <h3 id="0340">0.34.0<a class="headerlink" href="#0340" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Changed</strong>: Without OpenCV, video reading decodes several frames at once, as OpenCV does. Frames of intact files are identical; reading uses more memory, and the first frame can arrive later. (<a href="https://github.com/roboflow/supervision/pull/3330">#3330</a>)</li>
@@ -5052,7 +5080,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 16, 2026 12:42:12 UTC">December 16, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 20:21:45 UTC">December 18, 2026</span>
   </span>
 
     
