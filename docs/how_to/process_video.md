@@ -9,7 +9,7 @@ date_modified: 2026-12-18
 
 Supervision reads and writes video through a small set of helpers, so a detection pipeline does not need its own `cv2.VideoCapture` and `cv2.VideoWriter` code. [sv.VideoInfo][supervision.video.info.VideoInfo] describes a file, [sv.get_video_frames_generator][supervision.video.frames.get_video_frames_generator] yields its frames, [sv.VideoSink][supervision.video.sink.VideoSink] writes frames to a new file and [sv.process_video][supervision.video.process.process_video] wires reading, your callback and writing together.
 
-Every example below runs offline. It first writes a tiny synthetic video into a temporary directory with `sv.VideoSink`, then reads that file back. Replace `source_path` with your own video to follow along with real footage.
+Every example below runs offline. It first writes a tiny synthetic video into a temporary directory with `sv.VideoSink`, then reads that file back. To follow along with real footage, skip the creation block below and set `source_path` to your own video instead. Run that block only with a path that does not exist yet, because `VideoSink` overwrites the target file.
 
 ## Create a Test Video
 
@@ -50,7 +50,7 @@ print(info.resolution_wh)
 # (64, 48)
 ```
 
-`total_frames` is an estimate from the container metadata. It can be zero, negative or lower than the number of frames the file holds, so treat it as a progress hint and not as an exact count.
+`total_frames` is an estimate from the container metadata. When metadata lacks it, the PyAV backend decodes the file a second time to count frames, and `VideoInfo` can replace the metadata frame rate and count with measured timing when they look wrong. It can be zero, negative or lower than the number of frames the file holds, so treat it as a progress hint and not as an exact count.
 
 ## Iterate Over Frames
 
@@ -135,7 +135,7 @@ The value depends on your machine, so print it or draw it on the frame instead o
 
 ## Save Frames as Images
 
-[sv.ImageSink][supervision.image.sink.ImageSink] writes numbered images to a directory, which suits dumping frames for labeling. It creates the directory on entry and names files `image_00000.png`, `image_00001.png` and so on. It raises `FileExistsError` if a file already exists, unless you pass `overwrite=True`.
+[sv.ImageSink][supervision.image.sink.ImageSink] writes numbered images to a directory, which suits dumping frames for labeling. It creates the directory on entry and names files `image_00000.png`, `image_00001.png` and so on. It raises `FileExistsError` if a file already exists, unless you pass `overwrite=True`. Be careful with `overwrite=True`: it deletes the whole existing target directory with everything in it, including files this sink did not write, so point it only at a directory used for nothing else.
 
 ```python
 frames_dir = os.path.join(workdir.name, "frames")
@@ -157,11 +157,11 @@ workdir.cleanup()
 
 ### Why is the frame order BGR?
 
-The frames come from OpenCV, which uses BGR. Most models expect RGB, so convert with `frame[:, :, ::-1]` before inference, as the `process_video` docstring example does, and keep the returned frame in BGR.
+The frames are BGR arrays: OpenCV decodes them that way, and the PyAV backend converts its frames to BGR as well. Most models expect RGB, so convert with `frame[:, :, ::-1]` before inference, as the `process_video` docstring example does, and keep the returned frame in BGR.
 
 ### Why does `total_frames` differ from the number of frames I read?
 
-It is read from container metadata. Variable frame rate files and some browser recordings report fewer frames, zero or a negative number. Iterate the generator to the end when you need an exact count.
+It is read from container metadata, or measured from timing for some files. Variable frame rate files and some browser recordings report fewer frames, zero or a negative number. Iterate the generator to the end when you need an exact count.
 
 ### How do I process only part of a video?
 

@@ -246,7 +246,7 @@ For a line drawn from left to right, moving up counts as in. Swap `start` and `e
 
 ### Does the line have to span the whole frame?
 
-No. A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints. Objects passing beside the line segment are not counted.
+No. A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints. Observations beside the line segment are skipped, not compared. `LineZone` compares the side of each eligible observation with the last one it kept for that ID, not the whole trajectory, so an object that goes around an endpoint can still count when it re-enters the limits on the other side.
 
 ### Can I use a moving camera?
 

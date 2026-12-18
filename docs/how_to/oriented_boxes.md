@@ -7,7 +7,7 @@ date_modified: 2026-12-18
 
 # Use Oriented Bounding Boxes with Supervision
 
-An oriented bounding box (OBB) is a rectangle that can rotate, so it hugs boats, planes or text lines that do not line up with the image axes. `supervision` keeps the four corners of each box in `detections.data["xyxyxyxy"]`, next to the usual axis-aligned `xyxy`, so every `Detections` method keeps working and the ones that know about corners use them. [sv.OrientedBoxAnnotator][supervision.annotators.core.OrientedBoxAnnotator] draws the rotated outline, and NMS, merging, area and anchors measure the rotated body instead of its axis-aligned envelope.
+An oriented bounding box (OBB) is a rectangle that can rotate, so it hugs boats, planes or text lines that do not line up with the image axes. `supervision` keeps the four corners of each box in `detections.data["xyxyxyxy"]`, next to the usual axis-aligned `xyxy`, so the `Detections` methods keep working and the ones that know about corners use them. The exception is `with_fusion`, which raises `ValueError` for detections that carry both masks and oriented boxes. [sv.OrientedBoxAnnotator][supervision.annotators.core.OrientedBoxAnnotator] draws the rotated outline, and NMS, merging, area and anchors measure the rotated body instead of its axis-aligned envelope.
 
 ## How Oriented Boxes Are Stored
 
@@ -185,7 +185,7 @@ print(sv.oriented_box_non_max_merge(predictions, corners, iou_threshold=0.5))
 
 ## Use Oriented Boxes with Other Methods
 
-Any method that selects rows keeps the corners aligned with `xyxy`, so boolean masks, index lists and `sv.Detections.merge` carry them along.
+Any method that selects rows keeps the corners aligned with `xyxy`, so boolean masks, index lists and `sv.Detections.merge` carry them along. `merge` drops the corners when every input is empty, because it then returns a plain empty `Detections`, so check `len(merged)` before reading `data["xyxyxyxy"]`.
 
 ```python
 confident = detections[detections.confidence > 0.75]

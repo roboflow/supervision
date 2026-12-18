@@ -7,7 +7,7 @@ date_modified: 2026-12-18
 
 # Convert Between Masks, Boxes and Polygons
 
-An object can be described as a box, a polygon, a pixel mask or a run-length encoding, and each model, dataset format and annotator expects its own. `supervision` converts between them with plain NumPy functions, so you can move a result from one form to another without building a `Detections` first. Each function takes and returns arrays, and none of them needs a model or a network.
+An object can be described as a box, a polygon, a pixel mask or a run-length encoding, and each model, dataset format and annotator expects its own. `supervision` converts between them with plain NumPy functions, so you can move a result from one form to another without building a `Detections` first. Each function takes NumPy arrays or plain lists of them, and none of them needs a model or a network. Most return arrays, but `mask_to_polygons` returns a list of polygons and `mask_to_rle` returns a list of counts, or a string with `compressed=True`.
 
 | From                | To                           | Function                                                                        |
 | ------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
@@ -132,17 +132,17 @@ simple = sv.approximate_polygon(outline, percentage=0.75)
 print(len(outline), len(simple))
 
 redrawn = sv.polygon_to_mask(simple, resolution_wh=(60, 60)).astype(bool)
-print(int(circle.sum()), int(redrawn.sum()))
+print(int(circle.sum()), int(redrawn.sum()), int((circle & redrawn).sum()))
 ```
 
 ```
 68 12
-1257 1241
+1257 1241 1233
 ```
 
-The 12-point polygon covers 1241 of the circle's 1257 pixels. Use it to shrink a label file or a JSON payload when a small loss of detail is acceptable.
+The 12-point polygon redraws 1241 pixels, 1233 of which lie inside the circle's 1257 pixels, so it differs from the original by 24 pixels in one direction or the other. Use it to shrink a label file or a JSON payload when a small loss of detail is acceptable.
 
-A mask can hold several separate regions. [sv.contains_multiple_segments][supervision.detection.shapes.masks.contains_multiple_segments] tells you whether it does, and `mask_to_polygons` then returns one polygon per region. [sv.merge_multi_segment][supervision.detection.shapes.polygons.merge_multi_segment] joins them into one polygon, which formats such as YOLO segmentation need, and `filter_polygons_by_area` removes specks.
+A mask can hold several separate regions. [sv.contains_multiple_segments][supervision.detection.shapes.masks.contains_multiple_segments] tells you whether it does, and `mask_to_polygons` then returns one polygon per outline. Separate regions usually give separate outlines, but not always: two squares that touch only at a corner are two segments with `connectivity=4` yet trace as one outline. [sv.merge_multi_segment][supervision.detection.shapes.polygons.merge_multi_segment] joins them into one polygon, which formats such as YOLO segmentation need, and `filter_polygons_by_area` removes specks.
 
 <!--phmdoctest-share-names-->
 
