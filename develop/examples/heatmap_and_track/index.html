@@ -3702,12 +3702,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="heatmap-and-tracking">Heatmap and tracking<a class="headerlink" href="#heatmap-and-tracking" title="Permanent link">&para;</a></h1>
-<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/37ede300fedc358ee9946ec029c02a8428f1ecc0/examples/heatmap_and_track">View source on GitHub</a> <code>37ede300fedc358ee9946ec029c02a8428f1ecc0</code></p>
+<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/1a853ffdb6067f07139b5087e40f630d7e995da2/examples/heatmap_and_track">View source on GitHub</a> <code>1a853ffdb6067f07139b5087e40f630d7e995da2</code></p>
 <p><strong>Files</strong></p>
 <ul>
-<li><a href="https://github.com/roboflow/supervision/blob/37ede300fedc358ee9946ec029c02a8428f1ecc0/examples/heatmap_and_track/requirements.txt"><code>requirements.txt</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/37ede300fedc358ee9946ec029c02a8428f1ecc0/examples/heatmap_and_track/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/37ede300fedc358ee9946ec029c02a8428f1ecc0/examples/heatmap_and_track/script.py"><code>script.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/1a853ffdb6067f07139b5087e40f630d7e995da2/examples/heatmap_and_track/requirements.txt"><code>requirements.txt</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/1a853ffdb6067f07139b5087e40f630d7e995da2/examples/heatmap_and_track/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/1a853ffdb6067f07139b5087e40f630d7e995da2/examples/heatmap_and_track/script.py"><code>script.py</code></a></li>
 </ul>
 <h2 id="hello">👋 hello<a class="headerlink" href="#hello" title="Permanent link">&para;</a></h2>
 <p>This script performs heatmap and tracking analysis using an object-detection model and ByteTrack, a simple yet effective online multi-object tracking method. It uses the supervision package for multiple tasks such as drawing heatmap annotations, tracking objects, etc. <a href="https://github.com/roboflow/rf-detr">RF-DETR</a> (<code>rfdetr_example.py</code>) is the recommended model — its <code>predict</code> method returns a <code>Detections</code> object directly, no conversion step needed, and it needs no separate weights file. YOLOv8 via Ultralytics (<code>script.py</code>) is also supported, and requires supplying your own model weights file.</p>

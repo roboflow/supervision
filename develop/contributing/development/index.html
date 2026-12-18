@@ -4176,6 +4176,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>Keep the notebook self-contained: include the download and installation commands for any external data or libraries.</li>
 <li>Annotate the code with comments, linking to the documentation of each tool you use.</li>
 </ul>
+<p>To add a runnable example, create <code>examples/&lt;name&gt;/README.md</code> with an H1 title and an opening prose paragraph, next to the example's scripts. Once git tracks the folder it appears on the docs <strong>Examples</strong> tab on its own, with a card and a page that links every tracked file, so there is nothing to add to <code>docs/theme/cookbooks.html</code> or <code>mkdocs.yml</code>. Run <code>git add examples/&lt;name&gt;</code> to preview it locally with <code>mkdocs serve</code>, because an untracked folder is never listed. A folder name that starts with <code>_</code> or <code>.</code> is skipped, and the name <code>index</code> is rejected.</p>
 <h2 id="tests">Tests<a class="headerlink" href="#tests" title="Permanent link">&para;</a></h2>
 <p><a href="https://docs.pytest.org/en/7.1.x/"><code>pytest</code></a> runs the tests:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>uv<span class="w"> </span>run<span class="w"> </span>pytest
