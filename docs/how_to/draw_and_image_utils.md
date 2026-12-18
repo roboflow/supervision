@@ -63,7 +63,7 @@ polygon fill [  0 255 255]
 - `draw_rectangle` and `draw_polygon` draw outlines, so the inside stays black. `draw_filled_rectangle` and `draw_filled_polygon` fill the shape.
 - `opacity` on the filled shapes blends with what is below. Blue at `0.5` over black gives `128`; over a gray scene of `100` it gives `(178, 50, 50)`.
 - `draw_text(scene, text, text_anchor, ...)` writes text at a `sv.Point`. Give it `background_color` to draw a box behind the text. `draw_image(scene, image, opacity, rect)` pastes an array or an image file into a `sv.Rect` at the given opacity.
-- `sv.calculate_optimal_text_scale(resolution_wh)` and `sv.calculate_optimal_line_thickness(resolution_wh)` return sizes that match a resolution, the same sizes the annotators use: for `(1920, 1080)`, a text scale of `1.08` and thickness `4`, and for `(320, 240)`, `0.24` and `2`.
+- `sv.calculate_optimal_text_scale(resolution_wh)` and `sv.calculate_optimal_line_thickness(resolution_wh)` return sizes that match a resolution. They are recommended values: annotators do not apply them on their own, since `sv.LabelAnnotator` defaults to a text scale of `0.5` and `sv.BoxAnnotator` to a thickness of `2`, so pass them in explicitly. For `(1920, 1080)` they are a text scale of `1.08` and thickness `4`, and for `(320, 240)`, `0.24` and `2`.
 
 ```python
 text_scale = sv.calculate_optimal_text_scale((200, 100))

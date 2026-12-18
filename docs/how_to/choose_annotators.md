@@ -37,7 +37,7 @@ Each annotator is a class with an `annotate(scene, detections)` method. Rows bel
 | Paths over time                           | \[`sv.TraceAnnotator`\][supervision.annotators.core.TraceAnnotator]                         | `tracker_id`, one call per frame                                                              | `trace_length`, `smooth`, `position`            |
 | Heat map of positions                     | \[`sv.HeatMapAnnotator`\][supervision.annotators.core.HeatMapAnnotator]                     | `xyxy`, one call per frame                                                                    | `radius`, `opacity`                             |
 | Dim or tint the background                | \[`sv.BackgroundOverlayAnnotator`\][supervision.annotators.core.BackgroundOverlayAnnotator] | `xyxy`, or `mask` when present                                                                | `color`, `opacity`, `force_box`                 |
-| Two result sets side by side              | \[`sv.ComparisonAnnotator`\][supervision.annotators.core.ComparisonAnnotator]               | two `Detections`; oriented boxes first, then `mask`, then `xyxy`                              | `color_1`, `color_2`, `color_overlap`           |
+| Two result sets compared in one overlay   | \[`sv.ComparisonAnnotator`\][supervision.annotators.core.ComparisonAnnotator]               | two `Detections`; oriented boxes first, then `mask`, then `xyxy`                              | `color_1`, `color_2`, `color_overlap`           |
 | A class-id map from semantic segmentation | \[`sv.LabelMapAnnotator`\][supervision.annotators.label_map.LabelMapAnnotator]              | none: it takes an `(H, W)` class-id array, not `Detections`                                   | `opacity`, `background_id`                      |
 
 Two more notes on the table:
@@ -95,19 +95,20 @@ for annotator in (sv.MaskAnnotator(), sv.BoxAnnotator()):
     annotated = annotator.annotate(annotated, detections)
     print(type(annotator).__name__, changed_pixels(scene, annotated))
 
+before_labels = annotated.copy()
 annotated = sv.LabelAnnotator().annotate(
     annotated, detections, labels=["car 0.90", "car 0.50"]
 )
-print("LabelAnnotator", changed_pixels(scene, annotated))
+print("LabelAnnotator", changed_pixels(before_labels, annotated) > 0)
 ```
 
 ```
 MaskAnnotator 6100
 BoxAnnotator 6770
-LabelAnnotator 10114
+LabelAnnotator True
 ```
 
-The changed-pixel count grows with each annotator, so each one drew on the image the previous one returned. Order matters wherever two annotators touch the same pixels. A black `ColorAnnotator` fill drawn before a box and after it gives different images:
+The changed-pixel count grows from the mask to the box, so each annotator drew on the image the previous one returned. The label step prints only whether it changed anything, because the exact pixels of rendered text depend on the OpenCV build and on the pure NumPy fallback backend. Order matters wherever two annotators touch the same pixels. A black `ColorAnnotator` fill drawn before a box and after it gives different images:
 
 <!--phmdoctest-share-names-->
 
@@ -126,7 +127,7 @@ False
 
 ## Choose Colors with `ColorLookup`
 
-Annotators with a `color` option take a palette, and `color_lookup` decides which palette entry each detection gets:
+Most annotators with a `color` option take a `sv.ColorPalette`, and `color_lookup` decides which palette entry each detection gets. The exceptions are `sv.BackgroundOverlayAnnotator`, which takes one `sv.Color`, and `sv.LabelMapAnnotator`, which takes a palette and has no `color_lookup`:
 
 - `sv.ColorLookup.INDEX`: the position of the detection in the `Detections` object.
 - `sv.ColorLookup.CLASS`: its `class_id`. This is the default.
@@ -182,13 +183,14 @@ target = scene.copy()
 result = sv.BoxAnnotator().annotate(target, detections)
 print(result is target, changed_pixels(scene, target))
 
+snapshot = scene.copy()
 kept = sv.BoxAnnotator().annotate(scene.copy(), detections)
-print(changed_pixels(scene, scene))
+print(changed_pixels(snapshot, scene), changed_pixels(snapshot, kept) > 0)
 ```
 
 ```
 True 1312
-0
+0 True
 ```
 
 `annotate` returns the same type it receives: a NumPy array in, a NumPy array out, a `PIL.Image.Image` in, a `PIL.Image.Image` out.

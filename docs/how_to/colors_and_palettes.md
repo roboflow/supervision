@@ -114,7 +114,7 @@ ColorPalette(colors=[Color(r=68, g=1, b=84), Color(r=33, g=145, b=140), Color(r=
 
 ## Choose What Gets a Color
 
-Pass a `sv.Color`, a `sv.ColorPalette` or a hex string as `color` to an annotator. A single color or a hex string paints everything the same. A palette is indexed per detection, and the annotator's `color_lookup` argument picks the index:
+Most annotators accept a `sv.Color`, a `sv.ColorPalette` or a hex string as `color`; the exceptions are `sv.BackgroundOverlayAnnotator`, which accepts only a `sv.Color`, and `sv.LabelMapAnnotator`, which accepts only a `sv.ColorPalette`. A single color or a hex string paints everything the same. A palette is indexed per detection, and the annotator's `color_lookup` argument picks the index:
 
 | `sv.ColorLookup` | Index used for the palette                     |
 | ---------------- | ---------------------------------------------- |
@@ -164,7 +164,7 @@ Read the rows against the palette `red, green, blue`, which is `(0, 0, 255), (0,
 - `index` gives the three boxes red, green and blue in order.
 - `class` gives both class 0 boxes red and the class 1 box green.
 - `track` uses ids 5, 6 and 7, which wrap to palette indexes 2, 0 and 1: blue, red, green. A tracked object keeps its color across frames; with `index` the color follows the row order, which can change from frame to frame.
-- A single color ignores the lookup. `#ff8000` is `(0, 128, 255)` in BGR.
+- A single color gives every box the same color, whatever the lookup picks. `#ff8000` is `(0, 128, 255)` in BGR. The lookup is still resolved first, so detections without `class_id` raise `ValueError` under the default `CLASS` lookup: pass `color_lookup=sv.ColorLookup.INDEX` for them.
 
 Use `CLASS` when the color should name the category, and `TRACK` when you need to follow individual objects in a video.
 
