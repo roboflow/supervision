@@ -34,6 +34,11 @@ sv.NestedName()
 TailName
 """
 
+NOT_MEASURED_ARGUMENTS = (
+    "::warning title=Docs coverage::docs coverage was not measured: invalid "
+    "command-line arguments"
+)
+
 
 @pytest.fixture
 def coverage(load_script: Callable[[str], ModuleType]) -> ModuleType:
@@ -111,11 +116,23 @@ class TestReadMarkdown:
 
         assert (name in mentions.words) is expected
 
-    def test_drops_front_matter_and_related_section(self, coverage: ModuleType) -> None:
+    @pytest.mark.parametrize(
+        "page",
+        [
+            pytest.param(PAGE_WITH_FOOTER, id="plain-heading"),
+            pytest.param(
+                PAGE_WITH_FOOTER.replace("## Related\n", "## Related {#related}\n"),
+                id="heading-attributes",
+            ),
+        ],
+    )
+    def test_drops_front_matter_and_related_section(
+        self, coverage: ModuleType, page: str
+    ) -> None:
         """Front matter and the Related section, subheadings included, do not count."""
         names = {"FrontName", "BodyName", "FooterName", "NestedName", "TailName"}
 
-        mentions = coverage.read_markdown(PAGE_WITH_FOOTER)
+        mentions = coverage.read_markdown(page)
 
         assert names & mentions.words == {"BodyName", "TailName"}
 
@@ -150,13 +167,14 @@ class TestReadMarkdown:
     def test_code_words_hold_fences_and_cross_references(
         self, coverage: ModuleType
     ) -> None:
-        """Prose, inline code, false fences and indented lines are not strict."""
+        """Only fence bodies and cross-references count as strict code."""
         page = (
             "```not``` a fence, FakeFence.\n"
             "Prose ProseName and `InlineName`.\n"
             '=== "Tab"\n\n'
             "    ```{ .py }\n    sv.TabName()\n    ```\n\n"
             "~~~python\nsv.TildeName()\n~~~\n"
+            '```python title="TitleName"\npass\n```\n'
             "See [`sv.RefName`][supervision.RefName].\n\n"
             "    sv.IndentedName()\n"
         )
@@ -166,6 +184,7 @@ class TestReadMarkdown:
             "InlineName",
             "TabName",
             "TildeName",
+            "TitleName",
             "RefName",
             "IndentedName",
         }
@@ -189,13 +208,20 @@ class TestReadNotebook:
             "CodeName",
         }
 
-    def test_code_words_hold_only_code_cells(self, coverage: ModuleType) -> None:
-        """Only code cells add to the stricter figure."""
-        notebook = _notebook("Use ProseName.", "sv.CodeName()", "OutputName")
+    def test_code_words_hold_code_cells_and_cross_references(
+        self, coverage: ModuleType
+    ) -> None:
+        """Code cells and Markdown cross-references are strict; prose is not."""
+        notebook = _notebook(
+            markdown="Use ProseName and [sv.RefName][supervision.RefName].",
+            code="sv.CodeName()",
+            output="OutputName",
+        )
+        names = {"ProseName", "CodeName", "RefName"}
 
         mentions = coverage.read_notebook(notebook)
 
-        assert {"ProseName", "CodeName"} & mentions.code_words == {"CodeName"}
+        assert names & mentions.code_words == {"CodeName", "RefName"}
 
     def test_related_section_spans_later_cells(self, coverage: ModuleType) -> None:
         """Cells after a ``## Related`` cell do not count until a level-two heading."""
@@ -222,12 +248,32 @@ class TestReadNotebook:
             pytest.param("[]", id="not-an-object"),
             pytest.param('{"cells": {}}', id="cells-not-a-list"),
             pytest.param('{"cells": [{"source": 1}]}', id="source-not-text"),
+            pytest.param('{"cells": [{"cell_type": "code"}]}', id="source-missing"),
         ],
     )
     def test_rejects_malformed_notebook(self, coverage: ModuleType, text: str) -> None:
         """A notebook without a readable cell list raises ``ValueError``."""
         with pytest.raises(ValueError, match="notebook"):
             coverage.read_notebook(text)
+
+
+@pytest.mark.parametrize(
+    ("file_name", "text"),
+    [
+        pytest.param("page.md", "---\ndescription: FrontName\n---\nBody\n", id="page"),
+        pytest.param("cookbook.ipynb", _notebook("Body", "x = 1", ""), id="notebook"),
+    ],
+)
+def test_read_source_ignores_byte_order_mark(
+    coverage: ModuleType, tmp_path: Path, file_name: str, text: str
+) -> None:
+    """A leading UTF-8 byte order mark hides neither front matter nor notebook JSON."""
+    path = tmp_path / file_name
+    path.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+
+    mentions = coverage.read_source(path)
+
+    assert {"FrontName", "Body"} & mentions.words == {"Body"}
 
 
 class TestReadExportedNames:
@@ -251,13 +297,20 @@ class TestReadExportedNames:
             pytest.param("__all__ = ['a']\n__all__ += ['b']\n", id="extended"),
             pytest.param("__all__ = ['a']\n__all__.append('b')\n", id="appended"),
             pytest.param("__all__ = ['a']\n__all__.extend(['b'])\n", id="extend-call"),
+            pytest.param("__all__ = ['a']\n__all__[0] = 'b'\n", id="item-assigned"),
+            pytest.param("__all__ = ['a', 'b']\ndel __all__[0]\n", id="item-deleted"),
+            pytest.param(
+                "__all__ = ['a']\nif True:\n    __all__.append('b')\n",
+                id="nested-append",
+            ),
+            pytest.param("__all__ = ['a']\nnames = __all__\n", id="aliased"),
             pytest.param("__all__ = ['a', 1]\n", id="not-strings"),
         ],
     )
     def test_rejects_all_it_cannot_read_exactly(
         self, coverage: ModuleType, tmp_path: Path, source: str
     ) -> None:
-        """An ``__all__`` that needs running code to read raises ``ValueError``."""
+        """An ``__all__`` the parser cannot read exactly raises ``ValueError``."""
         _write(tmp_path, "__init__.py", source)
 
         with pytest.raises(ValueError, match="__all__"):
@@ -360,7 +413,9 @@ class TestMain:
     ) -> None:
         """One annotation lists every uncovered name that is not allow-listed."""
         allow_list = _seed_repo(
-            repo, ["BodyName", "FooterName", "HubName"], "HubName: API only\n"
+            repo,
+            ["BodyName", "FooterName", "MissingName", "HubName"],
+            "HubName: API only\n",
         )
 
         exit_code = coverage.main(
@@ -371,7 +426,7 @@ class TestMain:
         assert exit_code == 0
         assert warnings == [
             "::warning title=Docs coverage::Exported names in no Learn page, cookbook "
-            "or example and not on the allow-list (1): FooterName"
+            "or example and not on the allow-list (2): FooterName, MissingName"
         ]
 
     @pytest.mark.parametrize(
@@ -395,6 +450,12 @@ class TestMain:
                 "docs coverage was not measured",
                 id="computed-all",
             ),
+            pytest.param(
+                "src/supervision/__init__.py",
+                "__all__ = ['\\ud800']\n",
+                "allow-list (1): \\ud800",
+                id="unencodable-name",
+            ),
         ],
     )
     def test_warns_and_exits_zero_on_bad_input(
@@ -417,6 +478,26 @@ class TestMain:
         warnings = _warnings(capsys.readouterr().out)
         assert exit_code == 0
         assert any(expected in warning for warning in warnings)
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            pytest.param(["--root"], [NOT_MEASURED_ARGUMENTS], id="missing-value"),
+            pytest.param(["--unknown"], [NOT_MEASURED_ARGUMENTS], id="unknown-option"),
+            pytest.param(["--help"], [], id="help"),
+        ],
+    )
+    def test_exits_zero_on_invalid_arguments(
+        self,
+        coverage: ModuleType,
+        capsys: pytest.CaptureFixture[str],
+        argv: list[str],
+        expected: list[str],
+    ) -> None:
+        """A usage error becomes a warning; help prints no warning; both exit 0."""
+        exit_code = coverage.main(argv)
+
+        assert (exit_code, _warnings(capsys.readouterr().out)) == (0, expected)
 
     def test_reports_unexpected_error_as_warning(
         self,

@@ -10,14 +10,18 @@ Scope:
     before matching, so a name in ``description:`` or in a footer link does not count.
     Notebooks contribute their cell sources, never their outputs; a ``## Related``
     section spans the cells after it until the next level-one or level-two heading.
+    Only ATX (``#``) headings start or end a section, with or without a ``{#id}``
+    attribute list; mdformat rewrites Setext headings in Markdown files to ATX.
     Paths with a dot-prefixed part are skipped.
 Matching:
     A name counts as mentioned when it appears as a whole word, so ``box_iou`` is not
     found inside ``box_iou_batch``. The three headline numbers ignore the allow-list,
     which only decides which uncovered names are warned about. A stricter figure counts
     only fenced code blocks, notebook code cells, ``.py`` files and ``[sv.X][...]``
-    cross-references, and is printed beside the headline numbers. Indented code blocks
-    count as prose, since content tabs and admonitions indent prose the same way.
+    cross-references, and is printed beside the headline numbers. A fence's opening
+    line, such as a ``title=`` caption, is not code. Indented code blocks and fences
+    inside a ``>`` blockquote count as prose, since content tabs and admonitions
+    indent prose the same way and the docs quote no code.
 Usage:
     Run ``python .github/scripts/docs_coverage.py``; ``--root`` and ``--allow-list``
     point it at another tree or another allow-list file.
@@ -25,8 +29,9 @@ Outputs:
     The figures on stdout, and one GitHub ``::warning::`` annotation listing every name
     that no page mentions and the allow-list does not cover.
 Failure:
-    Warn only: the command always exits 0. An unreadable ``__all__``, source file or
-    allow-list line becomes a ``::warning::`` annotation instead of an error.
+    Warn only: the command always exits 0. Invalid arguments, an unreadable
+    ``__all__``, source file or allow-list line become a ``::warning::`` annotation
+    instead of an error, and a character stdout cannot encode is printed escaped.
 Used by:
     ``.github/workflows/ci-build-docs.yml`` runs it before the docs build.
 """
@@ -62,8 +67,12 @@ WORD_RE = re.compile(r"\w+")
 # An opening code fence, indented when it sits inside a content tab. A backtick fence's
 # info string holds no backtick, so a line such as ```` ```x``` text ```` stays prose.
 FENCE_RE = re.compile(r"^[ \t]*(?P<marker>`{3,}(?=[^`]*$)|~{3,})")
-# An ATX heading: at most three spaces of indent, then the hashes and the title.
-HEADING_RE = re.compile(r"^ {0,3}(?P<level>#{1,6})(?:[ \t]+(?P<title>.*?))?[ \t#]*$")
+# An ATX heading: at most three spaces of indent, then the hashes, the title and an
+# optional ``{#id}`` attribute list, which ``attr_list`` in ``mkdocs.yml`` enables.
+HEADING_RE = re.compile(
+    r"^ {0,3}(?P<level>#{1,6})(?:[ \t]+(?P<title>.*?))?[ \t#]*"
+    r"(?:[ \t]+\{[^}\n]*\}[ \t]*)?$"
+)
 # Front matter opens on the first line and closes on the next ``---`` or ``...`` line.
 FRONT_MATTER_OPEN_RE = re.compile(r"^-{3}[ \t]*$")
 FRONT_MATTER_CLOSE_RE = re.compile(r"^(?:-{3}|\.{3})[ \t]*$")
@@ -121,37 +130,28 @@ def _words(text: str) -> frozenset[str]:
     return frozenset(WORD_RE.findall(text))
 
 
-def _is_all_target(node: ast.expr) -> bool:
-    """Return whether an assignment target is the plain name ``__all__``."""
+def _is_all_name(node: ast.AST) -> bool:
+    """Return whether a syntax node is the plain name ``__all__``."""
     return isinstance(node, ast.Name) and node.id == "__all__"
 
 
-def _calls_all_method(node: ast.stmt) -> bool:
-    """Return whether a statement calls a method of ``__all__``, such as ``append``."""
-    if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
-        return False
-    function = node.value.func
-    return isinstance(function, ast.Attribute) and _is_all_target(function.value)
-
-
 def _all_assignment_values(module: ast.Module) -> list[ast.expr | None]:
-    """Return the value of each top-level assignment or in-place change of ``__all__``.
+    """Return the value of each top-level assignment of ``__all__``.
 
-    An augmented assignment, a method call such as ``__all__.append(...)``, or an
-    annotation without a value, is returned as ``None`` because its result cannot be
-    read without running the module.
+    An annotation without a value is returned as ``None``.
     """
     values: list[ast.expr | None] = []
     for node in module.body:
-        if isinstance(node, ast.Assign) and any(map(_is_all_target, node.targets)):
+        if isinstance(node, ast.Assign) and any(map(_is_all_name, node.targets)):
             values.append(node.value)
-        elif isinstance(node, ast.AnnAssign) and _is_all_target(node.target):
+        elif isinstance(node, ast.AnnAssign) and _is_all_name(node.target):
             values.append(node.value)
-        elif isinstance(node, ast.AugAssign) and _is_all_target(node.target):
-            values.append(None)
-        elif _calls_all_method(node):
-            values.append(None)
     return values
+
+
+def _all_name_count(module: ast.Module) -> int:
+    """Return how many times the name ``__all__`` appears anywhere in ``module``."""
+    return sum(map(_is_all_name, ast.walk(module)))
 
 
 def read_exported_names(init_file: Path) -> tuple[str, ...]:
@@ -167,9 +167,11 @@ def read_exported_names(init_file: Path) -> tuple[str, ...]:
         The exported names in ``__all__`` order.
 
     Raises:
-        ValueError: If ``__all__`` is missing, assigned more than once, extended with
-            ``+=`` or a method call such as ``append``, or not a literal list or tuple
-            of strings, since the count would be unreliable.
+        ValueError: If ``__all__`` is missing, not a literal list or tuple of strings,
+            or named anywhere besides its one top-level assignment, since the count
+            would be unreliable. Any other use is refused, even a harmless read such
+            as ``len(__all__)``, because a use such as ``+=``, ``append``, an item
+            assignment or ``del``, at any depth, can change the list.
 
     Examples:
         ```pycon
@@ -185,10 +187,14 @@ def read_exported_names(init_file: Path) -> tuple[str, ...]:
     """
     module = ast.parse(init_file.read_text(encoding="utf-8"), filename=str(init_file))
     values = _all_assignment_values(module)
-    if len(values) != 1 or values[0] is None:
+    name_count = _all_name_count(module)
+    # Readable only as one top-level assignment with a value, naming `__all__` nowhere
+    # else, since any other use may extend, change or replace the list.
+    if len(values) != 1 or values[0] is None or name_count != 1:
         raise ValueError(
-            f"{init_file} must assign `__all__` exactly once, as a literal list of "
-            f"strings; found {len(values)} assignment(s) or an extension of it"
+            f"{init_file} must assign `__all__` once, as a literal list of strings, "
+            f"and name it nowhere else; found {len(values)} top-level assignment(s) "
+            f"and {name_count} use(s) of the name"
         )
     try:
         names = ast.literal_eval(values[0])
@@ -254,7 +260,9 @@ def _kept_markdown_lines(
             if _closes_fence(line, fence):
                 fence = ""
         elif match := FENCE_RE.match(line):
-            is_code = True
+            # The opening line holds the info string, such as a ``title=`` caption,
+            # so it counts as prose and only the lines after it as code.
+            is_code = False
             fence = match.group("marker")
         else:
             is_code = False
@@ -319,15 +327,16 @@ def _cell_source(cell: object) -> tuple[str, str]:
     """Return a notebook cell's type and its source joined into one string.
 
     Raises:
-        ValueError: If the cell is not a JSON object or its source is not text.
+        ValueError: If the cell is not a JSON object, or its source is missing or not
+            text.
     """
     if not isinstance(cell, dict):
         raise ValueError("a notebook cell is not a JSON object")
-    source = cell.get("source", "")
+    source = cell.get("source")
     if isinstance(source, list) and all(isinstance(part, str) for part in source):
         source = "".join(source)
     if not isinstance(source, str):
-        raise ValueError("a notebook cell source is not text")
+        raise ValueError("a notebook cell source is missing or not text")
     return str(cell.get("cell_type", "")), source
 
 
@@ -372,13 +381,14 @@ def read_notebook(text: str) -> Mentions:
 def read_source(path: Path) -> Mentions:
     """Return the words of one Markdown page, notebook or Python file.
 
-    A ``.py`` file counts as code throughout, comments and docstrings included.
+    A ``.py`` file counts as code throughout, comments and docstrings included. A
+    leading UTF-8 byte order mark is dropped, as mkdocs drops it.
 
     Raises:
         OSError: If the file cannot be read.
         ValueError: If the file is not UTF-8, or a notebook is malformed.
     """
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     if path.suffix == ".ipynb":
         return read_notebook(text)
     if path.suffix == ".py":
@@ -554,6 +564,17 @@ def run(root: Path, allow_list_file: Path) -> list[str]:
     return [*format_report(report), *map(_annotation, issues)]
 
 
+def _print_lines(lines: Iterable[str]) -> None:
+    """Print ``lines``, escaping every character stdout cannot encode.
+
+    A name such as a lone surrogate would otherwise raise ``UnicodeEncodeError`` while
+    printing, outside the warn-only boundary.
+    """
+    encoding = sys.stdout.encoding or "utf-8"
+    text = "\n".join(lines)
+    print(text.encode(encoding, errors="backslashreplace").decode(encoding))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Print the docs coverage figures; always return 0, since the check only warns."""
     parser = argparse.ArgumentParser(
@@ -568,13 +589,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=ALLOW_LIST_FILE,
         help="file of names that need no guide, one '<name>: <reason>' per line",
     )
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as error:
+        # argparse exits after printing help (code 0) or a usage error (code 2); a
+        # usage error becomes a warning so the job still passes.
+        if error.code:
+            message = "docs coverage was not measured: invalid command-line arguments"
+            _print_lines([_annotation(message)])
+        return 0
     try:
         lines = run(args.root, args.allow_list)
     except Exception as error:
         # Warn-only boundary: an unforeseen failure is reported, never fails the job.
         lines = [_annotation(f"docs coverage was not measured: {error!r}")]
-    print("\n".join(lines))
+    _print_lines(lines)
     return 0
 
 
