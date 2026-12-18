@@ -216,7 +216,7 @@ class TestMoveBoxesIntegerCoordinates:
         np.testing.assert_array_equal(result, np.array(expected_data, dtype=np.int64))
 
     def test_move_oriented_boxes_preserves_empty_flat_shape(self) -> None:
-        """Empty flat (0, 8) inputs return shape (0, 8) without reshaping."""
+        """Empty (0, 8) float32 boxes plus int32 offsets yield (0, 8) float64."""
         corners = np.empty((0, 8), dtype=np.float32)
 
         result = move_oriented_boxes(

@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.move_oriented_boxes`, `move_detections`, and `sv.InferenceSlicer` now handle flat `(N, 8)` `ORIENTED_BOX_COORDINATES` arrays and preserve the input shape, instead of raising a `ValueError` during offset broadcasting. ([#3369](https://github.com/roboflow/supervision/pull/3369))
+- **Detections**: `sv.InferenceSlicer` now translates flat `(N, 8)` oriented box coordinates from each tile into full-image coordinates without a broadcasting error. The coordinates stay flat during translation. ([#3369](https://github.com/roboflow/supervision/pull/3369))
 
 - **Detections**: `sv.DetectionsSmoother.update_with_detections` returns the smoothed tracks in the order of the input rows; before, they came back in the order the tracks first appeared, so labels or other per-row values built before smoothing could end up on the wrong boxes. Detections with a negative `tracker_id` still come last. ([#3357](https://github.com/roboflow/supervision/pull/3357))
 

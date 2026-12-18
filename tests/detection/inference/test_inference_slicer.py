@@ -1293,7 +1293,7 @@ class TestInferenceSlicerBatch:
         np.testing.assert_array_equal(moved.xyxy, np.array([[11.0, 22.0, 13.0, 24.0]]))
 
     def test_move_detections_translates_flat_oriented_boxes(self) -> None:
-        """move_detections translates flat (N, 8) OBB corners and keeps shape."""
+        """Translating detections keeps oriented box corners flat."""
         corners = np.array([[1.0, 2.0, 3.0, 2.0, 3.0, 4.0, 1.0, 4.0]], dtype=np.float32)
         detections = Detections(
             xyxy=np.array([[1.0, 2.0, 3.0, 4.0]], dtype=np.float32),
@@ -1311,7 +1311,7 @@ class TestInferenceSlicerBatch:
         "ignore::supervision.utils.internal.SupervisionWarnings"
     )
     def test_inference_slicer_translates_flat_oriented_boxes(self) -> None:
-        """InferenceSlicer handles tile callbacks returning flat (N, 8) OBB corners."""
+        """Each tile shifts flat oriented box corners to full-image coordinates."""
         image = np.zeros((20, 20, 3), dtype=np.uint8)
         corners = np.array([[1.0, 2.0, 3.0, 2.0, 3.0, 4.0, 1.0, 4.0]], dtype=np.float32)
         slicer = InferenceSlicer(
@@ -1326,10 +1326,16 @@ class TestInferenceSlicerBatch:
 
         result = slicer(image)
 
-        assert np.asarray(result.data[ORIENTED_BOX_COORDINATES]).shape == (4, 8)
         np.testing.assert_array_equal(
-            np.asarray(result.data[ORIENTED_BOX_COORDINATES])[1],
-            np.array([11.0, 2.0, 13.0, 2.0, 13.0, 4.0, 11.0, 4.0]),
+            np.asarray(result.data[ORIENTED_BOX_COORDINATES]),
+            np.array(
+                [
+                    [1, 2, 3, 2, 3, 4, 1, 4],
+                    [11, 2, 13, 2, 13, 4, 11, 4],
+                    [1, 12, 3, 12, 3, 14, 1, 14],
+                    [11, 12, 13, 12, 13, 14, 11, 14],
+                ]
+            ),
         )
 
 
