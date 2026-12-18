@@ -1,11 +1,18 @@
 ---
 description: Release notes for detections, tracking and zones in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-16
+date_modified: 2026-12-18
 ---
 
 # Changelog: Detections, tracking and zones
 
-`Detections`, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+`Detections`, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.1
+
+- **Fixed**: `sv.oriented_box_iou_batch` now preserves integer offsets when signed coordinates would wrap around or when mixing signed and unsigned coordinates above `2**53`. Before, overlapping boxes could score zero or distinct boxes could score as identical. ([#3371](https://github.com/roboflow/supervision/pull/3371))
+- **Fixed**: `sv.InferenceSlicer` now translates flat `(N, 8)` oriented box coordinates from each tile into full-image coordinates without a broadcasting error. The coordinates stay flat during translation. ([#3369](https://github.com/roboflow/supervision/pull/3369))
+- **Fixed**: `sv.Detections.from_vlm` with `sv.VLM.MOONDREAM` and `supervision.detection.inference.vlm.from_moondream` now skip malformed boxes and keep valid boxes from the same response. Each box must be a dictionary with four scalar coordinates that convert to finite `float64` values and remain finite after scaling. ([#3367](https://github.com/roboflow/supervision/pull/3367))
+- **Fixed**: `sv.DetectionsSmoother.update_with_detections` returns the smoothed tracks in the order of the input rows; before, they came back in the order the tracks first appeared, so labels or other per-row values built before smoothing could end up on the wrong boxes. Detections with a negative `tracker_id` still come last. ([#3357](https://github.com/roboflow/supervision/pull/3357))
 
 ### 0.34.0
 

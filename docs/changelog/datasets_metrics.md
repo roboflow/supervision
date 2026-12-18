@@ -1,11 +1,16 @@
 ---
 description: Release notes for datasets and metrics in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-16
+date_modified: 2026-12-18
 ---
 
 # Changelog: Datasets and metrics
 
-Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and unreleased changes, see the [changelog](../changelog.md).
+Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.1
+
+- **Fixed**: `sv.metrics.MeanAveragePrecision` now counts a box IoU that lands exactly on an IoU threshold as a match at it, as pycocotools does, also for normalized and other small boxes. `sv.box_iou_batch_with_jaccard` added `np.spacing(1)` to every union, so a prediction `[0, 0, 0.65, 0.1]` on a target `[0, 0, 1, 0.1]` got an IoU of 0.6499999999999986 instead of 0.65 and scored mAP@[.50:.95] 0.3 instead of 0.4. The IoU now uses pycocotools' arithmetic, areas from `w * h` and no epsilon, clipped to [0, 1]; as in pycocotools, a box compared with itself can score slightly below 1.0. A box whose far edge lies more than `2**26` sides from the origin still takes that side from `x + w - x`, as in `0.34.0`, to keep the area calculation consistent with the rounded edge. Boxes that do not overlap keep an IoU of 0, and NaN coordinates still give NaN. IoU values from `sv.box_iou_batch_with_jaccard` can differ from `0.34.0`, mostly in their last digits and by more for tiny unions, which the epsilon distorted, with no deprecation, because the old values made mAP wrong. ([#3356](https://github.com/roboflow/supervision/pull/3356))
+- **Fixed**: LabelMe exports now write `imagePath` relative to the JSON directory, pointing to copied images or the original images for annotations-only exports. Before, `0.34.0` wrote only the basename, so Labelme could not open exports with images in another directory, or could read an unrelated same-named image beside the JSON. The exporter uses an absolute path when a relative reference would not identify the intended image, such as across Windows drives or when resolving the annotation directory changes the directory used for relative lookup. Every export mode writes an absolute `imagePath` when the annotation directory path goes through a symlink, such as the default temporary directory on macOS; a same-folder export there now gets an absolute path where `0.34.0` wrote a basename. ([#3350](https://github.com/roboflow/supervision/pull/3350))
 
 ### 0.34.0
 
