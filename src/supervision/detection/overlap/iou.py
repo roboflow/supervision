@@ -832,6 +832,12 @@ def _oriented_box_pair_intersections(
     envelopes_detection = (
         envelopes_true if is_self_comparison else _aabb_envelopes(boxes_detection)
     )
+    integer_pair = boxes_true.dtype.kind in "iu" and boxes_detection.dtype.kind in "iu"
+    # Mixed signed and unsigned integers can promote to float64, erasing a
+    # one-unit overlap before the pair reaches the intersection calculation.
+    if integer_pair and np.result_type(boxes_true, boxes_detection).kind == "f":
+        envelopes_true = envelopes_true.astype(object)
+        envelopes_detection = envelopes_detection.astype(object)
     rows, cols = _overlapping_envelope_pairs(envelopes_true, envelopes_detection)
     if is_self_comparison:
         upper = rows <= cols
@@ -858,16 +864,11 @@ def _oriented_box_pair_intersections(
         local_polygons_detection = (
             boxes_detection - local_origins_detection[:, None, :]
         ).astype(np.float32)
-    # Float32 inputs already have quantized origins, so their envelope minima
-    # can be reused without loss. Float64 inputs may retain unit differences at
-    # large origins; keep their pair offsets in float64 until each pair's local
-    # cast instead of rounding absolute minima to float32 up front.
-    origins_true_float32 = (
-        local_origins_true if boxes_true.dtype == np.float32 else None
-    )
-    origins_detection_float32 = (
-        local_origins_detection if boxes_detection.dtype == np.float32 else None
-    )
+    # Subtract integer origins exactly, even across the full signed range.
+    # Other pairs need NumPy's native promotion and casting rules.
+    if integer_pair:
+        local_origins_true = local_origins_true.astype(object, copy=False)
+        local_origins_detection = local_origins_detection.astype(object, copy=False)
     polygon_i_buffer = np.empty((4, 2), dtype=np.float32)
     polygon_j_buffer = np.empty((4, 2), dtype=np.float32)
     intersections = np.zeros(len(rows), dtype=np.float64)
@@ -875,26 +876,11 @@ def _oriented_box_pair_intersections(
         # Rebase precomputed local polygons to the shared overlap origin. This
         # preserves translation-invariant float32 geometry without repeating
         # corner reductions and casts for every candidate pair.
-        if origins_true_float32 is not None and origins_detection_float32 is not None:
-            origin_i = origins_true_float32[i]
-            origin_j = origins_detection_float32[j]
-        else:
-            origin_i = local_origins_true[i]
-            origin_j = local_origins_detection[j]
+        origin_i = local_origins_true[i]
+        origin_j = local_origins_detection[j]
         pair_origin = np.minimum(origin_i, origin_j)
-        if np.issubdtype(origin_i.dtype, np.integer) or np.issubdtype(
-            origin_j.dtype, np.integer
-        ):
-            pair_origin_obj = pair_origin.astype(object)
-            offset_i = np.asarray(
-                origin_i.astype(object) - pair_origin_obj, dtype=np.float32
-            )
-            offset_j = np.asarray(
-                origin_j.astype(object) - pair_origin_obj, dtype=np.float32
-            )
-        else:
-            offset_i = (origin_i - pair_origin).astype(np.float32, copy=False)
-            offset_j = (origin_j - pair_origin).astype(np.float32, copy=False)
+        offset_i = (origin_i - pair_origin).astype(np.float32, copy=False)
+        offset_j = (origin_j - pair_origin).astype(np.float32, copy=False)
         np.add(local_polygons_true[i], offset_i, out=polygon_i_buffer)
         np.add(local_polygons_detection[j], offset_j, out=polygon_j_buffer)
         # Not cv2.intersectConvexConvex: it returns wrong areas for nearly collinear
