@@ -17,7 +17,7 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.from_moondream` (and `sv.Detections.from_vlm` with `VLM.MOONDREAM`) now skips non-dict items, non-numeric or nested coordinates, `NaN`/`inf` values, and boxes whose coordinates overflow during scaling instead of crashing or emitting non-finite boxes into `Detections`. ([#3367](https://github.com/roboflow/supervision/pull/3367))
+- **Detections**: `sv.Detections.from_vlm` with `sv.VLM.MOONDREAM` (and `supervision.detection.vlm.from_moondream`) now skips non-dict items, non-numeric or nested coordinates, `NaN`/`inf` values, and boxes whose coordinates overflow during scaling instead of crashing or emitting non-finite boxes into `Detections`. ([#3367](https://github.com/roboflow/supervision/pull/3367))
 
 - **Detections**: `sv.DetectionsSmoother.update_with_detections` returns the smoothed tracks in the order of the input rows; before, they came back in the order the tracks first appeared, so labels or other per-row values built before smoothing could end up on the wrong boxes. Detections with a negative `tracker_id` still come last. ([#3357](https://github.com/roboflow/supervision/pull/3357))
 
