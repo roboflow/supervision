@@ -10,7 +10,7 @@ Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs 
 ### 0.34.1
 
 - **Fixed**: `sv.resize_image(..., keep_aspect_ratio=True)` and `sv.letterbox_image` now raise `ValueError` when the source image has zero width or height. Before, an image with both dimensions zero raised `ZeroDivisionError`, and with OpenCV an image with one zero dimension raised `cv2.error`; code that catches either exception here must now catch `ValueError`. ([#3373](https://github.com/roboflow/supervision/pull/3373))
-- **Changed**: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct `.ipynb` downloads. ([#3352](https://github.com/roboflow/supervision/pull/3352))
+- **Changed**: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct `.ipynb` downloads. Pages of older releases whose content matches another release share one page through a JavaScript loader, so those pages need JavaScript enabled. ([#3352](https://github.com/roboflow/supervision/pull/3352), [#3375](https://github.com/roboflow/supervision/pull/3375))
 - **Added**: The documentation site has a new **Examples** tab with a card and a page for every runnable example in `examples/`, built from its `README.md` and linked to the source files on GitHub. ([#3363](https://github.com/roboflow/supervision/pull/3363))
 
 ### 0.34.0

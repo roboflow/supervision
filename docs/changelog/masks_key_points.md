@@ -9,7 +9,7 @@ Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`. Entries a
 
 ### 0.34.1
 
-- **Fixed**: `sv.InferenceSlicer` now translates packed `keypoints_xy` into full-image coordinates alongside boxes in single and batched callbacks. In `0.34.0`, converted pose detections kept tile-local key points after their boxes moved, producing incorrect joint positions. Real joints now receive the box offset, including invisible joints; padding receives no offset. Integer coordinates and offsets use `int64` when translated values fit, otherwise `float64`; other inputs follow NumPy addition, so `float32` coordinates shifted by an integer offset come back as `float64`. Floating-point conversion may round large integers, including padding values. ([#3351](https://github.com/roboflow/supervision/pull/3351))
+- **Fixed**: `sv.InferenceSlicer` now translates packed `keypoints_xy` into full-image coordinates alongside boxes in single and batched callbacks. In `0.34.0`, converted pose detections kept tile-local key points after their boxes moved, producing incorrect joint positions. Real joints now receive the box offset, including invisible joints; padding receives no offset. Integer coordinates and offsets use `int64` when translated values fit, otherwise `float64`; other inputs follow NumPy addition, so `float32` coordinates shifted by an integer offset come back as `float64`. Floating-point conversion may round large integers, including padding values. A callback that returns no detections with an empty `keypoints_xy` list no longer raises a broadcasting error. ([#3351](https://github.com/roboflow/supervision/pull/3351), [#3375](https://github.com/roboflow/supervision/pull/3375))
 
 ### 0.34.0
 
