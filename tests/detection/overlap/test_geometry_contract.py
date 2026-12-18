@@ -33,6 +33,7 @@ from numpy.testing import assert_allclose
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.overlap._dispatch import detection_area, detection_iou
+from supervision.detection.overlap.matching import match_detections
 
 #: Half-diagonal of the rotated square used throughout.
 HALF_DIAGONAL = 10.0
@@ -89,6 +90,17 @@ def _envelope_only(cx: float = 0.0, cy: float = 0.0) -> Detections:
     return Detections(xyxy=_envelope_of(_diamond(cx, cy)), class_id=np.array([0]))
 
 
+def _match_count(build: Callable[..., Detections]) -> np.ndarray:
+    """Count matches for touching diamonds whose envelopes overlap."""
+    pairs, _, _ = match_detections(
+        detections_a=build(),
+        detections_b=build(HALF_DIAGONAL, HALF_DIAGONAL),
+        iou_threshold=0.0,
+        use_shared_geometry=True,
+    )
+    return np.array([len(pairs)])
+
+
 #: Each entry runs an op against oriented input and against its envelope. The
 #: contract is that the two disagree; a fallback to `xyxy` makes them equal.
 _GEOMETRY_AWARE_OPS = [
@@ -102,6 +114,7 @@ _GEOMETRY_AWARE_OPS = [
         lambda build: detection_iou(build(), build(HALF_DIAGONAL, HALF_DIAGONAL)),
         id="detection-iou",
     ),
+    pytest.param("match_detections", _match_count, id="match-detections"),
 ]
 
 
