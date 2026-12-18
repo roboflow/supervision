@@ -1466,8 +1466,9 @@ def from_moondream(
           ]
       }
 
-    Items that are not dicts, lack any coordinate key, or have non-finite
-    coordinates before or after scaling are skipped.
+    Each item must be a dictionary with all four coordinate keys shown above.
+    The coordinates must be scalars that convert to finite `float64` values
+    and remain finite after scaling. Items that fail these checks are skipped.
 
     Args:
         result: Dictionary containing the JSON output from the model.

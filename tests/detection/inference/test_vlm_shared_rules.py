@@ -258,15 +258,15 @@ class TestVlmFiniteBoxes:
         result = {
             "objects": [
                 bad_item,
-                {"x_min": 0.25, "y_min": 0.25, "x_max": 0.5, "y_max": 0.5},
+                {"x_min": 0.25, "y_min": 0.125, "x_max": 0.5, "y_max": 0.75},
             ]
         }
 
         detections = Detections.from_vlm(
-            VLM.MOONDREAM, result, resolution_wh=(1000, 1000)
+            VLM.MOONDREAM, result, resolution_wh=(800, 400)
         )
 
-        np.testing.assert_allclose(detections.xyxy, [[250, 250, 500, 500]])
+        np.testing.assert_allclose(detections.xyxy, [[200, 50, 400, 300]])
 
     def test_moondream_keeps_boxes_stay_finite_after_scaling(
         self,
