@@ -67,6 +67,8 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "examples/zone/data/zone.json": "{}\n",
         "examples/zone/setup.sh": "true\n",
         "examples/zone/preview.svg": "<svg/>\n",
+        "examples/zone/utils/__init__.py": "\n",
+        "examples/zone/utils/general.py": "\n",
     }
     for name, content in files.items():
         path = tmp_path / name
@@ -121,7 +123,9 @@ class TestTransform:
         page = generator.transform(f"{unchanged}\n{video}\n")
 
         assert page == (
-            f'{unchanged}\n<video controls preload="none" src="{video}"></video>\n'
+            f"{unchanged}\n"
+            '<video controls preload="metadata" playsinline '
+            f'style="width:100%;aspect-ratio:16/9" src="{video}"></video>\n'
             f"[video]({video})\n"
         )
 
@@ -332,34 +336,37 @@ class TestPages:
         assert f"[View source on GitHub]({tree})" in page
         assert "`abc123`" in page
         data = f"{repo}/blob/abc123/examples/{folder.name}/data/zone.json"
-        assert f"[data/zone.json]({data})" in page
-        assert f"[setup.sh]({repo}/blob/abc123/examples/{folder.name}/setup.sh)" in page
+        assert f"[`zone.json`]({data})" in page
+        assert (
+            f"[`setup.sh`]({repo}/blob/abc123/examples/{folder.name}/setup.sh)" in page
+        )
         assert "README.md" not in page
         assert ".gitignore" not in page
         assert "local.pt" not in page
         assert page.endswith("Run the demo.\n")
 
-    def test_header_is_one_line_below_preview(
+    def test_files_form_a_tree_without_preview(
         self, generator: ModuleType, checkout: Path
     ) -> None:
-        """The preview comes first, then one line with button, ref and file links."""
+        """Files are a nested list sorted by name, and the page holds no image."""
         example = next(
             item for item in generator.discover(checkout) if item.name == "zone"
         )
+        blob = "https://github.com/roboflow/supervision/blob/abc123/examples/zone"
+        tree = [
+            "- `data/`",
+            f"    - [`zone.json`]({blob}/data/zone.json)",
+            f"- [`setup.sh`]({blob}/setup.sh)",
+            "- `utils/`",
+            f"    - [`__init__.py`]({blob}/utils/__init__.py)",
+            f"    - [`general.py`]({blob}/utils/general.py)",
+        ]
 
         page = generator.render_page(example, "abc123")
 
-        lines = page.removeprefix(_HIDE_NAVIGATION).splitlines()
-        assert lines[:5] == [
-            "# Demo",
-            "",
-            '![Demo preview](zone.svg){ width="360" }',
-            "",
-            lines[4],
-        ]
-        assert lines[4].startswith("[View source on GitHub](")
-        assert " `abc123` · [data/zone.json](" in lines[4]
-        assert lines[4].endswith("/examples/zone/setup.sh)")
+        assert "**Files**\n\n" + "\n".join(tree) + "\n\n" in page
+        assert "![" not in page
+        assert "zone.svg" not in page
 
     def test_index_hides_navigation_and_links_preview(
         self, generator: ModuleType

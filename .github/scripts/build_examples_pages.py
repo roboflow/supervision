@@ -141,7 +141,8 @@ def transform(readme: str) -> str:
         if not line.fenced and _VIDEO.fullmatch(url):
             ending = line.text[len(line.text.rstrip("\r\n")) :]
             output.append(
-                f'{indent * 2}<video controls preload="none" src="{url}"></video>\n'
+                f'{indent * 2}<video controls preload="metadata" playsinline '
+                f'style="width:100%;aspect-ratio:16/9" src="{url}"></video>\n'
                 f"{indent * 2}[video]({url}){ending}"
             )
         else:
@@ -319,11 +320,32 @@ def source_ref() -> str:
     return os.getenv("DOCS_SOURCE_REF") or os.getenv("GITHUB_SHA") or "develop"
 
 
-def render_page(example: Example, ref: str) -> str:
-    """Insert the preview, a source button and file links after the README title.
+def _file_tree(files: tuple[str, ...], url: str) -> list[str]:
+    """Render paths as a nested Markdown list of code-styled links, sorted by name."""
+    lines: list[str] = []
 
-    The page hides the left navigation, and its header is one line: the button,
-    the ref, then the tracked files.
+    def walk(paths: list[str], prefix: str, depth: int) -> None:
+        children: dict[str, list[str]] = {}
+        for path in paths:
+            name, _, rest = path.partition("/")
+            children.setdefault(name, []).append(rest)
+        for name in sorted(children):
+            indent = "    " * depth
+            if children[name] == [""]:
+                lines.append(f"{indent}- [`{name}`]({url}/{quote(prefix + name)})")
+            else:
+                lines.append(f"{indent}- `{name}/`")
+                walk(children[name], f"{prefix}{name}/", depth + 1)
+
+    walk(list(files), "", 0)
+    return lines
+
+
+def render_page(example: Example, ref: str) -> str:
+    """Insert a source button and the tracked files as a tree after the README title.
+
+    The page hides the left navigation. The preview image belongs to the index card
+    only.
 
     Args:
         example: Source and metadata for one page.
@@ -345,20 +367,29 @@ def render_page(example: Example, ref: str) -> str:
         <BLANKLINE>
         [View source on GitHub](https://github.com/.../tree/abc123/examples/demo)...
         <BLANKLINE>
+        **Files**
+        <BLANKLINE>
+        - [`run.py`](https://github.com/.../blob/abc123/examples/demo/run.py)
+        <BLANKLINE>
+        <BLANKLINE>
 
         ```
     """
     folder = quote(f"{ref}/examples/{example.name}")
     button = f"[View source on GitHub]({_REPO}/tree/{folder}){{ .md-button }}"
-    links = [f"[{name}]({_REPO}/blob/{folder}/{quote(name)})" for name in example.files]
-    header = "\n"
-    if example.preview:
-        alt = f"{example.title} preview"
-        header += f'![{alt}]({quote(example.name)}.svg){{ width="360" }}\n\n'
-    header += " · ".join([f"{button} `{ref}`", *links]) + "\n\n"
+    header = f"\n{button} `{ref}`\n\n"
+    if example.files:
+        tree = _file_tree(example.files, f"{_REPO}/blob/{folder}")
+        header += "**Files**\n\n" + "\n".join(tree) + "\n\n"
     lines = example.readme.splitlines(keepends=True)
-    lines.insert(example.heading_line + 1, header)
-    return _FRONT_MATTER + transform("".join(lines))
+    split = example.heading_line + 1
+    # The header is written for Python-Markdown already, so only the README is adapted.
+    return (
+        _FRONT_MATTER
+        + transform("".join(lines[:split]))
+        + header
+        + transform("".join(lines[split:]))
+    )
 
 
 def render_index(examples: Iterable[Example]) -> str:
