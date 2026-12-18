@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/**"
       - "docs/**"
+      - "examples/**"
       - "mkdocs.yml"
       - "pyproject.toml"
       - "uv.lock"
