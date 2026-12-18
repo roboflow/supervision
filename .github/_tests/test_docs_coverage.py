@@ -48,9 +48,19 @@ def _write(root: Path, relative: str, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def _cell(cell_type: str, source: str) -> dict[str, object]:
+    """Return one notebook cell of ``cell_type`` holding ``source``, without outputs."""
+    return {"cell_type": cell_type, "metadata": {}, "source": source}
+
+
+def _notebook_json(cells: Sequence[dict[str, object]]) -> str:
+    """Return notebook JSON holding ``cells`` in order."""
+    return json.dumps({"cells": list(cells), "metadata": {}, "nbformat": 4})
+
+
 def _notebook(markdown: str, code: str, output: str) -> str:
     """Return notebook JSON with one Markdown cell and one code cell with an output."""
-    cells = [
+    cells: list[dict[str, object]] = [
         {"cell_type": "markdown", "metadata": {}, "source": [markdown]},
         {
             "cell_type": "code",
@@ -59,7 +69,7 @@ def _notebook(markdown: str, code: str, output: str) -> str:
             "outputs": [{"output_type": "stream", "name": "stdout", "text": [output]}],
         },
     ]
-    return json.dumps({"cells": cells, "metadata": {}, "nbformat": 4})
+    return _notebook_json(cells)
 
 
 def _seed_repo(root: Path, exported: Sequence[str], allow_list: str = "") -> Path:
@@ -140,14 +150,15 @@ class TestReadMarkdown:
     def test_code_words_hold_fences_and_cross_references(
         self, coverage: ModuleType
     ) -> None:
-        """Prose, inline code and false fences are not strict; fences and refs are."""
+        """Prose, inline code, false fences and indented lines are not strict."""
         page = (
             "```not``` a fence, FakeFence.\n"
             "Prose ProseName and `InlineName`.\n"
             '=== "Tab"\n\n'
             "    ```{ .py }\n    sv.TabName()\n    ```\n\n"
             "~~~python\nsv.TildeName()\n~~~\n"
-            "See [`sv.RefName`][supervision.RefName].\n"
+            "See [`sv.RefName`][supervision.RefName].\n\n"
+            "    sv.IndentedName()\n"
         )
         names = {
             "FakeFence",
@@ -156,6 +167,7 @@ class TestReadMarkdown:
             "TabName",
             "TildeName",
             "RefName",
+            "IndentedName",
         }
 
         mentions = coverage.read_markdown(page)
@@ -184,6 +196,25 @@ class TestReadNotebook:
         mentions = coverage.read_notebook(notebook)
 
         assert {"ProseName", "CodeName"} & mentions.code_words == {"CodeName"}
+
+    def test_related_section_spans_later_cells(self, coverage: ModuleType) -> None:
+        """Cells after a ``## Related`` cell do not count until a level-two heading."""
+        notebook = _notebook_json(
+            cells=[
+                _cell("markdown", "## Related"),
+                _cell("markdown", "- [sv.LinkName][supervision.LinkName]"),
+                _cell("code", "# Not a heading\nsv.CodeName()"),
+                _cell("markdown", "## Next\n\nUse AfterName."),
+            ]
+        )
+        names = {"LinkName", "CodeName", "AfterName"}
+
+        mentions = coverage.read_notebook(notebook)
+
+        assert (names & mentions.words, names & mentions.code_words) == (
+            {"AfterName"},
+            set(),
+        )
 
     @pytest.mark.parametrize(
         "text",
@@ -218,6 +249,8 @@ class TestReadExportedNames:
             pytest.param("x = 1\n", id="missing"),
             pytest.param("__all__ = NAMES + ['a']\n", id="computed"),
             pytest.param("__all__ = ['a']\n__all__ += ['b']\n", id="extended"),
+            pytest.param("__all__ = ['a']\n__all__.append('b')\n", id="appended"),
+            pytest.param("__all__ = ['a']\n__all__.extend(['b'])\n", id="extend-call"),
             pytest.param("__all__ = ['a', 1]\n", id="not-strings"),
         ],
     )
@@ -317,7 +350,7 @@ class TestMain:
             "Not mentioned in Learn, cookbooks or examples": "5",
             "Allow-list size": "1",
             "Not covered after the allow-list": "4",
-            "Stricter figure (code blocks, notebook code cells, .py files, "
+            "Stricter figure (fenced code blocks, notebook code cells, .py files, "
             "[sv.X][...] references)": "8 not in any Learn page, "
             "7 not in Learn, cookbooks or examples",
         }

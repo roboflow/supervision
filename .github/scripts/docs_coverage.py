@@ -8,14 +8,16 @@ Scope:
     cookbooks are ``docs/notebooks/*.ipynb``; examples are ``examples/**/*.md`` and
     ``examples/**/*.py``. Front matter and every ``## Related`` section are removed
     before matching, so a name in ``description:`` or in a footer link does not count.
-    Notebooks contribute their cell sources, never their outputs. Paths with a
-    dot-prefixed part are skipped.
+    Notebooks contribute their cell sources, never their outputs; a ``## Related``
+    section spans the cells after it until the next level-one or level-two heading.
+    Paths with a dot-prefixed part are skipped.
 Matching:
     A name counts as mentioned when it appears as a whole word, so ``box_iou`` is not
     found inside ``box_iou_batch``. The three headline numbers ignore the allow-list,
     which only decides which uncovered names are warned about. A stricter figure counts
-    only code blocks, notebook code cells, ``.py`` files and ``[sv.X][...]``
-    cross-references, and is printed beside the headline numbers.
+    only fenced code blocks, notebook code cells, ``.py`` files and ``[sv.X][...]``
+    cross-references, and is printed beside the headline numbers. Indented code blocks
+    count as prose, since content tabs and admonitions indent prose the same way.
 Usage:
     Run ``python .github/scripts/docs_coverage.py``; ``--root`` and ``--allow-list``
     point it at another tree or another allow-list file.
@@ -36,7 +38,7 @@ import ast
 import json
 import re
 import sys
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -75,8 +77,8 @@ class Mentions:
 
     Attributes:
         words: Every word outside front matter and ``## Related`` sections.
-        code_words: Words inside code blocks, notebook code cells, ``.py`` files and
-            ``[sv.X][...]`` cross-references, used by the stricter figure.
+        code_words: Words inside fenced code blocks, notebook code cells, ``.py``
+            files and ``[sv.X][...]`` cross-references, used by the stricter figure.
     """
 
     words: frozenset[str] = frozenset()
@@ -124,11 +126,20 @@ def _is_all_target(node: ast.expr) -> bool:
     return isinstance(node, ast.Name) and node.id == "__all__"
 
 
-def _all_assignment_values(module: ast.Module) -> list[ast.expr | None]:
-    """Return the value of each top-level ``__all__`` assignment.
+def _calls_all_method(node: ast.stmt) -> bool:
+    """Return whether a statement calls a method of ``__all__``, such as ``append``."""
+    if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Call):
+        return False
+    function = node.value.func
+    return isinstance(function, ast.Attribute) and _is_all_target(function.value)
 
-    An augmented assignment, or an annotation without a value, is returned as ``None``
-    because its result cannot be read without running the module.
+
+def _all_assignment_values(module: ast.Module) -> list[ast.expr | None]:
+    """Return the value of each top-level assignment or in-place change of ``__all__``.
+
+    An augmented assignment, a method call such as ``__all__.append(...)``, or an
+    annotation without a value, is returned as ``None`` because its result cannot be
+    read without running the module.
     """
     values: list[ast.expr | None] = []
     for node in module.body:
@@ -137,6 +148,8 @@ def _all_assignment_values(module: ast.Module) -> list[ast.expr | None]:
         elif isinstance(node, ast.AnnAssign) and _is_all_target(node.target):
             values.append(node.value)
         elif isinstance(node, ast.AugAssign) and _is_all_target(node.target):
+            values.append(None)
+        elif _calls_all_method(node):
             values.append(None)
     return values
 
@@ -154,8 +167,9 @@ def read_exported_names(init_file: Path) -> tuple[str, ...]:
         The exported names in ``__all__`` order.
 
     Raises:
-        ValueError: If ``__all__`` is missing, assigned more than once, extended, or
-            not a literal list or tuple of strings, since the count would be unreliable.
+        ValueError: If ``__all__`` is missing, assigned more than once, extended with
+            ``+=`` or a method call such as ``append``, or not a literal list or tuple
+            of strings, since the count would be unreliable.
 
     Examples:
         ```pycon
@@ -221,17 +235,19 @@ def _in_related_after(line: str, in_related: bool) -> bool:
 
 
 def _kept_markdown_lines(
-    text: str, *, front_matter: bool
-) -> Iterator[tuple[bool, str]]:
-    """Yield ``(is_code, line)`` for lines outside front matter and Related sections.
+    text: str, *, front_matter: bool, in_related: bool
+) -> tuple[list[tuple[bool, str]], bool]:
+    """Return ``(is_code, line)`` pairs outside front matter and Related sections.
 
     Fences are tracked before headings, so a ``# comment`` inside a code block never
-    ends a section or starts one.
+    ends a section or starts one. ``in_related`` says whether the text starts inside a
+    Related section; the returned flag says whether it ends inside one, so a notebook
+    can carry the section across cells.
     """
     lines = text.splitlines()
     start = _front_matter_length(lines) if front_matter else 0
     fence = ""
-    in_related = False
+    kept: list[tuple[bool, str]] = []
     for line in lines[start:]:
         if fence:
             is_code = True
@@ -244,7 +260,27 @@ def _kept_markdown_lines(
             is_code = False
             in_related = _in_related_after(line, in_related)
         if not in_related:
-            yield is_code, line
+            kept.append((is_code, line))
+    return kept, in_related
+
+
+def _markdown_mentions(
+    text: str, *, front_matter: bool, in_related: bool
+) -> tuple[Mentions, bool]:
+    """Return the words of Markdown text and whether it ends in a Related section."""
+    lines, in_related = _kept_markdown_lines(
+        text=text, front_matter=front_matter, in_related=in_related
+    )
+    kept: list[str] = []
+    code: list[str] = []
+    for is_code, line in lines:
+        kept.append(line)
+        if is_code:
+            code.append(line)
+        else:
+            code.extend(ref.group("label") for ref in CROSS_REFERENCE_RE.finditer(line))
+    words = _words("\n".join(kept))
+    return Mentions(words=words, code_words=_words("\n".join(code))), in_related
 
 
 def read_markdown(text: str, *, front_matter: bool = True) -> Mentions:
@@ -252,11 +288,12 @@ def read_markdown(text: str, *, front_matter: bool = True) -> Mentions:
 
     Args:
         text: The Markdown source.
-        front_matter: Whether to remove a leading ``---`` front matter block. Notebook
-            Markdown cells pass ``False``, since a cell may start with a rule.
+        front_matter: Whether to remove a leading ``---`` front matter block.
 
     Returns:
-        Every kept word, and the words of code blocks and ``[sv.X][...]`` references.
+        Every kept word, and the words of fenced code blocks and ``[sv.X][...]``
+        references. An indented code block counts as prose, because the docs indent
+        content-tab and admonition prose the same way.
 
     Examples:
         ```pycon
@@ -274,15 +311,8 @@ def read_markdown(text: str, *, front_matter: bool = True) -> Mentions:
 
         ```
     """
-    kept: list[str] = []
-    code: list[str] = []
-    for is_code, line in _kept_markdown_lines(text, front_matter=front_matter):
-        kept.append(line)
-        if is_code:
-            code.append(line)
-        else:
-            code.extend(ref.group("label") for ref in CROSS_REFERENCE_RE.finditer(line))
-    return Mentions(words=_words("\n".join(kept)), code_words=_words("\n".join(code)))
+    mentions, _ = _markdown_mentions(text, front_matter=front_matter, in_related=False)
+    return mentions
 
 
 def _cell_source(cell: object) -> tuple[str, str]:
@@ -304,11 +334,16 @@ def _cell_source(cell: object) -> tuple[str, str]:
 def read_notebook(text: str) -> Mentions:
     """Return the words of a notebook's code and Markdown cells, never of its outputs.
 
+    A ``## Related`` section runs across cells until a Markdown cell holds the next
+    level-one or level-two heading, so the cells between them do not count.
+
     Args:
         text: The ``.ipynb`` JSON document.
 
     Returns:
-        The words of every code and Markdown cell; only code cells add code words.
+        The words of every code and Markdown cell outside Related sections; Markdown
+        cells add code words only from fenced code blocks and ``[sv.X][...]``
+        references.
 
     Raises:
         ValueError: If ``text`` is not JSON or holds no list of cells.
@@ -318,13 +353,19 @@ def read_notebook(text: str) -> Mentions:
     if not isinstance(cells, list):
         raise ValueError("the notebook holds no list of cells")
     mentions = Mentions()
+    in_related = False
     for cell in cells:
         cell_type, source = _cell_source(cell)
-        if cell_type == "code":
+        if cell_type == "code" and not in_related:
             words = _words(source)
             mentions |= Mentions(words=words, code_words=words)
         elif cell_type == "markdown":
-            mentions |= read_markdown(source, front_matter=False)
+            # A cell may start with a rule, so it never holds front matter; fences
+            # restart per cell, while the Related section carries over to the next.
+            cell_mentions, in_related = _markdown_mentions(
+                text=source, front_matter=False, in_related=in_related
+            )
+            mentions |= cell_mentions
     return mentions
 
 
@@ -467,9 +508,10 @@ def format_report(report: CoverageReport) -> list[str]:
         f"Not mentioned in Learn, cookbooks or examples: {len(report.not_anywhere)}",
         f"Allow-list size: {report.allow_list_size}",
         f"Not covered after the allow-list: {len(report.uncovered)}",
-        "Stricter figure (code blocks, notebook code cells, .py files, [sv.X][...] "
-        f"references): {len(report.strict_not_in_learn)} not in any Learn page, "
-        f"{len(report.strict_not_anywhere)} not in Learn, cookbooks or examples",
+        "Stricter figure (fenced code blocks, notebook code cells, .py files, "
+        f"[sv.X][...] references): {len(report.strict_not_in_learn)} not in any "
+        f"Learn page, {len(report.strict_not_anywhere)} not in Learn, cookbooks or "
+        "examples",
     ]
     if report.uncovered:
         lines.append(
