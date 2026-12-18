@@ -44,7 +44,7 @@ _LINK = re.compile(r"\[([^\[\]]*)\]\((?:[^()]|\([^()]*\))*\)")
 _LIST_OR_QUOTE = re.compile(r"(?:>|(?:[-*+]|\d+[.)])\s)")
 _NON_PROSE = re.compile(r"(?:#{1,6}(?:\s|$)|[-_*]{3,}$|https?://\S+$)")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
-# An example folder may hold this tracked image, shown on its page and card.
+# An example folder may hold this tracked image, shown on its index card.
 _PREVIEW = "preview.svg"
 # Examples are one flat page set, so the site's left navigation adds nothing.
 _FRONT_MATTER = "---\nhide:\n  - navigation\n---\n\n"
@@ -94,7 +94,15 @@ class _Line:
 
 
 def _lines(readme: str) -> Iterator[_Line]:
-    """Share fence boundaries between title detection, summaries and re-indentation."""
+    """Share fence boundaries between title detection, summaries and re-indentation.
+
+    Example:
+        ```pycon
+        >>> [(line.padding, line.fenced) for line in _lines("  ~~~\\n  x\\n  ~~~\\n")]
+        [(2, True), (2, True), (2, True)]
+
+        ```
+    """
     fence = ""
     padding = 0
     for line in readme.splitlines(keepends=True):
@@ -102,9 +110,8 @@ def _lines(readme: str) -> Iterator[_Line]:
         if fence:
             # A shorter run of backticks inside a longer fence is literal code.
             if content.startswith(fence) and not content.rstrip().strip(fence[0]):
-                # Align backtick closers with their opener before shifting the block.
-                if fence.startswith("`"):
-                    line = " " * padding + content
+                # Align closers with their opener before shifting the block.
+                line = " " * padding + content
                 fence = ""
             yield _Line(line, padding, True)
             continue
@@ -113,8 +120,6 @@ def _lines(readme: str) -> Iterator[_Line]:
         opener = re.match(r"`{3,}|~{3,}", content)
         if opener:
             fence = opener.group()
-            if fence.startswith("~"):
-                padding = 0
         yield _Line(line, padding, bool(fence))
 
 
@@ -151,11 +156,25 @@ def transform(readme: str) -> str:
 
 
 def _summary(lines: Iterable[_Line], path: Path) -> str:
-    """Read the first complete prose paragraph, stripping images and link targets."""
+    """Read the first complete prose paragraph, stripping images and link targets.
+
+    Example:
+        ```pycon
+        >>> source = "# T\\n\\n<!-- note -->\\n\\nRun [it](x).\\n"
+        >>> _summary(_lines(source), Path("README.md"))
+        'Run it.'
+
+        ```
+    """
     paragraph: list[str] = []
     continuation = False
+    in_comment = False
     for line in lines:
         text = line.text.strip()
+        # An HTML comment is invisible, so it is neither prose nor a paragraph break.
+        if in_comment or (not line.fenced and text.startswith("<!--")):
+            in_comment = "-->" not in text
+            continue
         # Wrapped list and quote paragraphs can continue without another marker.
         if not text or line.fenced or text.startswith("#"):
             continuation = False
@@ -181,8 +200,21 @@ def _summary(lines: Iterable[_Line], path: Path) -> str:
 
 
 def _brief(summary: str) -> str:
-    """Shorten a card summary to its first sentence, cut at a word under the limit."""
-    text = _SENTENCE_END.split(summary, maxsplit=1)[0]
+    """Shorten a card summary to its first sentence, cut at a word under the limit.
+
+    Example:
+        ```pycon
+        >>> _brief("Run `a. B` now. Then stop.")
+        'Run `a. B` now.'
+
+        ```
+    """
+    text = summary
+    for boundary in _SENTENCE_END.finditer(summary):
+        # A period inside a code span does not end the sentence.
+        if summary[: boundary.start()].count("`") % 2 == 0:
+            text = summary[: boundary.start()]
+            break
     if len(text) <= _BRIEF_LIMIT:
         return text
     text = text[:_BRIEF_LIMIT].rsplit(" ", 1)[0].rstrip(",;:")
@@ -193,7 +225,14 @@ def _brief(summary: str) -> str:
 
 
 def _tracked(root: Path, pathspec: str) -> list[Path]:
-    """Read NUL-delimited paths relative to the config, even in a subdirectory."""
+    """Read NUL-delimited paths relative to the config, even in a subdirectory.
+
+    Example:
+        ```python
+        # The root must be a Git checkout.
+        readmes = _tracked(Path("."), ":(glob)examples/*/README.md")
+        ```
+    """
     git = shutil.which("git") or "git"
     result = subprocess.run(  # noqa: S603 - fixed Git subcommand, no shell.
         [git, "ls-files", "-z", "--", pathspec],
@@ -216,7 +255,8 @@ def example_paths(paths: Iterable[Path]) -> list[Path]:
         with ``.`` or ``_``.
 
     Raises:
-        ValueError: A folder is named ``index``, the generated index page.
+        ValueError: A folder is named ``index`` or ``README``, which MkDocs maps
+            to the generated index page.
 
     Example:
         ```pycon
@@ -231,14 +271,21 @@ def example_paths(paths: Iterable[Path]) -> list[Path]:
         name = path.parent.name
         if len(path.parts) != 3 or name.startswith((".", "_")):
             continue
-        if name == "index":
+        if name in {"index", "README"}:
             raise ValueError(f"{path.as_posix()} conflicts with examples/index.md")
         sources.append(path)
     return sources
 
 
 def _files(root: Path, folder: Path) -> tuple[str, ...]:
-    """List visible tracked files relative to the example for display on GitHub."""
+    """List visible tracked files relative to the example for display on GitHub.
+
+    Example:
+        ```python
+        # The root must be a Git checkout.
+        names = _files(Path("."), Path("examples/tracking"))
+        ```
+    """
     paths = _tracked(root, f":(literal){folder.as_posix()}")
     visible = []
     for path in paths:
@@ -252,7 +299,14 @@ def _files(root: Path, folder: Path) -> tuple[str, ...]:
 
 
 def _read_example(root: Path, path: Path) -> Example:
-    """Locate the first unfenced title and take the introduction that follows it."""
+    """Locate the first unfenced title and take the introduction that follows it.
+
+    Example:
+        ```python
+        # The root must be a Git checkout with a tracked README.
+        example = _read_example(Path("."), Path("examples/tracking/README.md"))
+        ```
+    """
     try:
         readme = (root / path).read_text(encoding="utf-8")
     except FileNotFoundError as error:
@@ -296,8 +350,9 @@ def discover(root: Path) -> list[Example]:
         names = [example.name for example in discover(Path("."))]
         ```
     """
-    if (root / "docs/examples").exists():
-        raise ValueError("docs/examples/ conflicts with generated example pages")
+    for reserved in ("docs/examples", "docs/examples.md"):
+        if (root / reserved).exists():
+            raise ValueError(f"{reserved} conflicts with generated example pages")
     paths = _tracked(root, ":(glob)examples/*/README.md")
     return [_read_example(root, path) for path in example_paths(paths)]
 
@@ -321,10 +376,19 @@ def source_ref() -> str:
 
 
 def _file_tree(files: tuple[str, ...], url: str) -> list[str]:
-    """Render paths as a nested Markdown list of code-styled links, sorted by name."""
+    """Render paths as a nested Markdown list of code-styled links, sorted by name.
+
+    Example:
+        ```pycon
+        >>> _file_tree(("a/b.py", "c.py"), "https://x/blob/r")
+        ['- `a/`', '    - [`b.py`](https://x/blob/r/a/b.py)', '- [`c.py`](https://x/blob/r/c.py)']
+
+        ```
+    """
     lines: list[str] = []
 
     def walk(paths: list[str], prefix: str, depth: int) -> None:
+        """Add one folder level, then recurse into each sub-folder."""
         children: dict[str, list[str]] = {}
         for path in paths:
             name, _, rest = path.partition("/")
@@ -471,6 +535,6 @@ def on_files(files: Files, config: MkDocsConfig) -> Files:
             src_uri=f"examples/{example.name}.md",
             content=render_page(example, ref),
         )
-        page.edit_uri = f"../examples/{example.name}/README.md"
+        page.edit_uri = f"../examples/{quote(example.name)}/README.md"
         files.append(page)
     return files

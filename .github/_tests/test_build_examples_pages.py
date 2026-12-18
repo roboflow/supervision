@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from urllib.parse import urlsplit
 
 import markdown  # type: ignore[import-untyped, unused-ignore]
@@ -96,6 +96,16 @@ class TestTransform:
             f"            run()\n        {_VIDEO}\n        ```\n    - next\n"
         )
 
+    def test_doubles_tilde_fence_indent_like_backtick_fence(
+        self, generator: ModuleType
+    ) -> None:
+        """A tilde fence inside a list item moves with the item's content."""
+        source = "- item\n\n  ~~~sh\n  run\n  ~~~\n"
+
+        page = generator.transform(source)
+
+        assert page == "- item\n\n    ~~~sh\n    run\n    ~~~\n"
+
     def test_aligns_closing_fence_with_opener(self, generator: ModuleType) -> None:
         """A less indented closer still belongs to the same list item."""
         source = "- item\n\n  ```sh\n  run\n ```\n"
@@ -158,7 +168,7 @@ class TestDiscovery:
     def test_flags_preview_without_listing_it(
         self, generator: ModuleType, checkout: Path
     ) -> None:
-        """A tracked preview.svg is drawn on the page, not linked as a file."""
+        """A tracked preview.svg is kept for the index card, not linked as a file."""
         examples = generator.discover(checkout)
 
         assert [(example.name, example.preview) for example in examples] == [
@@ -166,6 +176,19 @@ class TestDiscovery:
             ("zone", True),
         ]
         assert "preview.svg" not in examples[1].files
+
+    def test_ignores_untracked_preview(
+        self, generator: ModuleType, checkout: Path
+    ) -> None:
+        """A local, untracked preview.svg must not change what the site publishes."""
+        (checkout / "examples/alpha/preview.svg").write_text("<svg/>", encoding="utf-8")
+
+        examples = generator.discover(checkout)
+
+        assert [(example.name, example.preview) for example in examples] == [
+            ("alpha", False),
+            ("zone", True),
+        ]
 
     def test_skips_hidden_and_nested_readmes(self, generator: ModuleType) -> None:
         """A nested document or an opted-out example never gets a page."""
@@ -179,20 +202,27 @@ class TestDiscovery:
 
         assert sources == []
 
-    def test_rejects_reserved_name(self, generator: ModuleType) -> None:
-        """An example cannot replace the generated index."""
-        path = Path("examples/index/README.md")
+    @pytest.mark.parametrize("name", ["index", "README"])
+    def test_rejects_reserved_name(self, generator: ModuleType, name: str) -> None:
+        """An example cannot replace the index page MkDocs builds for the folder."""
+        path = Path(f"examples/{name}/README.md")
 
-        with pytest.raises(ValueError, match="examples/index"):
+        with pytest.raises(ValueError, match=f"examples/{name}"):
             generator.example_paths([path])
 
+    @pytest.mark.parametrize("reserved", ["examples", "examples.md"])
     def test_rejects_docs_collision(
-        self, generator: ModuleType, checkout: Path
+        self, generator: ModuleType, checkout: Path, reserved: str
     ) -> None:
-        """An authored docs directory must not overlap virtual pages."""
-        (checkout / "docs" / "examples").mkdir(parents=True)
+        """An authored docs page or directory must not overlap virtual pages."""
+        target = checkout / "docs" / reserved
+        target.parent.mkdir(parents=True)
+        if target.suffix:
+            target.touch()
+        else:
+            target.mkdir()
 
-        with pytest.raises(ValueError, match="docs/examples"):
+        with pytest.raises(ValueError, match=f"docs/{reserved}"):
             generator.discover(checkout)
 
     def test_names_missing_tracked_readme(
@@ -209,6 +239,7 @@ class TestDiscovery:
         [
             pytest.param("```sh\n# comment\n```\n\nText.", id="fenced-title"),
             pytest.param("# Title\n\n- install\n  the package", id="only-wrapped-list"),
+            pytest.param("# Title\n\n<!-- note -->\n", id="only-html-comment"),
             pytest.param(
                 "# Title\n\n## Setup\n\n- item\n\n> note\n\n```\nrun\n```",
                 id="no-prose",
@@ -232,6 +263,8 @@ class TestDiscovery:
             pytest.param(_VIDEO, id="video"),
             pytest.param("1. install\n\n> note\n\n## Hello", id="other-blocks"),
             pytest.param("- install\n  the package", id="wrapped-list"),
+            pytest.param("<!-- note -->", id="html-comment"),
+            pytest.param("<!--\nnote\n-->", id="multiline-html-comment"),
         ],
     )
     def test_selects_first_full_prose_paragraph(
@@ -310,11 +343,19 @@ def _edit_url(base: str, edit_uri: str | None) -> str | None:
 
 def _expected_fences(path: Path) -> list[str]:
     """Compute expected nested fences directly from the source indentation."""
-    source = path.read_text(encoding="utf-8")
-    return [
-        indent * 2 + fence
-        for indent, fence in re.findall(r"^( +)(```.*)", source, re.MULTILINE)
-    ]
+    expected = []
+    opener_indent = ""
+    fenced = False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"( *)(```.*)", line)
+        if match and not fenced:
+            opener_indent, fenced = match[1], True
+        elif match and fenced:
+            fenced = False
+        # A closer takes the opener's indentation, so both are doubled alike.
+        if match and opener_indent:
+            expected.append(opener_indent * 2 + match[2])
+    return expected
 
 
 class TestPages:
@@ -393,6 +434,11 @@ class TestPages:
                 "Use e.g. a camera and more.",
                 id="abbreviation",
             ),
+            pytest.param(
+                "Run `echo Hello. World` now. Then stop.",
+                "Run `echo Hello. World` now.",
+                id="period-in-code-span",
+            ),
             pytest.param("word " * 50, " ".join(["word"] * 32) + "…", id="cut-at-word"),
             pytest.param(
                 "Intro text " * 12 + "`some very long code span that keeps going`",
@@ -428,9 +474,13 @@ class TestPages:
         cards = re.findall(r"<li>(.*?)</li>", html, re.DOTALL)
         assert cards
         assert [card.count("<hr />") for card in cards] == [1] * len(examples)
-        assert [set(re.findall(r'<a href="([^"]+)"', card)) for card in cards] == [
-            {f"{example.name}.md"} for example in examples
-        ]
+        for card, example in zip(cards, examples, strict=True):
+            link = f'<a href="{example.name}.md">'
+            # The title always links to its page; a preview adds a second, same link.
+            assert f"{link}<strong>{example.title}</strong></a>" in card
+            assert card.count(link) == 1 + example.preview
+            assert (f"{link}<img" in card) == example.preview
+            assert set(re.findall(r'<a href="([^"]+)"', card)) == {f"{example.name}.md"}
 
     def test_real_readmes_keep_titles_summaries_and_indented_fences(
         self, generator: ModuleType, repo_root: Path, readmes: list[Path]
@@ -460,10 +510,13 @@ class TestPages:
             f"examples/{p.parent.name}.md": base + p.as_posix() for p in readmes
         }
         # Each folder with a tracked preview publishes it beside its page.
+        tracked = subprocess.check_output(
+            [_GIT, "ls-files", "-z", "--", "examples"], cwd=repo_root, timeout=30
+        ).decode()
         previews = {
             f"examples/{p.parent.name}.svg": None
             for p in readmes
-            if (repo_root / p.parent / "preview.svg").is_file()
+            if f"{p.parent.as_posix()}/preview.svg" in tracked.split("\0")
         }
 
         files = config.plugins.run_event("files", Files([]), config=config)
@@ -473,3 +526,24 @@ class TestPages:
         assert {
             file.src_uri: _edit_url(config["edit_uri"], file.edit_uri) for file in files
         } == {"examples/index.md": None, **expected, **previews}
+
+
+def test_edit_link_encodes_reserved_characters(
+    generator: ModuleType, checkout: Path
+) -> None:
+    """A folder name with a fragment character must stay inside the edit path."""
+    folder = checkout / "examples/demo#1"
+    folder.mkdir()
+    (folder / "README.md").write_text("# Demo\n\nRun it.\n", encoding="utf-8")
+    subprocess.run([_GIT, "add", "examples"], cwd=checkout, check=True, timeout=30)
+    config = SimpleNamespace(
+        config_file_path=str(checkout / "mkdocs.yml"),
+        site_dir=str(checkout / "site"),
+        use_directory_urls=True,
+        plugins=SimpleNamespace(_current_plugin=None),
+    )
+
+    files = generator.on_files(Files([]), config)
+
+    page = next(file for file in files if file.src_uri == "examples/demo#1.md")
+    assert page.edit_uri == "../examples/demo%231/README.md"
