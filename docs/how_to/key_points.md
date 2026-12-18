@@ -193,7 +193,7 @@ Without `labels`, `VertexLabelAnnotator` writes each joint's index. Pass a list 
 
 ### Define a Skeleton
 
-`EdgeAnnotator` needs to know which joints connect. With `edges=None` it looks up a built-in skeleton by the number of joints: 17 joints draw the COCO skeleton. Models with another layout need their own edges, given as pairs of **one-based** joint numbers. A zero or a number above the joint count raises `ValueError`.
+`EdgeAnnotator` needs to know which joints connect. With `edges=None` it looks up a built-in skeleton by the number of joints: 17 joints draw the COCO skeleton. A hand with 21 joints also resolves to a built-in skeleton. Layouts without a built-in skeleton need their own edges, given as pairs of **one-based** joint numbers. A zero or a number above the joint count raises `ValueError`.
 
 Here is a three-joint arm, shoulder to elbow to wrist, drawn on the first person:
 
@@ -218,7 +218,7 @@ Some models predict how uncertain each joint is, as a 2 by 2 covariance matrix. 
 - [sv.VertexEllipseOutlineAnnotator][supervision.key_points.annotators.VertexEllipseOutlineAnnotator] draws their outlines.
 - [sv.VertexEllipseHaloAnnotator][supervision.key_points.annotators.VertexEllipseHaloAnnotator] draws a soft halo around each joint.
 
-`sigma` sets how many standard deviations each ring covers and `color` gives one color per ring. Without `data["covariance"]` the annotators raise `ValueError`. The covariance below is a made-up circle of radius 5 pixels at every joint:
+`sigma` sets how many standard deviations each ring covers and `color` gives one color per ring. For a non-empty `KeyPoints` without `data["covariance"]` the annotators raise `ValueError`; an empty `KeyPoints` is returned as is. The covariance below is a made-up circle of radius 5 pixels at every joint:
 
 <!--phmdoctest-share-names-->
 
@@ -226,7 +226,7 @@ Some models predict how uncertain each joint is, as a 2 by 2 covariance matrix. 
 covariance = np.tile(np.eye(2, dtype=np.float32) * 25, (len(key_points), 17, 1, 1))
 uncertain = sv.KeyPoints(xy=key_points.xy, data={"covariance": covariance})
 
-ellipse_image = sv.VertexEllipseOutlineAnnotator(sigma=2.0, color=sv.Color.GREEN)
+ellipse_image = sv.VertexEllipseOutlineAnnotator(sigma=1.0, color=sv.Color.GREEN)
 ellipse_image = ellipse_image.annotate(image.copy(), uncertain)
 
 assert ellipse_image.any()
@@ -244,7 +244,7 @@ With `edges=None` the skeleton comes from the number of joints, and a layout wit
 
 ### How do I hide low-confidence joints?
 
-Set `key_points.visible = key_points.keypoint_confidence > 0.3`. This keeps the array shapes, and `as_detections()` and the joint angle code use the same mask.
+When the model gives per-joint scores (`key_points.keypoint_confidence` is not `None`), set `key_points.visible = key_points.keypoint_confidence > 0.3`. This keeps the array shapes, and `as_detections()` and the joint angle code use the same mask.
 
 ### How do I run a tracker on poses?
 

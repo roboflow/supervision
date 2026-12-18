@@ -75,7 +75,7 @@ Each model has one response type and its own arguments. `from_vlm` raises `Value
 | Kosmos-2                       | `KOSMOS_2`                                                    | `(caption, entities)` `tuple` | `resolution_wh`             | `classes` |
 | Moondream                      | `MOONDREAM`                                                   | `dict` with `objects`         | `resolution_wh`             |           |
 
-Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. The API page of [Detections.from_vlm][supervision.detection.core.Detections.from_vlm] lists a response example for each model.
+Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. The API page of [Detections.from_vlm][supervision.detection.core.Detections.from_vlm] lists the response format of the models, and the tabs below show a runnable example for each of Florence-2, Gemini, Kosmos-2 and Moondream.
 
 ## Scale Boxes with `resolution_wh`
 
@@ -195,8 +195,8 @@ Each tab shows a hand-written response in the model's format.
     kosmos_response = (
         "A cat and a dog.",
         [
-            ("a cat", (0, 5), [(0.1, 0.2, 0.5, 0.9)]),
-            ("a dog", (8, 13), [(0.5, 0.1, 0.9, 0.8)]),
+            ("A cat", (0, 5), [(0.1, 0.2, 0.5, 0.9)]),
+            ("a dog", (10, 15), [(0.5, 0.1, 0.9, 0.8)]),
         ],
     )
 
@@ -212,7 +212,7 @@ Each tab shows a hand-written response in the model's format.
     ```text
     [[ 64.  96. 320. 432.]
      [320.  48. 576. 384.]]
-    ['a cat' 'a dog']
+    ['A cat' 'a dog']
     [0 1]
     ```
 
@@ -344,7 +344,7 @@ The one in the [table above](#choose-the-model). Prompt the model to answer in t
 
 ### Where is the class name stored?
 
-In `detections.data["class_name"]`, an array aligned with `xyxy`. `sv.LabelAnnotator` uses it for labels when you pass no `labels`.
+In `detections.data["class_name"]`, an array aligned with `xyxy`. `sv.LabelAnnotator` uses it for labels when you pass no `labels`. Models that report no class ids, such as PaliGemma without `classes`, leave `class_id` as `None`, and `sv.BoxAnnotator` and `sv.LabelAnnotator` then raise `ValueError` with their default color lookup. Pass `color_lookup=sv.ColorLookup.INDEX` or set `class_id` first, as the examples above do.
 
 ## Related
 
