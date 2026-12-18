@@ -140,15 +140,23 @@ class TestReadMarkdown:
     def test_code_words_hold_fences_and_cross_references(
         self, coverage: ModuleType
     ) -> None:
-        """Prose and inline code are not strict mentions; fences and references are."""
+        """Prose, inline code and false fences are not strict; fences and refs are."""
         page = (
+            "```not``` a fence, FakeFence.\n"
             "Prose ProseName and `InlineName`.\n"
             '=== "Tab"\n\n'
             "    ```{ .py }\n    sv.TabName()\n    ```\n\n"
             "~~~python\nsv.TildeName()\n~~~\n"
             "See [`sv.RefName`][supervision.RefName].\n"
         )
-        names = {"ProseName", "InlineName", "TabName", "TildeName", "RefName"}
+        names = {
+            "FakeFence",
+            "ProseName",
+            "InlineName",
+            "TabName",
+            "TildeName",
+            "RefName",
+        }
 
         mentions = coverage.read_markdown(page)
 
@@ -178,7 +186,12 @@ class TestReadNotebook:
         assert {"ProseName", "CodeName"} & mentions.code_words == {"CodeName"}
 
     @pytest.mark.parametrize(
-        "text", ["[]", '{"cells": {}}', '{"cells": [{"source": 1}]}']
+        "text",
+        [
+            pytest.param("[]", id="not-an-object"),
+            pytest.param('{"cells": {}}', id="cells-not-a-list"),
+            pytest.param('{"cells": [{"source": 1}]}', id="source-not-text"),
+        ],
     )
     def test_rejects_malformed_notebook(self, coverage: ModuleType, text: str) -> None:
         """A notebook without a readable cell list raises ``ValueError``."""
@@ -279,8 +292,7 @@ class TestMain:
     def test_counts_figures_before_allow_list(
         self, coverage: ModuleType, repo: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """The headline and stricter numbers ignore the allow-list; one count uses
-        it."""
+        """Every figure but the after-allow-list count ignores the allow-list."""
         exported = [
             "BodyName",
             "CookbookName",
@@ -372,3 +384,28 @@ class TestMain:
         warnings = _warnings(capsys.readouterr().out)
         assert exit_code == 0
         assert any(expected in warning for warning in warnings)
+
+    def test_reports_unexpected_error_as_warning(
+        self,
+        coverage: ModuleType,
+        repo: Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A crash inside the measurement still exits 0, with one warning."""
+
+        def fail(root: Path, allow_list_file: Path) -> list[str]:
+            """Stand in for a measurement that fails in an unforeseen way."""
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(coverage, "run", fail)
+
+        exit_code = coverage.main(["--root", str(repo)])
+
+        assert (exit_code, _warnings(capsys.readouterr().out)) == (
+            0,
+            [
+                "::warning title=Docs coverage::docs coverage was not measured: "
+                "RuntimeError('boom')"
+            ],
+        )

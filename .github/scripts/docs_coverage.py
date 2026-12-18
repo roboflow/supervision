@@ -57,8 +57,9 @@ RELATED_TITLE = "Related"
 # A maximal run of word characters; a name is mentioned as a whole word exactly when it
 # equals one of these runs, which is what the regex ``\bname\b`` tests for identifiers.
 WORD_RE = re.compile(r"\w+")
-# An opening code fence, indented when it sits inside a content tab.
-FENCE_RE = re.compile(r"^[ \t]*(?P<marker>`{3,}|~{3,})")
+# An opening code fence, indented when it sits inside a content tab. A backtick fence's
+# info string holds no backtick, so a line such as ```` ```x``` text ```` stays prose.
+FENCE_RE = re.compile(r"^[ \t]*(?P<marker>`{3,}(?=[^`]*$)|~{3,})")
 # An ATX heading: at most three spaces of indent, then the hashes and the title.
 HEADING_RE = re.compile(r"^ {0,3}(?P<level>#{1,6})(?:[ \t]+(?P<title>.*?))?[ \t#]*$")
 # Front matter opens on the first line and closes on the next ``---`` or ``...`` line.
@@ -526,7 +527,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="file of names that need no guide, one '<name>: <reason>' per line",
     )
     args = parser.parse_args(argv)
-    print("\n".join(run(args.root, args.allow_list)))
+    try:
+        lines = run(args.root, args.allow_list)
+    except Exception as error:
+        # Warn-only boundary: an unforeseen failure is reported, never fails the job.
+        lines = [_annotation(f"docs coverage was not measured: {error!r}")]
+    print("\n".join(lines))
     return 0
 
 
