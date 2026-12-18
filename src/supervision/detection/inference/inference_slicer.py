@@ -232,7 +232,8 @@ def move_detections(
     receives no offset, and invisible joints that are present still move.
     Integer coordinates and offsets produce ``int64`` when translated values
     fit, otherwise ``float64``; other inputs follow NumPy addition. Conversion
-    to floating point can round large integers, including padding values.
+    to floating point can round large integers, including padding values. A
+    payload without coordinates, such as ``[]``, is copied unchanged.
 
     Args:
         detections: Detections object to be moved. The input is left unchanged;
@@ -274,8 +275,10 @@ def move_detections(
             xyxyxyxy=cast(npt.NDArray[np.number], moved_data[ORIENTED_BOX_COORDINATES]),
             offset=offset,
         )
-    if KEYPOINTS_XY_DATA_FIELD in moved_data:
-        keypoints_xy = np.asarray(moved_data[KEYPOINTS_XY_DATA_FIELD])
+    keypoints_xy = np.asarray(moved_data.get(KEYPOINTS_XY_DATA_FIELD, []))
+    # No coordinates means nothing to move. A bare `[]` also lacks the xy axis the
+    # offset broadcasts against, so the copied payload is kept as it is.
+    if keypoints_xy.size > 0:
         present = ~(keypoints_xy == 0).all(axis=-1)
         keypoint_names = moved_data.get(KEYPOINTS_CLASS_NAME_DATA_FIELD)
         if keypoint_names is not None:

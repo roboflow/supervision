@@ -5,6 +5,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Iterator, Sequence
 from enum import Enum
+from fractions import Fraction
 from typing import Any, cast, overload
 
 import numpy as np
@@ -22,6 +23,9 @@ _HAS_BITWISE_COUNT = hasattr(np, "bitwise_count")
 #: Largest pixel count whose float32 sum is still exact (``2**24``); masks with
 #: more pixels count in float64 instead.
 _FLOAT32_EXACT_PIXELS = 2**24
+
+#: Largest magnitude up to which float64 holds every integer exactly (``2**53``).
+_FLOAT64_EXACT_INTEGERS = 2**53
 
 
 #: Upper bound, in bytes, of the temporary the packed intersection kernel builds
@@ -614,8 +618,11 @@ def _coco_box_side(
 
         ```
     """
-    # A product, unlike `np.spacing(0)`, cannot underflow when `end` is 0.
-    coarse = np.abs(end) * _SQRT_FLOAT64_EPS > np.abs(side)
+    # A product, unlike `np.spacing(0)`, is exactly 0 when `end` is 0. A tiny nonzero
+    # `end` underflows the product toward 0, which only rounds this test, so the
+    # flag is ignored rather than raised under `np.errstate(all="raise")`.
+    with np.errstate(under="ignore"):
+        coarse = np.abs(end) * _SQRT_FLOAT64_EPS > np.abs(side)
     return np.maximum(np.where(coarse, end - start, side), 0.0)
 
 
@@ -801,6 +808,54 @@ def _overlapping_envelope_pairs(
     return cast(tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]], np.nonzero(overlap))
 
 
+def _float_side_rounds_integers(
+    boxes_true: npt.NDArray[np.number],
+    boxes_detection: npt.NDArray[np.number],
+) -> bool:
+    """Tell whether a float side would round the corners of an integer side.
+
+    NumPy subtracts 64-bit integer corners and float32 or float64 ones in float64,
+    which holds every integer only up to `2**53` in magnitude. Only finite float
+    sides count, so non-finite corners keep the float64 path and its `0.0` overlap.
+
+    Args:
+        boxes_true: Convex quads shaped `(N, 4, 2)`.
+        boxes_detection: Convex quads shaped `(M, 4, 2)`.
+
+    Returns:
+        Whether one side is integer, the other is finite float32 or float64, and
+        an integer corner lies beyond `2**53` in magnitude.
+
+    Examples:
+        ```pycon
+        >>> square = np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=np.int64)
+        >>> _float_side_rounds_integers(square + 2**53 + 1, square.astype(float))
+        True
+        >>> _float_side_rounds_integers(square + 2**53 - 2, square.astype(float))
+        False
+        >>> long_double = square.astype(np.longdouble)
+        >>> _float_side_rounds_integers(square + 2**53 + 1, long_double)
+        False
+
+        ```
+    """
+    if boxes_true.dtype.kind in "iu":
+        integer_boxes, float_boxes = boxes_true, boxes_detection
+    else:
+        integer_boxes, float_boxes = boxes_detection, boxes_true
+    if integer_boxes.dtype.kind not in "iu" or integer_boxes.size == 0:
+        return False
+    # Complex and long double sides keep NumPy's own promotion, even where long
+    # double is as narrow as float64.
+    if float_boxes.dtype.type not in (np.float32, np.float64):
+        return False
+    # Python integers compare exactly, where NumPy 1.x rounds a uint64 to float64.
+    largest, smallest = int(integer_boxes.max()), int(integer_boxes.min())
+    if max(largest, -smallest) <= _FLOAT64_EXACT_INTEGERS:
+        return False
+    return bool(np.isfinite(float_boxes).all())
+
+
 def _oriented_box_pair_intersections(
     boxes_true: npt.NDArray[np.number],
     boxes_detection: npt.NDArray[np.number],
@@ -832,6 +887,18 @@ def _oriented_box_pair_intersections(
     envelopes_detection = (
         envelopes_true if is_self_comparison else _aabb_envelopes(boxes_detection)
     )
+    integer_pair = boxes_true.dtype.kind in "iu" and boxes_detection.dtype.kind in "iu"
+    exact_mixed_pair = _float_side_rounds_integers(boxes_true, boxes_detection)
+    # Compare envelopes as Python numbers where float64 promotion would round them.
+    if (
+        # Mixed signed and unsigned integers can promote to float64, erasing a
+        # one-unit overlap before the pair reaches the intersection calculation.
+        (integer_pair and np.result_type(boxes_true, boxes_detection).kind == "f")
+        # Python compares an integer with a float exactly; NumPy rounds it first.
+        or exact_mixed_pair
+    ):
+        envelopes_true = envelopes_true.astype(object)
+        envelopes_detection = envelopes_detection.astype(object)
     rows, cols = _overlapping_envelope_pairs(envelopes_true, envelopes_detection)
     if is_self_comparison:
         upper = rows <= cols
@@ -858,16 +925,16 @@ def _oriented_box_pair_intersections(
         local_polygons_detection = (
             boxes_detection - local_origins_detection[:, None, :]
         ).astype(np.float32)
-    # Float32 inputs already have quantized origins, so their envelope minima
-    # can be reused without loss. Float64 inputs may retain unit differences at
-    # large origins; keep their pair offsets in float64 until each pair's local
-    # cast instead of rounding absolute minima to float32 up front.
-    origins_true_float32 = (
-        local_origins_true if boxes_true.dtype == np.float32 else None
-    )
-    origins_detection_float32 = (
-        local_origins_detection if boxes_detection.dtype == np.float32 else None
-    )
+    # Subtract integer origins exactly, even across the full signed range.
+    # Other pairs need NumPy's native promotion and casting rules.
+    if integer_pair:
+        local_origins_true = local_origins_true.astype(object, copy=False)
+        local_origins_detection = local_origins_detection.astype(object, copy=False)
+    elif exact_mixed_pair:
+        # Python rounds an integer minus a float; fractions subtract both exactly.
+        to_fraction = np.frompyfunc(Fraction, 1, 1)
+        local_origins_true = to_fraction(local_origins_true)
+        local_origins_detection = to_fraction(local_origins_detection)
     polygon_i_buffer = np.empty((4, 2), dtype=np.float32)
     polygon_j_buffer = np.empty((4, 2), dtype=np.float32)
     intersections = np.zeros(len(rows), dtype=np.float64)
@@ -875,12 +942,8 @@ def _oriented_box_pair_intersections(
         # Rebase precomputed local polygons to the shared overlap origin. This
         # preserves translation-invariant float32 geometry without repeating
         # corner reductions and casts for every candidate pair.
-        if origins_true_float32 is not None and origins_detection_float32 is not None:
-            origin_i = origins_true_float32[i]
-            origin_j = origins_detection_float32[j]
-        else:
-            origin_i = local_origins_true[i]
-            origin_j = local_origins_detection[j]
+        origin_i = local_origins_true[i]
+        origin_j = local_origins_detection[j]
         pair_origin = np.minimum(origin_i, origin_j)
         offset_i = (origin_i - pair_origin).astype(np.float32, copy=False)
         offset_j = (origin_j - pair_origin).astype(np.float32, copy=False)

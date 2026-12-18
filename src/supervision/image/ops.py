@@ -790,6 +790,8 @@ def resize_image(
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
+        ValueError: If `keep_aspect_ratio=True` and the source image has zero
+            width or height.
 
     Note:
         With `keep_aspect_ratio=True` the fitted axis is rounded down to a whole
@@ -833,6 +835,8 @@ def resize_image(
 
     if keep_aspect_ratio:
         height_old, width_old = image.shape[:2]
+        if height_old <= 0 or width_old <= 0:
+            raise ValueError("Resize dimensions must be positive")
         # Compare and scale with integer products, not float ratios. A ratio such as
         # 640 / 427 is inexact, so `640 / (640 / 427)` gives 426.99999999999994 and
         # `int()` dropped a pixel from a fitted axis whose exact size is whole.
@@ -874,6 +878,7 @@ def letterbox_image(
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
+        ValueError: If the source image has zero width or height.
 
     Note:
         For BGRA inputs, the alpha channel in the padding region is set to

@@ -398,16 +398,18 @@ def move_oriented_boxes(
     """Move oriented boxes by an `(x, y)` offset.
 
     Args:
-        xyxyxyxy: An array of shape `(n, 4, 2)` containing the
-        oriented bounding boxes coordinates in format
-        `[[x1, y1], [x2, y2], [x3, y3], [x3, y3]]`
+        xyxyxyxy: An array of shape `(n, 4, 2)` or flat `(n, 8)` containing
+            oriented bounding box coordinates in format
+            `[[x1, y1], [x2, y2], [x3, y3], [x4, y4]]` or
+            `[x1, y1, x2, y2, x3, y3, x4, y4]`.
         offset: An array of shape `(2,)` containing offset values in format
-            is `[dx, dy]`.
+            `[dx, dy]`.
 
     Returns:
-        Repositioned bounding boxes. Integer inputs produce `int64` output when
-        the translated coordinates fit; otherwise, they produce `float64` output.
-        Floating-point inputs preserve NumPy's existing addition behavior.
+        Repositioned bounding boxes in the same shape as `xyxyxyxy`. Integer
+        inputs produce `int64` output when the translated coordinates fit;
+        otherwise, they produce `float64` output. Floating-point inputs
+        preserve NumPy's existing addition behavior.
 
     Examples:
         ```pycon
@@ -441,7 +443,12 @@ def move_oriented_boxes(
 
         ```
     """
-    return _add_integer_offset(xyxyxyxy, np.asarray(offset))
+    corners = np.asarray(xyxyxyxy)
+    offset_array = np.asarray(offset)
+    if corners.ndim == 2 and corners.shape[1] == 8:
+        moved = _add_integer_offset(corners.reshape(-1, 4, 2), offset_array)
+        return moved.reshape(-1, 8)
+    return _add_integer_offset(corners, offset_array)
 
 
 def obb_polygon_area(corners: npt.NDArray[np.number]) -> npt.NDArray[np.float64]:

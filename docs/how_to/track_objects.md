@@ -8,7 +8,7 @@ authors:
   - name: Soumik Mandal
     role: ML Engineer, Roboflow
     github: https://github.com/soumik12345
-date_modified: 2026-11-25
+date_modified: 2026-12-18
 ---
 
 # Track Objects
@@ -130,11 +130,11 @@ We will define a `callback` function, which will process each frame of the video
 
 ### Tracking
 
-After running inference and obtaining predictions, the next step is to track the detected objects throughout the video. The code samples below use `ByteTrackTracker` (see the removal note below), each detected object is assigned a unique tracker ID, enabling the continuous following of the object's motion path across different frames.
+After running inference and obtaining predictions, the next step is to track the detected objects throughout the video. The code samples below use `ByteTrackTracker` (see the removal note below). It assigns each confirmed track a unique tracker ID, enabling the continuous following of the object's motion path across different frames. A detection whose track is not confirmed yet, or that matches no track, gets `tracker_id=-1`, so not every detection has a unique ID.
 
 !!! warning "Removed tracker wrapper"
 
-    `sv.ByteTrack` was removed as of `supervision-0.31.0`. The samples below already use `ByteTrackTracker` from the external `trackers` package — install it with `pip install trackers` before running them. They preserve the wrapper's `track_activation_threshold=0.25` and `minimum_consecutive_frames=1` settings. If you're migrating your own code from `sv.ByteTrack`, note that the external tracker's update method is `update()`, not `update_with_detections()`.
+    `sv.ByteTrack` was removed as of `supervision-0.31.0`. The samples below already use `ByteTrackTracker` from the external `trackers` package — install it with `pip install trackers` before running them. They pass the wrapper's defaults, `track_activation_threshold=0.25` and `minimum_consecutive_frames=1`, but the two trackers start tracks differently: `sv.ByteTrack` started a track from a detection with a confidence of at least `0.35` (`0.25 + 0.1`), while `ByteTrackTracker` needs at least `high_conf_det_threshold` (`0.6` by default) as well as `track_activation_threshold`, so track IDs and counts can differ. If you're migrating your own code from `sv.ByteTrack`, note that the external tracker's update method is `update()`, not `update_with_detections()`.
 
 === "RF-DETR"
 
@@ -689,7 +689,7 @@ Let's convert to detections and visualize the results with our [`BoxAnnotator`](
 
 ### Keypoint Tracking
 
-Now that we have a `Detections` object, we can track it throughout the video. The code samples below use `ByteTrackTracker` (see the removal note above), each detected object is assigned a unique tracker ID, enabling the continuous following of the object's motion path across different frames. We shall visualize the result with `TraceAnnotator`.
+Now that we have a `Detections` object, we can track it throughout the video. The code samples below use `ByteTrackTracker` (see the removal note above). It assigns each confirmed track a unique tracker ID, enabling the continuous following of the object's motion path across different frames; detections without a confirmed track get `tracker_id=-1`, and the samples drop them. We shall visualize the result with `TraceAnnotator`.
 
 === "RF-DETR"
 

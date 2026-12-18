@@ -66,6 +66,7 @@ nav:
       - Classify Images: how_to/classify_images.md
       - OpenCV Migration: how_to/opencv_migration.md
   - Cookbooks: cookbooks.md
+  - Examples: examples/index.md
   - API Reference:
       - Detection and Segmentation:
           - Core: detection/core.md
@@ -163,6 +164,11 @@ theme:
     text: Inter
     code: IBM Plex Mono
 
+hooks:
+  - .github/scripts/build_examples_pages.py
+
+watch: [examples]
+
 plugins:
   # mike is auto-injected when deploying, but must be declared explicitly to set
   # canonical_version: it rewrites site_url to the /latest/ tree for every version
@@ -203,8 +209,10 @@ plugins:
       repository: roboflow/supervision
       branch: develop
       token: !ENV ["GITHUB_TOKEN"]
+      exclude: ["examples/*"]
   - git-revision-date-localized:
       enable_creation_date: true
+      exclude: ["examples/*"]
 
 markdown_extensions:
   - admonition
