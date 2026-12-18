@@ -103,7 +103,53 @@ class _Line:
     text: str
     padding: int
     fenced: bool
+    visible: str
     commented: bool = False
+
+
+def _uncommented(line: str, comment: bool) -> tuple[str, bool]:
+    """Cut HTML comments out of one line, carrying an open comment across lines.
+
+    Delimiters count in order and anywhere outside inline code, so text before and
+    after a comment stays visible and an opener after prose hides later lines.
+
+    Args:
+        line: Source line outside any code fence.
+        comment: Whether a comment opened on an earlier line is still open.
+
+    Returns:
+        The visible text of the line, and whether a comment is open after it.
+
+    Example:
+        ```pycon
+        >>> _uncommented("Hi <!-- a --> there <!--", False)
+        ('Hi  there ', True)
+        >>> _uncommented("hidden --> shown", True)
+        (' shown', False)
+        >>> _uncommented("`<!--` stays", False)
+        ('`<!--` stays', False)
+
+        ```
+    """
+    spans = [match.span() for match in _CODE_SPAN.finditer(line)]
+    visible: list[str] = []
+    position = 0
+    while True:
+        if comment:
+            end = line.find("-->", position)
+            if end < 0:
+                return "".join(visible), True
+            position, comment = end + len("-->"), False
+            continue
+        start = line.find("<!--", position)
+        # An opener inside an inline code span is literal text.
+        while start >= 0 and any(a < start < b for a, b in spans):
+            start = line.find("<!--", start + 1)
+        if start < 0:
+            visible.append(line[position:])
+            return "".join(visible), False
+        visible.append(line[position:start])
+        position, comment = start + len("<!--"), True
 
 
 def _lines(readme: str) -> Iterator[_Line]:
@@ -115,6 +161,9 @@ def _lines(readme: str) -> Iterator[_Line]:
         [(2, True), (2, True), (2, True)]
         >>> [line.commented for line in _lines("<!--\\n# Draft\\n-->\\n# Title\\n")]
         [True, True, True, False]
+        >>> source = "Text <!--\\n# Draft\\n-->\\n# Title\\n"
+        >>> [line.commented for line in _lines(source)]
+        [False, True, True, False]
 
         ```
     """
@@ -129,19 +178,20 @@ def _lines(readme: str) -> Iterator[_Line]:
                 # Align closers with their opener before shifting the block.
                 line = " " * padding + content
                 fence = ""
-            yield _Line(line, padding, True)
+            yield _Line(line, padding, True, line)
             continue
 
         padding = len(line) - len(content)
-        # An HTML comment hides every line up to its closing marker, headings included.
-        if comment or content.startswith("<!--"):
-            comment = "-->" not in content
-            yield _Line(line, padding, fenced=False, commented=True)
-            continue
-        opener = _FENCE_OPENER.match(content)
+        opener = None if comment else _FENCE_OPENER.match(content)
         if opener:
             fence = opener.group()
-        yield _Line(line, padding, bool(fence))
+            yield _Line(line, padding, True, line)
+            continue
+        # An HTML comment hides everything up to its closing marker, headings included.
+        visible, now_open = _uncommented(line, comment)
+        hidden = (comment or now_open or visible != line) and not visible.strip()
+        comment = now_open
+        yield _Line(line, padding, False, visible, commented=hidden)
 
 
 def transform(readme: str) -> str:
@@ -193,7 +243,7 @@ def _summary(lines: Iterable[_Line], path: Path) -> str:
         # An HTML comment is invisible, so it is neither prose nor a paragraph break.
         if line.commented:
             continue
-        text = line.text.strip()
+        text = line.visible.strip()
         # Wrapped list and quote paragraphs can continue without another marker.
         if not text or line.fenced or text.startswith("#"):
             continuation = False
@@ -339,7 +389,7 @@ def _read_example(root: Path, path: Path) -> Example:
     for number, line in enumerate(lines):
         if line.fenced or line.commented:
             continue
-        heading = re.fullmatch(r"#\s+(.+)", line.text.strip())
+        heading = re.fullmatch(r"#\s+(.+)", line.visible.strip())
         if heading:
             files = _files(root, path.parent)
             return Example(

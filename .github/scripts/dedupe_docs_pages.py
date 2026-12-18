@@ -33,9 +33,10 @@ Usage:
 Outputs:
     Loader HTML, restored notebook pages, and a summary of changes.
 Failure:
-    A loader is stale when its recorded content changed or is missing, it lacks its
-    stored shell, or it sits in a release that ``latest`` or ``develop`` serves. One
-    stale loader stops the whole run before any write: no page is replaced or
+    A loader is stale when its recorded content changed or is missing, or it lacks its
+    stored shell. Replacing pages, and the size check that runs it, also treat a loader
+    in a release that ``latest`` or ``develop`` serves as stale; restoring does not.
+    One stale loader stops the whole run before any write: no page is replaced or
     restored, and no ``.ipynb`` copy is removed. The CLI then fails. It also fails
     when the size check is over its budget.
 Used by:
@@ -89,7 +90,8 @@ _EMBED_ATTRIBUTES = ("src", "srcset", "poster", "data")
 _PAGES_LIMIT_MB = 2**30 / 1e6
 #: Every reason a loader is reported as stale.
 _STALE_CAUSES = (
-    "changed or missing content, no stored shell, or served by latest/develop"
+    "changed or missing content, no stored shell, or, when replacing pages, "
+    "served by latest/develop"
 )
 
 _LOADER = Template(
@@ -361,6 +363,14 @@ def _verified_origin(
 
     A loader shows the source's article and navigation links with the embedded files of
     its own release, so its recorded digest is checked against that combination.
+
+    Example:
+        ```pycon
+        >>> missing_source = Path("0.2/page.html"), Path("0.2"), ("0.1", "digest")
+        >>> print(_verified_origin({}, *missing_source))
+        None
+
+        ```
     """
     relative = page.relative_to(version_dir)
     origin_dir = _origin(versions, relative, marker[0])

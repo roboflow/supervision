@@ -275,6 +275,12 @@ class TestDiscovery:
         [
             pytest.param("```sh\n# comment\n```\n\nText.", id="fenced-title"),
             pytest.param("<!--\n# Draft\n-->\n\nText.", id="commented-title"),
+            pytest.param(
+                "Intro <!--\n# Draft\n-->\n\nText.", id="comment-opened-after-prose"
+            ),
+            pytest.param(
+                "<!-- first --> <!--\n# Draft\n-->\n\nText.", id="comment-reopened"
+            ),
             pytest.param("# Title\n\n- install\n  the package", id="only-wrapped-list"),
             pytest.param("# Title\n\n<!-- note -->\n", id="only-html-comment"),
             pytest.param(
