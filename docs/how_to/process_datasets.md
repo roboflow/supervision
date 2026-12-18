@@ -633,10 +633,10 @@ Iteration and indexing return `(image_path, image, classifications)`, as in a de
 <!--phmdoctest-share-names-->
 
 ```python
-ds_train, ds_test = cds.split(split_ratio=0.5, random_state=0)
-print(len(ds_train), len(ds_test))
+class_train, class_test = cds.split(split_ratio=0.5, random_state=0)
+print(len(class_train), len(class_test))
 
-ds_train.as_folder_structure(root_directory_path=f"{class_directory.name}/train")
+class_train.as_folder_structure(root_directory_path=f"{class_directory.name}/train")
 saved = list(Path(class_directory.name, "train").rglob("*.png"))
 print(len(saved), {path.parent.name for path in saved} <= {"cat", "dog"})
 ```
@@ -699,7 +699,7 @@ names: [person]
 kpt_shape: [3, 3]
 ```
 
-`value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values, all normalized to the image size. `from_yolo()` converts them back to pixels with each image's own resolution:
+`value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values. The box and the key point `x` and `y` values are normalized to the image size, while the class id and each visibility flag are written unchanged (a visible point has flag `2`). `from_yolo()` converts the coordinates back to pixels with each image's own resolution:
 
 <!--phmdoctest-share-names-->
 

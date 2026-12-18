@@ -19,7 +19,7 @@ pip install "supervision[metrics]"
 
 ## Prepare Predictions and Targets
 
-Every metric takes `sv.Detections` for predictions and targets, one pair per image. Both need `class_id`, and predictions also need `confidence`; a missing `confidence` raises `ValueError`. The metrics match predictions to targets in order of confidence and do not apply a confidence threshold, so filter low-scoring predictions yourself if your deployment does.
+Every metric takes `sv.Detections` for predictions and targets, one pair per image. Both need `class_id`, and non-empty predictions also need `confidence`; a missing `confidence` raises `ValueError`. An empty prediction can omit both, because it simply misses every target. `MeanAverageRecall` matches predictions to targets in order of confidence, while `Precision`, `Recall` and `F1Score` pair targets and predictions by descending IoU, not by confidence. None of them applies a confidence threshold, so filter low-scoring predictions yourself if your deployment does.
 
 The data below has two images and two classes (`0` for `car`, `1` for `bike`). It was built so that the answers are easy to follow:
 
@@ -255,11 +255,11 @@ Report mAP when you compare models over all confidence thresholds, as in [Benchm
 
 ### Why does precision ignore my confidence threshold?
 
-`Precision`, `Recall` and `F1Score` use every prediction you pass, and only use `confidence` to decide which prediction claims a target first. Filter the predictions yourself, for example with `detections[detections.confidence > 0.5]`, before calling `update()`. `ConfusionMatrix.from_detections()` is the exception: it applies its `conf_threshold`.
+`Precision`, `Recall` and `F1Score` use every prediction you pass, and do not use `confidence` to decide which prediction claims a target: they pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap. Filter the predictions yourself, for example with `detections[detections.confidence > 0.5]`, before calling `update()`. `ConfusionMatrix.from_detections()` is the exception: it applies its `conf_threshold`.
 
 ### Why is a class missing from `matched_classes`?
 
-For `Precision`, `Recall` and `F1Score`, `matched_classes` holds every class id that appears in either the predictions or the targets, so a class seen only in predictions has a score of `0.0`. `MeanAverageRecall` lists only classes that have targets.
+For `Precision`, `Recall` and `F1Score`, `matched_classes` holds the class ids that appear in either the predictions or the targets, so a class seen only in predictions has a score of `0.0`. A class that appears only in ignored entries, such as a crowd target and the prediction that matches it, is excluded from scoring and can be missing. `MeanAverageRecall` lists only classes that have targets.
 
 ### Do these metrics work for segmentation and oriented boxes?
 
