@@ -305,6 +305,8 @@ We are always looking for new examples that help others solve a real problem. To
 - Keep the notebook self-contained: include the download and installation commands for any external data or libraries.
 - Annotate the code with comments, linking to the documentation of each tool you use.
 
+To add a runnable example, create `examples/<name>/README.md` with an H1 title and an opening prose paragraph, next to the example's scripts. Once git tracks the folder it appears on the docs **Examples** tab on its own, with a card and a page that links every tracked file, so there is nothing to add to `docs/theme/cookbooks.html` or `mkdocs.yml`. Run `git add examples/<name>` to preview it locally with `mkdocs serve`, because an untracked folder is never listed. A folder name that starts with `_` or `.` is skipped, and the name `index` is rejected.
+
 <!-- --8<-- [end:docs] -->
 
 <!-- --8<-- [start:tests] -->
