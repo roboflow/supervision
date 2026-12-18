@@ -1,4 +1,4 @@
-# depth showcase
+# Depth showcase
 
 ## 👋 hello
 

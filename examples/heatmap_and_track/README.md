@@ -1,4 +1,4 @@
-# heatmap and tracking
+# Heatmap and tracking
 
 ## 👋 hello
 
