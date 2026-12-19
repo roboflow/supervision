@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: Fixed `sv.DetectionsSmoother` rejecting tracks that share metadata containing nested arrays or NaN. The smoother now copies the frame image once per update instead of once per track. ([#PR](https://github.com/roboflow/supervision/pull/PR))
+
 ## Releases
 
 Each release links to its GitHub release page.

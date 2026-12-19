@@ -1,5 +1,6 @@
 """Tests for DetectionsSmoother bounding-box and confidence smoothing."""
 
+import re
 import sys
 import warnings
 from collections.abc import Callable
@@ -13,6 +14,7 @@ from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.smoother import DetectionsSmoother
 from supervision.utils.internal import SupervisionWarnings
+from tests.helpers import peak_traced_bytes
 
 
 class _IntegerWithDifferentConversion(int):
@@ -223,19 +225,170 @@ class TestDetectionsSmoother:
         assert len(result) == 1
         assert_allclose(result.xyxy, [[0, 0, 10, 10]])
 
-    def test_get_smoothed_detections_raises_on_conflicting_metadata(self) -> None:
-        """The default query raises when cached tracks have different frame indices."""
-        smoother = DetectionsSmoother(length=3)
+    @pytest.mark.parametrize(
+        "metadata",
+        [
+            pytest.param({"camera": {"K": np.eye(3)}}, id="nested-array"),
+            pytest.param({"camera": [np.eye(3)]}, id="list-of-arrays"),
+            pytest.param({"camera": (np.eye(3),)}, id="tuple-of-arrays"),
+            pytest.param({"camera": object()}, id="identity-only"),
+            pytest.param({"camera": float("nan")}, id="nan"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "ids",
+        [
+            pytest.param([1, 2], id="confirmed"),
+            pytest.param([1, -1], id="mixed"),
+            pytest.param([-1, -1], id="unconfirmed"),
+        ],
+    )
+    def test_tracks_keep_their_frames_metadata(
+        self, ids: list[int], metadata: dict[str, object]
+    ) -> None:
+        """A single frame cannot contain conflicting camera metadata."""
+        frame = _both_tracks()
+        frame.tracker_id = np.array(ids)
+        frame.metadata = metadata
+
+        result = DetectionsSmoother().update_with_detections(frame)
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == ids
+        assert result.metadata.keys() == metadata.keys()
+        assert type(result.metadata["camera"]) is type(metadata["camera"])
+
+    @pytest.mark.parametrize(
+        "ids",
+        [
+            pytest.param([1], id="single"),
+            pytest.param([1, 2], id="confirmed"),
+            pytest.param([1, -1], id="mixed"),
+        ],
+    )
+    def test_editing_result_leaves_frame_and_history_unchanged(
+        self, ids: list[int]
+    ) -> None:
+        """Editing a returned calibration leaves the input and cached tracks intact."""
+        smoother = DetectionsSmoother()
+        frame = _both_tracks().select(slice(len(ids)))
+        frame.tracker_id = np.array(ids)
+        frame.metadata = {"camera": {"K": np.eye(3)}}
+        result = smoother.update_with_detections(frame)
+
+        result.metadata["camera"]["K"][0, 0] = 42
+
+        assert frame.metadata["camera"]["K"][0, 0] == 1
+        cached = smoother.get_smoothed_detections()
+        assert cached.metadata["camera"]["K"][0, 0] == 1
+        cached.metadata["camera"]["K"][0, 0] = 7
+        track = smoother.get_track(1)
+        assert track is not None
+        assert track.metadata["camera"]["K"][0, 0] == 1
+
+    def test_tracks_keep_arrays_in_object_metadata(self) -> None:
+        """Tracks from one frame retain an object array of calibration matrices."""
+        frame = _both_tracks()
+        matrices = np.empty(2, dtype=object)
+        matrices[0] = np.eye(3)
+        matrices[1] = np.eye(2)
+        frame.metadata = {"matrices": matrices}
+
+        result = DetectionsSmoother().update_with_detections(frame)
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == [1, 2]
+        actual = result.metadata["matrices"]
+        assert actual.dtype == object
+        assert_allclose(actual[0], np.eye(3))
+        assert_allclose(actual[1], np.eye(2))
+        assert not np.shares_memory(actual[0], matrices[0])
+
+    def test_cached_tracks_keep_calibration_reused_across_frames(self) -> None:
+        """Tracks last seen in different frames can share one camera calibration."""
+        smoother = DetectionsSmoother()
+        camera = {"K": np.eye(3)}
         first = _track(0, 0.5, tracker_id=1)
         second = _track(10, 0.5, tracker_id=2)
-        first.metadata = {"frame_index": 0}
-        second.metadata = {"frame_index": 1}
+        first.metadata = {"camera": camera}
+        second.metadata = {"camera": camera}
         smoother.update_with_detections(first)
         smoother.update_with_detections(second)
 
-        with pytest.raises(
-            ValueError, match=r"^Conflicting metadata for key: 'frame_index'\.$"
-        ):
+        result = smoother.get_smoothed_detections()
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == [1, 2]
+        assert_allclose(result.metadata["camera"]["K"], np.eye(3))
+        assert not np.shares_memory(result.metadata["camera"]["K"], camera["K"])
+
+    def test_tracks_return_one_independent_source_image(self) -> None:
+        """Two confirmed tracks return one private copy of the frame."""
+        frame = _both_tracks()
+        image = np.arange(480 * 640 * 3, dtype=np.uint8).reshape(480, 640, 3)
+        frame.metadata = {"source_image": image}
+        smoother = DetectionsSmoother()
+
+        result, peak = peak_traced_bytes(lambda: smoother.update_with_detections(frame))
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == [1, 2]
+        np.testing.assert_array_equal(result.metadata["source_image"], image)
+        assert not np.shares_memory(result.metadata["source_image"], image)
+        assert peak < 2 * image.nbytes
+
+    def test_cached_tracks_keep_their_last_shared_calibration(self) -> None:
+        """A missed frame leaves the previous frame's shared calibration intact."""
+        smoother = DetectionsSmoother()
+        frame = _both_tracks()
+        frame.metadata = {"camera": {"K": np.eye(3)}}
+        smoother.update_with_detections(frame)
+        smoother.update_with_detections(_tracked_empty())
+
+        cached = smoother.get_smoothed_detections()
+
+        assert cached.tracker_id is not None
+        assert cached.tracker_id.tolist() == [1, 2]
+        assert_allclose(cached.metadata["camera"]["K"], np.eye(3))
+
+    @pytest.mark.parametrize(
+        ("first_value", "second_value", "message"),
+        [
+            pytest.param(0, 1, "Conflicting metadata for key: 'camera'.", id="scalar"),
+            pytest.param(
+                np.eye(3),
+                2 * np.eye(3),
+                "Conflicting metadata for key: 'camera': "
+                "<class 'numpy.ndarray'>, <class 'numpy.ndarray'>.",
+                id="different-arrays",
+            ),
+            pytest.param(
+                {"K": np.eye(3)},
+                {"K": 2 * np.eye(3)},
+                "Conflicting metadata for key: 'camera'.",
+                id="different-calibrations",
+            ),
+            pytest.param(
+                {"K": np.eye(3)},
+                {"K": np.eye(3)},
+                "Conflicting metadata for key: 'camera'.",
+                id="separate-calibrations",
+            ),
+        ],
+    )
+    def test_get_smoothed_detections_raises_on_conflicting_metadata(
+        self, first_value: object, second_value: object, message: str
+    ) -> None:
+        """Metadata from different frames still follows the usual merge rules."""
+        smoother = DetectionsSmoother(length=3)
+        first = _track(0, 0.5, tracker_id=1)
+        second = _track(10, 0.5, tracker_id=2)
+        first.metadata = {"camera": first_value}
+        second.metadata = {"camera": second_value}
+        smoother.update_with_detections(first)
+        smoother.update_with_detections(second)
+
+        with pytest.raises(ValueError, match=rf"^{re.escape(message)}$"):
             smoother.get_smoothed_detections()
 
     @pytest.mark.parametrize("both_have_masks", [False, True])
