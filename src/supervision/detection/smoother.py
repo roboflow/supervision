@@ -460,7 +460,7 @@ class DetectionsSmoother:
                         del track.data[key]
 
         metadata = tracked_detections[0].metadata if tracked_detections else {}
-        # Skip equality for shared values that can compare unequal to themselves.
+        # Whether all tracks hold the same objects, which need no comparison to merge.
         shared_metadata = all(
             # Missing or extra keys must still trigger the usual merge error.
             track.metadata.keys() == metadata.keys()

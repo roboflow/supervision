@@ -17,6 +17,21 @@ from supervision.utils.internal import SupervisionWarnings
 from tests.helpers import peak_traced_bytes
 
 
+class _CountsComparisons:
+    """Metadata value that records how often it was compared."""
+
+    def __init__(self) -> None:
+        """Start without any recorded comparison."""
+        self.comparisons = 0
+
+    def __eq__(self, other: object) -> bool:
+        """Record the comparison and report equal values."""
+        self.comparisons += 1
+        return isinstance(other, _CountsComparisons)
+
+    __hash__ = None  # type: ignore[assignment]
+
+
 class _IntegerWithDifferentConversion(int):
     """Represent an integer whose int conversion differs from its index value."""
 
@@ -259,6 +274,19 @@ class TestDetectionsSmoother:
         assert type(result.metadata["camera"]) is type(metadata["camera"])
 
     @pytest.mark.parametrize(
+        "read",
+        [
+            pytest.param(lambda smoother, result: result, id="update"),
+            pytest.param(
+                lambda smoother, result: smoother.get_smoothed_detections(),
+                id="cached-tracks",
+            ),
+            pytest.param(
+                lambda smoother, result: smoother.get_track(1), id="single-track"
+            ),
+        ],
+    )
+    @pytest.mark.parametrize(
         "ids",
         [
             pytest.param([1], id="single"),
@@ -267,24 +295,22 @@ class TestDetectionsSmoother:
         ],
     )
     def test_editing_result_leaves_frame_and_history_unchanged(
-        self, ids: list[int]
+        self,
+        ids: list[int],
+        read: Callable[[DetectionsSmoother, Detections], Detections],
     ) -> None:
         """Editing a returned calibration leaves the input and cached tracks intact."""
         smoother = DetectionsSmoother()
         frame = _both_tracks().select(slice(len(ids)))
         frame.tracker_id = np.array(ids)
         frame.metadata = {"camera": {"K": np.eye(3)}}
-        result = smoother.update_with_detections(frame)
+        returned = read(smoother, smoother.update_with_detections(frame))
 
-        result.metadata["camera"]["K"][0, 0] = 42
+        returned.metadata["camera"]["K"][0, 0] = 42
 
-        assert frame.metadata["camera"]["K"][0, 0] == 1
         cached = smoother.get_smoothed_detections()
+        assert frame.metadata["camera"]["K"][0, 0] == 1
         assert cached.metadata["camera"]["K"][0, 0] == 1
-        cached.metadata["camera"]["K"][0, 0] = 7
-        track = smoother.get_track(1)
-        assert track is not None
-        assert track.metadata["camera"]["K"][0, 0] == 1
 
     def test_tracks_keep_arrays_in_object_metadata(self) -> None:
         """Tracks from one frame retain an object array of calibration matrices."""
@@ -321,6 +347,42 @@ class TestDetectionsSmoother:
         assert result.tracker_id.tolist() == [1, 2]
         assert_allclose(result.metadata["camera"]["K"], np.eye(3))
         assert not np.shares_memory(result.metadata["camera"]["K"], camera["K"])
+
+    @pytest.mark.parametrize(
+        ("first_metadata", "second_metadata"),
+        [
+            pytest.param({}, {"camera": 1}, id="only-second"),
+            pytest.param({"camera": 1}, {}, id="only-first"),
+        ],
+    )
+    def test_get_smoothed_detections_raises_on_different_metadata_keys(
+        self, first_metadata: dict[str, object], second_metadata: dict[str, object]
+    ) -> None:
+        """Metadata that only one cached track carries is never dropped silently."""
+        smoother = DetectionsSmoother()
+        first = _track(0, 0.5, tracker_id=1)
+        second = _track(10, 0.5, tracker_id=2)
+        first.metadata = first_metadata
+        second.metadata = second_metadata
+        smoother.update_with_detections(first)
+        smoother.update_with_detections(second)
+
+        with pytest.raises(ValueError, match=r"must have the same keys to merge\.$"):
+            smoother.get_smoothed_detections()
+
+    def test_comparing_cached_metadata_leaves_inputs_unchanged(self) -> None:
+        """A metadata comparison with side effects cannot modify the caller's value."""
+        smoother = DetectionsSmoother()
+        values = [_CountsComparisons(), _CountsComparisons()]
+        for index, value in enumerate(values):
+            frame = _track(10 * index, 0.5, tracker_id=index + 1)
+            frame.metadata = {"camera": value}
+            smoother.update_with_detections(frame)
+
+        result = smoother.get_smoothed_detections()
+
+        assert len(result) == 2
+        assert [value.comparisons for value in values] == [0, 0]
 
     def test_tracks_return_one_independent_source_image(self) -> None:
         """Two confirmed tracks return one private copy of the frame."""
