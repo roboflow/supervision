@@ -155,6 +155,29 @@ class TestMaskROIHelpers:
         scan.assert_not_called()
         assert result == (7, 5, 30, 25)
 
+    @pytest.mark.parametrize(
+        ("box", "expected"),
+        [
+            pytest.param((8, 4, 12, 10), (7, 5, 12, 10), id="misses-left"),
+            pytest.param((6, 6, 12, 10), (7, 5, 12, 10), id="misses-top"),
+            pytest.param((6, 4, 10, 10), (7, 5, 12, 10), id="misses-right"),
+            pytest.param((6, 4, 12, 8), (7, 5, 12, 10), id="misses-bottom"),
+            pytest.param((6, 5, 11, 9), (6, 5, 12, 10), id="extra-left"),
+            pytest.param((7, 5, 12, 9), (7, 5, 13, 10), id="extra-right"),
+        ],
+    )
+    def test_detection_region_is_kept_only_when_it_contains_all_foreground(
+        self, box: tuple[int, ...], expected: tuple[int, ...]
+    ) -> None:
+        """A detection missing even one foreground edge yields the tight bounds."""
+        masks = np.zeros((1, 30, 40), dtype=bool)
+        masks[0, 5:10, 7:12] = True
+        boxes: list[tuple[int, int, int, int] | None] = [(7, 5, 12, 10)]
+
+        result = _masks_to_roi(masks, (30, 40), xyxy=np.array([box]), boxes=boxes)
+
+        assert result == expected
+
     def test_masks_to_roi_dense_with_xyxy_uses_box_union(self) -> None:
         """Dense path with xyxy should return union of boxes (O(N) path)."""
         masks = np.zeros((2, 30, 40), dtype=bool)
