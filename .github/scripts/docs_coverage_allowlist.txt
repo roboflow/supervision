@@ -1,0 +1,12 @@
+# Names of supervision.__all__ that need no Learn guide, cookbook or example.
+# Read by docs_coverage.py: an entry stops the warning for its name, while the
+# headline numbers are still counted without this list.
+# One entry per line, `<name>: <one-line reason>`. Lines starting with # are comments.
+box_iou: maintainer decision 2026-12-18, covered by the API reference and fuse_detections.md, no separate guide
+box_iou_batch: maintainer decision 2026-12-18, covered by the API reference and fuse_detections.md, no separate guide
+box_iou_batch_with_jaccard: maintainer decision 2026-12-18, covered by the API reference and fuse_detections.md, no separate guide
+clip_boxes: maintainer decision 2026-12-18, covered by the API reference and fuse_detections.md, no separate guide
+pad_boxes: maintainer decision 2026-12-18, covered by the API reference and fuse_detections.md, no separate guide
+box_soft_non_max_suppression: maintainer decision 2026-12-18, covered by the API reference and fuse_detections.md, no separate guide
+mask_soft_non_max_suppression: maintainer decision 2026-12-18, covered by the API reference and fuse_detections.md, no separate guide
+oriented_box_soft_non_max_suppression: maintainer decision 2026-12-18, covered by the API reference and fuse_detections.md, no separate guide

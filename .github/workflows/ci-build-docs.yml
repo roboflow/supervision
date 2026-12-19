@@ -36,6 +36,10 @@ jobs:
       - name: 🏗️ Install dependencies
         run: uv sync --frozen --group docs
 
+      # Warn only: the script always exits 0 and reports gaps as annotations.
+      - name: 📊 Report docs coverage of the public API
+        run: python .github/scripts/docs_coverage.py
+
       # TODO
       #- name: 🧪 Test versioned docs theme
       #  env:
