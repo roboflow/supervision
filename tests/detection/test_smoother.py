@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import numpy as np
 import pytest
-from numpy.testing import assert_allclose
+from numpy.testing import assert_allclose, assert_equal
 
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
@@ -246,7 +246,6 @@ class TestDetectionsSmoother:
             pytest.param({"camera": {"K": np.eye(3)}}, id="nested-array"),
             pytest.param({"camera": [np.eye(3)]}, id="list-of-arrays"),
             pytest.param({"camera": (np.eye(3),)}, id="tuple-of-arrays"),
-            pytest.param({"camera": object()}, id="identity-only"),
             pytest.param({"camera": float("nan")}, id="nan"),
         ],
     )
@@ -270,8 +269,27 @@ class TestDetectionsSmoother:
 
         assert result.tracker_id is not None
         assert result.tracker_id.tolist() == ids
-        assert result.metadata.keys() == metadata.keys()
+        assert_equal(result.metadata, metadata)
+        # `assert_equal` treats a list and a tuple with the same items as equal.
         assert type(result.metadata["camera"]) is type(metadata["camera"])
+
+    @pytest.mark.parametrize(
+        "ids",
+        [pytest.param([1, 2], id="confirmed"), pytest.param([1, -1], id="mixed")],
+    )
+    def test_metadata_without_value_equality_does_not_conflict(
+        self, ids: list[int]
+    ) -> None:
+        """A shared object that never equals its own copy is still kept."""
+        frame = _both_tracks()
+        frame.tracker_id = np.array(ids)
+        frame.metadata = {"camera": object()}
+
+        result = DetectionsSmoother().update_with_detections(frame)
+
+        assert result.tracker_id is not None
+        assert result.tracker_id.tolist() == ids
+        assert type(result.metadata["camera"]) is object
 
     @pytest.mark.parametrize(
         "read",
