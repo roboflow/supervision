@@ -1,6 +1,6 @@
 ---
 description: Pending changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-18
+date_modified: 2026-12-19
 ---
 
 # Changelog
@@ -16,6 +16,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 ## Pending
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+
+- **Masks and key points**: `sv.mask_iou_batch` compares a `CompactMask` with a dense boolean stack one overlapping crop at a time, avoiding the full-size copy of the compact stack for both IoU and IoS. [#3385](https://github.com/roboflow/supervision/pull/3385)
 
 ## Releases
 
