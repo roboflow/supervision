@@ -1716,6 +1716,12 @@ class TestBackgroundOverlayAnnotator:
         ("make_scene", "make_mask", "expected_calls"),
         [
             pytest.param(
+                lambda: np.zeros((8, 10, 4), dtype=np.float32),
+                np.asarray,
+                0,
+                id="float32",
+            ),
+            pytest.param(
                 lambda: np.zeros((8, 10, 3), dtype=np.uint8), np.asarray, 1, id="bgr"
             ),
             pytest.param(
@@ -1811,7 +1817,7 @@ class TestBackgroundOverlayAnnotator:
     )
     def test_only_eligible_scenes_get_bounded_restoration(
         self,
-        make_scene: Callable[[], npt.NDArray[np.uint8] | Image.Image],
+        make_scene: Callable[[], npt.NDArray[np.uint8 | np.float32] | Image.Image],
         make_mask: Callable[
             [npt.NDArray[np.bool_]], CompactMask | npt.NDArray[np.bool_]
         ],
@@ -1829,7 +1835,7 @@ class TestBackgroundOverlayAnnotator:
         annotator = BackgroundOverlayAnnotator(color=Color.WHITE, opacity=1.0)
 
         def annotate(
-            image: npt.NDArray[np.uint8] | Image.Image,
+            image: npt.NDArray[np.uint8 | np.float32] | Image.Image,
         ) -> tuple[type[Exception], str] | None:
             """Capture dense indexing errors and check successful in-place results."""
             with warnings.catch_warnings():
@@ -1872,10 +1878,14 @@ class TestBackgroundOverlayAnnotator:
 
     @pytest.mark.parametrize(
         "x",
-        [pytest.param(8, id="partly-outside"), pytest.param(10, id="fully-outside")],
+        [
+            pytest.param(-1, id="negative-origin"),
+            pytest.param(8, id="one-pixel-past-right"),
+            pytest.param(10, id="fully-outside"),
+        ],
     )
     def test_invalid_crop_raises_before_changing_scene(self, x: int) -> None:
-        """A second crop extending past the right edge fails before copy-back."""
+        """A second crop outside either edge fails before copy-back."""
         scene = np.full((8, 10, 3), 100, dtype=np.uint8)
         masks = CompactMask.from_crops(
             crops=[np.ones((3, 3), dtype=bool)] * 2,
@@ -1888,9 +1898,14 @@ class TestBackgroundOverlayAnnotator:
         )
         annotator = BackgroundOverlayAnnotator()
 
-        with pytest.raises(ValueError, match="broadcast"):
+        restore = Mock(wraps=annotators_core._restore_mask_crops)
+        with (
+            patch.object(annotators_core, "_restore_mask_crops", restore),
+            pytest.raises(ValueError, match="broadcast"),
+        ):
             annotator.annotate(scene, detections)
 
+        restore.assert_not_called()
         assert np.all(scene == 100)
 
     def test_distant_masks_keep_the_same_pixels_with_less_memory(self) -> None:
