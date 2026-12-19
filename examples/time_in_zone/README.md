@@ -176,12 +176,12 @@ Script to run object detection on a video file using the RF-DETR model.
 
 - `--zone_configuration_path`: Path to the zone configuration JSON file.
 - `--source_video_path`: Path to the source video file.
-- `--model_size`: Size of RF-DETR model ('nano', 'small', 'medium', 'base' or 'large'). Default is 'medium'.
+- `--model_size`: Size of RF-DETR model ('nano', 'small', 'medium', 'base' or 'large'). Default is 'small'.
 - `--device`: Computation device ('cpu', 'mps' or 'cuda'). Default is 'cpu'.
 - `--classes`: List of class IDs to track. If empty, all classes are tracked.
 - `--confidence_threshold`: Confidence level for detections (`0` to `1`). Default is `0.3`.
 - `--iou_threshold`: IOU threshold for non-max suppression. Default is `0.7`.
-- `--resolution`: Resolution for the model input. Default is `640`.
+- `--resolution`: Required. Resolution for the model input, rounded to the nearest multiple the model accepts. It has no default.
 
 ```bash
 python rfdetr_file_example.py \
@@ -213,12 +213,12 @@ Script to run object detection on an RTSP stream using the RF-DETR model.
 
 - `--zone_configuration_path`: Path to the zone-configuration JSON file defining the polygons.
 - `--rtsp_url`: Complete RTSP URL of the live video stream.
-- `--model_size`: RF-DETR backbone size to load — choose from 'nano', 'small', 'medium', 'base', or 'large' (default 'medium').
+- `--model_size`: RF-DETR backbone size to load — choose from 'nano', 'small', 'medium', 'base', or 'large' (default 'small').
 - `--device`: Compute device to run the model on ('cpu', 'mps', or 'cuda'; default 'cpu').
 - `--classes`: Space-separated list of class IDs to track. Leave empty to track all classes.
 - `--confidence_threshold`: Minimum confidence score for a detection to be kept, range 0-1 (default 0.3).
 - `--iou_threshold`: IOU threshold applied during non-max suppression (default 0.7).
-- `--resolution`: Shortest-side input resolution supplied to the model. The script will round it to the nearest valid multiple (default 640).
+- `--resolution`: Required. Shortest-side input resolution supplied to the model. The script will round it to the nearest valid multiple. It has no default.
 
 ```bash
 python rfdetr_stream_example.py \

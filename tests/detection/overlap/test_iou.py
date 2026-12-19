@@ -11,7 +11,6 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
-from pycocotools import mask as mask_utils
 
 from supervision.detection.overlap import iou, nms
 from supervision.detection.overlap._fusion import (
@@ -1330,6 +1329,8 @@ def _pycocotools_box_iou(
     is_crowd: list[bool],
 ) -> np.ndarray:
     """COCO box IoU from pycocotools, clipped to [0, 1], shape (len(dt), len(gt))."""
+    # Optional reference package: only the parity tests calling this helper skip.
+    mask_utils = pytest.importorskip("pycocotools.mask")
     overlaps = np.asarray(
         mask_utils.iou(
             np.asarray(boxes_detection, dtype=np.float64),
@@ -1463,22 +1464,39 @@ class TestOrientedBoxOrigins:
 
     @pytest.mark.parametrize("reverse", [False, True])
     @pytest.mark.parametrize(
-        ("width", "shift", "metric", "expected"),
+        ("x", "width", "shift", "dtype", "metric", "expected"),
         [
-            pytest.param(4, 1, "iou", 0.6, id="one-unit-offset"),
-            pytest.param(4, 1, "ios", 0.75, id="intersection-over-smaller"),
-            pytest.param(1, 0, "iou", 1.0, id="one-unit-envelope"),
+            pytest.param(2**53, 4, 1, np.uint64, "iou", 0.6, id="one-unit-offset"),
+            pytest.param(
+                2**53, 4, 1, np.uint64, "ios", 0.75, id="intersection-over-smaller"
+            ),
+            pytest.param(2**53, 1, 0, np.uint64, "iou", 1.0, id="one-unit-envelope"),
+            pytest.param(
+                2**53 + 1, 4, -1, np.float64, "iou", 0.6, id="float-origin-below"
+            ),
+            pytest.param(
+                2**53 + 1, 4, 1, np.float64, "iou", 0.6, id="float-origin-above"
+            ),
+            pytest.param(
+                2**53 - 1, 2, 1, np.float64, "iou", 1 / 3, id="float-envelope-overlap"
+            ),
         ],
     )
     def test_mixed_integer_origins(
-        self, reverse: bool, width: int, shift: int, metric: str, expected: float
+        self,
+        reverse: bool,
+        x: int,
+        width: int,
+        shift: int,
+        dtype: Any,
+        metric: str,
+        expected: float,
     ) -> None:
-        """Mixed signed and unsigned coordinates retain unit precision above 2**53."""
-        x = 2**53
+        """Integers beside unsigned or float corners keep unit precision above 2**53."""
         first = np.array(
             [[[x, 0], [x + width, 0], [x + width, 2], [x, 2]]], dtype=np.int64
         )
-        second = (first + np.array([shift, 0])).astype(np.uint64)
+        second = (first + np.array([shift, 0])).astype(dtype)
         boxes_true, boxes_detection = (second, first) if reverse else (first, second)
 
         result = oriented_box_iou_batch(
@@ -1595,6 +1613,7 @@ class TestBoxIouBatchWithJaccard:
         [
             pytest.param([5.0, 5.0, 0.0, 0.0], id="away-from-origin"),
             pytest.param([0.0, 0.0, 0.0, 0.0], id="at-origin"),
+            pytest.param([5e-324, 0.0, 0.0, 0.0], id="subnormal-position"),
         ],
     )
     def test_zero_area_boxes_have_zero_overlap(

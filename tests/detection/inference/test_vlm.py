@@ -1,3 +1,4 @@
+from collections import UserList
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -1013,6 +1014,121 @@ def test_from_deepseek_vl_2_rejects_non_positive_resolution(
         )
 
 
+@pytest.mark.parametrize(
+    "bad_box",
+    [
+        pytest.param("[]", id="empty-brackets"),
+        pytest.param("[100, 200, 300]", id="three-coordinates"),
+        pytest.param("[100, 200, 300, 400, 500]", id="five-coordinates"),
+        pytest.param("[100, 200, bad, 400]", id="non-numeric"),
+        pytest.param("[100, 200, , 400]", id="missing-coordinate-token"),
+        pytest.param("[100, 200, nan, 400]", id="nan"),
+        pytest.param("[100, 200, inf, 400]", id="infinite"),
+        pytest.param(f"[0, 0, {10**400}, 400]", id="float64-conversion-overflow"),
+    ],
+)
+def test_from_deepseek_vl_2_skips_malformed_and_non_finite_boxes_keeping_valid_sibling(
+    bad_box: str,
+) -> None:
+    """A malformed DeepSeek box does not discard or alter its valid sibling."""
+    result = (
+        f"<|ref|>dog<|/ref|><|det|>[{bad_box}]<|/det|>"
+        "<|ref|>cat<|/ref|><|det|>[[250, 125, 500, 750]]<|/det|>"
+    )
+
+    detections = Detections.from_vlm(
+        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(1998, 1998)
+    )
+
+    np.testing.assert_allclose(detections.xyxy, [[500.0, 250.0, 1000.0, 1500.0]])
+    np.testing.assert_array_equal(detections.class_id, [0])
+    np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+
+
+class TestDeepSeekBoxRecovery:
+    @pytest.mark.parametrize(
+        "boxes",
+        [
+            pytest.param("[ [1,2,3,4], []]", id="outer-space"),
+            pytest.param("[null, [1,2,3,4]]", id="unbracketed-item"),
+            pytest.param("[[], [1,2,\n3,4]]", id="multiline"),
+            pytest.param("[[[5,6,7,8]], [1,2,3,4]]", id="nested-item"),
+            pytest.param('[[5,6,"[",8], [1,2,3,4]]', id="quoted-bracket"),
+            pytest.param('["[5,6,7,8]", [1,2,3,4]]', id="quoted-box"),
+            pytest.param('[{"box":[5,6,7,8]}, [1,2,3,4]]', id="object-item"),
+            pytest.param("[1,2,3,4]", id="single-flat-box"),
+        ],
+    )
+    def test_keeps_only_valid_boxes(self, boxes: str) -> None:
+        """Valid boxes survive malformed siblings without promoting nested lists."""
+        result = f"<|ref|>cat<|/ref|><|det|>{boxes}<|/det|>"
+
+        detections = Detections.from_vlm(
+            vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+        np.testing.assert_array_equal(detections.class_id, [0])
+
+    def test_underflow_preserves_finite_rows_and_labels(self) -> None:
+        """Tiny coordinates round to zero while overflow removes only its own label."""
+        result = (
+            "<|ref|>dog<|/ref|><|det|>[[5e-324,0,500,500]]<|/det|>"
+            "<|ref|>huge<|/ref|><|det|>[[0,0,5e38,5e38]]<|/det|>"
+            "<|ref|>cat<|/ref|><|det|>[[1,2,3,4]]<|/det|>"
+        )
+
+        with np.errstate(under="raise"):
+            detections = Detections.from_vlm(
+                vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+            )
+
+        np.testing.assert_array_equal(detections.xyxy, [[0, 0, 500, 500], [1, 2, 3, 4]])
+        np.testing.assert_array_equal(
+            detections.data[CLASS_NAME_DATA_FIELD], ["dog", "cat"]
+        )
+        np.testing.assert_array_equal(detections.class_id, [1, 0])
+
+
+@pytest.mark.parametrize(
+    "overflow_box",
+    [
+        pytest.param("[0, 0, 5e38, 5e38]", id="float32-cast-overflow"),
+        pytest.param("[0, 0, 1e308, 1e308]", id="float64-scaling-overflow"),
+    ],
+)
+def test_from_deepseek_vl_2_keeps_boxes_that_stay_finite_after_scaling(
+    overflow_box: str,
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    """Boxes that overflow float32 or scaling are dropped without RuntimeWarning."""
+    result = f"<|ref|>huge<|/ref|><|det|>[{overflow_box}, [250, 125, 500, 750]]<|/det|>"
+
+    detections = Detections.from_vlm(
+        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(1998, 1998)
+    )
+
+    np.testing.assert_allclose(detections.xyxy, [[500.0, 250.0, 1000.0, 1500.0]])
+    np.testing.assert_array_equal(detections.class_id, [0])
+    np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["huge"])
+    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+
+def test_from_deepseek_vl_2_all_boxes_overflow_returns_empty_detections() -> None:
+    """When every DeepSeek box overflows scaling, return empty integer-id result."""
+    result = "<|ref|>huge<|/ref|><|det|>[[0, 0, 5e38, 5e38]]<|/det|>"
+
+    detections = Detections.from_vlm(
+        vlm=VLM.DEEPSEEK_VL_2, result=result, resolution_wh=(999, 999)
+    )
+
+    assert len(detections) == 0
+    assert detections.xyxy.shape == (0, 4)
+    assert detections.class_id is not None
+    assert detections.class_id.dtype == int
+
+
 def test_from_vlm_unsupported_future_enum_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1293,6 +1409,17 @@ class TestFromKosmos2:
                 np.array(["a cat"]),
                 id="transposed-corners-ordered",
             ),
+            # Non-tuple/list three-element sequences remain accepted as entities.
+            pytest.param(
+                (
+                    "A cat.",
+                    [UserList(["a cat", (0, 5), [(0.25, 0.125, 0.5, 0.75)]])],
+                ),
+                (800, 400),
+                np.array([[200.0, 50.0, 400.0, 300.0]]),
+                np.array(["a cat"]),
+                id="userlist-entity-sequence",
+            ),
         ],
     )
     def test_parses_entities(
@@ -1410,6 +1537,104 @@ class TestFromKosmos2:
         """Malformed results and resolutions must fail loudly, not silently."""
         with exception:
             Detections.from_vlm(vlm=VLM.KOSMOS_2, result=result, **kwargs)
+
+    @pytest.mark.parametrize(
+        "bad_box",
+        [
+            None,
+            pytest.param((0.1, 0.2, 0.3), id="three-coordinates"),
+            pytest.param((0.1, 0.2, 0.3, 0.4, 0.5), id="five-coordinates"),
+            pytest.param((0.1, 0.2, "bad", 0.4), id="non-numeric"),
+            pytest.param([[0.1, 0.2, 0.3, 0.4]], id="nested-coordinates"),
+            pytest.param((0.1, 0.2, float("nan"), 0.4), id="nan"),
+            pytest.param((0.1, 0.2, float("inf"), 0.4), id="infinite"),
+            pytest.param((0, 0, 10**400, 1), id="float64-conversion-overflow"),
+        ],
+    )
+    def test_skips_malformed_and_non_finite_boxes_keeping_valid_sibling(
+        self, bad_box: Any
+    ) -> None:
+        """A malformed Kosmos-2 box does not discard or alter its valid sibling."""
+        result = (
+            "An image of objects.",
+            [
+                ("bad", (0, 3), [bad_box]),
+                ("a cat", (4, 9), [(0.25, 0.125, 0.5, 0.75)]),
+            ],
+        )
+
+        detections = Detections.from_vlm(
+            vlm=VLM.KOSMOS_2, result=result, resolution_wh=(800, 400)
+        )
+
+        np.testing.assert_allclose(detections.xyxy, [[200.0, 50.0, 400.0, 300.0]])
+        np.testing.assert_array_equal(detections.class_id, [0])
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["a cat"])
+
+    @pytest.mark.parametrize(
+        "bad_entity",
+        [
+            None,
+            pytest.param("abc", id="str-entity"),
+            pytest.param(("only-two", (0, 8)), id="wrong-entity-arity"),
+            pytest.param((123, (0, 3), [(0.1, 0.1, 0.2, 0.2)]), id="non-str-phrase"),
+            pytest.param(("bad", (0, 3), None), id="null-boxes"),
+            pytest.param(("bad", (0, 3), np.array(0.5)), id="zero-dim-array-boxes"),
+        ],
+    )
+    def test_skips_malformed_entity_entries_keeping_valid_sibling(
+        self, bad_entity: Any
+    ) -> None:
+        """A malformed entity tuple is skipped while preserving valid detections."""
+        result = (
+            "An image of a cat.",
+            [bad_entity, ("a cat", (0, 5), [(0.25, 0.125, 0.5, 0.75)])],
+        )
+
+        detections = Detections.from_vlm(
+            vlm=VLM.KOSMOS_2, result=result, resolution_wh=(800, 400)
+        )
+
+        np.testing.assert_allclose(detections.xyxy, [[200.0, 50.0, 400.0, 300.0]])
+        np.testing.assert_array_equal(detections.class_id, [0])
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["a cat"])
+
+    def test_keeps_boxes_that_stay_finite_after_scaling(
+        self, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """Boxes that overflow during scaling are dropped without warning."""
+        result = (
+            "Two objects.",
+            [
+                ("huge", (0, 4), [(0.0, 0.0, 1e308, 1e308)]),
+                ("a cat", (5, 10), [(0.1, 0.2, 0.3, 0.4)]),
+            ],
+        )
+
+        detections = Detections.from_vlm(
+            vlm=VLM.KOSMOS_2, result=result, resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_allclose(detections.xyxy, [[100.0, 200.0, 300.0, 400.0]])
+        np.testing.assert_array_equal(detections.class_id, [0])
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["a cat"])
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_all_boxes_overflow_returns_empty_detections(self) -> None:
+        """When every Kosmos-2 box overflows scaling, return empty integer-id result."""
+        result = (
+            "Huge box.",
+            [("huge", (0, 4), [(0.0, 0.0, 1e308, 1e308)])],
+        )
+
+        detections = Detections.from_vlm(
+            vlm=VLM.KOSMOS_2, result=result, resolution_wh=(1000, 1000)
+        )
+
+        assert len(detections) == 0
+        assert detections.xyxy.shape == (0, 4)
+        assert detections.class_id is not None
+        assert detections.class_id.dtype == int
 
 
 class TestPaliGemmaPunctuatedLabels:

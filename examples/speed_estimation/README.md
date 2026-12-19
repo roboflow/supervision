@@ -42,17 +42,15 @@ https://github.com/roboflow/supervision/assets/26109316/d50118c1-2ae4-458d-915a-
 
 ## 🛠️ script arguments
 
-- `--device` (optional, rfdetr/ultralytics only): Computation device (`cpu`, `mps` or `cuda`). Default is `cpu`.
+- `--device` (optional, rfdetr only): Computation device (`cpu`, `mps` or `cuda`). Default is `cpu`.
 
 - `--roboflow_api_key` (optional, inference only): The API key for Roboflow services. If not provided directly, the script tries to fetch it from the `ROBOFLOW_API_KEY` environment variable. Follow [this guide](https://docs.roboflow.com/api-reference/authentication#retrieve-an-api-key) to acquire your `API KEY`.
 
 - `--model_id` (optional, inference only): Designates the Roboflow model ID to be used. The default value is `"rfdetr-small"`.
 
-- `--source_weights_path`: Required. Specifies the path to the YOLO model's weights file, which is essential for the object detection process. This file contains the data that the model uses to identify objects in the video.
-
 - `--source_video_path`: Required. The path to the source video file that will be analyzed. This is the input video on which traffic flow analysis will be performed.
 
-- `--target_video_path`: The path to save the output video with annotations. If not specified, the processed video will be displayed in real-time without being saved.
+- `--target_video_path`: The path to save the output video with annotations. Required for the inference, ultralytics and yolo-nas scripts. Optional for the rfdetr script: if not specified, the processed video will be displayed in real-time without being saved.
 
 - `--confidence_threshold` (optional): Sets the confidence threshold for the YOLO model to filter detections. Default is `0.3`. This determines how confident the model should be to recognize an object in the video.
 
