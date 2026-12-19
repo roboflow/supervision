@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: Added `sv.InferenceSlicer.predict_slices(image)` to return unmerged per-slice `(slice_xyxy, detections)` pairs in source slice order with boxes, masks, oriented boxes, and packed keypoints translated into full-image coordinates, matching the slicing, batching, threading, and windowed-raster behavior of `slicer(image)`. ([#3366](https://github.com/roboflow/supervision/pull/3366))
+
 ## Releases
 
 Each release links to its GitHub release page.
