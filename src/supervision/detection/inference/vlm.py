@@ -353,9 +353,8 @@ def recover_truncated_qwen_2_5_vl_response(text: str) -> Any | None:
         return None
 
 
-#: Brackets and quoted ``bbox_2d`` keys, matched in document order to find the
-#: array that a Qwen detection object sits in.
-_QWEN_ARRAY_TOKENS = re.compile(
+#: Consume quoted strings and keys whole so their brackets do not affect nesting.
+_ARRAY_TOKENS = re.compile(
     r'[\[\]{}]|"(?:\\.|[^"\\])*"\s*:?|(?<!\w)\'(?:\\.|[^\'\\])*\'\s*:?'
 )
 
@@ -404,7 +403,7 @@ def _find_qwen_detection_array(text: str) -> int:
     # before that object, so a stray ``[`` inside a label preceding the key is ignored.
     # A key outside every array (e.g. quoted in prose) defers to the next key.
     open_brackets: list[re.Match[str]] = []
-    for token in _QWEN_ARRAY_TOKENS.finditer(text):
+    for token in _ARRAY_TOKENS.finditer(text):
         symbol = token.group()
         if symbol in ("[", "{"):
             open_brackets.append(token)
@@ -601,6 +600,46 @@ def from_qwen_3_vl(
     )
 
 
+def _deepseek_box_tokens(blob: str) -> Iterator[list[str]]:
+    """Yield coordinates from direct box items without flattening nested lists.
+
+    A malformed token can invalidate the whole response as JSON. Track brackets
+    instead so each sibling goes through numeric validation independently.
+
+    Args:
+        blob: Contents of one DeepSeek detection tag.
+
+    Yields:
+        Comma-separated tokens for one box at a time.
+
+    Example:
+        ```pycon
+        >>> list(_deepseek_box_tokens("[null, [1,2,3,4]]"))
+        [['1', '2', '3', '4']]
+
+        ```
+    """
+    stack: list[re.Match[str]] = []
+    for token in _ARRAY_TOKENS.finditer(blob):
+        symbol = token.group()
+        if symbol in ("[", "{"):
+            stack.append(token)
+            continue
+        if symbol not in ("]", "}") or not stack:
+            continue
+        opening = stack.pop()
+        if symbol != "]" or opening.group() != "[":
+            continue
+        # Accept a standalone box or a direct child of the outer array only.
+        if len(stack) > 1:
+            continue
+        if stack and stack[0].group() != "[":
+            continue
+        contents = blob[opening.end() : token.start()]
+        if "[" not in contents:
+            yield contents.split(",")
+
+
 def from_deepseek_vl_2(
     result: str, resolution_wh: tuple[int, int], classes: list[str] | None = None
 ) -> tuple[npt.NDArray[Any], npt.NDArray[Any] | None, npt.NDArray[Any]]:
@@ -615,6 +654,9 @@ def from_deepseek_vl_2(
     ```
     <|ref|>The giraffe at the back<|/ref|><|det|>[[580, 270, 999, 904]]<|/det|><|ref|>The giraffe at the front<|/ref|><|det|>[[26, 31, 632, 998]]<|/det|><|end▁of▁sentence|>
     ```
+
+    Items that lack four coordinates or contain coordinates that do not convert to
+    finite `float64` values or overflow `float32` after scaling are skipped.
 
     Args:
         result: String containing deepseek-vl2-formatted locations and labels.
@@ -641,30 +683,32 @@ def from_deepseek_vl_2(
             f"and det tags ({len(detection_segments)}) in the result must be equal."
         )
 
-    xyxy_list: list[list[float]] = []
+    xyxy_list: list[npt.NDArray[np.float64]] = []
     class_name_list: list[str] = []
     for label, detection_blob in zip(label_segments, detection_segments):
         current_class_name = label.strip()
-        for box in re.findall(r"\[(.*?)\]", detection_blob):
-            x1, y1, x2, y2 = map(float, box.strip("[]").split(","))
-            xyxy_list.append(
-                [
-                    (x1 / 999 * width),
-                    (y1 / 999 * height),
-                    (x2 / 999 * width),
-                    (y2 / 999 * height),
-                ]
-            )
+        for parts in _deepseek_box_tokens(detection_blob):
+            parsed_box = _as_finite_box(parts)
+            if parsed_box is None:
+                continue
+            xyxy_list.append(parsed_box)
             class_name_list.append(current_class_name)
 
-    xyxy = (
-        np.array(xyxy_list, dtype=np.float32)
-        if xyxy_list
-        else np.empty((0, 4), dtype=np.float32)
-    )
-    class_name = (
-        np.array(class_name_list) if class_name_list else np.array([], dtype=object)
-    )
+    class_name = np.asarray(class_name_list)
+    if xyxy_list:
+        # Tiny finite coordinates may round to zero even with strict caller settings.
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            scaled = np.asarray(xyxy_list) / 999.0 * [width, height, width, height]
+            xyxy = np.asarray(scaled, dtype=np.float32)
+        finite = np.isfinite(xyxy).all(axis=1)
+        if not finite.all():
+            xyxy = xyxy[finite]
+            class_name = class_name[finite]
+    else:
+        xyxy = np.empty((0, 4), dtype=np.float32)
+
+    if class_name.size == 0:
+        class_name = np.array([], dtype=object)
 
     if classes is not None:
         xyxy, class_name, class_id = _filter_by_classes(xyxy, class_name, classes)
@@ -1466,6 +1510,10 @@ def from_moondream(
           ]
       }
 
+    Each item must be a dictionary with all four coordinate keys shown above.
+    The coordinates must be scalars that convert to finite `float64` values
+    and remain finite after scaling. Items that fail these checks are skipped.
+
     Args:
         result: Dictionary containing the JSON output from the model.
         resolution_wh: (output_width, output_height) to which we rescale the boxes.
@@ -1486,26 +1534,39 @@ def from_moondream(
     xyxy = []
 
     for item in result["objects"]:
-        if not all(k in item for k in ["x_min", "y_min", "x_max", "y_max"]):
+        if not isinstance(item, dict) or not all(
+            k in item for k in ("x_min", "y_min", "x_max", "y_max")
+        ):
             continue
 
-        x_min = item["x_min"]
-        y_min = item["y_min"]
-        x_max = item["x_max"]
-        y_max = item["y_max"]
+        box = _as_finite_box(
+            [item["x_min"], item["y_min"], item["x_max"], item["y_max"]]
+        )
+        if box is None:
+            continue
 
-        xyxy.append([x_min, y_min, x_max, y_max])
+        xyxy.append(box)
 
     if len(xyxy) == 0:
-        return cast(npt.NDArray[Any], np.empty((0, 4)))
+        return cast(npt.NDArray[Any], np.empty((0, 4), dtype=float))
 
-    return cast(
-        npt.NDArray[Any],
-        denormalize_boxes(
-            np.array(xyxy).astype(np.float64),
-            resolution_wh=(w, h),
-        ),
-    )
+    with np.errstate(over="ignore", invalid="ignore"):
+        scaled = np.asarray(
+            denormalize_boxes(
+                np.array(xyxy, dtype=np.float64),
+                resolution_wh=(w, h),
+            ),
+            dtype=np.float64,
+        )
+
+    # Scaling can overflow finite coordinates to inf; drop only those rows.
+    finite = np.isfinite(scaled).all(axis=1)
+    if not finite.all():
+        if not finite.any():
+            return cast(npt.NDArray[Any], np.empty((0, 4), dtype=float))
+        scaled = scaled[finite]
+
+    return cast(npt.NDArray[Any], scaled)
 
 
 def from_kosmos_2(
@@ -1530,6 +1591,11 @@ def from_kosmos_2(
         ],
     )
     ```
+
+    Each entity must be a three-element `(phrase, span, boxes)` sequence with a
+    string phrase and an iterable of boxes. Each box must convert to four finite
+    `float64` coordinates and remain finite after scaling. Malformed entities,
+    non-finite boxes, and boxes that overflow scaling are skipped.
 
     Args:
         result: The `(caption, entities)` pair returned by the model's post-processor.
@@ -1565,20 +1631,49 @@ def from_kosmos_2(
         )
     _, entities = result
 
-    normalized_xyxy: list[Any] = []
+    normalized_xyxy: list[npt.NDArray[np.float64]] = []
     class_name_list: list[str] = []
-    for phrase, _span, boxes in entities:
-        # One phrase grounds to every region it matches, so an entity carries a list
-        # of boxes; each becomes its own detection under the shared phrase.
-        for box in boxes:
-            normalized_xyxy.append(box)
-            class_name_list.append(phrase)
+    if isinstance(entities, Iterable) and not isinstance(entities, (str, bytes)):
+        for entry in entities:
+            if isinstance(entry, (str, bytes)):
+                continue
+            try:
+                phrase, _span, boxes = entry
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(phrase, str) or isinstance(boxes, (str, bytes)):
+                continue
+            try:
+                box_iter = iter(boxes)
+            except TypeError:
+                continue
+            # One phrase grounds to every region it matches, so an entity carries an
+            # iterable of boxes; each valid box becomes a detection under that phrase.
+            for box in box_iter:
+                parsed_box = _as_finite_box(box)
+                if parsed_box is None:
+                    continue
+                normalized_xyxy.append(parsed_box)
+                class_name_list.append(phrase)
 
     if normalized_xyxy:
-        xyxy = denormalize_boxes(
-            np.array(normalized_xyxy, dtype=np.float64), resolution_wh=(w, h)
+        with np.errstate(over="ignore", invalid="ignore"):
+            xyxy = np.asarray(
+                denormalize_boxes(
+                    np.array(normalized_xyxy, dtype=np.float64),
+                    resolution_wh=(w, h),
+                ),
+                dtype=np.float64,
+            )
+        finite = cast(npt.NDArray[np.bool_], np.isfinite(xyxy).all(axis=1))
+        if not finite.all():
+            xyxy = xyxy[finite]
+            class_name_list = [
+                name for name, keep in zip(class_name_list, finite.tolist()) if keep
+            ]
+        class_name = (
+            np.array(class_name_list) if class_name_list else np.array([], dtype=object)
         )
-        class_name = np.array(class_name_list)
     else:
         xyxy = np.empty((0, 4), dtype=np.float64)
         class_name = np.array([], dtype=object)

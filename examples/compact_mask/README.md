@@ -41,7 +41,7 @@ Assumptions used throughout the PR design analysis:
 | Avg contour vertices   | ~400 pts                 |
 | Avg RLE runs / mask    | ~240 (3 runs x 80 rows)  |
 
-#### Space comparison
+**Space comparison**
 
 | Format              | Per object     | N=100      | N=1 000  | vs Dense   |
 | ------------------- | -------------- | ---------- | -------- | ---------- |
@@ -53,7 +53,7 @@ Assumptions used throughout the PR design analysis:
 
 Crop-RLE beats Local Crop because it only encodes actual pixel runs, skipping the ~35% background pixels within each bounding box.
 
-#### Encode time: dense array → format
+**Encode time: dense array → format**
 
 | Format              | Complexity                        | N=10        | N=100     | N=1 000    |
 | ------------------- | --------------------------------- | ----------- | --------- | ---------- |
@@ -62,9 +62,9 @@ Crop-RLE beats Local Crop because it only encodes actual pixel runs, skipping th
 | Polygon             | O(P) — `cv2.findContours` on crop | ~2 ms       | ~20 ms    | ~200 ms    |
 | memmap              | O(I) — write 8.29 MB to disk      | ~80 ms      | ~800 ms   | ~8 000 ms  |
 
-#### Decode time: format → full (H, W) mask
+**Decode time: format → full (H, W) mask**
 
-Required by `MaskAnnotator`, `mask_iou_batch`, `merge()`, etc. Dominant cost at 4K is **allocating and zeroing a 8.29 MB array**, which is identical across all in-memory formats once full materialisation is needed.
+Required only when a caller asks for full-frame masks: `CompactMask.to_dense()`, `np.asarray(compact_mask)`, integer indexing such as `compact_mask[i]`, and `mask_iou_batch` when only one of its inputs is a `CompactMask`. `MaskAnnotator` paints each mask's crop, `mask_iou_batch` on two `CompactMask` inputs compares crops, and `Detections.merge` of `CompactMask` inputs concatenates the encoded masks, so none of them decode full frames. Dominant cost at 4K is **allocating and zeroing a 8.29 MB array**, which is identical across all in-memory formats once full materialisation is needed.
 
 | Format                | N=10      | N=100      | N=1 000     |
 | --------------------- | --------- | ---------- | ----------- |
@@ -72,7 +72,7 @@ Required by `MaskAnnotator`, `mask_iou_batch`, `merge()`, etc. Dominant cost at 
 | Polygon               | ~5 ms     | ~50 ms     | ~500 ms     |
 | memmap                | ~80 ms    | ~800 ms    | ~8 000 ms   |
 
-#### Decode time: crop-only path (optimised)
+**Decode time: crop-only path (optimised)**
 
 When callers need only the bounding-box region — `MaskAnnotator` crop-paint path, `.area`, `contains_holes`, `filter_segments_by_distance`:
 
@@ -85,7 +85,7 @@ When callers need only the bounding-box region — `MaskAnnotator` crop-paint pa
 
 Crop RLE's `.crop()` method powers the `MaskAnnotator` optimisation — it never allocates the full image canvas, which is the entire source of the annotation speedup.
 
-#### IoU / NMS at 1 % bbox overlap rate (sparse aerial scene)
+**IoU / NMS at 1 % bbox overlap rate (sparse aerial scene)**
 
 | Format              | Strategy                              | N=1 000    |
 | ------------------- | ------------------------------------- | ---------- |
