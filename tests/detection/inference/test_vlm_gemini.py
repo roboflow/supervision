@@ -1221,3 +1221,41 @@ class TestGeminiMalformedBoxes:
 
         assert len(detections) == 0
         assert detections.xyxy.shape == (0, 4)
+
+    @pytest.mark.parametrize(
+        "bad_mask",
+        [
+            pytest.param([[0, 0], [1e308, 0], [0, 100]], id="scaling-overflow"),
+            pytest.param([[0, 0], [10**400, 0], [0, 100]], id="float64-overflow"),
+        ],
+    )
+    @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7])
+    def test_overflowing_polygon_degrades_to_empty_mask_without_warning(
+        self,
+        vlm: VLM,
+        bad_mask: list[list[float | int]],
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """An overflowing polygon mask becomes all-false without warning."""
+        result = json.dumps(
+            {
+                "boxes": [
+                    {"box_2d": [0, 0, 500, 500], "mask": bad_mask, "label": "bad"},
+                    {
+                        "box_2d": [500, 500, 1000, 1000],
+                        "mask": [[500, 500], [900, 500], [900, 900], [500, 900]],
+                        "label": "cat",
+                    },
+                ]
+            }
+        )
+
+        detections = Detections.from_vlm(
+            vlm=vlm, result=result, resolution_wh=(100, 100)
+        )
+
+        assert isinstance(detections.mask, np.ndarray)
+        assert detections.mask.shape == (2, 100, 100)
+        assert not detections.mask[0].any()
+        assert detections.mask[1, 70, 70]
+        assert not [w for w in recwarn if issubclass(w.category, Warning)]

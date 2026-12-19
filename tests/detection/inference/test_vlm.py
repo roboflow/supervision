@@ -350,7 +350,7 @@ def test_from_moondream(
         (  # Object detection: empty
             {"<OD>": {"bboxes": [], "labels": []}},
             (10, 10),
-            (np.array([], dtype=np.float32), np.array([]), None, None),
+            (np.empty((0, 4), dtype=np.float32), np.array([]), None, None),
             DoesNotRaise(),
         ),
         (  # Object detection: two detections
@@ -404,7 +404,7 @@ def test_from_moondream(
         (  # Caption to Phrase Grounding: empty
             {"<CAPTION_TO_PHRASE_GROUNDING>": {"bboxes": [], "labels": []}},
             (10, 10),
-            (np.array([], dtype=np.float32), np.array([]), None, None),
+            (np.empty((0, 4), dtype=np.float32), np.array([]), None, None),
             DoesNotRaise(),
         ),
         (  # Caption to Phrase Grounding: two detections
@@ -426,7 +426,7 @@ def test_from_moondream(
         (  # Dense Region caption: empty
             {"<DENSE_REGION_CAPTION>": {"bboxes": [], "labels": []}},
             (10, 10),
-            (np.array([], dtype=np.float32), np.array([]), None, None),
+            (np.empty((0, 4), dtype=np.float32), np.array([]), None, None),
             DoesNotRaise(),
         ),
         (  # Caption to Phrase Grounding: two detections
@@ -861,6 +861,287 @@ class TestFromFlorence2Segmentation:
         assert detections.mask.shape == (2, 10, 10)
         assert detections.mask[0].sum() == 18
         assert detections.mask[1].sum() == 9
+
+    @pytest.mark.parametrize(
+        "bad_part",
+        [
+            pytest.param([0, 0, 10], id="odd-length"),
+            pytest.param([0, 0, float("nan"), 5, 5, 5], id="nan-vertex"),
+            pytest.param([0, 0, float("inf"), 5, 5, 5], id="inf-vertex"),
+            pytest.param([0, 0, 1e308, 0, 0, 10], id="huge-float-vertex"),
+            pytest.param([0, 0, 2147483647.6, 0, 0, 10], id="rounds-past-int32"),
+            pytest.param([0, 0, 10**400, 0, 0, 10], id="float64-overflow"),
+            pytest.param("not-a-polygon", id="string-part"),
+            pytest.param(np.array(0.5), id="zero-dim-array-part"),
+            pytest.param([[[1, 1], [3, 1], [3, 3]]], id="three-dim-part"),
+            pytest.param(["a", "b", "c", "d", "e", "f"], id="non-numeric-part"),
+        ],
+    )
+    def test_skips_malformed_and_out_of_range_polygon_parts(
+        self,
+        bad_part: Any,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Invalid segmentation parts are skipped without warning or wrapping."""
+        florence_result = {
+            "<REFERRING_EXPRESSION_SEGMENTATION>": {
+                "polygons": [[bad_part], [[1, 1, 3, 1, 3, 3, 1, 3]]],
+                "labels": ["", ""],
+            }
+        }
+        expected_mask = np.zeros((1, 10, 10), dtype=bool)
+        expected_mask[0, 1:4, 1:4] = True
+
+        xyxy, _, masks, _ = from_florence_2(florence_result, (10, 10))
+
+        np.testing.assert_array_equal(xyxy, np.array([[1, 1, 3, 3]], dtype=np.float32))
+        np.testing.assert_array_equal(masks, expected_mask)
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    @pytest.mark.parametrize(
+        "bad_instance",
+        [
+            pytest.param("invalid", id="string-instance"),
+            pytest.param(None, id="null-instance"),
+            pytest.param(np.array(0.5), id="zero-dim-array-instance"),
+        ],
+    )
+    def test_skips_non_sequence_segmentation_instances(self, bad_instance: Any) -> None:
+        """Non-sequence instance entries are skipped while valid siblings survive."""
+        florence_result = {
+            "<REFERRING_EXPRESSION_SEGMENTATION>": {
+                "polygons": [bad_instance, [[1, 1, 3, 1, 3, 3, 1, 3]]],
+                "labels": ["", ""],
+            }
+        }
+
+        xyxy, _, masks, _ = from_florence_2(florence_result, (10, 10))
+
+        np.testing.assert_array_equal(xyxy, np.array([[1, 1, 3, 3]], dtype=np.float32))
+        assert masks is not None
+        assert masks.shape == (1, 10, 10)
+
+    def test_accepts_2d_polygon_part_shape(self) -> None:
+        """A polygon already shaped `(k, 2)` is rasterized identically."""
+        florence_result = {
+            "<REFERRING_EXPRESSION_SEGMENTATION>": {
+                "polygons": [[[[1, 1], [3, 1], [3, 3], [1, 3]]]],
+                "labels": [""],
+            }
+        }
+        expected_mask = np.zeros((1, 10, 10), dtype=bool)
+        expected_mask[0, 1:4, 1:4] = True
+
+        xyxy, _, masks, _ = from_florence_2(florence_result, (10, 10))
+
+        np.testing.assert_array_equal(xyxy, np.array([[1, 1, 3, 3]], dtype=np.float32))
+        np.testing.assert_array_equal(masks, expected_mask)
+
+
+class TestFromFlorence2Validation:
+    """Validation and finite-value filtering across Florence-2 box and OCR tasks."""
+
+    @pytest.mark.parametrize(
+        ("florence_result", "expect_obb"),
+        [
+            pytest.param({"<OD>": {"bboxes": [], "labels": []}}, False, id="od-empty"),
+            pytest.param(
+                {"<REGION_PROPOSAL>": {"bboxes": [], "labels": []}},
+                False,
+                id="region-proposal-empty",
+            ),
+            pytest.param(
+                {
+                    "<OPEN_VOCABULARY_DETECTION>": {
+                        "bboxes": [],
+                        "bboxes_labels": [],
+                    }
+                },
+                False,
+                id="open-vocab-empty",
+            ),
+            pytest.param(
+                {"<OCR_WITH_REGION>": {"quad_boxes": [], "labels": []}},
+                True,
+                id="ocr-empty",
+            ),
+        ],
+    )
+    def test_empty_tasks_return_documented_shapes(
+        self, florence_result: dict[str, Any], expect_obb: bool
+    ) -> None:
+        """Empty box and OCR payloads return `(0, 4)` and `(0, 4, 2)` arrays."""
+        xyxy, labels, masks, obb = from_florence_2(florence_result, (10, 10))
+
+        assert xyxy.shape == (0, 4)
+        assert xyxy.dtype == np.float32
+        assert masks is None
+        if expect_obb:
+            assert obb is not None
+            assert obb.shape == (0, 4, 2)
+            assert obb.dtype == np.float32
+        else:
+            assert obb is None
+        if labels is not None:
+            assert labels.shape == (0,)
+
+    @pytest.mark.parametrize(
+        "bad_box",
+        [
+            None,
+            pytest.param([1, 2, 3], id="three-coordinates"),
+            pytest.param([1, 2, 3, 4, 5], id="five-coordinates"),
+            pytest.param([1, 2, "bad", 4], id="non-numeric"),
+            pytest.param([1, 2, float("nan"), 4], id="nan"),
+            pytest.param([1, 2, float("inf"), 4], id="infinite"),
+            pytest.param([0, 0, 5e38, 5e38], id="float32-overflow"),
+            pytest.param([0, 0, 10**400, 4], id="float64-overflow"),
+        ],
+    )
+    def test_skips_malformed_boxes_keeping_paired_labels(
+        self,
+        bad_box: Any,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """A bad Florence-2 box drops its paired label and preserves valid siblings."""
+        florence_result = {
+            "<OD>": {
+                "bboxes": [bad_box, [2, 3, 6, 7]],
+                "labels": ["bad", "cat"],
+            }
+        }
+
+        xyxy, labels, _, _ = from_florence_2(florence_result, (10, 10))
+
+        np.testing.assert_array_equal(xyxy, np.array([[2, 3, 6, 7]], dtype=np.float32))
+        np.testing.assert_array_equal(labels, np.array(["cat"]))
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    @pytest.mark.parametrize(
+        "bad_quad",
+        [
+            None,
+            pytest.param([1, 2, 3], id="short-quad"),
+            pytest.param([[0, 0, 1, 0, 1, 1, 0, 1]], id="nested-quad"),
+            pytest.param([0, 0, float("nan"), 0, 1, 1, 0, 1], id="nan"),
+            pytest.param([0, 0, float("inf"), 0, 1, 1, 0, 1], id="infinite"),
+            pytest.param([0, 0, 5e38, 0, 1, 1, 0, 1], id="float32-overflow"),
+            pytest.param([0, 0, 10**400, 0, 1, 1, 0, 1], id="float64-overflow"),
+            pytest.param([0, 0, "bad", 0, 1, 1, 0, 1], id="non-numeric"),
+        ],
+    )
+    def test_skips_malformed_ocr_quads_keeping_paired_labels(
+        self,
+        bad_quad: Any,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """A bad OCR quad drops its paired label and preserves valid siblings."""
+        florence_result = {
+            "<OCR_WITH_REGION>": {
+                "quad_boxes": [bad_quad, [2, 2, 6, 4, 5, 6, 1, 5]],
+                "labels": ["bad", "ok"],
+            }
+        }
+
+        xyxy, labels, _, obb = from_florence_2(florence_result, (10, 10))
+
+        np.testing.assert_array_equal(xyxy, np.array([[1, 2, 6, 6]], dtype=np.float32))
+        np.testing.assert_array_equal(labels, np.array(["ok"]))
+        assert obb is not None
+        np.testing.assert_array_equal(
+            obb, np.array([[[2, 2], [6, 4], [5, 6], [1, 5]]], dtype=np.float32)
+        )
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_all_invalid_ocr_quads_return_empty_shapes(self) -> None:
+        """When every OCR quad is invalid, return `(0, 4)` and `(0, 4, 2)` arrays."""
+        florence_result = {
+            "<OCR_WITH_REGION>": {
+                "quad_boxes": [[1, 2, 3]],
+                "labels": ["bad"],
+            }
+        }
+
+        xyxy, labels, _, obb = from_florence_2(florence_result, (10, 10))
+
+        assert xyxy.shape == (0, 4)
+        assert labels is not None
+        assert labels.shape == (0,)
+        assert obb is not None
+        assert obb.shape == (0, 4, 2)
+
+    @pytest.mark.parametrize(
+        ("florence_result", "match"),
+        [
+            pytest.param(
+                {"<OD>": {"bboxes": [[1, 2, 3, 4]], "labels": []}},
+                "equal numbers of boxes",
+                id="od-length-mismatch",
+            ),
+            pytest.param(
+                {
+                    "<OCR_WITH_REGION>": {
+                        "quad_boxes": [[0, 0, 1, 0, 1, 1, 0, 1]],
+                        "labels": [],
+                    }
+                },
+                "equal numbers of quad_boxes",
+                id="ocr-length-mismatch",
+            ),
+            pytest.param(
+                {"<OD>": {"bboxes": "invalid", "labels": []}},
+                "Expected bboxes to be a sequence",
+                id="string-bboxes",
+            ),
+            pytest.param(
+                {"<OD>": {"bboxes": None, "labels": []}},
+                "Expected bboxes to be a sequence",
+                id="null-bboxes",
+            ),
+        ],
+    )
+    def test_mismatched_or_non_sequence_fields_raise_value_error(
+        self, florence_result: dict[str, Any], match: str
+    ) -> None:
+        """Malformed Florence-2 box/label containers raise `ValueError`."""
+        with pytest.raises(ValueError, match=match):
+            from_florence_2(florence_result, (10, 10))
+
+    @pytest.mark.parametrize(
+        "task", ["<REGION_TO_CATEGORY>", "<REGION_TO_DESCRIPTION>"]
+    )
+    def test_region_tasks_overflow_returns_empty(
+        self,
+        task: str,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Huge resolutions that overflow `float32` return empty `(0, 4)` cleanly."""
+        florence_result = {task: "cat<loc_0><loc_0><loc_500><loc_500>"}
+
+        xyxy, labels, _, _ = from_florence_2(florence_result, (10**39, 10**39))
+
+        assert xyxy.shape == (0, 4)
+        assert labels is not None
+        assert labels.shape == (0,)
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_region_tasks_accept_int_subclass_without_float(self) -> None:
+        """`int` subclasses blocking `__float__` still scale Florence-2 region tags."""
+
+        class _FloatlessInt(int):
+            def __float__(self) -> float:
+                raise TypeError("float conversion is not supported")
+
+        florence_result = {
+            "<REGION_TO_CATEGORY>": "cat<loc_300><loc_400><loc_500><loc_600>"
+        }
+
+        xyxy, labels, _, _ = from_florence_2(
+            florence_result, (_FloatlessInt(10), _FloatlessInt(10))
+        )
+
+        np.testing.assert_array_equal(xyxy, np.array([[3, 4, 5, 6]], dtype=np.float32))
+        np.testing.assert_array_equal(labels, np.array(["cat"]))
 
 
 @pytest.mark.parametrize(

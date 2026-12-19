@@ -718,6 +718,188 @@ def from_deepseek_vl_2(
     return xyxy, class_id, class_name
 
 
+def _florence_2_sequence(value: Any, name: str) -> list[Any]:
+    """Convert a non-string Florence-2 sequence field into a list.
+
+    Args:
+        value: Raw field value from a Florence-2 task payload.
+        name: Field name included in error messages.
+
+    Returns:
+        List of entries from `value`.
+
+    Raises:
+        ValueError: If `value` is a string, bytes, or not iterable.
+    """
+    if isinstance(value, (str, bytes)):
+        raise ValueError(
+            f"Expected {name} to be a sequence of items, got {type(value)}."
+        )
+    try:
+        return list(value)
+    except TypeError as exc:
+        raise ValueError(
+            f"Expected {name} to be a sequence of items, got {type(value)}."
+        ) from exc
+
+
+def _florence_2_boxes_and_labels(
+    raw_boxes: Any,
+    raw_labels: Any | None = None,
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[Any] | None]:
+    """Validate Florence-2 bounding boxes and keep any paired labels aligned.
+
+    Boxes that are malformed, non-finite, or overflow `float32` are skipped together
+    with their corresponding label.
+
+    Args:
+        raw_boxes: Raw `bboxes` field from a Florence-2 task payload.
+        raw_labels: Optional raw `labels` or `bboxes_labels` field paired 1:1 with
+            `raw_boxes`.
+
+    Returns:
+        Tuple of `(xyxy, labels)` where `xyxy` has shape `(n, 4)` and `float32` dtype.
+
+    Raises:
+        ValueError: If `raw_boxes` or `raw_labels` is not a sequence or their lengths
+            differ.
+    """
+    box_list = _florence_2_sequence(raw_boxes, "bboxes")
+    if raw_labels is None:
+        pairs: list[tuple[Any, Any]] = [(box, None) for box in box_list]
+    else:
+        label_list = _florence_2_sequence(raw_labels, "labels")
+        if len(box_list) != len(label_list):
+            raise ValueError(
+                f"Expected equal numbers of boxes ({len(box_list)}) and "
+                f"labels ({len(label_list)})."
+            )
+        pairs = list(zip(box_list, label_list))
+
+    valid_boxes: list[npt.NDArray[np.float32]] = []
+    valid_labels: list[Any] = []
+    for raw_box, label in pairs:
+        parsed = _as_finite_box(raw_box)
+        if parsed is None:
+            continue
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            box_f32 = parsed.astype(np.float32)
+        if not np.isfinite(box_f32).all():
+            continue
+        valid_boxes.append(box_f32)
+        if raw_labels is not None:
+            valid_labels.append(label)
+
+    xyxy = np.stack(valid_boxes) if valid_boxes else np.empty((0, 4), dtype=np.float32)
+    labels = None if raw_labels is None else np.array(valid_labels)
+    return xyxy, labels
+
+
+def _florence_2_ocr_quads_and_labels(
+    raw_quads: Any,
+    raw_labels: Any,
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[Any], npt.NDArray[np.float32]]:
+    """Validate Florence-2 OCR quadrilaterals and keep their labels aligned.
+
+    Quads that cannot convert to eight finite `float32` coordinates are skipped
+    together with their paired label.
+
+    Args:
+        raw_quads: Raw `quad_boxes` field from `<OCR_WITH_REGION>`.
+        raw_labels: Raw `labels` field paired 1:1 with `raw_quads`.
+
+    Returns:
+        Tuple of `(xyxy, labels, xyxyxyxy)` with shapes `(n, 4)`, `(n,)`, and
+        `(n, 4, 2)`.
+
+    Raises:
+        ValueError: If `raw_quads` or `raw_labels` is not a sequence or their lengths
+            differ.
+    """
+    quad_list = _florence_2_sequence(raw_quads, "quad_boxes")
+    label_list = _florence_2_sequence(raw_labels, "labels")
+    if len(quad_list) != len(label_list):
+        raise ValueError(
+            f"Expected equal numbers of quad_boxes ({len(quad_list)}) and "
+            f"labels ({len(label_list)})."
+        )
+
+    valid_xyxy: list[npt.NDArray[np.float32]] = []
+    valid_quads: list[npt.NDArray[np.float32]] = []
+    valid_labels: list[Any] = []
+    for raw_quad, label in zip(quad_list, label_list):
+        try:
+            quad = np.asarray(raw_quad, dtype=np.float64)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if quad.shape not in ((8,), (4, 2)) or not np.isfinite(quad).all():
+            continue
+        quad = quad.reshape(4, 2)
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            quad_f32 = quad.astype(np.float32)
+        if not np.isfinite(quad_f32).all():
+            continue
+        valid_quads.append(quad_f32)
+        valid_xyxy.append(np.asarray(polygon_to_xyxy(quad_f32), dtype=np.float32))
+        valid_labels.append(label)
+
+    if not valid_quads:
+        return (
+            np.empty((0, 4), dtype=np.float32),
+            np.array([]),
+            np.empty((0, 4, 2), dtype=np.float32),
+        )
+    return np.stack(valid_xyxy), np.array(valid_labels), np.stack(valid_quads)
+
+
+def _florence_2_segmentation_parts(
+    polygons_of_instance: Any,
+) -> list[npt.NDArray[np.int32]]:
+    """Extract valid rounded `int32` polygon parts for one Florence-2 instance.
+
+    Parts that are malformed, have odd coordinate counts, fewer than
+    `MIN_POLYGON_POINT_COUNT` vertices, non-finite values, or coordinates outside
+    `int32` range after rounding are skipped.
+
+    Args:
+        polygons_of_instance: Raw list of polygon parts for one instance.
+
+    Returns:
+        List of `(k, 2)` `int32` vertex arrays ready for mask rasterization.
+    """
+    if isinstance(polygons_of_instance, (str, bytes)):
+        return []
+    try:
+        part_iter = iter(polygons_of_instance)
+    except TypeError:
+        return []
+
+    int32_info = np.iinfo(np.int32)
+    polygons: list[npt.NDArray[np.int32]] = []
+    for part in part_iter:
+        if isinstance(part, (str, bytes)):
+            continue
+        try:
+            coords = np.asarray(part, dtype=np.float64)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if coords.ndim == 1:
+            if coords.size % 2 != 0:
+                continue
+            coords = coords.reshape(-1, 2)
+        elif coords.ndim != 2 or coords.shape[1] != 2:
+            continue
+        # Reject too-short or non-finite parts before rounding/casting to int32 so
+        # malformed coordinates never emit RuntimeWarning or wrap to INT32_MIN.
+        if len(coords) < MIN_POLYGON_POINT_COUNT or not np.isfinite(coords).all():
+            continue
+        rounded = np.round(coords)
+        if (rounded < int32_info.min).any() or (rounded > int32_info.max).any():
+            continue
+        polygons.append(rounded.astype(np.int32))
+    return polygons
+
+
 def from_florence_2(
     result: dict[str, Any], resolution_wh: tuple[int, int]
 ) -> tuple[
@@ -732,8 +914,13 @@ def from_florence_2(
 
     For `<REFERRING_EXPRESSION_SEGMENTATION>` and `<REGION_TO_SEGMENTATION>`, each
     entry of `result["polygons"]` is one instance whose polygons are merged into a
-    single mask and a single box. Polygons with fewer than three vertices are
-    ignored, and an instance left without any usable polygon is skipped.
+    single mask and a single box. Polygons that are malformed, non-finite, outside
+    `int32` range after rounding, or have fewer than three vertices are ignored, and
+    an instance left without any usable polygon is skipped.
+
+    Malformed, non-finite, or `float32`-overflowing boxes and OCR quadrilaterals are
+    skipped together with their paired labels. Empty box and OCR results preserve
+    the documented `(0, 4)` and `(0, 4, 2)` shapes.
 
     Args:
         result: dict containing the model output
@@ -761,20 +948,18 @@ def from_florence_2(
     result = result[task]
 
     if task in ["<OD>", "<CAPTION_TO_PHRASE_GROUNDING>", "<DENSE_REGION_CAPTION>"]:
-        xyxy = np.array(result["bboxes"], dtype=np.float32)
-        labels = np.array(result["labels"])
+        xyxy, labels = _florence_2_boxes_and_labels(result["bboxes"], result["labels"])
         return xyxy, labels, None, None
 
     if task == "<REGION_PROPOSAL>":
-        xyxy = np.array(result["bboxes"], dtype=np.float32)
         # provides labels, but they are ["", "", "", ...]
+        xyxy, _ = _florence_2_boxes_and_labels(result["bboxes"])
         return xyxy, None, None, None
 
     if task == "<OCR_WITH_REGION>":
-        xyxyxyxy = np.array(result["quad_boxes"], dtype=np.float32)
-        xyxyxyxy = xyxyxyxy.reshape(-1, 4, 2)
-        xyxy = np.array([polygon_to_xyxy(polygon) for polygon in xyxyxyxy])
-        labels = np.array(result["labels"])
+        xyxy, labels, xyxyxyxy = _florence_2_ocr_quads_and_labels(
+            result["quad_boxes"], result["labels"]
+        )
         return xyxy, labels, None, xyxyxyxy
 
     if task in ["<REFERRING_EXPRESSION_SEGMENTATION>", "<REGION_TO_SEGMENTATION>"]:
@@ -788,14 +973,8 @@ def from_florence_2(
             # The original Florence-2 processor returns float vertices, usually
             # between whole pixels; round them like the dataset loaders do, since
             # truncating shifts the mask and box up and to the left by up to a pixel.
-            parts = [
-                np.round(np.reshape(part, (-1, 2))).astype(np.int32)
-                for part in polygons_of_instance
-            ]
-            # Parts below the minimum vertex count draw nothing into the mask, so
-            # they must not widen the box either. An instance left without any
-            # usable part is skipped instead of reaching `polygon_to_xyxy` empty.
-            polygons = [part for part in parts if len(part) >= MIN_POLYGON_POINT_COUNT]
+            # Unusable parts are skipped so they never widen the box or raise.
+            polygons = _florence_2_segmentation_parts(polygons_of_instance)
             if not polygons:
                 continue
             mask = np.zeros((height, width), dtype=bool)
@@ -816,9 +995,10 @@ def from_florence_2(
         return xyxy, None, masks, None
 
     if task == "<OPEN_VOCABULARY_DETECTION>":
-        xyxy = np.array(result["bboxes"], dtype=np.float32)
-        labels = np.array(result["bboxes_labels"])
         # Also has "polygons" and "polygons_labels", but they don't seem to be used
+        xyxy, labels = _florence_2_boxes_and_labels(
+            result["bboxes"], result["bboxes_labels"]
+        )
         return xyxy, labels, None, None
 
     if task in ["<REGION_TO_CATEGORY>", "<REGION_TO_DESCRIPTION>"]:
@@ -836,8 +1016,12 @@ def from_florence_2(
             )
 
         w, h = _validate_resolution(resolution_wh)
-        xyxy = np.array([match.groups()], dtype=np.float32)
-        xyxy *= np.array([w, h, w, h]) / 1000
+        scale = [int.__float__(w), int.__float__(h), int.__float__(w), int.__float__(h)]
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            scaled = np.array([match.groups()], dtype=np.float64) * scale / 1000.0
+            xyxy = scaled.astype(np.float32)
+        if not np.isfinite(xyxy).all():
+            return np.empty((0, 4), dtype=np.float32), np.array([]), None, None
         result_string = result[: match.start()]
         labels = np.array([result_string])
         return xyxy, labels, None, None
@@ -1384,8 +1568,8 @@ def from_google_gemini_3_6(
     Masks are all-or-nothing for the whole response: if any item surviving the
     `classes` filter lacks a `mask` key, or no item carries both `box_2d` and
     `label`, `masks` is `None` for every returned detection. A polygon that is not
-    at least three finite `[x, y]` pairs degrades to an all-false mask, so masks
-    stay index aligned with `xyxy`.
+    at least three finite `[x, y]` pairs, or that overflows during scaling, degrades
+    to an all-false mask, so masks stay index aligned with `xyxy`.
 
     Args:
         result: String containing the structured JSON response.
@@ -1428,10 +1612,11 @@ def from_google_gemini_3_6(
         return xyxy, class_id, class_name, confidence, None
 
     masks_list: list[npt.NDArray[np.bool_]] = []
+    scale = np.array([int.__float__(w), int.__float__(h)], dtype=np.float64)
     for item in kept_items:
         try:
             polygon = np.asarray(item["mask"], dtype=np.float64)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             polygon = np.empty((0, 2), dtype=np.float64)
 
         # Not a polygon of finite `[x, y]` points: an empty mask keeps lists aligned.
@@ -1450,7 +1635,11 @@ def from_google_gemini_3_6(
         # Scaled vertices usually fall between whole pixels and `polygon_to_mask`
         # truncates them, which shifts the mask up and to the left of the `box_2d`
         # box by up to a pixel; round them like the dataset loaders do.
-        polygon = np.round(polygon * np.array([w, h], dtype=np.float64) / 1000)
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            polygon = np.round(polygon * scale / 1000)
+        if not np.isfinite(polygon).all():
+            masks_list.append(np.zeros((h, w), dtype=bool))
+            continue
         masks_list.append(polygon_to_mask(polygon, (w, h)).astype(bool))
 
     masks = np.stack(masks_list) if masks_list else np.empty((0, h, w), dtype=bool)
