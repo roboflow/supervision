@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from supervision import _cv2 as cv2
+from supervision._cv2._image import _resize
 from supervision.classification.core import Classifications
 from supervision.config import CLASS_NAME_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
@@ -93,6 +94,22 @@ class TestUltralyticsArrayResults:
         result = adapters._can_stack_resized_masks(masks, shape)
 
         assert result is eligible
+
+    def test_halfway_pixels_stay_background_without_opencv(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The middle column interpolates to exactly 0.5 and stays background."""
+        monkeypatch.setattr(cv2, "_IS_CV2_AVAILABLE", False)
+        monkeypatch.setattr(cv2, "resize", _resize)
+        data = np.array([[[0, 1], [0, 1]]], dtype=np.uint8)
+        results = SimpleNamespace(
+            orig_shape=(3, 3), masks=SimpleNamespace(data=_Tensor(data))
+        )
+
+        masks = adapters.extract_ultralytics_masks(results)
+
+        assert masks is not None
+        assert masks.tolist() == [[[False, False, True]] * 3]
 
     @pytest.mark.skipif(not cv2._IS_CV2_AVAILABLE, reason="Native resize only")
     @pytest.mark.parametrize(
