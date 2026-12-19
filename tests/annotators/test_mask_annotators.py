@@ -192,6 +192,34 @@ class TestMaskAnnotator:
         assert bounds.call_count == int(shared)
         assert (roi.call_args.args[3] is not None) == shared
 
+    def test_overlapping_masks_follow_custom_area_order(self) -> None:
+        """A custom area ranking can put the larger mask on top."""
+
+        class ReversedArea(Detections):
+            """Reverse the default mask ranking."""
+
+            @property
+            def area(self) -> npt.NDArray[np.generic]:
+                """Give larger masks a lower sort key."""
+                return -super().area.astype(np.int64)
+
+        masks = np.zeros((2, 192, 192), dtype=bool)
+        masks[0, 5:60, 5:60] = True
+        masks[1, 15:24, 15:24] = True
+        detections = ReversedArea(
+            xyxy=np.array([[5, 5, 59, 59], [15, 15, 23, 23]]), mask=masks
+        )
+        scene = np.zeros((192, 192, 3), dtype=np.uint8)
+        annotator = MaskAnnotator(
+            color=ColorPalette(colors=[Color.RED, Color.BLUE]),
+            color_lookup=ColorLookup.INDEX,
+            opacity=1.0,
+        )
+
+        result = annotator.annotate(scene, detections)
+
+        assert result[16, 16].tolist() == [0, 0, 255]
+
     def test_small_foreground_needs_less_memory_than_a_full_frame_union(self) -> None:
         """Coincident masks keep their holes without a scene-sized foreground map."""
         masks = np.zeros((6, 480, 800), dtype=bool)
