@@ -5,7 +5,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from subprocess import CompletedProcess
-from typing import Any, cast
+from typing import Any, Literal, cast
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -1811,13 +1811,30 @@ class TestComparisonAnnotator:
         return blend
 
     @pytest.mark.parametrize(
-        ("scene", "mask", "coverage", "opacity"),
+        ("scene", "mask", "coverage", "opacity", "under"),
         [
+            pytest.param(
+                np.zeros((3, 5, 5), np.uint8),
+                np.ones((3, 5), bool),
+                None,
+                0.5,
+                "ignore",
+                id="five-channels",
+            ),
+            pytest.param(
+                np.zeros((3, 5, 3), np.uint8),
+                np.ones((3, 5), bool),
+                None,
+                1.5,
+                "ignore",
+                id="opacity-above-one",
+            ),
             pytest.param(
                 np.zeros((3, 10, 3), np.uint8)[:, ::2],
                 np.ones((3, 5), bool),
                 None,
                 0.5,
+                "ignore",
                 id="strided",
             ),
             pytest.param(
@@ -1825,6 +1842,7 @@ class TestComparisonAnnotator:
                 np.ones((3, 5), bool),
                 None,
                 0.5,
+                "ignore",
                 id="read-only",
             ),
             pytest.param(
@@ -1832,6 +1850,7 @@ class TestComparisonAnnotator:
                 np.ones((3, 5), bool),
                 np.zeros((3, 5), np.uint8),
                 0.5,
+                "ignore",
                 id="coverage",
             ),
             pytest.param(
@@ -1839,6 +1858,7 @@ class TestComparisonAnnotator:
                 np.ones((3, 5), np.uint8),
                 None,
                 0.5,
+                "ignore",
                 id="integer-mask",
             ),
             pytest.param(
@@ -1846,6 +1866,7 @@ class TestComparisonAnnotator:
                 np.ones((3, 5), bool),
                 None,
                 2.0**-149,
+                "warn",
                 id="subnormal-alpha",
             ),
         ],
@@ -1856,6 +1877,7 @@ class TestComparisonAnnotator:
         mask: npt.NDArray[Any],
         coverage: npt.NDArray[np.uint8] | None,
         opacity: float,
+        under: Literal["ignore", "warn"],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Reject unsafe layouts and masks before any conversion by the wrapper."""
@@ -1864,7 +1886,7 @@ class TestComparisonAnnotator:
         )
         colors = (Color.RED, Color.GREEN, Color.BLUE)
 
-        with np.errstate(all="warn"):
+        with np.errstate(all="warn", under=under):
             eligible = annotators_core._can_blend_comparison(
                 scene, (mask, mask), colors, opacity
             )
