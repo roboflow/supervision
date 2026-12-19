@@ -3702,13 +3702,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="tracking">Tracking<a class="headerlink" href="#tracking" title="Permanent link">&para;</a></h1>
-<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/293d92235042a1c2a844c25df5969bc7c2d36df7/examples/tracking">View source on GitHub</a> <code>293d92235042a1c2a844c25df5969bc7c2d36df7</code></p>
+<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/15c1e31cff7e56599424b6e64dc84bfb00810fb8/examples/tracking">View source on GitHub</a> <code>15c1e31cff7e56599424b6e64dc84bfb00810fb8</code></p>
 <p><strong>Files</strong></p>
 <ul>
-<li><a href="https://github.com/roboflow/supervision/blob/293d92235042a1c2a844c25df5969bc7c2d36df7/examples/tracking/inference_example.py"><code>inference_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/293d92235042a1c2a844c25df5969bc7c2d36df7/examples/tracking/requirements.txt"><code>requirements.txt</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/293d92235042a1c2a844c25df5969bc7c2d36df7/examples/tracking/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/293d92235042a1c2a844c25df5969bc7c2d36df7/examples/tracking/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/15c1e31cff7e56599424b6e64dc84bfb00810fb8/examples/tracking/inference_example.py"><code>inference_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/15c1e31cff7e56599424b6e64dc84bfb00810fb8/examples/tracking/requirements.txt"><code>requirements.txt</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/15c1e31cff7e56599424b6e64dc84bfb00810fb8/examples/tracking/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/15c1e31cff7e56599424b6e64dc84bfb00810fb8/examples/tracking/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
 </ul>
 <h2 id="hello">👋 hello<a class="headerlink" href="#hello" title="Permanent link">&para;</a></h2>
 <p>This script provides functionality for processing videos using an object-detection model and Supervision for tracking and annotation. <a href="https://github.com/roboflow/rf-detr">RF-DETR</a> is the recommended model — its <code>predict</code> method returns a <code>Detections</code> object directly, no conversion step needed. YOLOv8 (via Ultralytics) and Roboflow Inference are also supported as alternatives.</p>
@@ -3717,7 +3717,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>
 <p>clone repository and navigate to example directory</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>init<span class="w"> </span>supervision
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>fetch<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/roboflow/supervision.git<span class="w"> </span>293d92235042a1c2a844c25df5969bc7c2d36df7
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>fetch<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/roboflow/supervision.git<span class="w"> </span>15c1e31cff7e56599424b6e64dc84bfb00810fb8
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>checkout<span class="w"> </span>FETCH_HEAD
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nb">cd</span><span class="w"> </span>supervision/examples/tracking
 </span></code></pre></div>
