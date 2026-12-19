@@ -98,14 +98,6 @@ You can install `supervision` in a [**Python>=3.10**](https://www.python.org/) e
         uv add supervision
         ```
 
-    === "rye"
-
-        [![version](https://badge.fury.io/py/supervision.svg)](https://badge.fury.io/py/supervision) [![downloads](https://img.shields.io/pypi/dm/supervision)](https://pypistats.org/packages/supervision) [![license](https://img.shields.io/pypi/l/supervision)](license.md) [![python-version](https://img.shields.io/pypi/pyversions/supervision)](https://badge.fury.io/py/supervision)
-
-        ```bash
-        rye add supervision
-        ```
-
 !!! example "conda/mamba install"
 
     === "conda"
