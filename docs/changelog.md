@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: Fixed `spread_out_boxes` leaving overlapping `float16` boxes in place when the distance calculation overflowed.
+- **Detections**: Fixed `spread_out_boxes` leaving overlapping `float16` boxes in place when the distance calculation overflowed. ([#3388](https://github.com/roboflow/supervision/pull/3388))
 
 ## Releases
 
