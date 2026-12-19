@@ -1933,7 +1933,7 @@ class TestComparisonAnnotator:
     ) -> None:
         """Only the shared region changes for identical detections."""
         scene = make_scene()
-        detections = Detections(xyxy=np.array([[1, 2, 4, 5]]))
+        detections = Detections(xyxy=np.array([[1, 0, 4, 5]]))
         annotator = ComparisonAnnotator(opacity=opacity, color_overlap=overlap)
         reference = make_scene()
         with warnings.catch_warnings():
@@ -1951,8 +1951,24 @@ class TestComparisonAnnotator:
         np.testing.assert_array_equal(np.asarray(result), np.asarray(reference))
         changed = np.any(np.asarray(scene).reshape(7, 9, -1) != 0, axis=2)
         expected = np.zeros((7, 9), dtype=bool)
-        expected[2:6, 1:5] = True
+        expected[:6, 1:5] = True
         np.testing.assert_array_equal(changed, expected)
+
+    def test_short_masks_raise_before_changing_the_scene(
+        self, comparison_blend: Mock
+    ) -> None:
+        """A mask with fewer rows than the scene still raises an indexing error."""
+        scene = np.zeros((3, 5, 3), dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 4, 1]]), mask=np.ones((1, 2, 5), dtype=bool)
+        )
+        annotator = ComparisonAnnotator()
+
+        with pytest.raises(IndexError, match="boolean index"):
+            annotator.annotate(scene, detections, detections)
+
+        comparison_blend.assert_not_called()
+        assert not scene.any()
 
     def test_uncovered_pixels_keep_numpy_underflow_errors(
         self, comparison_blend: Mock, monkeypatch: pytest.MonkeyPatch
