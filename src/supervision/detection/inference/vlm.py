@@ -449,7 +449,8 @@ def _as_finite_box(value: Any) -> npt.NDArray[np.float64] | None:
         ```
     """
     try:
-        box = np.asarray(value, dtype=np.float64)
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            box = np.asarray(value, dtype=np.float64)
     except (TypeError, ValueError, OverflowError):
         return None
     if box.shape != (4,) or not np.isfinite(box).all():
@@ -730,6 +731,13 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any]:
 
     Raises:
         ValueError: If `value` is a string, bytes, or not iterable.
+
+    Example:
+        ```pycon
+        >>> _florence_2_sequence((1, 2, 3), "bboxes")
+        [1, 2, 3]
+
+        ```
     """
     if isinstance(value, (str, bytes)):
         raise ValueError(
@@ -763,6 +771,14 @@ def _florence_2_boxes_and_labels(
     Raises:
         ValueError: If `raw_boxes` or `raw_labels` is not a sequence or their lengths
             differ.
+
+    Example:
+        ```pycon
+        >>> boxes, labels = _florence_2_boxes_and_labels([[1, 2, 3, 4]], ["cat"])
+        >>> boxes.tolist(), labels.tolist()
+        ([[1.0, 2.0, 3.0, 4.0]], ['cat'])
+
+        ```
     """
     box_list = _florence_2_sequence(raw_boxes, "bboxes")
     if raw_labels is None:
@@ -815,6 +831,16 @@ def _florence_2_ocr_quads_and_labels(
     Raises:
         ValueError: If `raw_quads` or `raw_labels` is not a sequence or their lengths
             differ.
+
+    Example:
+        ```pycon
+        >>> xyxy, labels, quads = _florence_2_ocr_quads_and_labels(
+        ...     [[2, 2, 6, 4, 5, 6, 1, 5]], ["text"]
+        ... )
+        >>> xyxy.tolist(), labels.tolist(), quads.shape
+        ([[1.0, 2.0, 6.0, 6.0]], ['text'], (1, 4, 2))
+
+        ```
     """
     quad_list = _florence_2_sequence(raw_quads, "quad_boxes")
     label_list = _florence_2_sequence(raw_labels, "labels")
@@ -829,7 +855,8 @@ def _florence_2_ocr_quads_and_labels(
     valid_labels: list[Any] = []
     for raw_quad, label in zip(quad_list, label_list):
         try:
-            quad = np.asarray(raw_quad, dtype=np.float64)
+            with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                quad = np.asarray(raw_quad, dtype=np.float64)
         except (TypeError, ValueError, OverflowError):
             continue
         if quad.shape not in ((8,), (4, 2)) or not np.isfinite(quad).all():
@@ -866,6 +893,15 @@ def _florence_2_segmentation_parts(
 
     Returns:
         List of `(k, 2)` `int32` vertex arrays ready for mask rasterization.
+
+    Example:
+        ```pycon
+        >>> _florence_2_segmentation_parts([[1.4, 2.6, 3.0, 2.0, 3.0, 4.0]])
+        [array([[1, 3],
+               [3, 2],
+               [3, 4]], dtype=int32)]
+
+        ```
     """
     if isinstance(polygons_of_instance, (str, bytes)):
         return []
@@ -880,7 +916,8 @@ def _florence_2_segmentation_parts(
         if isinstance(part, (str, bytes)):
             continue
         try:
-            coords = np.asarray(part, dtype=np.float64)
+            with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                coords = np.asarray(part, dtype=np.float64)
         except (TypeError, ValueError, OverflowError):
             continue
         if coords.ndim == 1:
@@ -1615,7 +1652,8 @@ def from_google_gemini_3_6(
     scale = np.array([int.__float__(w), int.__float__(h)], dtype=np.float64)
     for item in kept_items:
         try:
-            polygon = np.asarray(item["mask"], dtype=np.float64)
+            with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+                polygon = np.asarray(item["mask"], dtype=np.float64)
         except (TypeError, ValueError, OverflowError):
             polygon = np.empty((0, 2), dtype=np.float64)
 

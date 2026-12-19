@@ -871,6 +871,10 @@ class TestFromFlorence2Segmentation:
             pytest.param([0, 0, 1e308, 0, 0, 10], id="huge-float-vertex"),
             pytest.param([0, 0, 2147483647.6, 0, 0, 10], id="rounds-past-int32"),
             pytest.param([0, 0, 10**400, 0, 0, 10], id="float64-overflow"),
+            pytest.param(
+                np.array([0, 0, "1e400", 0, 0, 10], dtype=np.longdouble),
+                id="longdouble-float64-overflow",
+            ),
             pytest.param("not-a-polygon", id="string-part"),
             pytest.param(np.array(0.5), id="zero-dim-array-part"),
             pytest.param([[[1, 1], [3, 1], [3, 3]]], id="three-dim-part"),
@@ -892,7 +896,8 @@ class TestFromFlorence2Segmentation:
         expected_mask = np.zeros((1, 10, 10), dtype=bool)
         expected_mask[0, 1:4, 1:4] = True
 
-        xyxy, _, masks, _ = from_florence_2(florence_result, (10, 10))
+        with np.errstate(over="raise"):
+            xyxy, _, masks, _ = from_florence_2(florence_result, (10, 10))
 
         np.testing.assert_array_equal(xyxy, np.array([[1, 1, 3, 3]], dtype=np.float32))
         np.testing.assert_array_equal(masks, expected_mask)
@@ -996,6 +1001,10 @@ class TestFromFlorence2Validation:
             pytest.param([1, 2, float("inf"), 4], id="infinite"),
             pytest.param([0, 0, 5e38, 5e38], id="float32-overflow"),
             pytest.param([0, 0, 10**400, 4], id="float64-overflow"),
+            pytest.param(
+                np.array([0, 0, "1e400", 4], dtype=np.longdouble),
+                id="longdouble-float64-overflow",
+            ),
         ],
     )
     def test_skips_malformed_boxes_keeping_paired_labels(
@@ -1011,7 +1020,8 @@ class TestFromFlorence2Validation:
             }
         }
 
-        xyxy, labels, _, _ = from_florence_2(florence_result, (10, 10))
+        with np.errstate(over="raise"):
+            xyxy, labels, _, _ = from_florence_2(florence_result, (10, 10))
 
         np.testing.assert_array_equal(xyxy, np.array([[2, 3, 6, 7]], dtype=np.float32))
         np.testing.assert_array_equal(labels, np.array(["cat"]))
@@ -1027,6 +1037,10 @@ class TestFromFlorence2Validation:
             pytest.param([0, 0, float("inf"), 0, 1, 1, 0, 1], id="infinite"),
             pytest.param([0, 0, 5e38, 0, 1, 1, 0, 1], id="float32-overflow"),
             pytest.param([0, 0, 10**400, 0, 1, 1, 0, 1], id="float64-overflow"),
+            pytest.param(
+                np.array([0, 0, "1e400", 0, 1, 1, 0, 1], dtype=np.longdouble),
+                id="longdouble-float64-overflow",
+            ),
             pytest.param([0, 0, "bad", 0, 1, 1, 0, 1], id="non-numeric"),
         ],
     )
@@ -1043,7 +1057,8 @@ class TestFromFlorence2Validation:
             }
         }
 
-        xyxy, labels, _, obb = from_florence_2(florence_result, (10, 10))
+        with np.errstate(over="raise"):
+            xyxy, labels, _, obb = from_florence_2(florence_result, (10, 10))
 
         np.testing.assert_array_equal(xyxy, np.array([[1, 2, 6, 6]], dtype=np.float32))
         np.testing.assert_array_equal(labels, np.array(["ok"]))
@@ -1062,7 +1077,8 @@ class TestFromFlorence2Validation:
             }
         }
 
-        xyxy, labels, _, obb = from_florence_2(florence_result, (10, 10))
+        with np.errstate(over="raise"):
+            xyxy, labels, _, obb = from_florence_2(florence_result, (10, 10))
 
         assert xyxy.shape == (0, 4)
         assert labels is not None
