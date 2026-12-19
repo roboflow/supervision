@@ -5015,6 +5015,11 @@ def _restores_mask_crops(
         # Other casts can raise or warn before the next mask is processed.
         return masks.dtype.kind in "biu"
 
+    # Equal floats and booleans still fail when dense decoding allocates a mask.
+    for size in masks.image_shape:
+        if isinstance(size, bool) or not isinstance(size, (int, np.integer)):
+            return False
+
     # Plain coordinate pairs keep crop arithmetic and broadcasting predictable.
     for pairs in (masks.offsets, masks._crop_shapes):
         if type(pairs) is not np.ndarray or pairs.dtype != np.int32:

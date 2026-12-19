@@ -1716,6 +1716,20 @@ class TestBackgroundOverlayAnnotator:
         ("make_scene", "make_mask", "expected_calls"),
         [
             pytest.param(
+                lambda: np.zeros((8, 10, 3), np.uint8),
+                lambda m: CompactMask.from_dense(
+                    m, np.array([[1, 1, 2, 2]]), (np.int64(8), np.int64(10))
+                ),
+                1,
+                id="int64-dimensions",
+            ),
+            pytest.param(
+                lambda: np.zeros((8, 10, 3), np.uint8),
+                lambda _: _single_run_mask(np.ma.array([0, 1], dtype=np.int32)),
+                0,
+                id="run-subclass",
+            ),
+            pytest.param(
                 lambda: np.zeros((8, 10, 4), dtype=np.float32),
                 np.asarray,
                 0,
@@ -1877,14 +1891,44 @@ class TestBackgroundOverlayAnnotator:
         assert np.all(scene == 100)
 
     @pytest.mark.parametrize(
-        "x",
+        "shape",
         [
-            pytest.param(-1, id="negative-origin"),
-            pytest.param(8, id="one-pixel-past-right"),
-            pytest.param(10, id="fully-outside"),
+            pytest.param((8.0, 10), id="float-height"),
+            pytest.param((np.float64(8), 10), id="numpy-height"),
+            pytest.param((8, 10.0), id="float-width"),
+            pytest.param((True, 10), id="bool-height"),
         ],
     )
-    def test_invalid_crop_raises_before_changing_scene(self, x: int) -> None:
+    def test_invalid_dimensions_still_raise(self, shape: tuple[Any, Any]) -> None:
+        """Dimensions equal to the scene size must still be valid array indices."""
+        scene = np.zeros((int(shape[0]), int(shape[1]), 3), np.uint8)
+        boxes = np.array([[0, 0, 1, 0]])
+        masks = CompactMask.from_dense(
+            np.ones((1, *scene.shape[:2]), bool), boxes, shape
+        )
+        detections = Detections(xyxy=boxes, mask=masks)
+        annotator = BackgroundOverlayAnnotator()
+
+        with (
+            patch.object(annotators_core, "_restore_mask_crops") as restore,
+            pytest.raises(TypeError),
+        ):
+            annotator.annotate(scene, detections)
+
+        restore.assert_not_called()
+        assert not scene.any()
+
+    @pytest.mark.parametrize(
+        ("x", "y"),
+        [
+            pytest.param(-1, 2, id="negative-origin"),
+            pytest.param(8, 2, id="one-pixel-past-right"),
+            pytest.param(10, 2, id="fully-outside"),
+            pytest.param(5, 6, id="one-pixel-past-bottom"),
+            pytest.param(2**31 - 1, 2, id="reversed-after-int32-overflow"),
+        ],
+    )
+    def test_invalid_crop_raises_before_changing_scene(self, x: int, y: int) -> None:
         """A second crop outside either edge fails before copy-back."""
         scene = np.full((8, 10, 3), 100, dtype=np.uint8)
         masks = CompactMask.from_crops(
@@ -1892,9 +1936,9 @@ class TestBackgroundOverlayAnnotator:
             offsets=np.array([[0, 0], [5, 2]], dtype=np.int32),
             image_shape=scene.shape[:2],
         )
-        masks.offsets[1, 0] = x
+        masks.offsets[1] = (x, y)
         detections = Detections(
-            xyxy=np.array([[0, 0, 3, 3], [x, 2, x + 3, 5]]), mask=masks
+            xyxy=np.array([[0, 0, 3, 3], [x, y, x + 3, y + 3]]), mask=masks
         )
         annotator = BackgroundOverlayAnnotator()
 
