@@ -1,4 +1,4 @@
-# count people in zone
+# Count people in zone
 
 [![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/roboflow-ai/notebooks/blob/main/notebooks/how-to-detect-and-count-objects-in-polygon-zone.ipynb) [![YouTube](https://badges.aleen42.com/src/youtube.svg)](https://www.youtube.com/watch?v=l_kf9CfZ_8M)
 
@@ -30,7 +30,7 @@ https://github.com/roboflow/supervision/assets/26109316/f84db7b5-79e2-4142-a1da-
   uv pip install -r requirements.txt
   ```
 
-- download `traffic_analysis.pt` and `traffic_analysis.mov` files
+- download the `market-square.mp4` video into `data/`
 
   ```bash
   ./setup.sh
@@ -54,7 +54,7 @@ https://github.com/roboflow/supervision/assets/26109316/f84db7b5-79e2-4142-a1da-
 
 - ultralytics
 
-  - `--source_weights_path` (optional): The path to the YOLO model's weights file. Defaults to `"yolov8x.pt"` if not specified.
+  - `--source_weights_path` (optional): The path to the YOLO model's weights file. Defaults to `"yolo11x.pt"` if not specified.
 
   - `--zone_configuration_path`: Specifies the path to the JSON file containing zone configurations. This file defines the polygonal areas in the video where objects will be counted.
 

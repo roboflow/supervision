@@ -220,6 +220,92 @@ class TestVlmFiniteBoxes:
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize(
+        "bad_item",
+        [
+            None,
+            pytest.param(
+                ["x_min", "y_min", "x_max", "y_max"],
+                id="sequence-of-key-names",
+            ),
+            pytest.param(
+                {"x_min": 0.1, "y_min": 0.2, "x_max": 0.3},
+                id="missing-coordinate-key",
+            ),
+            pytest.param(
+                {"x_min": 0.1, "y_min": 0.2, "x_max": "bad", "y_max": 0.4},
+                id="non-numeric",
+            ),
+            pytest.param(
+                {"x_min": [0.1], "y_min": 0.2, "x_max": 0.3, "y_max": 0.4},
+                id="nested-coordinate",
+            ),
+            pytest.param(
+                {"x_min": 0.1, "y_min": 0.2, "x_max": float("nan"), "y_max": 0.4},
+                id="nan",
+            ),
+            pytest.param(
+                {"x_min": 0.1, "y_min": 0.2, "x_max": float("inf"), "y_max": 0.4},
+                id="infinite",
+            ),
+            pytest.param(
+                {"x_min": 0.1, "y_min": None, "x_max": 0.3, "y_max": 0.4},
+                id="null-coordinate",
+            ),
+        ],
+    )
+    def test_moondream_keeps_only_valid_sibling(self, bad_item: object) -> None:
+        """A malformed Moondream entry does not discard or alter its valid sibling."""
+        result = {
+            "objects": [
+                bad_item,
+                {"x_min": 0.25, "y_min": 0.125, "x_max": 0.5, "y_max": 0.75},
+            ]
+        }
+
+        detections = Detections.from_vlm(
+            VLM.MOONDREAM, result, resolution_wh=(800, 400)
+        )
+
+        np.testing.assert_allclose(detections.xyxy, [[200, 50, 400, 300]])
+
+    def test_moondream_keeps_boxes_stay_finite_after_scaling(
+        self,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Finite Moondream coordinates can overflow scaling and only that box drops."""
+        result = {
+            "objects": [
+                {"x_min": 0.0, "y_min": 0.0, "x_max": 0.5, "y_max": 1.0},
+                {"x_min": 0.0, "y_min": 0.0, "x_max": 1e308, "y_max": 1e308},
+                {"x_min": 0.1, "y_min": 0.1, "x_max": 0.2, "y_max": 0.2},
+            ]
+        }
+
+        detections = Detections.from_vlm(
+            VLM.MOONDREAM, result, resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_allclose(
+            detections.xyxy, [[0, 0, 500, 1000], [100, 100, 200, 200]]
+        )
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_moondream_returns_empty_arrays_when_all_boxes_overflow(self) -> None:
+        """An entirely overflowing Moondream response yields empty float boxes."""
+        result = {
+            "objects": [
+                {"x_min": 0.0, "y_min": 0.0, "x_max": 1e308, "y_max": 1e308},
+            ]
+        }
+
+        detections = Detections.from_vlm(
+            VLM.MOONDREAM, result, resolution_wh=(1000, 1000)
+        )
+
+        assert detections.xyxy.shape == (0, 4)
+        assert detections.xyxy.dtype == np.dtype(float)
+
+    @pytest.mark.parametrize(
         "vlm", [pytest.param(vlm, id=vlm.value) for vlm in _QWEN_MODELS]
     )
     def test_returns_empty_arrays_when_all_boxes_overflow(self, vlm: VLM) -> None:

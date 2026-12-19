@@ -77,22 +77,36 @@ _BANNER_PLACES = [
     pytest.param(f"a{_BANNER}b", "", id="notebook-output"),
     pytest.param("a", _BANNER, id="release-shell"),
 ]
-#: Runs the loader script with the page it would fetch and prints what it writes.
+#: Runs the loader script at its own directory URL, serving the files it fetches from
+#: disk and its elements by id, and prints what it writes.
 _LOADER_HARNESS = r"""
 const fs = require("node:fs");
+const path = require("node:path");
 const vm = require("node:vm");
-const [loaderPath, sourcePath] = process.argv.slice(1);
+const { fileURLToPath, pathToFileURL } = require("node:url");
+const [loaderPath] = process.argv.slice(1);
 const loader = fs.readFileSync(loaderPath, "utf8");
-const source = fs.readFileSync(sourcePath, "utf8");
-const shell = loader.split('type="application/json">')[1].split("</script>")[0];
 const script = loader.split("<script>")[1].split("</script>")[0];
+const elements = new Map(
+  [...loader.matchAll(/<script id="([^"]+)"[^>]*>([\s\S]*?)<\/script>/g)]
+    .map(([, id, text]) => [id, { textContent: text }]),
+);
 let written = "";
 const document = {
   open() {}, close() {}, write(html) { written += html; },
-  getElementById: () => ({ textContent: shell }),
+  getElementById: (id) => elements.get(id) ?? null,
 };
-const window = { location: { href: "https://example.org/p/", hash: "" } };
-const fetch = async () => ({ ok: true, text: async () => source });
+const href = pathToFileURL(path.dirname(loaderPath) + path.sep).href;
+const window = { location: { href, hash: "" } };
+// Like Pages, a directory URL serves its index.html and a missing file is a 404.
+const fetch = async (url) => {
+  const target = new URL(url);
+  const index = target.pathname.endsWith("/") ? "index.html" : "";
+  const file = fileURLToPath(target) + index;
+  return fs.existsSync(file)
+    ? { ok: true, text: async () => fs.readFileSync(file, "utf8") }
+    : { ok: false, status: 404 };
+};
 vm.runInNewContext(script, { window, document, fetch, URL });
 setImmediate(() => process.stdout.write(written));
 """
@@ -378,6 +392,62 @@ class TestDedupe:
 
         assert report.stale == ["1.1.0/notebooks/demo/index.html"]
 
+    @pytest.mark.parametrize(
+        "check",
+        [
+            pytest.param(
+                lambda module, root: module.dedupe(root, dry_run=True), id="dedupe"
+            ),
+            pytest.param(
+                lambda module, root: module.restore(root, "all", dry_run=True),
+                id="restore",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("version", "change", "stale"),
+        [
+            pytest.param("1.1.0", lambda path: None, [], id="unchanged"),
+            pytest.param(
+                "1.1.0",
+                Path.unlink,
+                ["1.1.0/notebooks/demo/index.html"],
+                id="missing-requested-file",
+            ),
+            pytest.param(
+                "1.1.0",
+                lambda path: path.write_bytes(b"2"),
+                ["1.1.0/notebooks/demo/index.html"],
+                id="changed-requested-file",
+            ),
+            pytest.param(
+                "1.0.0",
+                lambda path: path.write_bytes(b"2"),
+                [],
+                id="changed-source-file",
+            ),
+        ],
+    )
+    def test_loader_is_checked_against_requested_release_files(
+        self,
+        dedupe: ModuleType,
+        tmp_path: Path,
+        check: Callable[[ModuleType, Path], Any],
+        version: str,
+        change: Callable[[Path], object],
+        stale: list[str],
+    ) -> None:
+        """The shared article loads embedded files from the requested release."""
+        for release in ("1.0.0", "1.1.0"):
+            page = _write_page(tmp_path, release, '<img src="a.png">')
+            (page.parent / "a.png").write_bytes(b"1")
+        dedupe.dedupe(tmp_path)
+        change(tmp_path / version / "notebooks" / "demo" / "a.png")
+
+        report = check(dedupe, tmp_path)
+
+        assert report.stale == stale
+
     def test_page_embedding_a_notebook_page_leaves_no_stale_loader(
         self, dedupe: ModuleType, tmp_path: Path
     ) -> None:
@@ -510,7 +580,7 @@ class TestLoader:
         self, dedupe: ModuleType, tmp_path: Path, body: str, head: str
     ) -> None:
         """The browser gets the requested release's HTML around the shared article."""
-        source = _write_page(tmp_path, "1.0.0", body)
+        _write_page(tmp_path, "1.0.0", body)
         page = _write_page(tmp_path, "1.1.0", body, head=head)
         before = page.read_text(encoding="utf-8")
         dedupe.dedupe(tmp_path)
@@ -518,7 +588,7 @@ class TestLoader:
         assert node is not None
 
         completed = subprocess.run(
-            [node, "--eval", _LOADER_HARNESS, "--", str(page), str(source)],
+            [node, "--eval", _LOADER_HARNESS, "--", str(page)],
             capture_output=True,
             check=True,
             encoding="utf-8",
@@ -576,25 +646,32 @@ def test_check_fails_over_budget_or_on_a_stale_loader(
 
 
 @pytest.mark.parametrize(
-    ("size", "warns"),
+    ("size_mb", "annotations"),
     [
-        pytest.param(1_000, False, id="under-limit"),
-        pytest.param(2_000_000, True, id="over-limit"),
+        pytest.param(1_000, [], id="under-limit"),
+        pytest.param(
+            1_100,
+            [
+                "::warning::compressed site is 1100 MB, over the 1074 MB upload size "
+                "at which GitHub Pages warns that a deployment might fail"
+            ],
+            id="over-limit",
+        ),
     ],
 )
-def test_check_warns_when_unpacked_site_exceeds_pages_limit(
+def test_check_warns_when_compressed_site_exceeds_pages_limit(
     dedupe: ModuleType,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    size: int,
-    warns: bool,
+    size_mb: float,
+    annotations: list[str],
 ) -> None:
-    """A site that compresses well can pass the budget and still be over the limit."""
-    _write_page(tmp_path, "1.0.0", "a" * size)
-    monkeypatch.setattr(dedupe, "_PAGES_LIMIT_MB", 1)
+    """A budget above the 1 GiB Pages upload limit passes, warning past that limit."""
+    monkeypatch.setattr(dedupe, "compressed_size_mb", lambda root: size_mb)
 
-    status = dedupe.main([str(tmp_path), "--check-size-mb", "1"])
+    status = dedupe.main([str(tmp_path), "--check-size-mb", "2000"])
 
+    output = capsys.readouterr().out.splitlines()
     assert status == 0
-    assert ("::warning::site is 2 MB uncompressed" in capsys.readouterr().out) is warns
+    assert [line for line in output if line.startswith("::")] == annotations

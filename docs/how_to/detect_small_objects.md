@@ -325,6 +325,10 @@ Modifying the input resolution of images before detection can enhance small obje
 
 [`InferenceSlicer`](https://supervision.roboflow.com/latest/detection/tools/inference_slicer/#supervision.detection.inference.inference_slicer.InferenceSlicer) can perform segmentation tasks too.
 
+!!! tip "Use compact masks on large images"
+
+    By default, every mask is a full-image `(H, W)` array, so memory grows with the image size times the number of objects, and large images with many objects can run out of memory. Pass `compact_masks=True` to keep masks in run-length-encoded form through merging and annotation. See [Use Compact Masks](use_compact_masks.md) for details and benchmarks.
+
 === "RF-DETR"
 
     ```{ .py hl_lines="6 12" }
@@ -339,7 +343,7 @@ Modifying the input resolution of images before detection can enhance small obje
     def callback(image_slice: np.ndarray) -> sv.Detections:
         return model.predict(image_slice[:, :, ::-1])
 
-    slicer = sv.InferenceSlicer(callback = callback)
+    slicer = sv.InferenceSlicer(callback=callback, compact_masks=True)
     detections = slicer(image)
 
     mask_annotator = sv.MaskAnnotator()
@@ -353,7 +357,7 @@ Modifying the input resolution of images before detection can enhance small obje
 
 === "Inference"
 
-    ```{ .py hl_lines="6 16 19-20" }
+    ```{ .py hl_lines="6 13 16 19-20" }
     import cv2
     import numpy as np
     import supervision as sv
@@ -366,7 +370,7 @@ Modifying the input resolution of images before detection can enhance small obje
         results = model.infer(image_slice)[0]
         return sv.Detections.from_inference(results)
 
-    slicer = sv.InferenceSlicer(callback = callback)
+    slicer = sv.InferenceSlicer(callback=callback, compact_masks=True)
     detections = slicer(image)
 
     mask_annotator = sv.MaskAnnotator()
@@ -380,7 +384,7 @@ Modifying the input resolution of images before detection can enhance small obje
 
 === "Ultralytics"
 
-    ```{ .py hl_lines="6 16 19-20" }
+    ```{ .py hl_lines="6 13 16 19-20" }
     import cv2
     import numpy as np
     import supervision as sv
@@ -393,7 +397,7 @@ Modifying the input resolution of images before detection can enhance small obje
         result = model(image_slice)[0]
         return sv.Detections.from_ultralytics(result)
 
-    slicer = sv.InferenceSlicer(callback = callback)
+    slicer = sv.InferenceSlicer(callback=callback, compact_masks=True)
     detections = slicer(image)
 
     mask_annotator = sv.MaskAnnotator()

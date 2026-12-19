@@ -1,11 +1,11 @@
 ---
-description: Unreleased changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-16
+description: Pending changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
+date_modified: 2026-12-18
 ---
 
 # Changelog
 
-Unreleased changes are listed below. Released changes are grouped by topic, newest release first:
+Pending changes are listed below. Released changes are grouped by topic, newest release first:
 
 - [Detections, tracking and zones](changelog/detections.md) — `Detections`, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing.
 - [Masks and key points](changelog/masks_key_points.md) — Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`.
@@ -13,21 +13,11 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 - [Video, images and utilities](changelog/video_io.md) — Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples.
 - [Datasets and metrics](changelog/datasets_metrics.md) — Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices.
 
-## Unreleased
+## Pending
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Detections**: `sv.Detections.from_ultralytics` avoids a second copy of eligible instance masks resized by OpenCV. Output is identical. Masks at the original resolution, the NumPy backend and other inputs keep the previous conversion. For 20 uint8 masks resized from 640×384 to 1080p, peak traced memory drops from 79 to 48 MiB with similar conversion time. ([#3360](https://github.com/roboflow/supervision/pull/3360))
-
-- **Detections**: `sv.DetectionsSmoother.update_with_detections` returns the smoothed tracks in the order of the input rows; before, they came back in the order the tracks first appeared, so labels or other per-row values built before smoothing could end up on the wrong boxes. Detections with a negative `tracker_id` still come last. ([#3357](https://github.com/roboflow/supervision/pull/3357))
-
-- **Datasets and metrics**: `sv.metrics.MeanAveragePrecision` now counts a box IoU that lands exactly on an IoU threshold as a match at it, as pycocotools does, also for normalized and other small boxes. `sv.box_iou_batch_with_jaccard` added `np.spacing(1)` to every union, so a prediction `[0, 0, 0.65, 0.1]` on a target `[0, 0, 1, 0.1]` got an IoU of 0.6499999999999986 instead of 0.65 and scored mAP@[.50:.95] 0.3 instead of 0.4. The IoU now uses pycocotools' arithmetic, areas from `w * h` and no epsilon, clipped to [0, 1]; as in pycocotools, a box compared with itself can score slightly below 1.0. A box whose far edge lies more than `2**26` sides from the origin still takes that side from `x + w - x`, as in `0.34.0`, to keep the area calculation consistent with the rounded edge. Boxes that do not overlap keep an IoU of 0, and NaN coordinates still give NaN. IoU values from `sv.box_iou_batch_with_jaccard` can differ from `0.34.0`, mostly in their last digits and by more for tiny unions, which the epsilon distorted, with no deprecation, because the old values made mAP wrong. ([#3356](https://github.com/roboflow/supervision/pull/3356))
-
-- **Masks and key points**: `sv.InferenceSlicer` now translates packed `keypoints_xy` into full-image coordinates alongside boxes in single and batched callbacks. In `0.34.0`, converted pose detections kept tile-local key points after their boxes moved, producing incorrect joint positions. Real joints now receive the box offset, including invisible joints; padding receives no offset. Integer coordinates and offsets use `int64` when translated values fit, otherwise `float64`; other inputs follow NumPy addition. Floating-point conversion may round large integers, including padding values. ([#3351](https://github.com/roboflow/supervision/pull/3351))
-
-- **Datasets and metrics**: LabelMe exports now write `imagePath` relative to the JSON directory, pointing to copied images or the original images for annotations-only exports. Previously, `0.34.0` wrote only the basename, so Labelme could not open exports with images in another directory, or could read an unrelated same-named image beside the JSON. The exporter uses an absolute path when a relative reference would not identify the intended image, such as across Windows drives or when resolving the annotation directory changes the directory used for relative lookup. ([#3350](https://github.com/roboflow/supervision/pull/3350))
-
-- **Video and utilities**: Download notebook source from the repository linked in the docs. The documentation site now serves rendered notebooks and no longer hosts direct `.ipynb` downloads. ([#3352](https://github.com/roboflow/supervision/pull/3352))
 
 ## Releases
 
@@ -35,6 +25,7 @@ Each release links to its GitHub release page.
 
 - <a id="0340-dec-16-2026"></a>[0.34.0](https://github.com/roboflow/supervision/releases/tag/0.34.0) · *Dec 16, 2026* · **Key point conversion, background annotation and faster masks and annotators**
     - **Deprecations**: Pillow tiles and non-integer slice sizes in `sv.InferenceSlicer`, `bool` resolutions, boolean row indexing and non-finite polygon vertices now warn and change in `0.37.0`.
+    - <a id="0341-dec-18-2026"></a>[0.34.1](https://github.com/roboflow/supervision/releases/tag/0.34.1) · *Dec 18, 2026* · **Slicer key points, pycocotools-exact IoU and input-ordered smoothing**
 - <a id="0330-dec-5-2026"></a>[0.33.0](https://github.com/roboflow/supervision/releases/tag/0.33.0) · *Dec 5, 2026* · **Detection fusion and faster Inference parsing**
     - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.
     - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**

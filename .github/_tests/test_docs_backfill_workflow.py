@@ -20,6 +20,7 @@ REWRITE_STEP = "\N{LINK SYMBOL} Rewrite canonical tags"
 REPORT_STEP = (
     "\N{RIGHT-POINTING MAGNIFYING GLASS} Report canonicals with no page under latest/"
 )
+COMMIT_STEP = "\N{OUTBOX TRAY} Commit and push"
 # The tree /latest/ mirrors. Tests exercising an archived version create this
 # alongside it, so the version under test is not itself the current release — which
 # the script deliberately leaves alone.
@@ -1302,3 +1303,62 @@ def test_pin_cdn_scripts_main_reports_per_directory_and_total_counts(
         "MathJax config dropped 1, MathJax 2 dropped 1, DOMPurify pinned 1, "
         "RequireJS dropped 1, Segment dropped 1)",
     ]
+
+
+def _run_commit_step(script: str, tmp_path: Path, *, has_changes: bool) -> list[str]:
+    """Run the commit step with a recording ``git`` and return the calls it made.
+
+    The stub exits 1 for ``git diff --cached --quiet`` when ``has_changes`` is true, as
+    real git does for a non-empty index, and 0 otherwise.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "git.log"
+    stub = bin_dir / "git"
+    stub.write_text(
+        "#!/bin/bash\n"
+        f'echo "$*" >> "{log}"\n'
+        'if [ "$1 $2 $3" = "diff --cached --quiet" ]; then '
+        f"exit {1 if has_changes else 0}; fi\n"
+    )
+    stub.chmod(0o755)
+    subprocess.run(
+        ["/bin/bash", "-e", "-c", textwrap.dedent(script)],
+        check=True,
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+        },
+    )
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def test_backfill_snapshots_gh_pages_before_rewriting_it(
+    tmp_path: Path, workflow_step: StepLookup
+) -> None:
+    """Push the untouched gh-pages tip to a backup branch before committing over it."""
+    script = workflow_step(BACKFILL_WORKFLOW, "backfill", COMMIT_STEP)["run"]
+
+    calls = _run_commit_step(script, tmp_path, has_changes=True)
+
+    backup = next(call for call in calls if call.startswith("push origin HEAD:"))
+    assert re.fullmatch(
+        r"push origin HEAD:refs/heads/gh-pages-backup-\d{8}T\d{6}Z", backup
+    )
+    commit = next(call for call in calls if call.startswith("commit -m "))
+    final_push = calls.index("push origin gh-pages")
+    # The backup must exist before the rewrite replaces the only copy of old versions.
+    assert calls.index(backup) < calls.index(commit) < final_push
+
+
+def test_backfill_pushes_nothing_when_no_canonical_changed(
+    tmp_path: Path, workflow_step: StepLookup
+) -> None:
+    """Skip the backup, the commit and every push when the rewrite changed no page."""
+    script = workflow_step(BACKFILL_WORKFLOW, "backfill", COMMIT_STEP)["run"]
+
+    calls = _run_commit_step(script, tmp_path, has_changes=False)
+
+    assert not any(call.startswith(("push ", "commit ")) for call in calls)
