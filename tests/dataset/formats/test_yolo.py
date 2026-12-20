@@ -1006,6 +1006,75 @@ class TestFromYoloPoseLabels:
         )
         assert detections.mask is None
 
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="plain"),
+            pytest.param(" 0.89", id="confidence"),
+            pytest.param(" 11", id="track-id"),
+            pytest.param(" 0.89 11", id="confidence-and-track-id"),
+        ],
+    )
+    def test_prediction_box(self, tmp_path: Path, suffix: str) -> None:
+        """Read the box before the joints and optional save_txt fields."""
+        paths = _write_pose_dataset(
+            tmp_path, label=f"0 0.5 0.5 0.2 0.4 0.1 0.2 0.7 0.8 0.9 0.6{suffix}\n"
+        )
+
+        detections = DetectionDataset.from_yolo(*paths, pose_predictions=True)[0][2]
+
+        np.testing.assert_allclose(detections.xyxy, [[40, 24, 60, 56]])
+        assert detections.mask is None
+
+    def test_prediction_or_polygon(self, tmp_path: Path) -> None:
+        """Only an explicit prediction import changes an ambiguous polygon row."""
+        paths = _write_pose_dataset(
+            tmp_path,
+            label="0 0.5 0.5 0.2 0.4 0.1 0.2 0.8 0.9 0.75\n",
+            kpt_shape="[2, 2]",
+        )
+
+        polygon = DetectionDataset.from_yolo(*paths)[0][2]
+        box = DetectionDataset.from_yolo(*paths, pose_predictions=True)[0][2]
+
+        np.testing.assert_allclose(polygon.xyxy, [[10, 16, 80, 72]])
+        assert polygon.mask is not None
+        np.testing.assert_allclose(box.xyxy, [[40, 24, 60, 56]])
+        assert box.mask is None
+
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="no-joints"),
+            pytest.param("0.1 0.2 0.3 0.4 0.5 0.6 nan", id="nonfinite"),
+            pytest.param("1 2 3 4 5 6 7 8 9", id="too-many-fields"),
+        ],
+    )
+    def test_invalid_prediction(self, tmp_path: Path, suffix: str) -> None:
+        """A bad prediction must name the file instead of turning into a mask."""
+        paths = _write_pose_dataset(tmp_path, label=f"0 0.5 0.5 0.2 0.4 {suffix}\n")
+
+        with pytest.raises(ValueError, match=r"test\.txt"):
+            DetectionDataset.from_yolo(*paths, pose_predictions=True)
+
+    @pytest.mark.parametrize(
+        ("is_obb", "message"),
+        [
+            pytest.param(True, "is_obb", id="obb"),
+            pytest.param(False, "kpt_shape", id="no-schema"),
+        ],
+    )
+    def test_prediction_requires_pose_schema(
+        self, tmp_path: Path, is_obb: bool, message: str
+    ) -> None:
+        """Prediction mode needs a declared skeleton and axis-aligned boxes."""
+        paths = _write_pose_dataset(tmp_path, label="")
+        if not is_obb:
+            Path(paths[2]).write_text("names: [person]\n")
+
+        with pytest.raises(ValueError, match=message):
+            DetectionDataset.from_yolo(*paths, pose_predictions=True, is_obb=is_obb)
+
     def test_forced_masks_cover_box_not_keypoints(self, tmp_path: Path) -> None:
         """With `force_masks`, a pose label gets the same mask as its box alone."""
         box_paths = _write_pose_dataset(tmp_path / "box", label="0 0.5 0.5 0.2 0.4\n")
