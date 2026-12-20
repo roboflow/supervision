@@ -157,7 +157,15 @@
          <lastmod>2026-12-20</lastmod>
     </url>
     <url>
+         <loc>https://supervision.roboflow.com/latest/how_to/choose_annotators/</loc>
+         <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
          <loc>https://supervision.roboflow.com/latest/how_to/classify_images/</loc>
+         <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+         <loc>https://supervision.roboflow.com/latest/how_to/colors_and_palettes/</loc>
          <lastmod>2026-12-20</lastmod>
     </url>
     <url>
@@ -178,6 +186,10 @@
     </url>
     <url>
          <loc>https://supervision.roboflow.com/latest/how_to/detect_small_objects/</loc>
+         <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+         <loc>https://supervision.roboflow.com/latest/how_to/draw_and_image_utils/</loc>
          <lastmod>2026-12-20</lastmod>
     </url>
     <url>

@@ -204,7 +204,7 @@
   ],
   "mainEntityOfPage": "https://supervision.roboflow.com/latest/how_to/filter_detections/",
   
-  "dateModified": "2026-04-22",
+  "dateModified": "2026-12-18",
   
   
   "articleBody": "Filter and query detection results by class, confidence, or spatial overlap using supervision\u0027s Detections API \u2014 clean predictions in one line.",
@@ -1209,6 +1209,45 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#filter-in-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Filter in Code
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Filter in Code">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Principles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Example
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3986,6 +4025,45 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
+  <a href="#filter-in-code" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Filter in Code
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Filter in Code">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Principles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#example" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Example
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#frequently-asked-questions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4329,6 +4407,43 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 </div>
+<h2 id="filter-in-code">Filter in Code<a class="headerlink" href="#filter-in-code" title="Permanent link">&para;</a></h2>
+<p>Each filter above is one case of the same operation: build a boolean array with one entry per detection, then index <code>Detections</code> with it. The idea matters more than any single filter, because every property a <code>Detections</code> object exposes (class, confidence, area, box width, a zone trigger) becomes a filter the same way.</p>
+<h3 id="principles">Principles<a class="headerlink" href="#principles" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>One mask, every field.</strong> A comparison on a <code>Detections</code> property gives one <code>True</code> or <code>False</code> per detection. Indexing with it keeps the <code>True</code> rows of every field at once, including <code>data</code> entries such as <code>class_name</code>, so fields never fall out of step.</li>
+<li><strong>Combine with <code>&amp;</code>, <code>|</code> and <code>~</code>.</strong> Put each comparison in parentheses, because <code>&amp;</code> binds tighter than <code>&gt;</code> and <code>==</code>. Write <code>(a) &amp; (b)</code>, never <code>a &amp; b</code>.</li>
+<li><strong>Positions work too.</strong> An integer, a slice or a list of integers returns a <code>Detections</code> object that keeps every field. An integer gives a <code>Detections</code> with one detection, not a bare row; on an empty <code>Detections</code> it returns an empty object instead of raising. A Python <code>True</code> or <code>False</code> scalar as a row index is deprecated; use an integer.</li>
+<li><strong>A string key reads <code>data</code>.</strong> <code>detections["class_name"]</code> returns the stored value, usually an array, and a key that is not in <code>data</code> returns <code>None</code>. It is a read, not a filter.</li>
+<li><strong>Empty is a result, not an error.</strong> A filter that matches nothing returns an empty <code>Detections</code>. <code>is_empty()</code> tells you whether it holds any detection.</li>
+<li><strong>Overlaps and zones have their own tools.</strong> <code>detections.with_nms(threshold=0.5)</code> drops duplicate boxes and <code>detections.with_nmm(threshold=0.5)</code> merges them; to choose between NMS, NMM and fusing the outputs of several models, see <a href="../fuse_detections/">Fuse Detections from Several Models</a>. To keep detections inside a region, build a <code>sv.PolygonZone</code>, as in the sections above, and index with the array its <code>trigger</code> method returns; see <a href="../count_in_zone/">Count Objects in a Zone</a>.</li>
+</ul>
+<h3 id="example">Example<a class="headerlink" href="#example" title="Permanent link">&para;</a></h3>
+<p>The code runs on four hand-made detections, so every number can be checked without a model. The image is 240 pixels wide and 135 high.</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-16-3"><a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>
+</span><span id="__span-16-4"><a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span>
+</span><span id="__span-16-5"><a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>    <span class="n">xyxy</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+</span><span id="__span-16-6"><a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a>        <span class="p">[[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">50</span><span class="p">],</span> <span class="p">[</span><span class="mi">70</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">90</span><span class="p">,</span> <span class="mi">40</span><span class="p">],</span> <span class="p">[</span><span class="mi">100</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">220</span><span class="p">,</span> <span class="mi">130</span><span class="p">],</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">25</span><span class="p">,</span> <span class="mi">118</span><span class="p">]],</span>
+</span><span id="__span-16-7"><a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>        <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span>
+</span><span id="__span-16-8"><a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a>    <span class="p">),</span>
+</span><span id="__span-16-9"><a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a>    <span class="n">confidence</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.4</span><span class="p">,</span> <span class="mf">0.8</span><span class="p">,</span> <span class="mf">0.65</span><span class="p">]),</span>
+</span><span id="__span-16-10"><a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a>    <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">]),</span>
+</span><span id="__span-16-11"><a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a>    <span class="n">data</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;class_name&quot;</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="s2">&quot;car&quot;</span><span class="p">,</span> <span class="s2">&quot;bus&quot;</span><span class="p">,</span> <span class="s2">&quot;car&quot;</span><span class="p">,</span> <span class="s2">&quot;truck&quot;</span><span class="p">])},</span>
+</span><span id="__span-16-12"><a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a><span class="p">)</span>
+</span><span id="__span-16-13"><a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a><span class="n">sure_cars</span> <span class="o">=</span> <span class="n">detections</span><span class="p">[(</span><span class="n">detections</span><span class="o">.</span><span class="n">class_id</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">detections</span><span class="o">.</span><span class="n">confidence</span> <span class="o">&gt;</span> <span class="mf">0.85</span><span class="p">)]</span>
+</span><span id="__span-16-14"><a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a><span class="nb">print</span><span class="p">(</span><span class="n">sure_cars</span><span class="o">.</span><span class="n">confidence</span><span class="p">,</span> <span class="n">sure_cars</span><span class="p">[</span><span class="s2">&quot;class_name&quot;</span><span class="p">])</span>
+</span><span id="__span-16-15"><a id="__codelineno-16-15" name="__codelineno-16-15" href="#__codelineno-16-15"></a><span class="nb">print</span><span class="p">(</span><span class="n">detections</span><span class="p">[</span><span class="n">detections</span><span class="o">.</span><span class="n">area</span> <span class="o">&gt;</span> <span class="mi">1000</span><span class="p">]</span><span class="o">.</span><span class="n">area</span><span class="p">,</span> <span class="n">detections</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">]]</span><span class="o">.</span><span class="n">class_id</span><span class="p">)</span>
+</span><span id="__span-16-16"><a id="__codelineno-16-16" name="__codelineno-16-16" href="#__codelineno-16-16"></a><span class="nb">print</span><span class="p">(</span><span class="n">detections</span><span class="p">[</span><span class="n">detections</span><span class="o">.</span><span class="n">class_id</span> <span class="o">==</span> <span class="mi">9</span><span class="p">]</span><span class="o">.</span><span class="n">is_empty</span><span class="p">())</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>[0.9] [&#39;car&#39;]
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>[ 2000. 12000.] [0 3]
+</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>True
+</span></code></pre></div>
+<p>A filter on box width needs no helper either: with <code>xyxy = detections.xyxy</code>, the mask <code>(xyxy[:, 2] - xyxy[:, 0]) &gt; 30</code> keeps the wide boxes. To filter by the share of the image a box covers, divide <code>detections.box_area</code> by the image area. <code>detections.area</code> is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.</p>
 <h2 id="frequently-asked-questions">Frequently Asked Questions<a class="headerlink" href="#frequently-asked-questions" title="Permanent link">&para;</a></h2>
 <h3 id="how-do-i-filter-detections-by-class-in-supervision">How do I filter detections by class in supervision?<a class="headerlink" href="#how-do-i-filter-detections-by-class-in-supervision" title="Permanent link">&para;</a></h3>
 <p>Use NumPy-style boolean indexing: <code>detections[detections.class_id == 0]</code> for class 0. Combine with <code>&amp;</code> or <code>|</code> for multiple conditions.</p>
@@ -4366,7 +4481,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 20, 2026 22:41:04 UTC">December 20, 2026</span>
   </span>
 
     
