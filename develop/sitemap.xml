@@ -161,7 +161,15 @@
          <lastmod>2026-12-20</lastmod>
     </url>
     <url>
+         <loc>https://supervision.roboflow.com/latest/how_to/convert_geometry/</loc>
+         <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
          <loc>https://supervision.roboflow.com/latest/how_to/count_in_zone/</loc>
+         <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+         <loc>https://supervision.roboflow.com/latest/how_to/count_line_crossings/</loc>
          <lastmod>2026-12-20</lastmod>
     </url>
     <url>
@@ -193,7 +201,15 @@
          <lastmod>2026-12-20</lastmod>
     </url>
     <url>
+         <loc>https://supervision.roboflow.com/latest/how_to/oriented_boxes/</loc>
+         <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
          <loc>https://supervision.roboflow.com/latest/how_to/process_datasets/</loc>
+         <lastmod>2026-12-20</lastmod>
+    </url>
+    <url>
+         <loc>https://supervision.roboflow.com/latest/how_to/process_video/</loc>
          <lastmod>2026-12-20</lastmod>
     </url>
     <url>
