@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: In `sv.DetectionDataset.from_yolo`, warn for each image or annotation directory missing at the time of the check. Individual missing label files still load as background without a warning.
+- **Datasets and metrics**: In `sv.DetectionDataset.from_yolo`, warn for each image or annotation directory missing at the time of the check. Individual missing label files still load as background without a warning. ([#3393](https://github.com/roboflow/supervision/pull/3393))
 
 ## Releases
 
