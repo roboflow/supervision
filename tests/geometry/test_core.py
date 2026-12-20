@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from supervision.geometry.core import Point, Position, Vector
@@ -63,6 +64,8 @@ def test_vector_cross_product(
         (Vector(start=Point(x=0, y=0), end=Point(x=4, y=3)), 5.0),
         (Vector(start=Point(x=3, y=4), end=Point(x=0, y=0)), 5.0),
         (Vector(start=Point(x=4, y=3), end=Point(x=0, y=0)), 5.0),
+        pytest.param(Vector(Point(0, 0), Point(1e200, 0)), 1e200, id="large-float"),
+        pytest.param(Vector(Point(0, 0), Point(0, 1e-200)), 1e-200, id="tiny-float"),
     ],
 )
 def test_vector_magnitude(vector: Vector, expected_result: float) -> None:
@@ -74,3 +77,23 @@ def test_vector_magnitude(vector: Vector, expected_result: float) -> None:
     """
     result = vector.magnitude
     assert result == expected_result
+
+
+@pytest.mark.parametrize(
+    ("dtype", "offset"),
+    [
+        pytest.param(np.float16, 0, id="float16"),
+        pytest.param(np.int16, 0, id="int16"),
+        pytest.param(np.uint16, 0, id="uint16"),
+        pytest.param(np.uint64, 2**63, id="large-uint64-origin"),
+    ],
+)
+def test_vector_magnitude_numpy_coordinates(dtype: type, offset: int) -> None:
+    """Compute a negative displacement without wrapping or overflowing."""
+    start, end = np.array([[400, 500], [100, 100]], dtype=dtype) + offset
+    vector = Vector(Point(*start), Point(*end))
+
+    with np.errstate(over="raise"):
+        result = vector.magnitude
+
+    assert result == 500.0
