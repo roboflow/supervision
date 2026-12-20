@@ -204,7 +204,7 @@
   ],
   "mainEntityOfPage": "https://supervision.roboflow.com/latest/how_to/process_datasets/",
   
-  "dateModified": "2026-06-25",
+  "dateModified": "2026-12-18",
   
   
   "articleBody": "Load, split, merge, and convert computer vision datasets between YOLO, COCO, Pascal VOC, CreateML, and LabelMe formats using supervision\u0027s DetectionDataset.",
@@ -1323,6 +1323,89 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#other-dataset-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Other Dataset Types
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Other Dataset Types">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#why-it-matters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why it matters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#core-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core principles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Application
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#case-study-a-pose-dataset-from-two-sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Case study: a pose dataset from two sources
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pitfalls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pitfalls
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#raster-windows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Raster windows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3992,6 +4075,89 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
+  <a href="#other-dataset-types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Other Dataset Types
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Other Dataset Types">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#why-it-matters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why it matters
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#core-principles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Core principles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#application" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Application
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#case-study-a-pose-dataset-from-two-sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Case study: a pose dataset from two sources
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pitfalls" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pitfalls
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#raster-windows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Raster windows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#augment-dataset" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4103,7 +4269,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
   <h1>Process Datasets</h1>
 
-<p>With Supervision, you can load and manipulate classification, object detection, and segmentation datasets. This tutorial will walk you through how to load, split, merge, visualize, and augment datasets in Supervision.</p>
+<p>With Supervision, you can load and manipulate classification, object detection, segmentation, and key point datasets. This tutorial will walk you through how to load, split, merge, visualize, and augment datasets in Supervision, using detection datasets for most examples. <a href="#other-dataset-types">Other Dataset Types</a> covers classification and key point datasets.</p>
 <h2 id="download-dataset">Download Dataset<a class="headerlink" href="#download-dataset" title="Permanent link">&para;</a></h2>
 <p>In this tutorial, we will use a dataset from <a href="https://universe.roboflow.com/">Roboflow Universe</a>, a public repository of thousands of computer vision datasets. If you already have your dataset in <a href="https://roboflow.com/formats/coco-json">COCO</a>, <a href="https://roboflow.com/formats/yolov8-pytorch-txt">YOLO</a>, <a href="https://roboflow.com/formats/pascal-voc-xml">Pascal VOC</a>, <a href="https://roboflow.com/formats/createml-json">CreateML</a>, or <a href="https://roboflow.com/formats/labelme-json">LabelMe</a> format, you can skip this section.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>roboflow
@@ -4609,55 +4775,141 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 </div>
+<h2 id="other-dataset-types">Other Dataset Types<a class="headerlink" href="#other-dataset-types" title="Permanent link">&para;</a></h2>
+<h3 id="why-it-matters">Why it matters<a class="headerlink" href="#why-it-matters" title="Permanent link">&para;</a></h3>
+<p>Not every task is detection. A classifier needs one class per image, and a pose model needs a skeleton per object. If each task had its own loading and splitting code, a team would rewrite the same steps (read lazily, split reproducibly, write back) for every task. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.dataset.core.ClassificationDataset&lt;/code&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../datasets/core/#supervision.dataset.core.ClassificationDataset">sv.ClassificationDataset</a> and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.dataset.core.KeyPointsDataset&lt;/code&gt;" href="../../datasets/core/#supervision.dataset.core.KeyPointsDataset">sv.KeyPointsDataset</a> follow the same pattern as <code>sv.DetectionDataset</code>: they hold image paths and annotations, read each image from disk only when you ask for it, and offer <code>split()</code>. Both derive from the abstract <code>BaseDataset</code>, which only requires <code>__len__</code> and <code>split()</code>.</p>
+<h3 id="core-principles">Core principles<a class="headerlink" href="#core-principles" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Iteration and indexing return <code>(image_path, image, annotation)</code></strong>, where the annotation is a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.classification.core.Classifications&lt;/code&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../classification/core/#supervision.classification.core.Classifications">sv.Classifications</a> or a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.core.KeyPoints&lt;/code&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints">sv.KeyPoints</a>. <code>split()</code> takes the same <code>split_ratio</code>, <code>random_state</code> and <code>shuffle</code> arguments as for detection datasets.</li>
+<li><strong>Each class reads one on-disk layout.</strong> <code>ClassificationDataset</code> reads a folder with one subfolder per class: the folder names become <code>classes</code> in sorted order, and each image gets a <code>Classifications</code> with that class id and no confidence. Hidden entries, files in the root and files without an image extension are ignored. <code>as_folder_structure()</code> writes a dataset back. <code>KeyPointsDataset</code> reads and writes only the YOLO pose format, with <code>from_yolo()</code> and <code>as_yolo()</code>.</li>
+<li><strong>The pose format fixes the shape of the data.</strong> <code>data.yaml</code> must declare <code>kpt_shape: [K, D]</code>: <code>K</code> key points per object, and <code>D</code> of <code>2</code> (<code>x</code>, <code>y</code>) or <code>3</code> (<code>x</code>, <code>y</code> and a visibility flag). It may declare <code>flip_idx</code>, which the dataset exposes as <code>flip_idx</code>. <code>value_dim</code> defaults to <code>3</code>. Each label line is <code>class x y w h</code> followed by <code>K * D</code> values; the box and the key point <code>x</code> and <code>y</code> values are normalized to the image size, the class id and the visibility flags are not. <code>from_yolo()</code> converts coordinates back to pixels with each image's own resolution.</li>
+<li><strong>Visibility is stored as read.</strong> The loader accepts fractional values (for example a key point confidence of <code>0.83</code>) and keeps them as floats in <code>keypoint_visibility</code>. With <code>D</code> of <code>3</code>, <code>key_points.xy</code> has shape <code>(objects, K, 2)</code>, the box of each object is in <code>data["xyxy"]</code> and the raw flags are in <code>data["keypoint_visibility"]</code>. <code>key_points.visible</code> is true for every key point with a positive raw value, so occluded key points (flag <code>1</code>) count as visible. With <code>D</code> of <code>2</code> there are no flags, so <code>keypoint_visibility</code> is absent and <code>visible</code> is unset.</li>
+<li><strong>Writing back.</strong> A key point read by <code>from_yolo()</code> is written back with its stored flag, formatted to six significant digits. On a dataset you built or edited, a point whose <code>visible</code> is cleared is written with flag <code>0</code>, and a point newly marked visible is written with flag <code>2</code>. See the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.dataset.core.KeyPointsDataset&lt;/code&gt;" href="../../datasets/core/#supervision.dataset.core.KeyPointsDataset">KeyPointsDataset reference</a> before you edit <code>xy</code> and write the dataset again.</li>
+<li><strong>Empty labels are valid.</strong> An image with no label file or an empty one gets <code>sv.KeyPoints.empty()</code>, whose <code>xy</code> has shape <code>(0, 0, 2)</code> and which carries no <code>xyxy</code> or visibility data.</li>
+<li><strong><code>merge()</code> remaps ids.</strong> <code>KeyPointsDataset.merge()</code> works as for detection datasets and remaps <code>class_id</code> values onto the merged class list.</li>
+</ul>
+<h3 id="application">Application<a class="headerlink" href="#application" title="Permanent link">&para;</a></h3>
+<p>The example builds two tiny classes in a temporary directory and reads them as a classification dataset. The folder names <code>cat</code> and <code>dog</code> become the sorted <code>classes</code>, and iteration yields the loaded image with a one-element <code>class_id</code>. <a href="../classify_images/">Classify Images</a> covers loading model results into <code>sv.Classifications</code> and sorting unlabeled images into class folders.</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+</span><span id="__span-25-2"><a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
+</span><span id="__span-25-3"><a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a>
+</span><span id="__span-25-4"><a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-25-5"><a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">PIL</span><span class="w"> </span><span class="kn">import</span> <span class="n">Image</span>
+</span><span id="__span-25-6"><a id="__codelineno-25-6" name="__codelineno-25-6" href="#__codelineno-25-6"></a>
+</span><span id="__span-25-7"><a id="__codelineno-25-7" name="__codelineno-25-7" href="#__codelineno-25-7"></a><span class="n">class_directory</span> <span class="o">=</span> <span class="n">TemporaryDirectory</span><span class="p">()</span>
+</span><span id="__span-25-8"><a id="__codelineno-25-8" name="__codelineno-25-8" href="#__codelineno-25-8"></a><span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;cat&quot;</span><span class="p">,</span> <span class="s2">&quot;dog&quot;</span><span class="p">):</span>
+</span><span id="__span-25-9"><a id="__codelineno-25-9" name="__codelineno-25-9" href="#__codelineno-25-9"></a>    <span class="n">Path</span><span class="p">(</span><span class="n">class_directory</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="s2">&quot;pets&quot;</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-25-10"><a id="__codelineno-25-10" name="__codelineno-25-10" href="#__codelineno-25-10"></a>    <span class="n">Image</span><span class="o">.</span><span class="n">new</span><span class="p">(</span><span class="s2">&quot;RGB&quot;</span><span class="p">,</span> <span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">8</span><span class="p">))</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">class_directory</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">/pets/</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">_0.png&quot;</span><span class="p">)</span>
+</span><span id="__span-25-11"><a id="__codelineno-25-11" name="__codelineno-25-11" href="#__codelineno-25-11"></a>
+</span><span id="__span-25-12"><a id="__codelineno-25-12" name="__codelineno-25-12" href="#__codelineno-25-12"></a><span class="n">cds</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ClassificationDataset</span><span class="o">.</span><span class="n">from_folder_structure</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">class_directory</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">/pets&quot;</span><span class="p">)</span>
+</span><span id="__span-25-13"><a id="__codelineno-25-13" name="__codelineno-25-13" href="#__codelineno-25-13"></a><span class="nb">print</span><span class="p">(</span><span class="n">cds</span><span class="o">.</span><span class="n">classes</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">cds</span><span class="p">))</span>
+</span><span id="__span-25-14"><a id="__codelineno-25-14" name="__codelineno-25-14" href="#__codelineno-25-14"></a><span class="nb">print</span><span class="p">([(</span><span class="n">Path</span><span class="p">(</span><span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">c</span><span class="o">.</span><span class="n">class_id</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span> <span class="k">for</span> <span class="n">p</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cds</span><span class="p">])</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>[&#39;cat&#39;, &#39;dog&#39;] 2
+</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>[(&#39;cat_0.png&#39;, [0]), (&#39;dog_0.png&#39;, [1])]
+</span></code></pre></div>
+<p>For key points, the round trip is the part worth knowing: build the dataset, write it with <code>as_yolo()</code>, read it back with <code>from_yolo()</code>. Coordinates return in pixels because normalization uses each image's own size, but the writer rounds normalized values to six significant digits, so a coordinate that does not divide evenly can come back slightly different.</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>
+</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="n">path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">class_directory</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">/person.png&quot;</span>
+</span><span id="__span-27-4"><a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a><span class="n">Image</span><span class="o">.</span><span class="n">new</span><span class="p">(</span><span class="s2">&quot;RGB&quot;</span><span class="p">,</span> <span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="mi">10</span><span class="p">))</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+</span><span id="__span-27-5"><a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a><span class="n">xy</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[[</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">8.0</span><span class="p">,</span> <span class="mf">8.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">12.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">]]])</span>
+</span><span id="__span-27-6"><a id="__codelineno-27-6" name="__codelineno-27-6" href="#__codelineno-27-6"></a><span class="n">kds</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPointsDataset</span><span class="p">(</span>
+</span><span id="__span-27-7"><a id="__codelineno-27-7" name="__codelineno-27-7" href="#__codelineno-27-7"></a>    <span class="n">classes</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;person&quot;</span><span class="p">],</span>
+</span><span id="__span-27-8"><a id="__codelineno-27-8" name="__codelineno-27-8" href="#__codelineno-27-8"></a>    <span class="n">images</span><span class="o">=</span><span class="p">[</span><span class="n">path</span><span class="p">],</span>
+</span><span id="__span-27-9"><a id="__codelineno-27-9" name="__codelineno-27-9" href="#__codelineno-27-9"></a>    <span class="n">annotations</span><span class="o">=</span><span class="p">{</span><span class="n">path</span><span class="p">:</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPoints</span><span class="p">(</span><span class="n">xy</span><span class="o">=</span><span class="n">xy</span><span class="p">,</span> <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">]))},</span>
+</span><span id="__span-27-10"><a id="__codelineno-27-10" name="__codelineno-27-10" href="#__codelineno-27-10"></a>    <span class="n">keypoint_count</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+</span><span id="__span-27-11"><a id="__codelineno-27-11" name="__codelineno-27-11" href="#__codelineno-27-11"></a><span class="p">)</span>
+</span><span id="__span-27-12"><a id="__codelineno-27-12" name="__codelineno-27-12" href="#__codelineno-27-12"></a><span class="n">dirs</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-27-13"><a id="__codelineno-27-13" name="__codelineno-27-13" href="#__codelineno-27-13"></a>    <span class="s2">&quot;images_directory_path&quot;</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">class_directory</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">/out/images&quot;</span><span class="p">,</span>
+</span><span id="__span-27-14"><a id="__codelineno-27-14" name="__codelineno-27-14" href="#__codelineno-27-14"></a>    <span class="s2">&quot;annotations_directory_path&quot;</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">class_directory</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">/out/labels&quot;</span><span class="p">,</span>
+</span><span id="__span-27-15"><a id="__codelineno-27-15" name="__codelineno-27-15" href="#__codelineno-27-15"></a>    <span class="s2">&quot;data_yaml_path&quot;</span><span class="p">:</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">class_directory</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">/out/data.yaml&quot;</span><span class="p">,</span>
+</span><span id="__span-27-16"><a id="__codelineno-27-16" name="__codelineno-27-16" href="#__codelineno-27-16"></a><span class="p">}</span>
+</span><span id="__span-27-17"><a id="__codelineno-27-17" name="__codelineno-27-17" href="#__codelineno-27-17"></a><span class="n">kds</span><span class="o">.</span><span class="n">as_yolo</span><span class="p">(</span><span class="o">**</span><span class="n">dirs</span><span class="p">)</span>
+</span><span id="__span-27-18"><a id="__codelineno-27-18" name="__codelineno-27-18" href="#__codelineno-27-18"></a><span class="n">loaded</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPointsDataset</span><span class="o">.</span><span class="n">from_yolo</span><span class="p">(</span><span class="o">**</span><span class="n">dirs</span><span class="p">)</span>
+</span><span id="__span-27-19"><a id="__codelineno-27-19" name="__codelineno-27-19" href="#__codelineno-27-19"></a><span class="nb">print</span><span class="p">(</span><span class="n">loaded</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">xy</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">loaded</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">data</span><span class="p">))</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>[[2.0, 2.0], [8.0, 8.0], [12.0, 5.0]] [&#39;class_name&#39;, &#39;keypoint_visibility&#39;, &#39;xyxy&#39;]
+</span></code></pre></div>
+<h3 id="case-study-a-pose-dataset-from-two-sources">Case study: a pose dataset from two sources<a class="headerlink" href="#case-study-a-pose-dataset-from-two-sources" title="Permanent link">&para;</a></h3>
+<p>A team labels a pose dataset in two batches, each exported as its own YOLO pose folder with a single class named <code>person</code>. They load both with <code>from_yolo()</code>, merge them with <code>KeyPointsDataset.merge()</code> and split the result into train and test with a fixed <code>random_state</code>, so the split can be repeated. The merge keeps one class list and remaps the class ids of each batch onto it. A surprise comes from the visibility flags: the first batch marks hidden joints with flag <code>1</code> (occluded), and the team expects <code>key_points.visible</code> to be false for them. It is true, because every positive flag counts as visible, so the team reads <code>data["keypoint_visibility"]</code> when it needs to tell occluded from clearly visible joints. They then write the merged training set back with <code>as_yolo()</code> and the file keeps each flag it had.</p>
+<h3 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Expecting <code>KeyPointsDataset</code> to read COCO or any format other than YOLO pose.</li>
+<li>Treating <code>key_points.visible</code> as "clearly visible"; it is also true for occluded joints.</li>
+<li>Forgetting that <code>kpt_shape</code> in <code>data.yaml</code> is required, and that <code>D</code> of <code>2</code> leaves no visibility data.</li>
+<li>Editing <code>xy</code> of a loaded dataset and writing it back without reading the reference first.</li>
+</ul>
+<h3 id="raster-windows">Raster windows<a class="headerlink" href="#raster-windows" title="Permanent link">&para;</a></h3>
+<p><code>sv.WindowedRasterDataset</code> is not a dataset class and has no relation to the classes above. It is a structural type, a <code>Protocol</code>, for an object that exposes <code>width</code>, <code>height</code>, <code>crs</code> and a <code>read(window)</code> method, such as an open <code>rasterio</code> GeoTIFF reader. A raster that satisfies the protocol must still have a projected coordinate reference system, or none: <code>sv.InferenceSlicer</code> raises <code>ValueError</code> for a geographic one, so reproject it first. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.inference.inference_slicer.InferenceSlicer&lt;/code&gt;" href="../../detection/tools/inference_slicer/#supervision.detection.inference.inference_slicer.InferenceSlicer">sv.InferenceSlicer</a> accepts such an object so it can read one tile at a time instead of loading the whole image. See the <a href="../../detection/tools/inference_slicer/">InferenceSlicer reference</a> for the GeoTIFF example.</p>
 <h2 id="augment-dataset">Augment Dataset<a class="headerlink" href="#augment-dataset" title="Permanent link">&para;</a></h2>
 <p>In this section, we'll explore using Supervision in combination with Albumentations to augment our dataset. Data augmentation is a common technique in computer vision to increase the size and diversity of training datasets, leading to improved model performance and generalization.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>pip<span class="w"> </span>install<span class="w"> </span>albumentations
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>pip<span class="w"> </span>install<span class="w"> </span>albumentations
 </span></code></pre></div>
 <p>Albumentations provides a flexible and powerful API for image augmentation. The core of the library is the <a href="https://albumentations.ai/docs/api-reference/albumentations/core/composition/#Compose"><code>Compose</code></a> class, which allows you to chain multiple image transformations together. Each transformation is defined using a dedicated class, such as <a href="https://albumentations.ai/docs/api-reference/albumentations/augmentations/geometric/flip/#HorizontalFlip"><code>HorizontalFlip</code></a>, <a href="https://albumentations.ai/docs/api-reference/albumentations/augmentations/pixel/transforms/#RandomBrightnessContrast"><code>RandomBrightnessContrast</code></a>, or <a href="https://albumentations.ai/docs/api-reference/albumentations/augmentations/geometric/transforms/#Perspective"><code>Perspective</code></a>.</p>
 <!--phmdoctest-skip-->
 
-<div class="language-python highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">albumentations</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">A</span>
-</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>
-</span><span id="__span-26-3"><a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a><span class="n">augmentation</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">Compose</span><span class="p">(</span>
-</span><span id="__span-26-4"><a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a>    <span class="n">transforms</span><span class="o">=</span><span class="p">[</span>
-</span><span id="__span-26-5"><a id="__codelineno-26-5" name="__codelineno-26-5" href="#__codelineno-26-5"></a>        <span class="n">A</span><span class="o">.</span><span class="n">Perspective</span><span class="p">(</span><span class="n">p</span><span class="o">=</span><span class="mf">0.1</span><span class="p">),</span>
-</span><span id="__span-26-6"><a id="__codelineno-26-6" name="__codelineno-26-6" href="#__codelineno-26-6"></a>        <span class="n">A</span><span class="o">.</span><span class="n">HorizontalFlip</span><span class="p">(</span><span class="n">p</span><span class="o">=</span><span class="mf">0.5</span><span class="p">),</span>
-</span><span id="__span-26-7"><a id="__codelineno-26-7" name="__codelineno-26-7" href="#__codelineno-26-7"></a>        <span class="n">A</span><span class="o">.</span><span class="n">RandomBrightnessContrast</span><span class="p">(</span><span class="n">p</span><span class="o">=</span><span class="mf">0.5</span><span class="p">),</span>
-</span><span id="__span-26-8"><a id="__codelineno-26-8" name="__codelineno-26-8" href="#__codelineno-26-8"></a>    <span class="p">],</span>
-</span><span id="__span-26-9"><a id="__codelineno-26-9" name="__codelineno-26-9" href="#__codelineno-26-9"></a>    <span class="n">bbox_params</span><span class="o">=</span><span class="n">A</span><span class="o">.</span><span class="n">BboxParams</span><span class="p">(</span>
-</span><span id="__span-26-10"><a id="__codelineno-26-10" name="__codelineno-26-10" href="#__codelineno-26-10"></a>        <span class="nb">format</span><span class="o">=</span><span class="s2">&quot;pascal_voc&quot;</span><span class="p">,</span>
-</span><span id="__span-26-11"><a id="__codelineno-26-11" name="__codelineno-26-11" href="#__codelineno-26-11"></a>        <span class="n">label_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;category&quot;</span><span class="p">],</span>
-</span><span id="__span-26-12"><a id="__codelineno-26-12" name="__codelineno-26-12" href="#__codelineno-26-12"></a>    <span class="p">),</span>
-</span><span id="__span-26-13"><a id="__codelineno-26-13" name="__codelineno-26-13" href="#__codelineno-26-13"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-30-1"><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">albumentations</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">A</span>
+</span><span id="__span-30-2"><a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>
+</span><span id="__span-30-3"><a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a><span class="n">augmentation</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">Compose</span><span class="p">(</span>
+</span><span id="__span-30-4"><a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a>    <span class="n">transforms</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-30-5"><a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a>        <span class="n">A</span><span class="o">.</span><span class="n">Perspective</span><span class="p">(</span><span class="n">p</span><span class="o">=</span><span class="mf">0.1</span><span class="p">),</span>
+</span><span id="__span-30-6"><a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a>        <span class="n">A</span><span class="o">.</span><span class="n">HorizontalFlip</span><span class="p">(</span><span class="n">p</span><span class="o">=</span><span class="mf">0.5</span><span class="p">),</span>
+</span><span id="__span-30-7"><a id="__codelineno-30-7" name="__codelineno-30-7" href="#__codelineno-30-7"></a>        <span class="n">A</span><span class="o">.</span><span class="n">RandomBrightnessContrast</span><span class="p">(</span><span class="n">p</span><span class="o">=</span><span class="mf">0.5</span><span class="p">),</span>
+</span><span id="__span-30-8"><a id="__codelineno-30-8" name="__codelineno-30-8" href="#__codelineno-30-8"></a>    <span class="p">],</span>
+</span><span id="__span-30-9"><a id="__codelineno-30-9" name="__codelineno-30-9" href="#__codelineno-30-9"></a>    <span class="n">bbox_params</span><span class="o">=</span><span class="n">A</span><span class="o">.</span><span class="n">BboxParams</span><span class="p">(</span>
+</span><span id="__span-30-10"><a id="__codelineno-30-10" name="__codelineno-30-10" href="#__codelineno-30-10"></a>        <span class="nb">format</span><span class="o">=</span><span class="s2">&quot;pascal_voc&quot;</span><span class="p">,</span>
+</span><span id="__span-30-11"><a id="__codelineno-30-11" name="__codelineno-30-11" href="#__codelineno-30-11"></a>        <span class="n">label_fields</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;category&quot;</span><span class="p">],</span>
+</span><span id="__span-30-12"><a id="__codelineno-30-12" name="__codelineno-30-12" href="#__codelineno-30-12"></a>    <span class="p">),</span>
+</span><span id="__span-30-13"><a id="__codelineno-30-13" name="__codelineno-30-13" href="#__codelineno-30-13"></a><span class="p">)</span>
 </span></code></pre></div>
 <p>The key is to set <code>format='pascal_voc'</code>, which corresponds to the <code>[x_min, y_min, x_max, y_max]</code> bounding box format used in Supervision.</p>
 <!--phmdoctest-skip-->
 
-<div class="language-python highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
-</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">replace</span>
-</span><span id="__span-27-4"><a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a>
-</span><span id="__span-27-5"><a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a><span class="n">ds</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">DetectionDataset</span><span class="p">(</span><span class="o">...</span><span class="p">)</span>
-</span><span id="__span-27-6"><a id="__codelineno-27-6" name="__codelineno-27-6" href="#__codelineno-27-6"></a>
-</span><span id="__span-27-7"><a id="__codelineno-27-7" name="__codelineno-27-7" href="#__codelineno-27-7"></a><span class="n">_</span><span class="p">,</span> <span class="n">original_image</span><span class="p">,</span> <span class="n">original_annotations</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-</span><span id="__span-27-8"><a id="__codelineno-27-8" name="__codelineno-27-8" href="#__codelineno-27-8"></a>
-</span><span id="__span-27-9"><a id="__codelineno-27-9" name="__codelineno-27-9" href="#__codelineno-27-9"></a><span class="n">output</span> <span class="o">=</span> <span class="n">augmentation</span><span class="p">(</span>
-</span><span id="__span-27-10"><a id="__codelineno-27-10" name="__codelineno-27-10" href="#__codelineno-27-10"></a>    <span class="n">image</span><span class="o">=</span><span class="n">original_image</span><span class="p">,</span>
-</span><span id="__span-27-11"><a id="__codelineno-27-11" name="__codelineno-27-11" href="#__codelineno-27-11"></a>    <span class="n">bboxes</span><span class="o">=</span><span class="n">original_annotations</span><span class="o">.</span><span class="n">xyxy</span><span class="p">,</span>
-</span><span id="__span-27-12"><a id="__codelineno-27-12" name="__codelineno-27-12" href="#__codelineno-27-12"></a>    <span class="n">category</span><span class="o">=</span><span class="n">original_annotations</span><span class="o">.</span><span class="n">class_id</span><span class="p">,</span>
-</span><span id="__span-27-13"><a id="__codelineno-27-13" name="__codelineno-27-13" href="#__codelineno-27-13"></a><span class="p">)</span>
-</span><span id="__span-27-14"><a id="__codelineno-27-14" name="__codelineno-27-14" href="#__codelineno-27-14"></a>
-</span><span id="__span-27-15"><a id="__codelineno-27-15" name="__codelineno-27-15" href="#__codelineno-27-15"></a><span class="n">augmented_image</span> <span class="o">=</span> <span class="n">output</span><span class="p">[</span><span class="s2">&quot;image&quot;</span><span class="p">]</span>
-</span><span id="__span-27-16"><a id="__codelineno-27-16" name="__codelineno-27-16" href="#__codelineno-27-16"></a><span class="n">augmented_annotations</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span>
-</span><span id="__span-27-17"><a id="__codelineno-27-17" name="__codelineno-27-17" href="#__codelineno-27-17"></a>    <span class="n">original_annotations</span><span class="p">,</span>
-</span><span id="__span-27-18"><a id="__codelineno-27-18" name="__codelineno-27-18" href="#__codelineno-27-18"></a>    <span class="n">xyxy</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">output</span><span class="p">[</span><span class="s2">&quot;bboxes&quot;</span><span class="p">]),</span>
-</span><span id="__span-27-19"><a id="__codelineno-27-19" name="__codelineno-27-19" href="#__codelineno-27-19"></a>    <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">output</span><span class="p">[</span><span class="s2">&quot;category&quot;</span><span class="p">]),</span>
-</span><span id="__span-27-20"><a id="__codelineno-27-20" name="__codelineno-27-20" href="#__codelineno-27-20"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-31-2"><a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-31-3"><a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">replace</span>
+</span><span id="__span-31-4"><a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a>
+</span><span id="__span-31-5"><a id="__codelineno-31-5" name="__codelineno-31-5" href="#__codelineno-31-5"></a><span class="n">ds</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">DetectionDataset</span><span class="p">(</span><span class="o">...</span><span class="p">)</span>
+</span><span id="__span-31-6"><a id="__codelineno-31-6" name="__codelineno-31-6" href="#__codelineno-31-6"></a>
+</span><span id="__span-31-7"><a id="__codelineno-31-7" name="__codelineno-31-7" href="#__codelineno-31-7"></a><span class="n">_</span><span class="p">,</span> <span class="n">original_image</span><span class="p">,</span> <span class="n">original_annotations</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+</span><span id="__span-31-8"><a id="__codelineno-31-8" name="__codelineno-31-8" href="#__codelineno-31-8"></a>
+</span><span id="__span-31-9"><a id="__codelineno-31-9" name="__codelineno-31-9" href="#__codelineno-31-9"></a><span class="n">output</span> <span class="o">=</span> <span class="n">augmentation</span><span class="p">(</span>
+</span><span id="__span-31-10"><a id="__codelineno-31-10" name="__codelineno-31-10" href="#__codelineno-31-10"></a>    <span class="n">image</span><span class="o">=</span><span class="n">original_image</span><span class="p">,</span>
+</span><span id="__span-31-11"><a id="__codelineno-31-11" name="__codelineno-31-11" href="#__codelineno-31-11"></a>    <span class="n">bboxes</span><span class="o">=</span><span class="n">original_annotations</span><span class="o">.</span><span class="n">xyxy</span><span class="p">,</span>
+</span><span id="__span-31-12"><a id="__codelineno-31-12" name="__codelineno-31-12" href="#__codelineno-31-12"></a>    <span class="n">category</span><span class="o">=</span><span class="n">original_annotations</span><span class="o">.</span><span class="n">class_id</span><span class="p">,</span>
+</span><span id="__span-31-13"><a id="__codelineno-31-13" name="__codelineno-31-13" href="#__codelineno-31-13"></a><span class="p">)</span>
+</span><span id="__span-31-14"><a id="__codelineno-31-14" name="__codelineno-31-14" href="#__codelineno-31-14"></a>
+</span><span id="__span-31-15"><a id="__codelineno-31-15" name="__codelineno-31-15" href="#__codelineno-31-15"></a><span class="n">augmented_image</span> <span class="o">=</span> <span class="n">output</span><span class="p">[</span><span class="s2">&quot;image&quot;</span><span class="p">]</span>
+</span><span id="__span-31-16"><a id="__codelineno-31-16" name="__codelineno-31-16" href="#__codelineno-31-16"></a><span class="n">augmented_annotations</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span>
+</span><span id="__span-31-17"><a id="__codelineno-31-17" name="__codelineno-31-17" href="#__codelineno-31-17"></a>    <span class="n">original_annotations</span><span class="p">,</span>
+</span><span id="__span-31-18"><a id="__codelineno-31-18" name="__codelineno-31-18" href="#__codelineno-31-18"></a>    <span class="n">xyxy</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">output</span><span class="p">[</span><span class="s2">&quot;bboxes&quot;</span><span class="p">]),</span>
+</span><span id="__span-31-19"><a id="__codelineno-31-19" name="__codelineno-31-19" href="#__codelineno-31-19"></a>    <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">output</span><span class="p">[</span><span class="s2">&quot;category&quot;</span><span class="p">]),</span>
+</span><span id="__span-31-20"><a id="__codelineno-31-20" name="__codelineno-31-20" href="#__codelineno-31-20"></a><span class="p">)</span>
 </span></code></pre></div>
 <p><img alt="augment-dataset" src="https://media.roboflow.com/supervision-docs/augment-dataset.png" /></p>
 <h2 id="frequently-asked-questions">Frequently Asked Questions<a class="headerlink" href="#frequently-asked-questions" title="Permanent link">&para;</a></h2>
 <h3 id="what-dataset-formats-does-supervision-support">What dataset formats does supervision support?<a class="headerlink" href="#what-dataset-formats-does-supervision-support" title="Permanent link">&para;</a></h3>
-<p>For detection datasets, supervision supports YOLO, COCO JSON, Pascal VOC, CreateML, and LabelMe. Use <code>DetectionDataset.from_yolo()</code>, <code>from_coco()</code>, <code>from_pascal_voc()</code>, <code>from_createml()</code>, or <code>from_labelme()</code> to load, and <code>as_yolo()</code>, <code>as_coco()</code>, <code>as_pascal_voc()</code>, <code>as_createml()</code>, or <code>as_labelme()</code> to save. Classification datasets use <code>ClassificationDataset.from_folder_structure()</code> and <code>as_folder_structure()</code>.</p>
+<p>For detection datasets, supervision supports YOLO, COCO JSON, Pascal VOC, CreateML, and LabelMe. Use <code>DetectionDataset.from_yolo()</code>, <code>from_coco()</code>, <code>from_pascal_voc()</code>, <code>from_createml()</code>, or <code>from_labelme()</code> to load, and <code>as_yolo()</code>, <code>as_coco()</code>, <code>as_pascal_voc()</code>, <code>as_createml()</code>, or <code>as_labelme()</code> to save. Classification datasets use <code>ClassificationDataset.from_folder_structure()</code> and <code>as_folder_structure()</code>. Key point datasets use <code>KeyPointsDataset.from_yolo()</code> and <code>as_yolo()</code> with the YOLO pose format.</p>
 <h3 id="can-i-split-a-dataset-into-trainvaltest-sets">Can I split a dataset into train/val/test sets?<a class="headerlink" href="#can-i-split-a-dataset-into-trainvaltest-sets" title="Permanent link">&para;</a></h3>
 <p><code>DetectionDataset.split(split_ratio=0.8)</code> returns exactly two datasets: train (80%) and test (20%). If you need a validation set, split one of those subsets in a separate step.</p>
 <h3 id="can-i-merge-two-datasets-together">Can I merge two datasets together?<a class="headerlink" href="#can-i-merge-two-datasets-together" title="Permanent link">&para;</a></h3>
@@ -4690,7 +4942,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 13:55:43 UTC">December 14, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 20, 2026 22:45:37 UTC">December 20, 2026</span>
   </span>
 
     
