@@ -1852,6 +1852,25 @@ class TestDetectionsArea:
 
 
 class TestDetectionsBoxAspectRatio:
+    def test_matrix_columns_use_one_overflow_flag_per_box(self) -> None:
+        """A matrix keeps its column axis when indexed by a single coordinate."""
+        xyxy = np.array([[-40000, 0, 40000, 40000], [0, 0, 3, 2]], dtype=np.float16)
+        detections = Detections(xyxy=xyxy.view(np.matrix))
+
+        ratios = detections.box_aspect_ratio
+
+        np.testing.assert_array_equal(ratios, [2.0, 1.5])
+
+    def test_divide_box_extents_skips_zero_heights(self) -> None:
+        """Zero heights remain undefined even when division errors are enabled."""
+        widths = np.array([3.0, 1.0, 0.0])
+        heights = np.array([2.0, 0.0, 0.0])
+
+        with np.errstate(divide="raise", invalid="raise"):
+            ratios = core._divide_box_extents(widths, heights)
+
+        np.testing.assert_array_equal(ratios, [1.5, np.nan, np.nan])
+
     @pytest.mark.parametrize(
         "dtype",
         [
@@ -1936,18 +1955,63 @@ class TestDetectionsBoxAspectRatio:
                 [16777216.0],
                 id="float32-subtraction-rounding",
             ),
+            pytest.param(
+                np.float16,
+                [[0, 0, 1024, 1 / 64], [0, 0, 6, 0]],
+                [65536.0, np.nan],
+                id="float16-division-overflow",
+            ),
+            pytest.param(
+                np.float16,
+                [[-40000, 0, 40000, 40000]],
+                [2.0],
+                id="float16-width-overflow",
+            ),
+            pytest.param(
+                np.float16,
+                [[0, -40000, 40000, 40000]],
+                [0.5],
+                id="float16-height-overflow",
+            ),
+            pytest.param(
+                np.float16,
+                [[-40000, -40000, 40000, 40000], [-40000, 0, 40000, 0]],
+                [1.0, np.nan],
+                id="float16-both-spans-overflow-and-zero-height",
+            ),
+            pytest.param(
+                np.float32,
+                [[0, 0, 1024, 2.0**-120]],
+                [2.0**130],
+                id="float32-division-overflow",
+            ),
+            pytest.param(
+                np.float32,
+                [[-(2**127), 0, 2**127, 2**127], [-(2**24), 0, 1, 1]],
+                [2.0, 16777216.0],
+                id="float32-width-overflow-preserves-other-row-rounding",
+            ),
+            pytest.param(
+                np.float32,
+                [[0, -(2**127), 2**127, 2**127]],
+                [0.5],
+                id="float32-height-overflow",
+            ),
         ],
     )
     def test_keeps_exact_float64_ratios(
-        self, dtype: type[np.number], xyxy: list[list[int]], expected: list[float]
+        self, dtype: type[np.number], xyxy: list[list[float]], expected: list[float]
     ) -> None:
         """Aspect ratios stay exact float64 values, with NaN for zero height."""
         detections = Detections(xyxy=np.array(xyxy, dtype=dtype))
+        original_xyxy = detections.xyxy.copy()
 
-        aspect_ratios = detections.box_aspect_ratio
+        with np.errstate(over="raise", invalid="raise"):
+            aspect_ratios = detections.box_aspect_ratio
 
         np.testing.assert_array_equal(aspect_ratios, expected)
         assert aspect_ratios.dtype == np.float64
+        np.testing.assert_array_equal(detections.xyxy, original_xyxy)
 
     def test_empty_boxes_return_empty_ratios(self) -> None:
         """Empty detections return a one-dimensional float64 array."""
