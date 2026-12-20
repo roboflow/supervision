@@ -1062,7 +1062,9 @@ class TestSpreadOutBoxes:
     @pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
     def test_separates_boxes_with_distant_centers(self, dtype: type) -> None:
         """Separate overlapping boxes even when the squared distance exceeds float16."""
-        boxes = np.array([[0, 0, 400, 100], [300, 0, 700, 100]], dtype=dtype)
+        boxes: npt.NDArray[np.floating] = np.array(
+            [[0, 0, 400, 100], [300, 0, 700, 100]], dtype=dtype
+        )
 
         with np.errstate(over="raise"):
             result = spread_out_boxes(boxes)
