@@ -7,11 +7,41 @@ date_modified: 2026-12-18
 
 # Draw Shapes and Resize Images with Supervision
 
-Annotators draw what a model found. When you need something an annotator does not draw, such as a region border, a legend box or a watermark, use the drawing primitives. When you need the frame itself changed before a model sees it, or before you save it, use the image helpers. Both work on plain images, with no `sv.Detections` needed.
+## Why It Matters
 
-## Draw Shapes
+Annotators draw what a model found. Two other jobs sit next to them. Sometimes you need a mark no annotator draws: a region border, a legend box, a watermark. Sometimes the frame itself must change before a model sees it or before you save it: resized to a model input size, padded to a square, cropped to a region, tinted or reduced to grayscale. supervision covers both with drawing primitives and image helpers that work on plain images, with no [sv.Detections][supervision.detection.core.Detections] needed.
 
-Each primitive takes the scene first, then the shape, then a [sv.Color][supervision.draw.color.Color]. Points and rectangles use [sv.Point][supervision.geometry.core.Point] and [sv.Rect][supervision.geometry.core.Rect], and polygons are an `(N, 2)` integer array. A primitive draws on the scene you pass in and returns that same array, so call it on `scene.copy()` to keep the original.
+## Core Principles
+
+### Primitives Draw in Place
+
+Each drawing primitive takes the scene first, then the shape, then a [sv.Color][supervision.draw.color.Color]. Points and rectangles use [sv.Point][supervision.geometry.core.Point] and [sv.Rect][supervision.geometry.core.Rect], and polygons are an `(N, 2)` integer array. A primitive draws on the scene you pass in and returns that same array, not a copy, so call it on `scene.copy()` to keep the original.
+
+- `draw_line`, `draw_rectangle` and `draw_polygon` draw outlines, so the inside stays untouched. `draw_filled_rectangle` and `draw_filled_polygon` fill the shape.
+- `opacity` on the filled shapes blends with what is below. Blue at `0.5` over black gives `128`; over a gray scene of `100` it gives `(178, 50, 50)`.
+- `draw_text(scene, text, text_anchor, ...)` writes text at a `sv.Point`; give it `background_color` to draw a box behind it. `draw_image(scene, image, opacity, rect)` pastes an array or an image file into a `sv.Rect` at the given opacity.
+- `sv.calculate_optimal_text_scale(resolution_wh)` and `sv.calculate_optimal_line_thickness(resolution_wh)` return recommended sizes for a resolution. Annotators do not apply them on their own, since `sv.LabelAnnotator` defaults to a text scale of `0.5` and `sv.BoxAnnotator` to a thickness of `2`, so pass them in explicitly. For `(1920, 1080)` they are a text scale of `1.08` and thickness `4`, and for `(320, 240)`, `0.24` and `2`.
+
+The scene is a BGR array, so a pixel prints as blue, green, red.
+
+### Image Helpers Return the Type They Receive
+
+The image helpers accept a NumPy BGR array or a `PIL.Image.Image` and return the same type. Convert explicitly with `sv.pillow_to_cv2` and `sv.cv2_to_pillow` when you need the other one. Sizes are `(width, height)`; a NumPy shape is `(height, width, channels)`. [sv.get_image_resolution_wh][supervision.image.ops.get_image_resolution_wh] returns `(width, height)` for both types, so you do not need to remember the order of `shape`.
+
+| Helper                                                      | What it does                                                             | Choose it when                                        |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------- |
+| [sv.resize_image][supervision.image.ops.resize_image]       | Stretches to the target size; `keep_aspect_ratio=True` fits inside it    | the model accepts any size, or a smaller side is fine |
+| [sv.scale_image][supervision.image.ops.scale_image]         | Multiplies both sides by a factor; zero or below raises `ValueError`     | you think in factors, not pixels                      |
+| [sv.letterbox_image][supervision.image.ops.letterbox_image] | Resizes to fit and pads the rest, black by default (`color=` changes it) | a model needs a fixed, for example square, input      |
+| [sv.crop_image][supervision.image.ops.crop_image]           | Cuts `(x_min, y_min, x_max, y_max)`, the same order as `Detections.xyxy` | you need a region, such as one detection              |
+| [sv.grayscale_image][supervision.image.ops.grayscale_image] | Keeps three channels with equal values                                   | you want colour annotations on a neutral background   |
+| [sv.tint_image][supervision.image.ops.tint_image]           | Blends a solid colour over the image at `opacity`; input stays unchanged | you want to dim or highlight a frame                  |
+
+Two facts follow. With `keep_aspect_ratio=True` the result can be smaller than asked on one side: a `(320, 240)` image resized to `(160, 80)` gives `(106, 80)`. `sv.resize_image(..., keep_aspect_ratio=True)` and `sv.letterbox_image` raise `ValueError` (`Resize dimensions must be positive`) when the source image has zero width or height. Earlier releases raised `ZeroDivisionError` or `cv2.error`, so code that catches those exceptions around these calls must catch `ValueError`.
+
+## Application
+
+A typical pipeline resizes or letterboxes the frame for the model, maps detections back to the original frame, and draws extras on a copy. This snippet draws a line, an outlined rectangle, a half-opaque filled rectangle and a polygon on a black scene, then reads pixels to show where each landed:
 
 <!--phmdoctest-share-names-->
 
@@ -20,178 +50,40 @@ import numpy as np
 import supervision as sv
 
 scene = np.zeros((100, 200, 3), dtype=np.uint8)
-
 line = sv.draw_line(
     scene, sv.Point(0, 50), sv.Point(199, 50), sv.Color.RED, thickness=2
 )
-print(line is scene)
-
-sv.draw_rectangle(
-    scene, sv.Rect(x=20, y=20, width=60, height=40), sv.Color.GREEN, thickness=2
-)
+sv.draw_rectangle(scene, sv.Rect(x=20, y=20, width=60, height=40), sv.Color.GREEN)
 sv.draw_filled_rectangle(
     scene, sv.Rect(x=100, y=20, width=60, height=40), sv.Color.BLUE, opacity=0.5
 )
-
-triangle = np.array([[20, 70], [60, 70], [40, 95]])
-sv.draw_filled_polygon(scene, triangle, sv.Color.YELLOW)
-sv.draw_polygon(scene, triangle, sv.Color.WHITE, thickness=1)
+print(line is scene, scene[50, 180], scene[20, 50], scene[40, 50], scene[40, 130])
 ```
 
 ```
-True
+True [  0   0 255] [  0 255   0] [0 0 0] [128   0   0]
 ```
 
-The scene is a BGR array, so a pixel prints as blue, green, red. These reads show where each shape landed:
+The result confirms three things: the primitive returned the same array, the outline is solid green while the inside stays black, and half-opaque blue over black reads `128`.
 
-```python
-print("line", scene[50, 180])
-print("rectangle border", scene[20, 50])
-print("rectangle inside", scene[40, 50])
-print("half-opaque blue", scene[40, 130])
-print("polygon fill", scene[75, 40])
-```
+[sv.load_image_from_url][supervision.image.url.load_image_from_url] downloads an HTTP or HTTPS image and returns a BGR `np.ndarray`. It needs network access and caches the downloaded bytes in the system temporary directory; pass `use_cache=False` to download every time.
 
-```
-line [  0   0 255]
-rectangle border [  0 255   0]
-rectangle inside [0 0 0]
-half-opaque blue [128   0   0]
-polygon fill [  0 255 255]
-```
+## Case Study: Preparing a Frame for a Square-Input Model
 
-- `draw_rectangle` and `draw_polygon` draw outlines, so the inside stays black. `draw_filled_rectangle` and `draw_filled_polygon` fill the shape.
-- `opacity` on the filled shapes blends with what is below. Blue at `0.5` over black gives `128`; over a gray scene of `100` it gives `(178, 50, 50)`.
-- `draw_text(scene, text, text_anchor, ...)` writes text at a `sv.Point`. Give it `background_color` to draw a box behind the text. `draw_image(scene, image, opacity, rect)` pastes an array or an image file into a `sv.Rect` at the given opacity.
-- `sv.calculate_optimal_text_scale(resolution_wh)` and `sv.calculate_optimal_line_thickness(resolution_wh)` return sizes that match a resolution. They are recommended values: annotators do not apply them on their own, since `sv.LabelAnnotator` defaults to a text scale of `0.5` and `sv.BoxAnnotator` to a thickness of `2`, so pass them in explicitly. For `(1920, 1080)` they are a text scale of `1.08` and thickness `4`, and for `(320, 240)`, `0.24` and `2`.
+A model expects a 320 by 320 input, and the camera delivers 320 by 240. Stretching with `sv.resize_image` distorts objects and costs accuracy, while `sv.letterbox_image` keeps the aspect ratio and pads the rest. The padding defaults to black, and `color=sv.Color.GREY` chooses a neutral grey if black confuses the model. The padded frame is what the model sees, so any box it returns is in letterboxed coordinates and must be mapped back before it is drawn on the original.
 
-```python
-text_scale = sv.calculate_optimal_text_scale((200, 100))
-sv.draw_text(
-    scene,
-    "legend",
-    sv.Point(150, 80),
-    text_color=sv.Color.WHITE,
-    text_scale=text_scale,
-    background_color=sv.Color.RED,
-)
-overlay = np.full((10, 10, 3), 255, dtype=np.uint8)
-sv.draw_image(scene, overlay, 0.5, sv.Rect(x=0, y=0, width=20, height=20))
-print(scene[5, 5])
-```
+For a review video the same pipeline may need a watermark and a legend. `draw_filled_rectangle` with a partial `opacity` makes a legend panel that does not hide the scene, and `draw_text` with `background_color` writes the caption on it. The sizes come from `sv.calculate_optimal_text_scale` and `sv.calculate_optimal_line_thickness` so the same code reads correctly at 320 by 240 and at 1920 by 1080. A likely surprise: the stored original frame changes, because the primitives draw in place; drawing on `scene.copy()` avoids it.
 
-```
-[128 128 128]
-```
+## Pitfalls
 
-## Resize, Pad and Crop Images
-
-The image helpers accept a NumPy BGR array or a `PIL.Image.Image` and return the same type they received. Sizes are `(width, height)`; a NumPy shape is `(height, width, channels)`.
-
-<!--phmdoctest-share-names-->
-
-```python
-from PIL import Image
-
-array = np.zeros((240, 320, 3), dtype=np.uint8)
-array[:, :, 2] = 200  # BGR: a red frame
-pil = Image.fromarray(array[:, :, ::-1])  # PIL expects RGB
-
-for name, helper in [
-    ("resize", lambda image: sv.resize_image(image, (160, 80))),
-    (
-        "resize keep ratio",
-        lambda image: sv.resize_image(image, (160, 80), keep_aspect_ratio=True),
-    ),
-    ("scale 0.5", lambda image: sv.scale_image(image, 0.5)),
-    ("letterbox", lambda image: sv.letterbox_image(image, (320, 320))),
-    ("crop", lambda image: sv.crop_image(image, (10, 20, 110, 80))),
-]:
-    from_array, from_pil = helper(array), helper(pil)
-    print(
-        name,
-        type(from_array).__name__,
-        from_array.shape,
-        "|",
-        type(from_pil).__name__,
-        from_pil.size,
-    )
-```
-
-```
-resize ndarray (80, 160, 3) | Image (160, 80)
-resize keep ratio ndarray (80, 106, 3) | Image (106, 80)
-scale 0.5 ndarray (120, 160, 3) | Image (160, 120)
-letterbox ndarray (320, 320, 3) | Image (320, 320)
-crop ndarray (60, 100, 3) | Image (100, 60)
-```
-
-- [sv.resize_image][supervision.image.ops.resize_image] stretches to the target size. With `keep_aspect_ratio=True` it fits inside the target and keeps the ratio, so the result can be smaller than asked on one side: `(106, 80)` above, not `(160, 80)`.
-- [sv.scale_image][supervision.image.ops.scale_image] multiplies both sides by a factor. A factor of `0.5` halves them. A factor of zero or below raises `ValueError`.
-- [sv.letterbox_image][supervision.image.ops.letterbox_image] resizes to fit and pads the rest, which keeps the aspect ratio for models that need a square input. The padding defaults to black; pass `color=sv.Color.GREY` to change it.
-- [sv.crop_image][supervision.image.ops.crop_image] cuts `(x_min, y_min, x_max, y_max)`, the same order as `Detections.xyxy`.
-
-`sv.resize_image(..., keep_aspect_ratio=True)` and `sv.letterbox_image` raise `ValueError` when the source image has zero width or height. Before that change, a zero-size image raised `ZeroDivisionError` or `cv2.error`, so code that catches those exceptions around these calls must catch `ValueError`.
-
-```python
-try:
-    sv.letterbox_image(np.zeros((0, 5, 3), dtype=np.uint8), (10, 10))
-except ValueError as error:
-    print(error)
-```
-
-```
-Resize dimensions must be positive
-```
-
-## Change Color and Read the Size
-
-```python
-letterboxed = sv.letterbox_image(array, (320, 320), color=sv.Color.GREY)
-print(letterboxed[0, 0], letterboxed[160, 160])
-
-gray = sv.grayscale_image(array)
-print(gray.shape, gray[0, 0])
-
-tinted = sv.tint_image(array, sv.Color.BLUE, opacity=0.5)
-print(array[0, 0], tinted[0, 0])
-
-print(sv.get_image_resolution_wh(array), sv.get_image_resolution_wh(pil))
-```
-
-```
-[128 128 128] [  0   0 200]
-(240, 320, 3) [60 60 60]
-[  0   0 200] [128   0 100]
-(320, 240) (320, 240)
-```
-
-- [sv.grayscale_image][supervision.image.ops.grayscale_image] keeps three channels with equal values, so the result still draws with color annotators.
-- [sv.tint_image][supervision.image.ops.tint_image] blends a solid color over the image at `opacity` and leaves the input unchanged, as the `array[0, 0]` read shows.
-- [sv.get_image_resolution_wh][supervision.image.ops.get_image_resolution_wh] returns `(width, height)` for both types, so you do not need to remember the order of `shape`.
-
-## Load an Image from a URL
-
-[sv.load_image_from_url][supervision.image.url.load_image_from_url] downloads an HTTP or HTTPS image and returns a BGR `np.ndarray`. It needs network access, so this block is not run by the docs tests and was not run when this page was written. The function caches the downloaded bytes in the system temporary directory; pass `use_cache=False` to download every time.
-
-<!--phmdoctest-skip-->
-
-```python
-import supervision as sv
-
-image = sv.load_image_from_url("<IMAGE_URL>")
-print(type(image).__name__, image.shape)
-```
-
-## Frequently Asked Questions
-
-**Why did my original image change after `draw_line`?** The primitives draw in place and return the same array. Pass `scene.copy()` when you need the original.
-
-**Why does a PIL image come back as PIL, not NumPy?** The helpers return the type they receive. Convert explicitly with `sv.pillow_to_cv2` and `sv.cv2_to_pillow` when you need the other one.
-
-**Which color order do the drawing functions expect?** Pass a `sv.Color`; the function converts it to the scene's channel order.
+- Primitives draw in place and return the same array. Pass `scene.copy()` when you need the original.
+- A PIL image comes back as PIL, not NumPy. Convert explicitly when the next step needs the other type.
+- Pass a `sv.Color`; the function converts it to the scene's channel order. Do not reverse channels by hand.
+- Recommended sizes from the `calculate_optimal_*` helpers are not applied by annotators; pass them in.
+- Zero-size input to `resize_image(..., keep_aspect_ratio=True)` or `letterbox_image` raises `ValueError`.
 
 ## Related
 
 - API reference: [Draw utils](../utils/draw.md) for every primitive and [Image utils](../utils/image.md) for the image helpers.
 - Cookbook: [Annotate videos with detections](../notebooks/annotate-video-with-detections.ipynb)
+- Sibling guide: [Choose the Right Annotator](choose_annotators.md)

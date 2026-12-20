@@ -7,11 +7,17 @@ date_modified: 2026-12-18
 
 # Choose the Right Annotator for Your Detections
 
-Every supervision annotator draws one kind of mark from a [sv.Detections][supervision.detection.core.Detections] object onto an image. Which one you can use depends on what your `Detections` holds: a box annotator needs only `xyxy`, a mask annotator needs `mask`, a trace needs `tracker_id`. This guide maps what you want to show to the annotator class, lists what it reads from `Detections` and its main constructor options, and shows how to stack several annotators on one image.
+## Why It Matters
 
-## Pick an Annotator
+A detector returns numbers. People and downstream systems need to see them: a box around a car, a mask over a defect, a path behind a tracked person, a blurred face. supervision splits that last step into small annotator classes that each draw one kind of mark from a [sv.Detections][supervision.detection.core.Detections] object onto an image.
 
-Most annotators are classes with an `annotate(scene, detections)` method. Two differ: `sv.ComparisonAnnotator` takes two `Detections` objects, and `sv.LabelMapAnnotator` takes a class-id map instead of `Detections`. Rows below list the options that change the look the most; each class has more, see the [annotators reference](../detection/annotators.md).
+The split is useful because the choice of annotator is really a choice about data. A box annotator needs only `xyxy`, a mask annotator needs `mask`, a trace needs `tracker_id` and a history of earlier frames. If you pick by what your `Detections` holds and what the viewer should learn, the rest of the pipeline stays the same when you swap the model.
+
+## Core Principles
+
+### Pick by Output and Input
+
+Most annotators are classes with an `annotate(scene, detections)` method. Two differ: `sv.ComparisonAnnotator` takes two `Detections` objects, and `sv.LabelMapAnnotator` takes a class-id map instead of `Detections`. Rows list the options that change the look the most; each class has more, see the [annotators reference](../detection/annotators.md).
 
 | To show                                   | Annotator                                                                               | Reads from `Detections`                                                                       | Key options                                     |
 | ----------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------- |
@@ -40,14 +46,28 @@ Most annotators are classes with an `annotate(scene, detections)` method. Two di
 | Two result sets compared in one overlay   | [sv.ComparisonAnnotator][supervision.annotators.core.ComparisonAnnotator]               | two `Detections`; oriented boxes first, then `mask`, then `xyxy`                              | `color_1`, `color_2`, `color_overlap`           |
 | A class-id map from semantic segmentation | [sv.LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator]              | none: it takes an `(H, W)` class-id array, not `Detections`                                   | `opacity`, `background_id`                      |
 
-Two more notes on the table:
+### What Is Guaranteed
 
-- Annotators that need `mask` return the scene unchanged, with no error, when `Detections.mask` is `None`. Check that your model returns masks before you pick one.
-- Annotators that take `color_lookup` read `class_id` by default. Without it they raise a `ValueError` until you set `color_lookup` to `sv.ColorLookup.INDEX` or `sv.ColorLookup.TRACK`. `sv.CropAnnotator` names it `border_color_lookup`.
+- **Annotators draw in place and return the same object.** `annotate` draws on the `scene` you pass and returns that same object, not a copy. Some annotators copy part of the image while they draw, and a `PIL.Image.Image` is converted and copied internally, but the object you get back is the one you passed in. A NumPy array in gives a NumPy array out, a `PIL.Image.Image` in gives a `PIL.Image.Image` out. Pass `scene.copy()` when you need the original.
+- **Annotators that need `mask` fail silently.** With `Detections.mask` set to `None` they return the scene unchanged and raise nothing. Check that your model returns masks before you pick one. Empty `Detections` also leave the image as it was.
+- **Order decides what you see.** Later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last. Wherever two annotators touch the same pixels, swapping them gives a different image.
+- **Some annotators carry state.** `sv.TraceAnnotator` keeps the recent positions of each `tracker_id` between calls, so use one instance for the whole video and call it once per frame. The first call has one point per track and draws nothing. Detections with a negative `tracker_id` (pending tracks) are left out of the history.
 
-## Set Up a Test Scene
+### Colours Come from `ColorLookup`
 
-The examples below need no model or image file. They draw on a seeded random image with two hand-made detections and print the output shape and how many pixels changed instead of showing pictures. Replace `scene` with your image and `detections` with your model output to try the same calls on real data.
+Most annotators with a `color` option take a `sv.ColorPalette`, and `color_lookup` decides which palette entry each detection gets. The exceptions are `sv.BackgroundOverlayAnnotator`, which takes one `sv.Color`, and `sv.LabelMapAnnotator`, which takes a palette and has no `color_lookup`. `sv.CropAnnotator` names the option `border_color_lookup`.
+
+| Lookup                 | Palette entry comes from            | Choose it when                                                  |
+| ---------------------- | ----------------------------------- | --------------------------------------------------------------- |
+| `sv.ColorLookup.CLASS` | `class_id`, the default             | the colour should name the category                             |
+| `sv.ColorLookup.TRACK` | `tracker_id`                        | an object must keep its colour across frames                    |
+| `sv.ColorLookup.INDEX` | position in the `Detections` object | detections have no `class_id`, or you only need them told apart |
+
+A pending track with `tracker_id` `-1` is drawn grey under `TRACK`, even when `color` is a single colour. A lookup whose field is missing raises a `ValueError` that names the field, so a default `CLASS` lookup on detections without `class_id` fails until you set `INDEX` or `TRACK`. For colour construction and palettes, see [Choose Colors and Palettes](colors_and_palettes.md).
+
+## Application
+
+A common pipeline stacks three annotators: a mask or a filled region first, a box next, a label last. The labels are text you build from other fields, for example the class name and confidence, and pass as the `labels` argument. The snippets below need no model or image file; they draw on a black image with two hand-made detections and print facts instead of showing pictures. Replace `scene` and `detections` with your own to try the same calls on real data.
 
 <!--phmdoctest-share-names-->
 
@@ -55,226 +75,68 @@ The examples below need no model or image file. They draw on a seeded random ima
 import numpy as np
 import supervision as sv
 
-rng = np.random.default_rng(0)
-scene = rng.integers(0, 256, size=(120, 160, 3), dtype=np.uint8)
-
+scene = np.zeros((120, 160, 3), dtype=np.uint8)
 mask = np.zeros((2, 120, 160), dtype=bool)
 mask[0, 10:60, 10:60] = True
 mask[1, 40:100, 80:140] = True
-
 detections = sv.Detections(
     xyxy=np.array([[10, 10, 60, 60], [80, 40, 140, 100]], dtype=float),
     mask=mask,
-    confidence=np.array([0.9, 0.5]),
     class_id=np.array([0, 0]),
     tracker_id=np.array([4, 9]),
 )
-
-
-def changed_pixels(before, after):
-    """Count the pixels that differ between two images."""
-    return int((before != after).any(axis=2).sum())
-
-
-print(scene.shape, len(detections))
 ```
 
-```
-(120, 160, 3) 2
-```
-
-## Compose Several Annotators
-
-Call the annotators one after another and pass each one the image the previous one returned. Later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last.
-
-<!--phmdoctest-share-names-->
-
-```python
-annotated = scene.copy()
-for annotator in (sv.MaskAnnotator(), sv.BoxAnnotator()):
-    annotated = annotator.annotate(annotated, detections)
-    print(type(annotator).__name__, changed_pixels(scene, annotated))
-
-before_labels = annotated.copy()
-annotated = sv.LabelAnnotator().annotate(
-    annotated, detections, labels=["car 0.90", "car 0.50"]
-)
-print("LabelAnnotator", changed_pixels(before_labels, annotated) > 0)
-```
-
-```
-MaskAnnotator 6100
-BoxAnnotator 6770
-LabelAnnotator True
-```
-
-The changed-pixel count grows from the mask to the box, so each annotator drew on the image the previous one returned. The label step prints only whether it changed anything, because the exact pixels of rendered text depend on the OpenCV build and on the pure NumPy fallback backend. Order matters wherever two annotators touch the same pixels. A black `ColorAnnotator` fill drawn before a box and after it gives different images:
-
-<!--phmdoctest-share-names-->
-
-```python
-fill = sv.ColorAnnotator(color=sv.Color.BLACK)
-box = sv.BoxAnnotator()
-
-fill_after_box = fill.annotate(box.annotate(scene.copy(), detections), detections)
-box_after_fill = box.annotate(fill.annotate(scene.copy(), detections), detections)
-print(np.array_equal(fill_after_box, box_after_fill))
-```
-
-```
-False
-```
-
-## Choose Colors with `ColorLookup`
-
-Most annotators with a `color` option take a `sv.ColorPalette`, and `color_lookup` decides which palette entry each detection gets. The exceptions are `sv.BackgroundOverlayAnnotator`, which takes one `sv.Color`, and `sv.LabelMapAnnotator`, which takes a palette and has no `color_lookup`:
-
-- `sv.ColorLookup.INDEX`: the position of the detection in the `Detections` object.
-- `sv.ColorLookup.CLASS`: its `class_id`. This is the default.
-- `sv.ColorLookup.TRACK`: its `tracker_id`. Use it so an object keeps its colour across frames. A pending track with `tracker_id` `-1` is drawn grey, even when `color` is a single colour.
-
-The two detections below share `class_id` 0 but have `tracker_id` 4 and 9. The code prints the colour of one pixel on each box outline, then the palette entries it should come from.
-
-<!--phmdoctest-share-names-->
-
-```python
-for lookup in (sv.ColorLookup.INDEX, sv.ColorLookup.CLASS, sv.ColorLookup.TRACK):
-    annotator = sv.BoxAnnotator(thickness=1, color_lookup=lookup)
-    out = annotator.annotate(scene.copy(), detections)
-    print(lookup.name, out[10, 10].tolist(), out[40, 80].tolist())
-
-palette = sv.ColorPalette.DEFAULT
-print([palette.by_idx(i).as_bgr() for i in (0, 1, 4, 9)])
-```
-
-```
-INDEX [251, 81, 163] [64, 64, 255]
-CLASS [251, 81, 163] [251, 81, 163]
-TRACK [51, 182, 255] [64, 150, 27]
-[(251, 81, 163), (64, 64, 255), (51, 182, 255), (64, 150, 27)]
-```
-
-`INDEX` gives palette entries 0 and 1, `CLASS` gives entry 0 to both boxes, and `TRACK` gives entries 4 and 9. Pixel values are in BGR order. A lookup whose field is missing raises an error that names the field:
-
-<!--phmdoctest-share-names-->
-
-```python
-no_tracker = sv.Detections(xyxy=detections.xyxy)
-try:
-    sv.BoxAnnotator(color_lookup=sv.ColorLookup.TRACK).annotate(
-        scene.copy(), no_tracker
-    )
-except ValueError as error:
-    print(error)
-```
-
-```
-Could not resolve color by track because Detections do not have tracker_id. Did you run a tracker's update(...) method (e.g. ByteTrackTracker) before annotating?
-```
-
-## Annotators Draw in Place
-
-An annotator draws on the `scene` you pass in and returns that same object. Some annotators copy part of the image while they draw, and a `PIL.Image.Image` is converted and copied internally, but the object you get back is the one you passed in. Pass `scene.copy()` when you need to keep the original:
+Compose by passing each annotator the image the previous one returned. Because every call draws in place, `result` is the very object you handed in:
 
 <!--phmdoctest-share-names-->
 
 ```python
 target = scene.copy()
-result = sv.BoxAnnotator().annotate(target, detections)
-print(result is target, changed_pixels(scene, target))
-
-snapshot = scene.copy()
-kept = sv.BoxAnnotator().annotate(scene.copy(), detections)
-print(changed_pixels(snapshot, scene), changed_pixels(snapshot, kept) > 0)
+result = sv.MaskAnnotator().annotate(target, detections)
+result = sv.BoxAnnotator().annotate(result, detections)
+result = sv.LabelAnnotator().annotate(result, detections, labels=["car", "car"])
+print(result is target, "LabelAnnotator", bool((result != scene).any()))
 ```
 
 ```
-True 1312
-0 True
+True LabelAnnotator True
 ```
 
-`annotate` returns the same type it receives: a NumPy array in, a NumPy array out, a `PIL.Image.Image` in, a `PIL.Image.Image` out.
+The label step prints only whether something was drawn, because the exact pixels of rendered text depend on the OpenCV build and on the pure NumPy fallback backend.
 
-## Mask-Based Annotators Need Masks
-
-`sv.MaskAnnotator` on detections without masks changes nothing and raises nothing:
+To follow objects over time, switch the colour source to the tracker id. Both detections below share `class_id` 0 but have `tracker_id` 4 and 9, so `CLASS` paints them alike and `TRACK` does not. The pixel values are BGR:
 
 <!--phmdoctest-share-names-->
 
 ```python
-boxes_only = sv.Detections(xyxy=detections.xyxy, class_id=detections.class_id)
-out = sv.MaskAnnotator().annotate(scene.copy(), boxes_only)
-print(changed_pixels(scene, out))
+for lookup in (sv.ColorLookup.CLASS, sv.ColorLookup.TRACK):
+    box = sv.BoxAnnotator(thickness=1, color_lookup=lookup)
+    out = box.annotate(scene.copy(), detections)
+    print(lookup.name, out[10, 10].tolist(), out[40, 80].tolist())
 ```
 
 ```
-0
+CLASS [251, 81, 163] [251, 81, 163]
+TRACK [51, 182, 255] [64, 150, 27]
 ```
 
-## Act on the Background
+The same pipeline can act on the background instead of the objects. [Detections.complement][supervision.detection.core.Detections.complement] returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space; `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` for that, and the objects themselves stay untouched.
 
-[Detections.complement][supervision.detection.core.Detections.complement] returns one detection that covers every pixel the others do not. Annotate it to blur, pixelate or tint the negative space (`sv.MaskAnnotator` tints it). `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` and an explicit size for that; the objects themselves stay untouched:
+## Case Study: A Traffic Camera Review
 
-<!--phmdoctest-share-names-->
+Take a team that reviews footage from a roadside camera. The first pass uses `sv.BoxAnnotator` and `sv.LabelAnnotator`: they need only `xyxy` and, for per-class colours, `class_id`, so they work with any detector. Reviewers can read the labels but cannot tell two cars of the same class apart from one frame to the next, because the colour follows the class.
 
-```python
-outside = detections.complement(resolution_wh=(160, 120))
-blur = sv.BlurAnnotator(kernel_size=9, use_mask=True)
-blurred = blur.annotate(scene.copy(), outside)
+The fix is a tracker and one argument. Once `Detections` carries `tracker_id`, passing `color_lookup=sv.ColorLookup.TRACK` to the box annotator gives each confirmed vehicle its own colour for as long as it is tracked, and a `sv.TraceAnnotator` instance, created once and called once per frame, draws where each vehicle has been. Vehicles whose track is still pending show up grey, which is a useful cue that the tracker has not committed yet.
 
-inside = detections.mask.any(axis=0)
-print(
-    len(outside),
-    changed_pixels(scene, blurred),
-    bool((blurred[inside] == scene[inside]).all()),
-)
-```
+Two traps are worth planning for. If a model returns no masks, a mask annotator quietly draws nothing, so check that `detections.mask` is not `None` before choosing one. If the footage must be shown publicly, annotate `detections.complement(...)` with a blur annotator in mask mode to hide the surroundings while keeping vehicles sharp.
 
-```
-1 13100 True
-```
+## Pitfalls
 
-## Draw Tracks Over Frames
-
-`sv.TraceAnnotator` keeps the recent positions of each `tracker_id` between calls, so use one instance for the whole video and call it once per frame. Detections with a negative `tracker_id` (pending tracks) are left out of the history. The first call has a single point per track and draws nothing:
-
-<!--phmdoctest-share-names-->
-
-```python
-trace = sv.TraceAnnotator(trace_length=5, color_lookup=sv.ColorLookup.TRACK)
-
-for step in range(4):
-    moved = sv.Detections(
-        xyxy=detections.xyxy + 3 * step, tracker_id=detections.tracker_id
-    )
-    frame = trace.annotate(scene.copy(), moved)
-    print(step, changed_pixels(scene, frame))
-```
-
-```
-0 0
-1 44
-2 74
-3 104
-```
-
-## Frequently Asked Questions
-
-### Which annotator should I use for a first look at model output?
-
-Start with [sv.BoxAnnotator][supervision.annotators.core.BoxAnnotator] and [sv.LabelAnnotator][supervision.annotators.core.LabelAnnotator]. They need only `xyxy` and, for colours by class, `class_id`.
-
-### Why does `annotate` leave my image unchanged?
-
-Check that `Detections` has the field the annotator reads, mainly `mask` for `MaskAnnotator`, `PolygonAnnotator` and `HaloAnnotator`. Without it they return the scene as it was. Also check that the detections are not empty.
-
-### Why did my original image change?
-
-Annotators draw in place. Pass `scene.copy()` to keep the original.
-
-### How do I give the same object the same colour in every frame?
-
-Run a tracker so `Detections` has `tracker_id`, then pass `color_lookup=sv.ColorLookup.TRACK` to the annotators. Confirmed tracks keep their colour; a pending track (`tracker_id` `-1`) is drawn grey until the tracker confirms it.
+- A mask annotator on detections without masks is a silent no-op, not an error. If an annotator leaves the image unchanged, check that `Detections` has the field it reads, and that the detections are not empty.
+- A lookup with a missing field raises `ValueError` naming the field, for example that `Detections` do not have `tracker_id` and a tracker's `update(...)` must run before annotating. The default `CLASS` lookup fails on detections without `class_id`.
+- Reusing the original array for a second annotation pass annotates the already annotated image. Copy it first.
+- A new `sv.TraceAnnotator` per frame never builds a history and draws nothing.
 
 ## Related
 
@@ -282,5 +144,6 @@ Run a tracker so `Detections` has `tracker_id`, then pass `color_lookup=sv.Color
 - [Quickstart notebook](../notebooks/quickstart.ipynb)
 - [Annotate video with detections notebook](../notebooks/annotate-video-with-detections.ipynb)
 - [Cookbooks](../cookbooks.md)
+- [Choose Colors and Palettes](colors_and_palettes.md)
 - [sv.Detections][supervision.detection.core.Detections]
 - [sv.ColorLookup][supervision.annotators.utils.ColorLookup]
