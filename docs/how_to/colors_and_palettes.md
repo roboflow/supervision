@@ -25,7 +25,7 @@ For example, `sv.Color.from_hex("#ff8000")` prints as `Color(r=255, g=128, b=0)`
 
 Hex parsing has two rules to remember. `from_hex` takes 3-digit shorthand, which doubles each digit, so `#f80` is `#ff8800` and not `#ff8000`. A hex string with 4 or 8 digits carries alpha. One leading `#` is optional; a second `#`, a non-hex character or a length other than 3, 4, 6 or 8 digits raises `ValueError`.
 
-Three helpers work on plain strings and tuples, without creating a `sv.Color`. [sv.hex_to_rgba][supervision.annotators.utils.hex_to_rgba] accepts 3, 4, 6 or 8 digits and always returns four values. [sv.rgba_to_hex][supervision.annotators.utils.rgba_to_hex] always writes eight digits in upper case. [sv.is_valid_hex][supervision.annotators.utils.is_valid_hex] accepts only 6 or 8 digits, so it returns `False` for the shorthand `#f80` that the other two accept. Use it to check user input before you pass it on.
+Three helpers work on plain strings and tuples, without creating a `sv.Color`. [sv.hex_to_rgba][supervision.annotators.utils.hex_to_rgba] accepts 3, 4, 6 or 8 digits and always returns four values. [sv.rgba_to_hex][supervision.annotators.utils.rgba_to_hex] always writes eight digits in upper case. [sv.is_valid_hex][supervision.annotators.utils.is_valid_hex] accepts only 6 or 8 digits, so it returns `False` for the shorthand `#f80` that `sv.Color.from_hex` and `sv.hex_to_rgba` accept. Use it to check user input before you pass it on.
 
 ### A Palette Is a Cycle
 

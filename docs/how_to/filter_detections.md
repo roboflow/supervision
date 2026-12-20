@@ -352,7 +352,7 @@ print(detections[detections.class_id == 9].is_empty())
 True
 ```
 
-A filter on box width needs no helper either: with `xyxy = detections.xyxy`, the mask `(xyxy[:, 2] - xyxy[:, 0]) > 30` keeps the wide boxes. To filter by the share of the image a box covers, divide `detections.area` by the image area.
+A filter on box width needs no helper either: with `xyxy = detections.xyxy`, the mask `(xyxy[:, 2] - xyxy[:, 0]) > 30` keeps the wide boxes. To filter by the share of the image a box covers, divide `detections.box_area` by the image area. `detections.area` is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.
 
 ## Frequently Asked Questions
 

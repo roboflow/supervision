@@ -41,7 +41,7 @@ Two facts follow. With `keep_aspect_ratio=True` the result can be smaller than a
 
 ## Application
 
-A typical pipeline resizes or letterboxes the frame for the model, maps detections back to the original frame, and draws extras on a copy. This snippet draws a line, an outlined rectangle, a half-opaque filled rectangle and a polygon on a black scene, then reads pixels to show where each landed:
+A typical pipeline resizes or letterboxes the frame for the model, maps detections back to the original frame, and draws extras on a copy. This snippet draws a line, an outlined rectangle and a half-opaque filled rectangle on a black scene, then reads pixels to show where each landed:
 
 <!--phmdoctest-share-names-->
 

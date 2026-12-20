@@ -49,8 +49,8 @@ Most annotators are classes with an `annotate(scene, detections)` method. Two di
 ### What Is Guaranteed
 
 - **Annotators draw in place and return the same object.** `annotate` draws on the `scene` you pass and returns that same object, not a copy. Some annotators copy part of the image while they draw, and a `PIL.Image.Image` is converted and copied internally, but the object you get back is the one you passed in. A NumPy array in gives a NumPy array out, a `PIL.Image.Image` in gives a `PIL.Image.Image` out. Pass `scene.copy()` when you need the original.
-- **Annotators that need `mask` fail silently.** With `Detections.mask` set to `None` they return the scene unchanged and raise nothing. Check that your model returns masks before you pick one. Empty `Detections` also leave the image as it was.
-- **Order decides what you see.** Later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last. Wherever two annotators touch the same pixels, swapping them gives a different image.
+- **Annotators that need `mask` fail silently.** With `Detections.mask` set to `None` they return the scene unchanged and raise nothing. Check that your model returns masks before you pick one. Most annotators also leave the image as it was for empty `Detections`, but not all: `sv.BackgroundOverlayAnnotator` still paints the whole background and `sv.HeatMapAnnotator` redraws the heat it has accumulated.
+- **Order decides what you see.** Later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last. Where two annotators touch the same pixels, swapping them can give a different image, for example a fill drawn before or after a box.
 - **Some annotators carry state.** `sv.TraceAnnotator` keeps the recent positions of each `tracker_id` between calls, so use one instance for the whole video and call it once per frame. The first call has one point per track and draws nothing. Detections with a negative `tracker_id` (pending tracks) are left out of the history.
 
 ### Colours Come from `ColorLookup`
@@ -95,15 +95,16 @@ Compose by passing each annotator the image the previous one returned. Because e
 target = scene.copy()
 result = sv.MaskAnnotator().annotate(target, detections)
 result = sv.BoxAnnotator().annotate(result, detections)
+before_labels = result.copy()
 result = sv.LabelAnnotator().annotate(result, detections, labels=["car", "car"])
-print(result is target, "LabelAnnotator", bool((result != scene).any()))
+print(result is target, "LabelAnnotator", bool((result != before_labels).any()))
 ```
 
 ```
 True LabelAnnotator True
 ```
 
-The label step prints only whether something was drawn, because the exact pixels of rendered text depend on the OpenCV build and on the pure NumPy fallback backend.
+The label step prints only whether it changed anything compared with a snapshot taken just before it, because the exact pixels of rendered text depend on the OpenCV build and on the pure NumPy fallback backend.
 
 To follow objects over time, switch the colour source to the tracker id. Both detections below share `class_id` 0 but have `tracker_id` 4 and 9, so `CLASS` paints them alike and `TRACK` does not. The pixel values are BGR:
 
@@ -121,15 +122,15 @@ CLASS [251, 81, 163] [251, 81, 163]
 TRACK [51, 182, 255] [64, 150, 27]
 ```
 
-The same pipeline can act on the background instead of the objects. [Detections.complement][supervision.detection.core.Detections.complement] returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space; `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` for that, and the objects themselves stay untouched.
+The same pipeline can act on the background instead of the objects. [Detections.complement][supervision.detection.core.Detections.complement] returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space; `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` for that, and with it an explicit `kernel_size` or `pixel_size`, otherwise they raise `ValueError`. The objects themselves stay untouched.
 
 ## Case Study: A Traffic Camera Review
 
 Take a team that reviews footage from a roadside camera. The first pass uses `sv.BoxAnnotator` and `sv.LabelAnnotator`: they need only `xyxy` and, for per-class colours, `class_id`, so they work with any detector. Reviewers can read the labels but cannot tell two cars of the same class apart from one frame to the next, because the colour follows the class.
 
-The fix is a tracker and one argument. Once `Detections` carries `tracker_id`, passing `color_lookup=sv.ColorLookup.TRACK` to the box annotator gives each confirmed vehicle its own colour for as long as it is tracked, and a `sv.TraceAnnotator` instance, created once and called once per frame, draws where each vehicle has been. Vehicles whose track is still pending show up grey, which is a useful cue that the tracker has not committed yet.
+The fix is a tracker and one argument. Once `Detections` carries `tracker_id`, passing `color_lookup=sv.ColorLookup.TRACK` to the box annotator gives each confirmed vehicle a palette entry tied to its id for as long as it is tracked (ids beyond the palette size wrap, so two vehicles can share a colour), and a `sv.TraceAnnotator` instance, created once and called once per frame, draws where each vehicle has been. Vehicles whose track is still pending show up grey, which is a useful cue that the tracker has not committed yet.
 
-Two traps are worth planning for. If a model returns no masks, a mask annotator quietly draws nothing, so check that `detections.mask` is not `None` before choosing one. If the footage must be shown publicly, annotate `detections.complement(...)` with a blur annotator in mask mode to hide the surroundings while keeping vehicles sharp.
+Two traps are worth planning for. If a model returns no masks, a mask annotator quietly draws nothing, so check that `detections.mask` is not `None` before choosing one. If the footage must be shown publicly, annotate `detections.complement(...)` with a blur annotator in mask mode (with an explicit `kernel_size`) to hide the surroundings while keeping vehicles sharp.
 
 ## Pitfalls
 
