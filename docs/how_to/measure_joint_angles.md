@@ -23,7 +23,7 @@ To load a `KeyPoints` from a model, see [Draw Key Point Skeletons on Images](key
 
 [JointAngle][supervision.key_points.angles.JointAngle] names three joints by their position along the second axis of `key_points.xy`. `joint` is where the angle is measured, and `start` and `end` are the joints at the far ends of the two lines. Positions start at zero, unlike the one-based numbers of the skeleton edges. In the COCO 17-joint layout the left knee is hip (11), knee (13) and ankle (15). Another layout, such as MediaPipe's, needs its own numbers.
 
-`JointAngle` is not exported as `sv.JointAngle`; import it from `supervision.key_points.angles`. It raises `TypeError` for a position that is not an integer and `ValueError` for a negative position or one that repeats. Swapping `start` and `end` does not change the angle.
+`JointAngle` is not exported as `sv.JointAngle`; import it from `supervision.key_points.angles`. It raises `TypeError` for a position that is not an integer and `ValueError` for a negative position or one that repeats. Swapping `start` and `end` does not change the measured angle. It only changes which side the arc is drawn on for a joint of exactly 180 degrees, where the two sides are equally short.
 
 ### The result is an array of degrees
 
@@ -71,7 +71,7 @@ knee = JointAngle(name="knee", start=0, joint=1, end=2)
 assert sv.joint_angles(key_points, [knee]).tolist() == [[90.0], [180.0], [45.0]]
 ```
 
-Hiding a joint through `visible` turns its angle into `NaN`. A confidence rule goes here, for example `key_points.keypoint_confidence > 0.3`:
+Hiding a joint through `visible` turns its angle into `NaN`. A confidence rule goes here when the model gives per-joint scores, for example `key_points.keypoint_confidence > 0.3`; `keypoint_confidence` is `None` for a `KeyPoints` built without it, as in this example, and comparing it raises `TypeError`:
 
 <!--phmdoctest-share-names-->
 

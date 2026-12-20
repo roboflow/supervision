@@ -33,7 +33,7 @@ A vision-language model (VLM) answers an image prompt with text: a JSON list, a 
 | Kosmos-2                       | `KOSMOS_2`                                                    | `(caption, entities)` `tuple` | `resolution_wh`             | `classes` |
 | Moondream                      | `MOONDREAM`                                                   | `dict` with `objects`         | `resolution_wh`             |           |
 
-Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. The API page of [Detections.from_vlm][supervision.detection.core.Detections.from_vlm] lists the response format of every model, with a runnable example and prompt hints for each.
+Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. The API page of [Detections.from_vlm][supervision.detection.core.Detections.from_vlm] lists the response format of every model and has an example for each model except Florence-2. Prompt hints exist for Qwen2.5-VL, Gemini 2.0 and 2.5, Moondream, DeepSeek-VL2 and Kosmos-2; PaliGemma, Qwen3-VL, Florence-2 and Gemini 3.6 and 3.7 have none, so use the format in the table above.
 
 ### Coordinates: `resolution_wh` and `input_wh`
 
@@ -45,7 +45,7 @@ Two models break the pattern. Qwen2.5-VL reports pixel coordinates of the resize
 
 The label text is stored in `detections.data["class_name"]`, the key held in `CLASS_NAME_DATA_FIELD` of `supervision.config`, aligned with `xyxy`. A VLM answers in free text, so it may return labels you did not ask for. Pass `classes` to keep only detections whose label equals a name in the list and to set `class_id` to that name's position. The match is exact and case-sensitive, and the others are dropped. Florence-2 and Moondream take no `classes`, and `from_vlm` raises `ValueError` when you pass one. Moondream gives no label at all, so its detections carry no `data`.
 
-Without `classes`, `class_id` is `None` for most models, and `sv.BoxAnnotator` and `sv.LabelAnnotator` then raise `ValueError` with their default color lookup. Some parsers number the distinct labels in sorted order, as Kosmos-2 does, so do not rely on `class_id` unless you pass `classes`. Pass `color_lookup=sv.ColorLookup.INDEX` or set `class_id` yourself.
+Without `classes`, the models fall into two groups. Gemini 2.5, 3.5, 3.6 and 3.7, DeepSeek-VL2 and Kosmos-2 number the distinct labels in sorted order, so `class_id` is set but depends on which labels appeared in this response. PaliGemma, Florence-2, Moondream, Qwen2.5-VL, Qwen3-VL and Gemini 2.0 leave `class_id` as `None`, and `sv.BoxAnnotator` and `sv.LabelAnnotator` then raise `ValueError` with their default color lookup. Pass `color_lookup=sv.ColorLookup.INDEX` or set `class_id` yourself. In both groups, pass `classes` when the ids must be stable across responses.
 
 ### Near misses need fuzzy matching
 
@@ -106,7 +106,7 @@ The decisions along the way are the lesson: choose the model, scale to the origi
 
 - Boxes in the wrong place: `resolution_wh` is the size the model saw, or `(height, width)` was passed. For Qwen2.5-VL, `input_wh` is the resized size and `resolution_wh` the original.
 - Missing detections: `classes` drops every detection whose label is not in the list, and the match is exact. Compare with a parse that omits `classes`.
-- `class_id` is `None` without `classes` for most models, and the default annotators then raise `ValueError`.
+- Without `classes`, `class_id` is `None` for six models and response-dependent sorted ids for the other six; see Labels above. Where it is `None`, the default annotators raise `ValueError`.
 - `from_vlm` raises `ValueError` for an argument a model does not take, such as `classes` with Florence-2.
 - `sv.fuzzy_match_index` returns the first match in list order, not the closest one.
 - `supervision` does not call the model. Prompt the model for the format in the table.
