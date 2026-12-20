@@ -1,13 +1,21 @@
 ---
 comments: true
 title: Convert Between Masks, Boxes and Polygons
-description: Convert between boxes, polygons, masks and run-length encoding with sv.xyxy_to_polygons, sv.polygon_to_mask, sv.mask_to_polygons, sv.mask_to_rle and sv.rle_to_mask, then simplify and filter the polygons.
-date_modified: 2026-12-18
+description: Principles for converting between boxes, polygons, masks and run-length encoding with sv.xyxy_to_polygons, sv.polygon_to_mask, sv.mask_to_polygons, sv.mask_to_rle and sv.rle_to_mask, then simplifying and filtering the polygons.
+date_modified: 2026-12-20
 ---
 
 # Convert Between Masks, Boxes and Polygons
 
-An object can be described as a box, a polygon, a pixel mask or a run-length encoding, and each model, dataset format and annotator expects its own. `supervision` converts between them with plain NumPy functions, so you can move a result from one form to another without building a `Detections` first. Each function takes NumPy arrays or plain lists of them, and none of them needs a model or a network. Most return arrays, but `mask_to_polygons` returns a list of polygons and `mask_to_rle` returns a list of counts, or a string with `compressed=True`.
+## Why it matters
+
+An object can be described as a box, a polygon, a pixel mask or a run-length encoding, and each model, dataset format and annotator expects its own. A detector gives boxes, a segmentation model gives masks, a label file stores polygons, and COCO stores run-length encodings. Moving an object between these forms is routine, and each hop is a place where a coordinate convention, a dtype or a corner order can quietly change.
+
+`supervision` converts with plain NumPy functions, so you can move a result from one form to another without building a `Detections` first. None of them needs a model or a network. The forms differ in what they keep: a box keeps four numbers and loses the shape, a polygon keeps the outline, a mask keeps every pixel including holes, and run-length encoding keeps the same pixels in compact form.
+
+## Core principles
+
+**Each function takes NumPy arrays or plain lists of them.** Most return arrays, but `mask_to_polygons` returns a list of polygons and `mask_to_rle` returns a list of counts, or a string with `compressed=True`.
 
 | From                | To                           | Function                                                                        |
 | ------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
@@ -19,11 +27,25 @@ An object can be described as a box, a polygon, a pixel mask or a run-length enc
 | mask `(H, W)`       | run-length encoding          | [sv.mask_to_rle][supervision.detection.shapes.converters.mask_to_rle]           |
 | run-length encoding | mask `(H, W)`                | [sv.rle_to_mask][supervision.detection.shapes.converters.rle_to_mask]           |
 
-A resolution is always `(width, height)`, while a mask has shape `(height, width)`. Coordinates are pixels, `x` to the right and `y` down.
+**Coordinates and shapes.** Coordinates are pixels, `x` to the right and `y` down. A resolution is always `(width, height)`, while a mask has shape `(height, width)`.
 
-## Go from a Box to a Polygon and a Mask
+**Dtypes differ between the two ends of a round trip.** `polygon_to_mask` returns a `uint8` mask with `1` inside and `0` outside, `xyxy_to_mask` returns a boolean `(N, H, W)` array, and `mask_to_polygons` expects a boolean mask and returns one `(M, 2)` `int32` array per outline. Call `mask.astype(bool)` between `polygon_to_mask` and `mask_to_polygons`. Polygons that end up with fewer than three points are dropped.
 
-Start with one box, turn it into a polygon, rasterize the polygon, and read the outline back from the mask.
+**Boundary pixels count as inside.** `polygon_to_mask` and `xyxy_to_mask` include the pixels on the boundary, so a mask covers a row and a column more than the box area counts. The box `(2, 3, 7, 6)` fills 6 columns and 4 rows, 24 pixels, against an area of 15. Pass `coordinate_convention="exclusive"` to `xyxy_to_mask` for half-open boxes whose pixel count equals the box area. That holds for integer coordinates inside the image; fractional coordinates are truncated and boxes are clipped to the image, so their pixel count can differ from the continuous area.
+
+**Corner order is not a contract.** `xyxy_to_polygons` returns the four corners clockwise on screen, starting at the top left. The outline that `mask_to_polygons` returns can come back counter-clockwise, so the round trip gives back the same box but never rely on the corner order.
+
+**One object can give several polygons.** A mask with separate regions, or a hole, gives one outline per region, with a hole as its own polygon. The two causes need different checks: [sv.contains_multiple_segments][supervision.detection.shapes.masks.contains_multiple_segments] is true only for disconnected foreground regions, joining pixels that share an edge (`connectivity=4`, or `connectivity=8` to join corner touches), and is false for a connected ring, while `sv.contains_holes` detects the hole. Separate regions usually give separate outlines, but not always: two squares that touch only at a corner are two segments with `connectivity=4` yet trace as one outline. [sv.merge_multi_segment][supervision.detection.shapes.polygons.merge_multi_segment] joins several polygons into one, which formats such as YOLO segmentation need, and [sv.filter_polygons_by_area][supervision.detection.shapes.polygons.filter_polygons_by_area] removes specks. The area is the polygon's own area, so a 3 by 3 block, whose outline spans 2 by 2 units, counts as 4.
+
+**Simplifying trades detail for size.** A polygon traced from a mask has a point for every bend of the pixel edge. [sv.approximate_polygon][supervision.detection.shapes.polygons.approximate_polygon] removes about the share of points you ask for, with the Ramer-Douglas-Peucker algorithm. Use it to shrink a label file or a JSON payload when a small loss of detail is acceptable.
+
+**Run-length encoding is column-major, as in COCO.** [sv.mask_to_rle][supervision.detection.shapes.converters.mask_to_rle] counts alternating runs of background and foreground pixels down each column and left to right across columns, not row by row as NumPy does by default. Decode counts written in a different order and you get a transposed or scrambled mask. Both functions follow the COCO order used by `pycocotools`. The result is the `counts` value of a COCO RLE, not the whole object: a COCO annotation also carries `size` as `[height, width]`. [sv.rle_to_mask][supervision.detection.shapes.converters.rle_to_mask] reads either form and needs the resolution as `(width, height)`, and [sv.is_compressed_rle][supervision.detection.shapes.converters.is_compressed_rle] tells the two forms apart. For many large masks, [CompactMask](use_compact_masks.md) stores them in this encoded form and keeps them out of dense memory.
+
+**Box layouts.** Models write boxes in different layouts. `sv.xcycwh_to_xyxy` converts `(center_x, center_y, width, height)` to `(x_min, y_min, x_max, y_max)`, and `sv.xyxy_to_xcycarh` converts back to `(center_x, center_y, aspect_ratio, height)`, the layout trackers use, where the aspect ratio is `width / height`. `sv.denormalize_boxes` scales boxes with coordinates from 0 to 1 to pixels for a `(width, height)` resolution. [sv.move_boxes][supervision.detection.shapes.boxes.move_boxes] shifts boxes by `[dx, dy]`, for example to put a box found in a crop back into the full image, and [sv.scale_boxes][supervision.detection.shapes.boxes.scale_boxes] grows or shrinks each box around its center by a factor.
+
+## Application
+
+Start with one box, turn it into a polygon, rasterize the polygon, read the outline back from the mask and compare the two box conventions:
 
 <!--phmdoctest-share-names-->
 
@@ -32,117 +54,35 @@ import numpy as np
 import supervision as sv
 
 boxes = np.array([[2, 3, 7, 6]])
-
 polygon = sv.xyxy_to_polygons(boxes)[0]
-print(polygon.tolist())
+mask = sv.polygon_to_mask(polygon, resolution_wh=(10, 8))
+outline = sv.mask_to_polygons(mask.astype(bool))[0]
+print(mask.dtype, mask.shape, int(mask.sum()), sv.polygon_to_xyxy(outline).tolist())
+exclusive = sv.xyxy_to_mask(boxes, (10, 8), coordinate_convention="exclusive")
+print(int(exclusive.sum()))
+# uint8 (8, 10) 24 [2, 3, 7, 6]
+# 15
 ```
 
-```
-[[2, 3], [7, 3], [7, 6], [2, 6]]
-```
-
-`xyxy_to_polygons` returns the four corners of each box clockwise on screen, starting at the top left. `polygon_to_mask` fills a polygon into a `uint8` mask of the resolution you give, with `1` inside and `0` outside. Pixels on the boundary count as inside, so the box `(2, 3, 7, 6)` fills 6 columns and 4 rows.
+Simplifying a traced outline shows the trade. A circle of radius 20 traces to 68 points, and 12 are enough to redraw it closely:
 
 <!--phmdoctest-share-names-->
 
 ```python
-mask = sv.polygon_to_mask(polygon, resolution_wh=(10, 8))
-
-print(mask.dtype, mask.shape, int(mask.sum()))
-print(mask)
-```
-
-```
-uint8 (8, 10) 24
-[[0 0 0 0 0 0 0 0 0 0]
- [0 0 0 0 0 0 0 0 0 0]
- [0 0 0 0 0 0 0 0 0 0]
- [0 0 1 1 1 1 1 1 0 0]
- [0 0 1 1 1 1 1 1 0 0]
- [0 0 1 1 1 1 1 1 0 0]
- [0 0 1 1 1 1 1 1 0 0]
- [0 0 0 0 0 0 0 0 0 0]]
-```
-
-`mask_to_polygons` expects a boolean mask and returns one `(M, 2)` `int32` array per outline. Convert with `.astype(bool)` first to match its type. Polygons that end up with fewer than three points are dropped.
-
-```python
-polygons = sv.mask_to_polygons(mask.astype(bool))
-
-print(len(polygons), polygons[0].tolist())
-print(sv.polygon_to_xyxy(polygons[0]).tolist())
-```
-
-```
-1 [[2, 3], [2, 6], [7, 6], [7, 3]]
-[2, 3, 7, 6]
-```
-
-The round trip returns the box you started with. The outline comes back counter-clockwise on screen, so do not rely on the corner order. To get a mask straight from boxes, call `sv.xyxy_to_mask(boxes, resolution_wh)`, which returns an `(N, H, W)` boolean array. It treats `x_max` and `y_max` as part of the box by default, as above. Pass `coordinate_convention="exclusive"` for half-open boxes whose integer, in-image pixel count matches the box area.
-
-```python
-inclusive = sv.xyxy_to_mask(boxes, resolution_wh=(10, 8))
-exclusive = sv.xyxy_to_mask(boxes, (10, 8), coordinate_convention="exclusive")
-
-print(inclusive.shape, int(inclusive.sum()), int(exclusive.sum()))
-```
-
-```
-(1, 8, 10) 24 15
-```
-
-## Change the Box Format
-
-Models write boxes in different layouts. `sv.xcycwh_to_xyxy` converts `(center_x, center_y, width, height)` to `(x_min, y_min, x_max, y_max)`, and `sv.xyxy_to_xcycarh` converts back to `(center_x, center_y, aspect_ratio, height)`, the layout trackers use, where the aspect ratio is `width / height`. `sv.denormalize_boxes` scales boxes with coordinates from 0 to 1 to pixels for a `(width, height)` resolution.
-
-```python
-print(sv.xcycwh_to_xyxy(np.array([[4.5, 4.5, 5, 3]])).tolist())
-print(sv.xyxy_to_xcycarh(boxes).round(3).tolist())
-print(sv.denormalize_boxes(np.array([[0.1, 0.25, 0.5, 0.75]]), (200, 100)).tolist())
-```
-
-```
-[[2.0, 3.0, 7.0, 6.0]]
-[[4.5, 4.5, 1.667, 3.0]]
-[[20.0, 25.0, 100.0, 75.0]]
-```
-
-[sv.move_boxes][supervision.detection.shapes.boxes.move_boxes] shifts boxes by `[dx, dy]`, for example to put a box found in a crop back into the full image, and [sv.scale_boxes][supervision.detection.shapes.boxes.scale_boxes] grows or shrinks each box around its center by a factor.
-
-```python
-print(sv.move_boxes(boxes, np.array([10, 20])).tolist())
-print(sv.scale_boxes(boxes, 2.0).tolist())
-```
-
-```
-[[12, 23, 17, 26]]
-[[-0.5, 1.5, 9.5, 7.5]]
-```
-
-## Simplify and Filter Polygons
-
-A polygon traced from a mask has a point for every bend of the pixel edge. [sv.approximate_polygon][supervision.detection.shapes.polygons.approximate_polygon] removes about the share of points you ask for, with the Ramer-Douglas-Peucker algorithm. [sv.filter_polygons_by_area][supervision.detection.shapes.polygons.filter_polygons_by_area] drops polygons outside a minimum and maximum area.
-
-```python
 yy, xx = np.mgrid[:60, :60]
 circle = (xx - 30) ** 2 + (yy - 30) ** 2 <= 20**2
-
 outline = sv.mask_to_polygons(circle)[0]
 simple = sv.approximate_polygon(outline, percentage=0.75)
-print(len(outline), len(simple))
-
 redrawn = sv.polygon_to_mask(simple, resolution_wh=(60, 60)).astype(bool)
+print(len(outline), len(simple))
 print(int(circle.sum()), int(redrawn.sum()), int((circle & redrawn).sum()))
+# 68 12
+# 1257 1241 1233
 ```
 
-```
-68 12
-1257 1241 1233
-```
+The 12-point polygon redraws 1241 pixels, 1233 of which lie inside the circle's 1257, so it differs from the original by 24 pixels in one direction or the other.
 
-The 12-point polygon redraws 1241 pixels, 1233 of which lie inside the circle's 1257 pixels, so it differs from the original by 24 pixels in one direction or the other. Use it to shrink a label file or a JSON payload when a small loss of detail is acceptable.
-
-A mask can hold several separate regions. [sv.contains_multiple_segments][supervision.detection.shapes.masks.contains_multiple_segments] tells you whether it does, and `mask_to_polygons` then returns one polygon per outline. Separate regions usually give separate outlines, but not always: two squares that touch only at a corner are two segments with `connectivity=4` yet trace as one outline. [sv.merge_multi_segment][supervision.detection.shapes.polygons.merge_multi_segment] joins them into one polygon, which formats such as YOLO segmentation need, and `filter_polygons_by_area` removes specks.
+Several regions and the encoded form come next. The mask holds two blobs, so it gives two outlines, which merge into one 10-point polygon, and `filter_polygons_by_area` with `min_area=5` keeps only the second blob, whose area is 6 against 4 for the first:
 
 <!--phmdoctest-share-names-->
 
@@ -150,64 +90,50 @@ A mask can hold several separate regions. [sv.contains_multiple_segments][superv
 two_blobs = np.zeros((10, 12), dtype=bool)
 two_blobs[1:4, 1:4] = True
 two_blobs[6:9, 7:11] = True
-
-print(sv.contains_multiple_segments(two_blobs))
-
 segments = sv.mask_to_polygons(two_blobs)
-print(len(segments), sv.merge_multi_segment(segments).shape)
-print(len(sv.filter_polygons_by_area(segments, min_area=5)))
+print(sv.contains_multiple_segments(two_blobs), len(segments))
+print(
+    sv.merge_multi_segment(segments).shape,
+    len(sv.filter_polygons_by_area(segments, min_area=5)),
+)
+# True 2
+# (10, 2) 1
 ```
 
-```
-True
-2 (10, 2)
-1
-```
+Run-length encoding of the same mask, in both forms, decodes back to the original:
 
-`contains_multiple_segments` joins pixels that share an edge (`connectivity=4`); pass `connectivity=8` to join pixels that touch at a corner. The area is the polygon's own area, so the 3 by 3 block, whose outline spans 2 by 2 units, counts as 4 and the second block as 6. Only the second one passes `min_area=5`.
-
-## Encode a Mask as Run-Length Encoding
-
-COCO stores a mask as run-length encoding (RLE): the lengths of alternating runs of background and foreground pixels, counted down each column and left to right across columns. [sv.mask_to_rle][supervision.detection.shapes.converters.mask_to_rle] returns that list of counts, or the compressed text form with `compressed=True`. [sv.rle_to_mask][supervision.detection.shapes.converters.rle_to_mask] reads either form back and needs the resolution as `(width, height)`. [sv.is_compressed_rle][supervision.detection.shapes.converters.is_compressed_rle] tells the two forms apart.
+<!--phmdoctest-share-names-->
 
 ```python
 counts = sv.mask_to_rle(two_blobs)
 compressed = sv.mask_to_rle(two_blobs, compressed=True)
-
-print(counts, sv.is_compressed_rle(counts))
-print(repr(compressed), sv.is_compressed_rle(compressed))
-
+print(counts[:4], sv.is_compressed_rle(counts), sv.is_compressed_rle(compressed))
 for rle in (counts, compressed):
     print(np.array_equal(sv.rle_to_mask(rle, resolution_wh=(12, 10)), two_blobs))
+# [11, 3, 7, 3] False True
+# True
+# True
 ```
 
-```
-[11, 3, 7, 3, 7, 3, 42, 3, 7, 3, 7, 3, 7, 3, 11] False
-';37000S10mN000004' True
-True
-True
-```
+## Case study: from a segmentation model to a COCO file
 
-The result is the `counts` value of a COCO RLE, not the whole object. A COCO annotation also carries `size` as `[height, width]`. For many large masks, [CompactMask](use_compact_masks.md) stores them in this encoded form and keeps them out of dense memory.
+Suppose a team has masks from a segmentation model and needs a COCO file. The first decision is the form. Masks are exact, so run-length encoding with `compressed=True` carries the payload, and polygons are kept only for the objects a reviewer will edit by hand.
 
-## Frequently Asked Questions
+Two surprises follow. The first is the order: the counts come out column by column, and a reader that decodes them row by row shows a transposed mask. `rle_to_mask` with the resolution as `(width, height)` avoids it, and the COCO annotation also needs `size` as `[height, width]`. The second is polygon count. One object can turn into several polygons because the mask has a hole and a speck. `contains_multiple_segments` is false for the ring, so check `sv.contains_holes` as well, drop the speck with `filter_polygons_by_area` and merge the rest with `merge_multi_segment` where the format needs a single polygon.
 
-### Why convert a `uint8` mask to bool before `mask_to_polygons`?
+Boxes join the same file through the same functions. A box found in a crop goes back into the full image with `move_boxes`, and the mask for a box that has no segmentation comes from `xyxy_to_mask`, with the exclusive convention when the pixel count must match the box area.
 
-`mask_to_polygons` is typed for boolean masks, while `polygon_to_mask` returns `uint8`. Call `mask.astype(bool)` between them so the input matches the documented type.
+## Pitfalls
 
-### Why do I get several polygons for one object?
-
-The mask has separate regions, or a hole. `mask_to_polygons` returns an outline for each one, with a hole as its own polygon. The two causes need different checks: `sv.contains_multiple_segments` is true only for disconnected foreground regions and is false for a connected ring, while `sv.contains_holes` detects the hole. Join the regions with `sv.merge_multi_segment`, or drop the small ones with `sv.filter_polygons_by_area`.
-
-### Why is the mask larger than the box area?
-
-`polygon_to_mask` and `sv.xyxy_to_mask` include the pixels on the boundary, so the mask covers a row and a column more than the box area counts (24 against 15 pixels in the example above). Pass `coordinate_convention="exclusive"` to `xyxy_to_mask` for a mask whose pixel count equals the box area, for boxes with integer coordinates that lie inside the image. Fractional coordinates are truncated and boxes are clipped to the image, so their pixel count can differ from the continuous area.
-
-### Which order does the run-length encoding use?
-
-Column by column, as COCO does, not row by row as NumPy does by default. Decode counts written in a different order and you get a transposed or scrambled mask. Both functions follow the COCO order used by `pycocotools`.
+- `mask_to_polygons` is typed for boolean masks, while `polygon_to_mask` returns `uint8`; convert with `astype(bool)`.
+- The mask is larger than the box area under the default inclusive convention.
+- A resolution is `(width, height)` and a mask is `(height, width)`.
+- Run-length counts are column-major, and the COCO `size` is `[height, width]`.
+- Corner order after a round trip can differ from the original.
+- `contains_multiple_segments` is false for a ring; a hole needs `contains_holes`.
+- Approximating a polygon changes the outline, so compare areas when the result matters.
 
 ## Related
 
 - API reference: [Converters](../detection/utils/converters.md), [Masks](../detection/utils/masks.md), [Polygons](../detection/utils/polygons.md), [Boxes](../detection/utils/boxes.md)
+- [Use Compact Masks](use_compact_masks.md): keep many large masks in encoded form.
