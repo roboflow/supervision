@@ -307,6 +307,104 @@ _SINGLE_COMPONENT_MASK = np.array(
 )
 
 
+@pytest.mark.parametrize(
+    "mask",
+    [
+        pytest.param(
+            np.pad(_DISJOINT_2X2_MASK, ((0, 0), (0, 0), (2, 0))), id="disconnected"
+        ),
+        pytest.param(_SINGLE_COMPONENT_MASK, id="solid"),
+    ],
+)
+def test_rle_masks_keep_instance_in_yolo(
+    tmp_path: Path, mask: npt.NDArray[np.bool_]
+) -> None:
+    """One instance survives COCO and the default YOLO crowd filter."""
+    _, height, width = mask.shape
+    image = str(tmp_path / "parts.png")
+    Image.new("RGB", (width, height)).save(image)
+    detections = Detections(
+        xyxy=np.array([[0, 0, width, height]], dtype=float),
+        class_id=np.array([0]),
+        mask=mask,
+    )
+    dataset = DetectionDataset(
+        classes=["part"], images=[image], annotations={image: detections}
+    )
+    output = str(tmp_path / "parts.json")
+    labels = tmp_path / "labels"
+
+    dataset.as_coco(annotations_path=output, rle_masks=True)
+    reloaded = DetectionDataset.from_coco(str(tmp_path), output)
+    reloaded.as_yolo(annotations_directory_path=str(labels))
+
+    restored = reloaded[0][2]
+    annotation = json.loads(Path(output).read_text())["annotations"][0]
+    assert isinstance(annotation["segmentation"], dict)
+    np.testing.assert_array_equal(restored.mask, detections.mask)
+    np.testing.assert_array_equal(restored.data[ISCROWD_DATA_FIELD], [0])
+    assert len((labels / "parts.txt").read_text().splitlines()) == 1
+
+
+def test_rle_masks_use_underlying_foreground() -> None:
+    """A masked array should use the same underlying pixels as mask_to_rle."""
+    pixels = np.ones((1, 2, 3), dtype=bool)
+    detections = Detections(
+        xyxy=np.array([[0, 0, 3, 2]], dtype=float),
+        class_id=np.array([0]),
+        mask=np.ma.array(pixels, mask=pixels),
+    )
+
+    annotations, _ = detections_to_coco_annotations(
+        detections=detections, image_id=1, annotation_id=1, rle_masks=True
+    )
+
+    assert annotations[0]["segmentation"] == {"counts": [0, 6], "size": [2, 3]}
+    assert annotations[0]["area"] == 6
+
+
+@pytest.mark.parametrize("crowd", [0, 1])
+def test_rle_masks_preserve_explicit_flag(crowd: int) -> None:
+    """Encoding an instance or a crowd uses the same pixels and its original flag."""
+    mask = np.zeros((1, 5, 5), dtype=bool)
+    mask[0, 2, 1:4] = True
+    detections = Detections(
+        xyxy=np.array([[1, 2, 4, 3]], dtype=float),
+        class_id=np.array([0]),
+        mask=mask,
+        data={ISCROWD_DATA_FIELD: np.array([crowd])},
+    )
+
+    annotations, _ = detections_to_coco_annotations(
+        detections=detections, image_id=1, annotation_id=1, rle_masks=True
+    )
+
+    assert annotations[0]["iscrowd"] == crowd
+    assert annotations[0]["segmentation"] == {
+        "counts": [7, 1, 4, 1, 4, 1, 7],
+        "size": [5, 5],
+    }
+    assert annotations[0]["area"] == 3
+
+
+@pytest.mark.parametrize("empty_mask", [False, True])
+def test_rle_masks_keep_box_only_area(empty_mask: bool) -> None:
+    """Neither an absent mask nor an empty placeholder should erase box area."""
+    detections = Detections(
+        xyxy=np.array([[1, 1, 4, 3]], dtype=float),
+        class_id=np.array([0]),
+        mask=np.zeros((1, 5, 5), dtype=bool) if empty_mask else None,
+    )
+
+    annotations, _ = detections_to_coco_annotations(
+        detections=detections, image_id=1, annotation_id=1, rle_masks=True
+    )
+
+    assert annotations[0]["segmentation"] == []
+    assert annotations[0]["area"] == 6
+    assert annotations[0]["iscrowd"] == 0
+
+
 def _make_iscrowd0_detections(mask: np.ndarray) -> Detections:
     """Build a single-detection Detections with iscrowd=0 from a (1, H, W) mask."""
     _, h, w = mask.shape
