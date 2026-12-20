@@ -585,11 +585,23 @@ sv.plot_images_grid(
 
 ## Other Dataset Types
 
-`sv.DetectionDataset` is not the only dataset class. [sv.ClassificationDataset][supervision.dataset.core.ClassificationDataset] and [sv.KeyPointsDataset][supervision.dataset.core.KeyPointsDataset] follow the same pattern: they hold image paths and annotations, read each image from disk only when you ask for it, and offer `split()`. Both derive from the abstract `BaseDataset`, which only requires `__len__` and `split()`.
+### Why it matters
 
-### Classification datasets
+Not every task is detection. A classifier needs one class per image, and a pose model needs a skeleton per object. If each task had its own loading and splitting code, a team would rewrite the same steps (read lazily, split reproducibly, write back) for every task. [sv.ClassificationDataset][supervision.dataset.core.ClassificationDataset] and [sv.KeyPointsDataset][supervision.dataset.core.KeyPointsDataset] follow the same pattern as `sv.DetectionDataset`: they hold image paths and annotations, read each image from disk only when you ask for it, and offer `split()`. Both derive from the abstract `BaseDataset`, which only requires `__len__` and `split()`.
 
-A [sv.ClassificationDataset][supervision.dataset.core.ClassificationDataset] reads a folder with one subfolder per class. The folder names become `classes` in sorted order, and each image gets a [sv.Classifications][supervision.classification.core.Classifications] with that class id and no confidence. Hidden entries, files in the root and files without an image extension are ignored. The example builds two tiny classes in a temporary directory.
+### Core principles
+
+- **Iteration and indexing return `(image_path, image, annotation)`**, where the annotation is a [sv.Classifications][supervision.classification.core.Classifications] or a [sv.KeyPoints][supervision.key_points.core.KeyPoints]. `split()` takes the same `split_ratio`, `random_state` and `shuffle` arguments as for detection datasets.
+- **Each class reads one on-disk layout.** `ClassificationDataset` reads a folder with one subfolder per class: the folder names become `classes` in sorted order, and each image gets a `Classifications` with that class id and no confidence. Hidden entries, files in the root and files without an image extension are ignored. `as_folder_structure()` writes a dataset back. `KeyPointsDataset` reads and writes only the YOLO pose format, with `from_yolo()` and `as_yolo()`.
+- **The pose format fixes the shape of the data.** `data.yaml` must declare `kpt_shape: [K, D]`: `K` key points per object, and `D` of `2` (`x`, `y`) or `3` (`x`, `y` and a visibility flag). It may declare `flip_idx`, which the dataset exposes as `flip_idx`. `value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values; the box and the key point `x` and `y` values are normalized to the image size, the class id and the visibility flags are not. `from_yolo()` converts coordinates back to pixels with each image's own resolution.
+- **Visibility has three states in the file and two in memory.** With `D` of `3`, `key_points.xy` has shape `(objects, K, 2)`, the box of each object is in `data["xyxy"]` and the raw flags are in `data["keypoint_visibility"]`. `key_points.visible` is true for every key point with a positive raw value, so occluded key points (flag `1`) count as visible. With `D` of `2` there are no flags, so `keypoint_visibility` is absent and `visible` is unset.
+- **Writing back.** A key point read by `from_yolo()` is written back with its stored flag, formatted to six significant digits. On a dataset you built or edited, a point whose `visible` is cleared is written with flag `0`, and a point newly marked visible is written with flag `2`. See the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again.
+- **Empty labels are valid.** An image with no label file or an empty one gets `sv.KeyPoints.empty()`, whose `xy` has shape `(0, 0, 2)` and which carries no `xyxy` or visibility data.
+- **`merge()` remaps ids.** `KeyPointsDataset.merge()` works as for detection datasets and remaps `class_id` values onto the merged class list.
+
+### Application
+
+The example builds two tiny classes in a temporary directory and reads them as a classification dataset. The folder names `cat` and `dog` become the sorted `classes`, and iteration yields the loaded image with a one-element `class_id`. [Classify Images](classify_images.md) covers loading model results into `sv.Classifications` and sorting unlabeled images into class folders.
 
 <!--phmdoctest-share-names-->
 
@@ -601,146 +613,60 @@ import supervision as sv
 from PIL import Image
 
 class_directory = TemporaryDirectory()
-for class_name in ("cat", "dog"):
-    Path(class_directory.name, "pets", class_name).mkdir(parents=True)
-    for i in range(3):
-        image_file = Path(
-            class_directory.name, "pets", class_name, f"{class_name}_{i}.png"
-        )
-        Image.new("RGB", (8, 8)).save(image_file)
+for name in ("cat", "dog"):
+    Path(class_directory.name, "pets", name).mkdir(parents=True)
+    Image.new("RGB", (8, 8)).save(f"{class_directory.name}/pets/{name}/{name}_0.png")
 
-cds = sv.ClassificationDataset.from_folder_structure(
-    root_directory_path=f"{class_directory.name}/pets"
-)
+cds = sv.ClassificationDataset.from_folder_structure(f"{class_directory.name}/pets")
 print(cds.classes, len(cds))
-
-for image_path, image, classifications in cds:
-    print(Path(image_path).name, image.shape, classifications.class_id)
+print([(Path(p).name, c.class_id.tolist()) for p, _, c in cds])
 ```
 
 ```
-['cat', 'dog'] 6
-cat_0.png (8, 8, 3) [0]
-cat_1.png (8, 8, 3) [0]
-cat_2.png (8, 8, 3) [0]
-dog_0.png (8, 8, 3) [1]
-dog_1.png (8, 8, 3) [1]
-dog_2.png (8, 8, 3) [1]
+['cat', 'dog'] 2
+[('cat_0.png', [0]), ('dog_0.png', [1])]
 ```
 
-Iteration and indexing return `(image_path, image, classifications)`, as in a detection dataset. `split()` takes the same `split_ratio`, `random_state` and `shuffle` arguments. `as_folder_structure()` writes a dataset back as one folder per class.
+For key points, the round trip is the part worth knowing: build the dataset, write it with `as_yolo()`, read it back with `from_yolo()`. Pixel coordinates survive because normalization uses each image's own size.
 
 <!--phmdoctest-share-names-->
 
 ```python
-class_train, class_test = cds.split(split_ratio=0.5, random_state=0)
-print(len(class_train), len(class_test))
-
-class_train.as_folder_structure(root_directory_path=f"{class_directory.name}/train")
-saved = list(Path(class_directory.name, "train").rglob("*.png"))
-print(len(saved), {path.parent.name for path in saved} <= {"cat", "dog"})
-```
-
-```
-3 3
-3 True
-```
-
-[Classify Images](classify_images.md) covers loading model results into `sv.Classifications` and sorting unlabeled images into class folders.
-
-### Key point datasets
-
-A [sv.KeyPointsDataset][supervision.dataset.core.KeyPointsDataset] pairs each image with a [sv.KeyPoints][supervision.key_points.core.KeyPoints] holding one skeleton per object. It reads and writes the YOLO pose format with `from_yolo()` and `as_yolo()`; no other format is supported. The `data.yaml` file must declare `kpt_shape: [K, D]`: `K` key points per object, and `D` of `2` (`x`, `y`) or `3` (`x`, `y` and a visibility flag). It may declare `flip_idx`, which the dataset exposes as `flip_idx`.
-
-Build a small dataset by hand, write it in YOLO pose format and read it back:
-
-<!--phmdoctest-share-names-->
-
-```python
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
 import numpy as np
-import supervision as sv
-from PIL import Image
 
-pose_directory = TemporaryDirectory()
-pose_paths = []
-pose_annotations = {}
-for i in range(4):
-    image_path = f"{pose_directory.name}/person_{i}.png"
-    Image.new("RGB", (20, 10)).save(image_path)
-    pose_paths.append(image_path)
-    pose_annotations[image_path] = sv.KeyPoints(
-        xy=np.array([[[2.0 + i, 2.0], [8.0, 8.0], [12.0, 5.0]]]),
-        class_id=np.array([0]),
-    )
-
+path = f"{class_directory.name}/person.png"
+Image.new("RGB", (20, 10)).save(path)
+xy = np.array([[[2.0, 2.0], [8.0, 8.0], [12.0, 5.0]]])
 kds = sv.KeyPointsDataset(
     classes=["person"],
-    images=pose_paths,
-    annotations=pose_annotations,
+    images=[path],
+    annotations={path: sv.KeyPoints(xy=xy, class_id=np.array([0]))},
     keypoint_count=3,
 )
-print(len(kds), kds.keypoint_count, kds.value_dim)
-
-kds.as_yolo(
-    images_directory_path=f"{pose_directory.name}/out/images",
-    annotations_directory_path=f"{pose_directory.name}/out/labels",
-    data_yaml_path=f"{pose_directory.name}/out/data.yaml",
-)
-print(Path(pose_directory.name, "out", "data.yaml").read_text(), end="")
+dirs = {
+    "images_directory_path": f"{class_directory.name}/out/images",
+    "annotations_directory_path": f"{class_directory.name}/out/labels",
+    "data_yaml_path": f"{class_directory.name}/out/data.yaml",
+}
+kds.as_yolo(**dirs)
+loaded = sv.KeyPointsDataset.from_yolo(**dirs)
+print(loaded[0][2].xy[0].tolist(), sorted(loaded[0][2].data))
 ```
 
 ```
-4 3 3
-nc: 1
-names: [person]
-kpt_shape: [3, 3]
+[[2.0, 2.0], [8.0, 8.0], [12.0, 5.0]] ['class_name', 'keypoint_visibility', 'xyxy']
 ```
 
-`value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values. The box and the key point `x` and `y` values are normalized to the image size; the class id and the visibility flags are not. A key point read by `from_yolo()` is written back with its stored flag, formatted to six significant digits. On a dataset you built or edited, a point whose `visible` is cleared is written with flag `0`, and a point newly marked visible is written with flag `2`. `from_yolo()` converts the coordinates back to pixels with each image's own resolution:
+### Case study: a pose dataset from two sources
 
-<!--phmdoctest-share-names-->
+A team labels a pose dataset in two batches, each exported as its own YOLO pose folder with a single class named `person`. They load both with `from_yolo()`, merge them with `KeyPointsDataset.merge()` and split the result into train and test with a fixed `random_state`, so the split can be repeated. The merge keeps one class list and remaps the class ids of each batch onto it. A surprise comes from the visibility flags: the first batch marks hidden joints with flag `1` (occluded), and the team expects `key_points.visible` to be false for them. It is true, because every positive flag counts as visible, so the team reads `data["keypoint_visibility"]` when it needs to tell occluded from clearly visible joints. They then write the merged training set back with `as_yolo()` and the file keeps each flag it had.
 
-```python
-loaded = sv.KeyPointsDataset.from_yolo(
-    images_directory_path=f"{pose_directory.name}/out/images",
-    annotations_directory_path=f"{pose_directory.name}/out/labels",
-    data_yaml_path=f"{pose_directory.name}/out/data.yaml",
-)
-image_path, image, key_points = loaded[0]
-print(loaded.classes, len(loaded), image.shape)
-print(key_points.xy.shape)
-print(key_points.xy[0])
-print(sorted(key_points.data))
-```
+### Pitfalls
 
-```
-['person'] 4 (10, 20, 3)
-(1, 3, 2)
-[[ 2.  2.]
- [ 8.  8.]
- [12.  5.]]
-['class_name', 'keypoint_visibility', 'xyxy']
-```
-
-With `D` of `3`, `key_points.xy` has shape `(objects, K, 2)`, the box of each object is in `data["xyxy"]` and the raw visibility values are in `data["keypoint_visibility"]`. `key_points.visible` is true for every key point with a positive raw value, so occluded key points (flag `1`) count as visible. With `D` of `2` there are no flags, so `keypoint_visibility` is absent and `visible` is unset. An image with no label file or an empty one gets `sv.KeyPoints.empty()`, whose `xy` has shape `(0, 0, 2)` and which carries no `xyxy` or visibility data. See the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again.
-
-`split()` and `merge()` work as for detection datasets, and a merge remaps `class_id` values onto the merged class list:
-
-<!--phmdoctest-share-names-->
-
-```python
-pose_train, pose_test = loaded.split(split_ratio=0.75, random_state=0)
-print(len(pose_train), len(pose_test))
-print(len(sv.KeyPointsDataset.merge([pose_train, pose_test])))
-```
-
-```
-3 1
-4
-```
+- Expecting `KeyPointsDataset` to read COCO or any format other than YOLO pose.
+- Treating `key_points.visible` as "clearly visible"; it is also true for occluded joints.
+- Forgetting that `kpt_shape` in `data.yaml` is required, and that `D` of `2` leaves no visibility data.
+- Editing `xy` of a loaded dataset and writing it back without reading the reference first.
 
 ### Raster windows
 
