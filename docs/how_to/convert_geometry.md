@@ -41,7 +41,7 @@ An object can be described as a box, a polygon, a pixel mask or a run-length enc
 
 **Run-length encoding is column-major, as in COCO.** [sv.mask_to_rle][supervision.detection.shapes.converters.mask_to_rle] counts alternating runs of background and foreground pixels down each column and left to right across columns, not row by row as NumPy does by default. Decode counts written in a different order and you get a transposed or scrambled mask. Both functions follow the COCO order used by `pycocotools`. The result is the `counts` value of a COCO RLE, not the whole object: a COCO annotation also carries `size` as `[height, width]`. [sv.rle_to_mask][supervision.detection.shapes.converters.rle_to_mask] reads either form and needs the resolution as `(width, height)`, and [sv.is_compressed_rle][supervision.detection.shapes.converters.is_compressed_rle] tells the two forms apart. For many large masks, [CompactMask](use_compact_masks.md) stores them in this encoded form and keeps them out of dense memory.
 
-**Box layouts.** Models write boxes in different layouts. `sv.xcycwh_to_xyxy` converts `(center_x, center_y, width, height)` to `(x_min, y_min, x_max, y_max)`, and `sv.xyxy_to_xcycarh` converts back to `(center_x, center_y, aspect_ratio, height)`, the layout trackers use, where the aspect ratio is `width / height`. `sv.denormalize_boxes` scales boxes with coordinates from 0 to 1 to pixels for a `(width, height)` resolution. [sv.move_boxes][supervision.detection.shapes.boxes.move_boxes] shifts boxes by `[dx, dy]`, for example to put a box found in a crop back into the full image, and [sv.scale_boxes][supervision.detection.shapes.boxes.scale_boxes] grows or shrinks each box around its center by a factor.
+**Box layouts.** Models write boxes in different layouts. `sv.xcycwh_to_xyxy` converts `(center_x, center_y, width, height)` to `(x_min, y_min, x_max, y_max)`, and `sv.xyxy_to_xcycarh` converts back to `(center_x, center_y, aspect_ratio, height)`, the layout trackers use, where the aspect ratio is `width / height`, or `0` for a box of zero height. `sv.denormalize_boxes` scales boxes with coordinates from 0 to 1 to pixels for a `(width, height)` resolution. [sv.move_boxes][supervision.detection.shapes.boxes.move_boxes] shifts boxes by `[dx, dy]`, for example to put a box found in a crop back into the full image, and [sv.scale_boxes][supervision.detection.shapes.boxes.scale_boxes] grows or shrinks each box around its center by a factor.
 
 ## Application
 
@@ -71,16 +71,16 @@ Simplifying a traced outline shows the trade. A circle of radius 20 traces to 68
 ```python
 yy, xx = np.mgrid[:60, :60]
 circle = (xx - 30) ** 2 + (yy - 30) ** 2 <= 20**2
-outline = sv.mask_to_polygons(circle)[0]
-simple = sv.approximate_polygon(outline, percentage=0.75)
+trace = sv.mask_to_polygons(circle)[0]
+simple = sv.approximate_polygon(trace, percentage=0.75)
 redrawn = sv.polygon_to_mask(simple, resolution_wh=(60, 60)).astype(bool)
-print(len(outline), len(simple))
+print(len(trace), len(simple))
 print(int(circle.sum()), int(redrawn.sum()), int((circle & redrawn).sum()))
 # 68 12
 # 1257 1241 1233
 ```
 
-The 12-point polygon redraws 1241 pixels, 1233 of which lie inside the circle's 1257, so it differs from the original by 24 pixels in one direction or the other.
+The 12-point polygon redraws 1241 pixels, 1233 of which lie inside the circle's 1257, so it differs from the original by 32 pixels in one direction or the other (24 pixels of the circle are lost and 8 are added).
 
 Several regions and the encoded form come next. The mask holds two blobs, so it gives two outlines, which merge into one 10-point polygon, and `filter_polygons_by_area` with `min_area=5` keeps only the second blob, whose area is 6 against 4 for the first:
 

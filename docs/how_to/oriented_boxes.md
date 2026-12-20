@@ -25,15 +25,17 @@ An axis-aligned box around a tilted ship, plane or line of text mostly encloses 
 
 **Three ways to treat duplicates.**
 
-| Method          | What it does                                                                                                                                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `with_nms`      | Keeps the highest-confidence box of each overlapping group and drops the rest.                                                                                                                                     |
-| `with_nmm`      | Merges each group into one box: the tightest rectangle at the winner's rotation that encloses every corner of the group. A native Inference box (`data["native_obb"]`) is not merged, the winner is kept as it is. |
-| `with_soft_nms` | Keeps every detection and lowers the confidence of overlapping ones; `score_threshold` then drops the weakest.                                                                                                     |
+| Method          | What it does                                                                                                                                                                                                                                                                                  |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `with_nms`      | Keeps the highest-confidence box of each overlapping group and drops the rest. Suppresses only when the overlap is strictly above `threshold`, so an overlap exactly at the default 0.5 is kept.                                                                                              |
+| `with_nmm`      | Merges each group into one box when the overlap reaches `threshold` (at or above, so an exact tie merges): the tightest rectangle at the winner's rotation that encloses every corner of the group. A native Inference box (`data["native_obb"]`) is not merged, the winner is kept as it is. |
+| `with_soft_nms` | Keeps every detection and lowers the confidence of overlapping ones; `score_threshold` then drops the weakest.                                                                                                                                                                                |
 
-**Area and anchors follow the rotation.** `detections.area` is the area of the rotated rectangle, not of its axis-aligned bounds, and `get_anchors_coordinates` places anchors on the rotated body when the corners are present. Both change when masks are also present: `area` then counts mask pixels, so an empty mask has area 0, and `Position.CENTER_OF_MASS` uses the mask rather than the corners.
+Both `with_nms` and `with_nmm` compare boxes within a class by default, so overlapping boxes of different classes are kept apart; pass `class_agnostic=True` to compare across classes. Overlap alone is not the whole rule: the class and the threshold comparison decide too.
 
-**Selection and merging keep corners aligned.** Boolean masks, index lists and `sv.Detections.merge` carry the corners along. `merge` drops them when every input is empty, because it then returns a plain empty `Detections`, so check `len(merged)` before reading `data["xyxyxyxy"]`. `with_fusion` is the exception to the rule that `Detections` methods keep working: it raises `ValueError` for detections that carry both masks and oriented boxes.
+**Area and anchors follow the rotation.** `detections.area` is the area of the rotated rectangle, not of its axis-aligned bounds, and `get_anchors_coordinates` places anchors on the rotated body when the corners are present. Both change when masks are also present: `area` then counts mask pixels, so an empty mask has area 0, and `Position.CENTER_OF_MASS` uses the mask rather than the corners, falling back to the center of `xyxy` for an empty mask.
+
+**Selection and merging keep corners aligned.** Boolean masks, index lists and `sv.Detections.merge` carry the corners along. `merge` drops them when every input is empty, because it then returns a plain empty `Detections`, so check `len(merged)` before reading `data["xyxyxyxy"]`. `with_fusion` is the exception to the rule that `Detections` methods keep working: it raises `ValueError` for non-empty detections that carry both masks and oriented boxes (empty input is returned unchanged first).
 
 ## Application
 
@@ -107,7 +109,7 @@ To draw, `sv.OrientedBoxAnnotator(thickness=2).annotate(scene=image.copy(), dete
 
 Suppose aerial photos of a harbor show boats moored side by side at many angles. A detector that returns axis-aligned boxes gives each boat a wide box that also covers its neighbors. Run NMS on those and a boat that overlaps its neighbor's envelope disappears, so the count comes out low exactly where the harbor is busiest.
 
-Switching to an OBB model changes three things at once. The boxes follow the hulls, the overlap between neighboring boats shrinks, and NMS now keeps both boats while still collapsing the two predictions a model sometimes makes for one hull. The decision point is `with_nms` against `with_nmm`. Suppression keeps one box per hull and is the safe default. Merging fits a tighter rectangle around all predictions of one hull, which helps when the model splits a long ship into two overlapping pieces, but it replaces the model's own geometry, so it is a choice to make when you see split predictions, not by default.
+Switching to an OBB model changes three things at once. The boxes follow the hulls, the overlap between neighboring boats shrinks, and NMS now keeps both boats, since their overlap is below the threshold, while still collapsing the two predictions a model sometimes makes for one hull. The decision point is `with_nms` against `with_nmm`. Suppression keeps one box per hull and is the safe default. Merging fits a tighter rectangle around all predictions of one hull, which helps when the model splits a long ship into two overlapping pieces, but it replaces the model's own geometry, so it is a choice to make when you see split predictions, not by default.
 
 The surprise is the heading, if you need it. For a boat the bow matters, and it is tempting to read a direction from `data["heading"]`. That field only says whether the class has a front. The direction is in the order of the corners, so the first edge is the one to read. The [cookbook](../notebooks/oriented-bounding-boxes.ipynb) works through densely packed objects with the same steps.
 
@@ -117,7 +119,7 @@ The surprise is the heading, if you need it. For a boat the bow matters, and it 
 - A flat `(N, 8)` array works in the overlap functions, but `detections.area` and `sv.OrientedBoxAnnotator` need `(N, 4, 2)`.
 - Without a `class_heading` entry in the Inference response, the result loads as axis-aligned detections and the connector warns.
 - `data["heading"]` is a flag, not an angle.
-- `with_fusion` raises `ValueError` when detections carry both masks and oriented boxes.
+- `with_fusion` raises `ValueError` when non-empty detections carry both masks and oriented boxes.
 - `merge` of all-empty inputs drops the corners.
 
 ## Related
