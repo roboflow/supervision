@@ -45,6 +45,8 @@ from supervision.dataset.formats.pascal_voc import (
     save_pascal_voc_annotations,
 )
 from supervision.dataset.formats.yolo import (
+    _YOLO_MISSING_CLASS_ID,
+    _annotations_requiring_class_id,
     _extract_class_ids_from_data,
     _extract_class_names_from_data,
     _read_data_yaml,
@@ -1222,6 +1224,9 @@ class DetectionDataset(BaseDataset):
             ValueError: If two image paths share the same annotation
                 file name (when annotations_directory_path is set),
                 which would cause one output file to overwrite another.
+            ValueError: Before any file is written, if annotations are
+                requested and a non-empty detection set lacks ``class_id``,
+                except all-crowd sets while ``ignore_crowd`` is on.
             ValueError: If a partial export has incompatible sparse mappings
                 or cannot validate remapped IDs. Validation checks the class
                 mapping in each existing source YAML and fails if the mapping
@@ -1262,6 +1267,18 @@ class DetectionDataset(BaseDataset):
                 image_paths=self.image_paths,
                 key=lambda image_path: Path(image_path).stem + ".txt",
                 output_kind="YOLO annotation",
+            )
+
+        if annotations_directory_path is not None:
+            # Checked here as well as by the label writer, because the
+            # images are written first. Rows skipped as crowd never reach
+            # the writer's check, so all-crowd sets are exempt while
+            # ignore_crowd is on.
+            _check_detections_carry_class_id(
+                annotations=_annotations_requiring_class_id(
+                    self.annotations, ignore_crowd=ignore_crowd
+                ),
+                error_message=_YOLO_MISSING_CLASS_ID,
             )
 
         if images_directory_path is not None:

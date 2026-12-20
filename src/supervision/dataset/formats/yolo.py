@@ -45,6 +45,38 @@ if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
 
 
+#: Error raised for detections without ``class_id`` on YOLO export; shared by the
+#: pre-export check in :meth:`~supervision.dataset.core.DetectionDataset.as_yolo`
+#: and the label writer.
+_YOLO_MISSING_CLASS_ID = "Class ID is required for YOLO annotations."
+
+
+def _all_rows_crowd(detections: Detections) -> bool:
+    """Whether the label writer skips every row in ``detections`` as crowd."""
+    data = detections.data
+    iscrowd = data.get(ISCROWD_DATA_FIELD) if data is not None else None
+    return iscrowd is not None and bool(np.asarray(iscrowd).astype(bool).all())
+
+
+def _annotations_requiring_class_id(
+    annotations: dict[str, Detections], ignore_crowd: bool
+) -> dict[str, Detections]:
+    """Drop all-crowd sets while ``ignore_crowd`` leaves the writer nothing to check.
+
+    Used by :meth:`~supervision.dataset.core.DetectionDataset.as_yolo` alongside
+    the shared pre-export class ID check: rows skipped as crowd never reach the
+    label writer's ``class_id`` check, so a set whose every row is crowd exports
+    without ``class_id``.
+    """
+    if not ignore_crowd:
+        return annotations
+    return {
+        path: detections
+        for path, detections in annotations.items()
+        if not _all_rows_crowd(detections)
+    }
+
+
 #: Image file extensions the YOLO detection and pose loaders list from the images
 #: directory; matched case-insensitively by
 #: :func:`~supervision.io.file.list_files_with_extensions`.
@@ -1152,7 +1184,7 @@ def detections_to_yolo_annotations(
                 continue
 
         if class_id is None:
-            raise ValueError("Class ID is required for YOLO annotations.")
+            raise ValueError(_YOLO_MISSING_CLASS_ID)
         if not isinstance(class_id, (int, np.integer)):
             raise ValueError(
                 f"Detections class_id must be an integer for YOLO export, "

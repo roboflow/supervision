@@ -19,7 +19,7 @@ from supervision import (
     KeyPointsDataset,
     _cv2,
 )
-from supervision.config import CLASS_NAME_DATA_FIELD
+from supervision.config import CLASS_NAME_DATA_FIELD, ISCROWD_DATA_FIELD
 from supervision.io.file import read_yaml_file
 from supervision.utils.internal import SupervisionWarnings
 from tests.dataset.conftest import report_zero_inodes
@@ -1346,6 +1346,20 @@ class TestDetectionDatasetExportValidation:
                 str,
                 id="createml",
             ),
+            pytest.param(
+                "as_yolo",
+                "labels",
+                "Class ID is required for YOLO",
+                str,
+                id="yolo",
+            ),
+            pytest.param(
+                "as_yolo",
+                "labels",
+                "Class ID is required for YOLO",
+                _DirectoryDependentPath,
+                id="yolo-path-changes-truth-value",
+            ),
         ],
     )
     def test_rejects_missing_class_id_before_writing(
@@ -1385,6 +1399,7 @@ class TestDetectionDatasetExportValidation:
         [
             pytest.param("as_pascal_voc", "image.xml", id="pascal-voc"),
             pytest.param("as_createml", "annotations.json", id="createml"),
+            pytest.param("as_yolo", "labels", id="yolo"),
         ],
     )
     @pytest.mark.parametrize("images_only", [True, False])
@@ -1413,7 +1428,65 @@ class TestDetectionDatasetExportValidation:
         )
 
         assert (output / source.name).is_file()
-        assert annotation.is_file() is not images_only
+        assert annotation.exists() is not images_only
+
+    def test_yolo_all_crowd_annotations_do_not_need_class_id(
+        self, tmp_path: Path
+    ) -> None:
+        """All-crowd sets export empty labels without ``class_id``."""
+        source = tmp_path / "image.jpg"
+        Image.fromarray(_create_image(0)).save(source)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 2]]),
+            data={ISCROWD_DATA_FIELD: np.array([1])},
+        )
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): detections},
+        )
+        output = tmp_path / "export"
+
+        dataset.as_yolo(
+            images_directory_path=str(output),
+            annotations_directory_path=str(output / "labels"),
+        )
+
+        assert (output / source.name).is_file()
+        assert (output / "labels" / f"{source.stem}.txt").read_text() == ""
+
+    @pytest.mark.parametrize(
+        ("iscrowd", "ignore_crowd"),
+        [
+            pytest.param(np.array([1, 1]), False, id="crowd-rows-without-ignore"),
+            pytest.param(np.array([0, 1]), True, id="mixed-crowd"),
+        ],
+    )
+    def test_yolo_crowd_annotations_still_require_class_id(
+        self, tmp_path: Path, iscrowd: np.ndarray, ignore_crowd: bool
+    ) -> None:
+        """Crowd rows alone do not exempt a set that still needs ``class_id``."""
+        source = tmp_path / "image.jpg"
+        Image.fromarray(_create_image(0)).save(source)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 2], [0, 0, 1, 1]]),
+            data={ISCROWD_DATA_FIELD: iscrowd},
+        )
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): detections},
+        )
+        output = tmp_path / "export"
+
+        with pytest.raises(ValueError, match="Class ID is required for YOLO"):
+            dataset.as_yolo(
+                images_directory_path=str(output),
+                annotations_directory_path=str(output / "labels"),
+                ignore_crowd=ignore_crowd,
+            )
+
+        assert not output.exists()
 
     @pytest.mark.parametrize(
         ("export_method", "image_paths", "output_directories", "match"),
