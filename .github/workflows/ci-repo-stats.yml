@@ -1,0 +1,64 @@
+# Record the stars, the Used by count and the PyPI downloads of supervision in one SVG.
+#
+# The SVG holds its own history and lives on the `repo-stats` branch, apart from
+# `develop`, which needs reviewed pull requests. ci-docs-stats.yml reads the star count
+# back from it, so the monthly docs refresh makes no GitHub API call of its own.
+#
+# Create the branch once, before the first run:
+#   git switch --orphan repo-stats
+#   git commit --allow-empty -m "docs: start repo stats"
+#   git push origin repo-stats
+
+name: Record Repo Stats
+
+on:
+  schedule:
+    # 06:17 UTC Monday to Thursday: Monday records the week, the later runs retry it
+    - cron: "17 6 * * 1-4"
+  workflow_dispatch:
+    inputs:
+      render-only:
+        description: "Draw the SVG again from its stored history; fetches no metrics"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    permissions:
+      contents: write
+    name: Record repo stats
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 📥 Check out the stats branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: repo-stats
+
+      # Pinned to a commit of the action: no version tag of it is published yet.
+      - name: 📈 Record the stats
+        id: stats
+        uses: Borda/pyRepoStats@328d9266963766630275e6689ba30cb0a9961e07 # main, 2026-12-20
+        with:
+          package: supervision
+          frequency: week
+          output: repo-stats.svg
+          render-only: ${{ inputs.render-only || 'false' }} # `inputs` is empty on schedule runs
+
+      - name: 💾 Commit the SVG
+        if: steps.stats.outputs.changed == 'true'
+        env:
+          SVG: ${{ steps.stats.outputs.path }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git --literal-pathspecs add -- "$SVG"
+          git commit -m "docs: update repo stats"
+          git push
