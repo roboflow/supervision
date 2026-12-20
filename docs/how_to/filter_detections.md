@@ -5,7 +5,7 @@ authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
     github: https://github.com/SkalskiP
-date_modified: 2026-04-22
+date_modified: 2026-12-18
 ---
 
 # Filter Detections
@@ -307,6 +307,52 @@ Allows you to use `Detections` in combination with `PolygonZone` to weed out bou
     ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
 
     </div>
+
+## Filter in Code
+
+Each filter above is one case of the same operation: build a boolean array with one entry per detection, then index `Detections` with it. The idea matters more than any single filter, because every property a `Detections` object exposes (class, confidence, area, box width, a zone trigger) becomes a filter the same way.
+
+### Principles
+
+- **One mask, every field.** A comparison on a `Detections` property gives one `True` or `False` per detection. Indexing with it keeps the `True` rows of every field at once, including `data` entries such as `class_name`, so fields never fall out of step.
+- **Combine with `&`, `|` and `~`.** Put each comparison in parentheses, because `&` binds tighter than `>` and `==`. Write `(a) & (b)`, never `a & b`.
+- **Positions work too.** An integer, a slice or a list of integers returns a `Detections` object that keeps every field. An integer gives a `Detections` with one detection, not a bare row; on an empty `Detections` it returns an empty object instead of raising. A Python `True` or `False` scalar as a row index is deprecated; use an integer.
+- **A string key reads `data`.** `detections["class_name"]` returns the stored value, usually an array, and a key that is not in `data` returns `None`. It is a read, not a filter.
+- **Empty is a result, not an error.** A filter that matches nothing returns an empty `Detections`. `is_empty()` tells you whether it holds any detection.
+- **Overlaps and zones have their own tools.** `detections.with_nms(threshold=0.5)` drops duplicate boxes and `detections.with_nmm(threshold=0.5)` merges them; to choose between NMS, NMM and fusing the outputs of several models, see [Fuse Detections from Several Models](fuse_detections.md). To keep detections inside a region, build a `sv.PolygonZone`, as in the sections above, and index with the array its `trigger` method returns; see [Count Objects in a Zone](count_in_zone.md).
+
+### Example
+
+The code runs on four hand-made detections, so every number can be checked without a model. The image is 240 pixels wide and 135 high.
+
+<!--phmdoctest-share-names-->
+
+```python
+import numpy as np
+import supervision as sv
+
+detections = sv.Detections(
+    xyxy=np.array(
+        [[10, 10, 60, 50], [70, 20, 90, 40], [100, 30, 220, 130], [5, 100, 25, 118]],
+        dtype=float,
+    ),
+    confidence=np.array([0.9, 0.4, 0.8, 0.65]),
+    class_id=np.array([0, 2, 0, 3]),
+    data={"class_name": np.array(["car", "bus", "car", "truck"])},
+)
+sure_cars = detections[(detections.class_id == 0) & (detections.confidence > 0.85)]
+print(sure_cars.confidence, sure_cars["class_name"])
+print(detections[detections.area > 1000].area, detections[[0, 3]].class_id)
+print(detections[detections.class_id == 9].is_empty())
+```
+
+```
+[0.9] ['car']
+[ 2000. 12000.] [0 3]
+True
+```
+
+A filter on box width needs no helper either: with `xyxy = detections.xyxy`, the mask `(xyxy[:, 2] - xyxy[:, 0]) > 30` keeps the wide boxes. To filter by the share of the image a box covers, divide `detections.box_area` by the image area. `detections.area` is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.
 
 ## Frequently Asked Questions
 
