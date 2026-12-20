@@ -429,6 +429,12 @@ Non-maximum suppression (the default) and non-maximum merging require a confiden
 
 For native oriented-box results, every tile, including empty ones, must report the same `class_heading` map, so use one model for all tiles.
 
+## Related
+
+- Guides: [Fuse Detections](fuse_detections.md), [Filter Detections](filter_detections.md)
+- Cookbook: [Small Object Detection with SAHI](../notebooks/small-object-detection-with-sahi.ipynb)
+- API reference: [InferenceSlicer](../detection/tools/inference_slicer.md)
+
 ## Author
 
 - [Piotr Skalski](https://github.com/SkalskiP) — Computer Vision Engineer, Roboflow

@@ -192,3 +192,8 @@ ds = sv.ClassificationDataset(
 )
 ds.as_folder_structure(root_directory_path="<SORTED_DIR_PATH>")
 ```
+
+## Related
+
+- Guides: [Process Datasets](process_datasets.md), [Benchmark a Model](benchmark_a_model.md), [Visualize Depth Maps](visualize_depth.md)
+- API reference: [Classifications](../classification/core.md)

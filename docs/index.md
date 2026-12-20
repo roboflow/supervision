@@ -3,7 +3,7 @@ template: index.html
 comments: true
 hide:
   - toc
-description: Open-source Python library providing computer vision tools for annotating detections, tracking objects, counting in zones, and processing datasets.
+description: 'Open-source Python library for computer vision: annotate detections, key points, depth maps and masks, count in zones and lines, filter and merge results, and evaluate models on your datasets.'
 ---
 
 <div class="md-typeset">
@@ -27,7 +27,14 @@ description: Open-source Python library providing computer vision tools for anno
 
 Supervision is an open-source Python library by Roboflow for building computer vision applications. [RF-DETR](https://github.com/roboflow/rf-detr) is the recommended detection and segmentation model to pair it with — `model.predict()` returns a `Detections` object natively, with no conversion step. Supervision also provides a unified `Detections` object with converters for supported outputs from Roboflow Inference, Transformers, SAM, Detectron2, MMDetection, Ultralytics, YOLO-NAS, PaddleDet, NCNN, Azure AI Vision, and VLM parsers.
 
-With Supervision you can annotate images and video with bounding boxes, masks, and labels; track objects across frames with persistent IDs; count and filter detections inside polygon zones; load and convert datasets between YOLO, COCO, and Pascal VOC formats; and benchmark model performance with mAP and confusion matrices.
+With Supervision you can:
+
+- Load model output into `Detections`, `KeyPoints`, `DepthMap` or `Classifications`
+- Annotate boxes, masks, oriented boxes, heat maps, skeletons, joint angles and depth maps
+- Count and measure with polygon zones and line crossings, slice large images to find small objects, and pair detections with the external `trackers` package to follow objects across frames
+- Filter and merge results with NMS, merge, fusion and compact masks
+- Save to CSV or JSON and read or write video
+- Load datasets (YOLO, COCO, Pascal VOC, LabelMe, CreateML, key point and classification) and score models with mAP, mAR, precision, recall, F1 and confusion matrices
 
 !!! example "Quick Example"
 
@@ -158,39 +165,89 @@ You can install `supervision` in a [**Python>=3.10**](https://www.python.org/) e
 
     ---
 
-    Annotate predictions from a range of object detection and segmentation models
+    Turn predictions from a range of detection and segmentation models into annotated images
 
-    [:octicons-arrow-right-24: Tutorial](how_to/detect_and_annotate.md)
+    [:octicons-arrow-right-24: Guide](how_to/detect_and_annotate.md)
 
 - **Track Objects**
 
     ---
 
-    Discover how to enhance video analysis by implementing seamless object tracking
+    Follow objects across video frames and draw where they have been
 
-    [:octicons-arrow-right-24: Tutorial](how_to/track_objects.md)
+    [:octicons-arrow-right-24: Guide](how_to/track_objects.md)
 
 - **Detect Small Objects**
 
     ---
 
-    Learn how to detect small objects in images
+    Find small objects in large images by slicing them into tiles
 
-    [:octicons-arrow-right-24: Tutorial](how_to/detect_small_objects.md)
+    [:octicons-arrow-right-24: Guide](how_to/detect_small_objects.md)
 
 - **Count Objects Crossing Line**
 
     ---
 
-    Explore methods to accurately count and analyze objects crossing a predefined line
+    Count and compare what crosses a line, and learn when the count can be trusted
 
-    [:octicons-arrow-right-24: Notebook](https://supervision.roboflow.com/latest/notebooks/count-objects-crossing-the-line/)
+    [:octicons-arrow-right-24: Guide](how_to/count_line_crossings.md)
 
-- > **Filter Objects in Zone**
+- **Filter Objects in Zone**
 
     ---
 
-    Master the techniques to selectively filter and focus on objects within a specific zone
+    Keep only the objects inside an area and measure how busy it is
+
+    [:octicons-arrow-right-24: Guide](how_to/count_in_zone.md)
+
+- **Pose with Key Points**
+
+    ---
+
+    Draw skeletons and judge which joints are reliable
+
+    [:octicons-arrow-right-24: Guide](how_to/key_points.md)
+
+- **Visualize Depth Maps**
+
+    ---
+
+    Colour a scene by distance and label objects with how far they are
+
+    [:octicons-arrow-right-24: Guide](how_to/visualize_depth.md)
+
+- **Semantic Segmentation**
+
+    ---
+
+    Turn per-pixel class maps into detections you can annotate and count
+
+    [:octicons-arrow-right-24: Guide](how_to/semantic_segmentation.md)
+
+- **Process Datasets**
+
+    ---
+
+    Load, split and convert datasets between common formats
+
+    [:octicons-arrow-right-24: Guide](how_to/process_datasets.md)
+
+- **Benchmark a Model**
+
+    ---
+
+    Compare models with mAP and see where they fail
+
+    [:octicons-arrow-right-24: Guide](how_to/benchmark_a_model.md)
+
+- **All Guides**
+
+    ---
+
+    Browse every guide by area, from first detection to migration
+
+    [:octicons-arrow-right-24: Learn](how_to/index.md)
 
 - **Cheatsheet**
 

@@ -401,3 +401,9 @@ Upper-end gains assume ≥1080p frames, tens to hundreds of instances, and masks
 - [Detections.to_compact_masks][supervision.detection.core.Detections.to_compact_masks]
 - [Detections.merge][supervision.detection.core.Detections.merge]
 - `BaseAnnotator.requires_mask`
+
+## Related
+
+- Guides: [Load Semantic Segmentation](semantic_segmentation.md), [Convert Between Masks, Boxes and Polygons](convert_geometry.md)
+- Cookbook: [Compact Masks with SAM 3](../notebooks/compact-mask-sam3.ipynb)
+- API reference: [CompactMask](../detection/compact_mask.md)

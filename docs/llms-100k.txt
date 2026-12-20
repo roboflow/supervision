@@ -92,6 +92,12 @@ Supervision includes detection metrics including mean average precision, mean av
 - Count in zone: https://supervision.roboflow.com/latest/how_to/count_in_zone/
 - Benchmark a model: https://supervision.roboflow.com/latest/how_to/benchmark_a_model/
 - Process datasets: https://supervision.roboflow.com/latest/how_to/process_datasets/
+- Use compact masks: https://supervision.roboflow.com/latest/how_to/use_compact_masks/
+- Fuse detections: https://supervision.roboflow.com/latest/how_to/fuse_detections/
+- Load semantic segmentation: https://supervision.roboflow.com/latest/how_to/semantic_segmentation/
+- Visualize depth maps: https://supervision.roboflow.com/latest/how_to/visualize_depth/
+- Classify images: https://supervision.roboflow.com/latest/how_to/classify_images/
+- OpenCV migration: https://supervision.roboflow.com/latest/how_to/opencv_migration/
 
 ## Reference Documentation
 

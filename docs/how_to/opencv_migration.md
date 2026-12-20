@@ -1,6 +1,6 @@
 ---
 comments: true
-description: Migrate Supervision installations after OpenCV becomes an ambient optional backend: use the included fallback by default or select one compatible OpenCV wheel for your application.
+description: 'Migrate Supervision installations after OpenCV becomes an ambient optional backend: use the included fallback by default or select one compatible OpenCV wheel for your application.'
 date_modified: 2026-12-16
 ---
 
@@ -74,3 +74,8 @@ If a downstream image baseline requires the pre-migration package behavior, pin 
 ```bash
 pip install "supervision<0.30.0"
 ```
+
+## Related
+
+- Guides: [Draw Shapes and Resize Images](draw_and_image_utils.md), [Read and Write Video Frames](process_video.md)
+- API reference: [Image utils](../utils/image.md), [Video utils](../utils/video.md)

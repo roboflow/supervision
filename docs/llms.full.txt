@@ -77,6 +77,12 @@ Export detection results to structured files. Use `CSVSink` and `JSONSink` as co
 - Count in zone: https://supervision.roboflow.com/latest/how_to/count_in_zone/
 - Benchmark a model: https://supervision.roboflow.com/latest/how_to/benchmark_a_model/
 - Process datasets: https://supervision.roboflow.com/latest/how_to/process_datasets/
+- Use compact masks: https://supervision.roboflow.com/latest/how_to/use_compact_masks/
+- Fuse detections: https://supervision.roboflow.com/latest/how_to/fuse_detections/
+- Load semantic segmentation: https://supervision.roboflow.com/latest/how_to/semantic_segmentation/
+- Visualize depth maps: https://supervision.roboflow.com/latest/how_to/visualize_depth/
+- Classify images: https://supervision.roboflow.com/latest/how_to/classify_images/
+- OpenCV migration: https://supervision.roboflow.com/latest/how_to/opencv_migration/
 
 ## Reference Documentation
 
@@ -132,7 +138,7 @@ Install with `pip install supervision`. For optional metric dependencies use `pi
 
 ### What can I do with supervision?
 
-Annotate images and video with bounding boxes, masks, and labels; track objects across frames with persistent IDs; count detections inside polygon zones or line crossings; filter and query detection results; load, split, and convert detection datasets between YOLO, COCO, Pascal VOC, and LabelMe formats; manage classification datasets with folder structures; and benchmark model performance with mAP and confusion matrices.
+Annotate images and video with boxes, masks, oriented boxes, key point skeletons, depth maps, classification labels, and text labels; count detections in polygon zones and line crossings; slice large images to find small objects; filter, merge, and fuse overlapping detections with NMS, merge, and compact masks; write detections to CSV and JSON and read or write video; load and convert datasets between YOLO, COCO, Pascal VOC, and LabelMe formats; score models with mAP, mAR, precision, recall, F1, and confusion matrices; and follow objects across frames by pairing detections with the external `trackers` package, since supervision has no built-in tracker.
 
 ### Is supervision free to use?
 
