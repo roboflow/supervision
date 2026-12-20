@@ -25,11 +25,11 @@ Four metrics answer the narrower questions. [Precision][supervision.metrics.prec
 
 **Averaging decides what the single number means.** Per-class scores become one number through an [AveragingMethod][supervision.metrics.core.AveragingMethod] choice, and the table compares the three values.
 
-| Method | How it combines classes | Choose it when |
+| Method               | How it combines classes                                       | Choose it when                                         |
 | -------------------- | ------------------------------------------------------------- | ------------------------------------------------------ |
-| `MACRO` | Plain mean of the class scores, every class counts equally | A rare class matters as much as a common one |
-| `MICRO` | Pool the TP, FP and FN of all classes, then compute one score | Overall counts matter and frequent classes should lead |
-| `WEIGHTED` (default) | Mean of the class scores, weighted by each class's targets | You want a class-aware score that still tracks volume |
+| `MACRO`              | Plain mean of the class scores, every class counts equally    | A rare class matters as much as a common one           |
+| `MICRO`              | Pool the TP, FP and FN of all classes, then compute one score | Overall counts matter and frequent classes should lead |
+| `WEIGHTED` (default) | Mean of the class scores, weighted by each class's targets    | You want a class-aware score that still tracks volume  |
 
 **What a result holds.** Each result is a dataclass. The averaged score at each IoU threshold has shape `(10,)` (`precision_scores`, `recall_scores`, `f1_scores`); the per-class scores have shape `(num_classes, 10)` (`precision_per_class` and the like), with `matched_classes` naming the class ids that make up the rows. `small_objects`, `medium_objects` and `large_objects` hold the same result for one object size, or `None`; the buckets split on object area, below `32²` pixels small, from `32²` up to below `96²` medium, `96²` or more large. `metric_target` and `averaging_method` record the settings. A result prints a summary with `print(result)`, plots with `result.plot()` and converts to a one-row table with `result.to_pandas()`; only `to_pandas()` needs `pip install "supervision[metrics]"`.
 
