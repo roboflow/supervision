@@ -53,7 +53,7 @@ For detection datasets, load, merge, split, and convert between YOLO, COCO JSON,
 SAHI-style inference slicing: split high-resolution images into overlapping tiles, run detection on each tile, merge results with non-maximum suppression or non-maximum merge. Configure tile overlap in pixels with `overlap_wh`.
 
 ### supervision.metrics.MeanAveragePrecision and sv.ConfusionMatrix
-Benchmarking tools. For mAP@0.5:0.95, use `supervision.metrics.MeanAveragePrecision` with `update()` and `compute()`; the top-level `sv.MeanAveragePrecision.from_detections()` was removed in `0.31.0`. `ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes)` generates a confusion matrix for detection results.
+Benchmarking tools. For mAP@0.5:0.95, use `supervision.metrics.MeanAveragePrecision` with `update()` and `compute()`; the top-level `sv.MeanAveragePrecision.from_detections()` was removed in `v0.31.0`. `ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes)` generates a confusion matrix for detection results.
 
 ### sv.CSVSink and sv.JSONSink
 Export detection results to structured files. Use `CSVSink` and `JSONSink` as context managers, call `sink.append(detections, custom_data=...)`, and they write one row/object per detection with box coordinates, confidence, class ID, tracker ID, and data fields.
@@ -68,6 +68,12 @@ Export detection results to structured files. Use `CSVSink` and `JSONSink` as co
 - Count in zone: https://supervision.roboflow.com/latest/how_to/count_in_zone/
 - Benchmark a model: https://supervision.roboflow.com/latest/how_to/benchmark_a_model/
 - Process datasets: https://supervision.roboflow.com/latest/how_to/process_datasets/
+- Use compact masks: https://supervision.roboflow.com/latest/how_to/use_compact_masks/
+- Fuse detections: https://supervision.roboflow.com/latest/how_to/fuse_detections/
+- Load semantic segmentation: https://supervision.roboflow.com/latest/how_to/semantic_segmentation/
+- Visualize depth maps: https://supervision.roboflow.com/latest/how_to/visualize_depth/
+- Classify images: https://supervision.roboflow.com/latest/how_to/classify_images/
+- OpenCV migration: https://supervision.roboflow.com/latest/how_to/opencv_migration/
 
 ## Reference Documentation
 
@@ -115,7 +121,7 @@ Export detection results to structured files. Use `CSVSink` and `JSONSink` as co
 
 ### What is supervision?
 
-Supervision is an open-source Python library by Roboflow for computer vision workflows. It provides a unified `Detections` class with converters for supported detection, segmentation, and VLM outputs, plus tools for annotation, tracking, zone counting, dataset management, and model benchmarking.
+Supervision is an open-source Python library by Roboflow for computer vision workflows. It provides a unified `Detections` class with converters for supported detection, segmentation, and VLM outputs, plus tools for annotation, zone counting, dataset management, and model benchmarking. Tracking comes from the external `trackers` package.
 
 ### How do I install supervision?
 
@@ -123,7 +129,7 @@ Install with `pip install supervision`. For optional metric dependencies use `pi
 
 ### What can I do with supervision?
 
-Annotate images and video with bounding boxes, masks, and labels; track objects across frames with persistent IDs; count detections inside polygon zones or line crossings; filter and query detection results; load, split, and convert detection datasets between YOLO, COCO, Pascal VOC, and LabelMe formats; manage classification datasets with folder structures; and benchmark model performance with mAP and confusion matrices.
+Annotate images and video with boxes, masks, oriented boxes, labels, key point skeletons, depth maps, and classification labels; with detections, count objects in polygon zones and line crossings, filter, merge, and fuse overlapping results with NMS, merge, and weighted box fusion, and write them to CSV and JSON; store instance masks compactly with `CompactMask`; slice large images to find small objects; read and write video; load and convert datasets between YOLO, COCO, Pascal VOC, and LabelMe formats; score models with mAP, mAR, precision, recall, F1, and confusion matrices; and follow objects across frames with tracker IDs from the external `trackers` package, since supervision has no built-in tracker.
 
 ### Is supervision free to use?
 

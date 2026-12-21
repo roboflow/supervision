@@ -156,7 +156,10 @@ with sv.VideoSink("<TARGET_VIDEO_PATH>", sv.VideoInfo.from_video_path(source)) a
         sink.write_frame(depth_annotator.annotate(frame, depth_map))
 ```
 
-The first pass reads one map at a time, so memory stays bounded however long the clip is, at the cost of estimating depth twice per frame. For a short clip, keep the maps in a list, pass it to `DepthClipRange.from_depth_maps` and colour the frames from it to avoid the second inference pass. A locked range keeps the colour scale fixed: colours stay put only where the depth values are steady, as in ground truth or calibrated stereo, and a model's own frame-to-frame wobble becomes more visible.
+The first pass reads one map at a time, so memory stays bounded however long the clip is, at the cost of estimating depth twice per frame.
+
+- For a short clip, keep the maps in a list, pass it to `DepthClipRange.from_depth_maps` and colour the frames from it to avoid the second inference pass.
+- A locked range keeps the colour scale fixed: colours stay put only where the depth values are steady, as in ground truth or calibrated stereo, and a model's own frame-to-frame wobble becomes more visible.
 
 ## Label Objects with Their Distance
 
@@ -196,7 +199,15 @@ annotated_image = sv.LabelAnnotator().annotate(annotated_image, detections, labe
 
 An object whose region holds no depth gets `NaN`, so the labels above check `np.isfinite` instead of printing `nan m`.
 
-`measure_detections` names its column after what the map can give: `"depth_m"` for a `depth_m` map or a disparity map with a camera, and the map's own kind otherwise, `"disparity_px"` for a disparity map without a camera. A relative map has no metres, so it fills `detections.data["relative_inverse"]` instead: useful to sort objects from near to far within one image, not to compare images. A column of the same name already in `detections.data` is replaced.
+`measure_detections` names its column after what the map can give:
+
+| Map                                   | Column in `detections.data`              |
+| ------------------------------------- | ---------------------------------------- |
+| `depth_m`, or disparity with a camera | `"depth_m"`                              |
+| Disparity without a camera            | `"disparity_px"`, the map's own kind     |
+| Relative, which has no metres         | `"relative_inverse"`, the map's own kind |
+
+A relative column is useful to sort objects from near to far within one image, not to compare images. A column of the same name already in `detections.data` is replaced.
 
 For one pixel, `depth_map.value_at(x, y)` returns the value in the map's own unit, not in metres unless the map is `depth_m`: pixels for a disparity map, so call `depth_map.to_depth().value_at(x, y)` for metres, and `None` where there is no depth.
 
@@ -230,7 +241,32 @@ annotated_image = sv.GradientMapAnnotator(
 
 To derive normals and gradients from a depth map and try both annotators end to end, see the [depth maps cookbook](../notebooks/depth-maps.ipynb).
 
-Both annotators accept 3-channel `uint8` NumPy BGR scenes and `RGB` or `RGBA` Pillow images, draw in place, and stretch a map over the whole scene when their dimensions differ. A grayscale scene raises `ValueError`; convert a Pillow one with `.convert("RGB")` first. `sv.DepthAnnotator` has the same scene requirement. Nonfinite values remain transparent, and so does a two-component pixel whose Euclidean magnitude overflows `float64` (above about `1.8e308`), even with a fixed range. `sv.GradientMapAnnotator` clamps values outside its range to the range's ends, except when the bounds are equal: a `(low, high)` tuple with `low == high`, or `"auto"` on a map whose valid values are all the same, paints every valid pixel the colormap's low-end colour. When the 2nd and 98th percentiles coincide on a map that is not constant, such as a mostly flat map with a few edges, `"auto"` spans the valid minimum to maximum instead.
+**Scenes both annotators handle:**
+
+- 3-channel `uint8` NumPy BGR scenes and `RGB` or `RGBA` Pillow images.
+- They draw in place, and stretch a map over the whole scene when their dimensions differ.
+- A grayscale scene raises `ValueError`; convert a Pillow one with `.convert("RGB")` first.
+
+`sv.DepthAnnotator` has the same scene requirement.
+
+**Values that stay transparent**, even with a fixed range:
+
+- Nonfinite values.
+- A two-component pixel whose Euclidean magnitude overflows `float64` (above about `1.8e308`).
+
+**How `sv.GradientMapAnnotator` treats its range:**
+
+| Case                                                                                               | Result                                                |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Values outside the range                                                                           | Clamped to the range's ends, except with equal bounds |
+| A `(low, high)` tuple with `low == high`, or `"auto"` on a map whose valid values are all the same | Every valid pixel gets the colormap's low-end colour  |
+| `"auto"`, 2nd and 98th percentiles coincide on a non-constant map (mostly flat with a few edges)   | Spans the valid minimum to maximum instead            |
+
+## Related
+
+- Guides: [Draw Key Point Skeletons](key_points.md), [Classify Images](classify_images.md)
+- Cookbook: [Depth Maps](../notebooks/depth-maps.ipynb)
+- API reference: [Depth core](../depth/core.md), [Depth annotators](../depth/annotators.md)
 
 ## Attribution
 
