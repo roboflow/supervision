@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `labelme_shapes_to_detections` now rejects boolean, complex, non-numeric, non-finite, and `float32`-overflowing point coordinates with descriptive `ValueError`s, and passes rounded float vertices to `polygon_to_mask` so large finite polygon coordinates clip cleanly without `RuntimeWarning` or `INT32_MIN` wraparound.
+- **Datasets and metrics**: `labelme_shapes_to_detections` now rejects boolean, complex, non-numeric, non-finite, and `float32`-overflowing point coordinates with descriptive `ValueError`s, and passes rounded float vertices to `polygon_to_mask` so large finite polygon coordinates clip cleanly without `RuntimeWarning` or `INT32_MIN` wraparound. ([#3418](https://github.com/roboflow/supervision/pull/3418))
 
 - **Video and utilities**: `sv.crop_image` now raises a descriptive `ValueError` for boxes with the wrong number of coordinates, complex or non-finite bounds, and values that cannot be converted to real coordinates. Four-value arrays are still flattened, and finite floating-point bounds outside the image still clip to its edges. ([#3412](https://github.com/roboflow/supervision/pull/3412))
 
