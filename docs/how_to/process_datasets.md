@@ -589,7 +589,7 @@ A team has labelled pedestrians in overhead frames of a plaza and written them o
 
 ![An overhead photo of people crossing a plaza with violet boxes labelled person, drawn on a dataset that was written with as_yolo and read back with from_yolo](../assets/learn/process_datasets-1.webp){ align=center width="560" }
 
-*Boxes from DETR (`facebook/detr-resnet-50`, person class, confidence above 0.9) put into a `sv.DetectionDataset`, written with `as_yolo()` and read back with `from_yolo()`. The photo is the supervision sample asset `people-walking.jpg`. Coordinates came back within 0.012 pixels of the originals, the rounding of six significant digits.*
+*Boxes from DETR (`facebook/detr-resnet-50`, person class, confidence above 0.9) put into a `sv.DetectionDataset`, written with `as_yolo()` and read back with `from_yolo()`. The photo is the supervision sample asset `people-walking.jpg`. Coordinates came back within 0.012 pixels of the originals, the rounding of the five decimals the detection writer keeps.*
 
 ### One pattern, three tasks
 
@@ -673,12 +673,12 @@ print(loaded[0][2].xy[0].tolist(), sorted(loaded[0][2].data))
 
 Each trap below comes with the shortest fix that works today.
 
-| Trap                                                                                                 | Quick fix                                                                                                        |
-| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `KeyPointsDataset` reads YOLO pose only, not COCO or any other format.                               | No built-in reader: convert the labels to YOLO pose first.                                                       |
-| `key_points.visible` means "flag above zero", so occluded joints count as visible.                   | Read the raw flags: `key_points.data["keypoint_visibility"] == 2` marks the clearly visible joints.              |
-| `kpt_shape` in `data.yaml` is required, and a `D` of `2` leaves no visibility data.                  | Declare `kpt_shape: [K, 3]` and label with flags. A `D` of `2` file has no flags to recover.                     |
-| Editing `xy` of a loaded dataset leaves the stored box stale, and `as_yolo()` writes the stored box. | Pop `data["xyxy"]` on the edited annotation, and the box is derived from the labelled key points when you write. |
+| Trap                                                                                                 | Quick fix                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `KeyPointsDataset` reads YOLO pose only, not COCO or any other format.                               | No built-in reader: convert the labels to YOLO pose first.                                                                                                                                                                                      |
+| `key_points.visible` means "flag above zero", so occluded joints count as visible.                   | Read the raw flags, guarding for a missing key: `key_points.data.get("keypoint_visibility")` is `None` for empty annotations and two-coordinate labels, and `== 2` marks the clearly visible joints only for datasets that use the 0/1/2 flags. |
+| `kpt_shape` in `data.yaml` is required, and a `D` of `2` leaves no visibility data.                  | Declare `kpt_shape: [K, 3]` and label with flags. A `D` of `2` file has no flags to recover.                                                                                                                                                    |
+| Editing `xy` of a loaded dataset leaves the stored box stale, and `as_yolo()` writes the stored box. | Pop `data["xyxy"]` on the edited annotation, and the box is derived from the labelled key points when you write.                                                                                                                                |
 
 ### Raster windows
 
