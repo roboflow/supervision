@@ -209,10 +209,9 @@ class JSONSink:
         """Return a JSON-serializable equivalent of a NumPy value, date or time.
 
         Used as the ``default`` hook of :func:`json.dump`. Converts
-        :class:`numpy.generic` scalars via ``.item()`` and
-        :class:`numpy.ndarray` instances via ``.tolist()``. Dates and times become
-        ISO 8601 strings, whether they are Python or NumPy values, and a NumPy
-        ``NaT`` becomes ``None``.
+        :class:`numpy.generic` scalars and :class:`numpy.ndarray` instances to their
+        Python equivalents. Dates and times become ISO 8601 strings, whether they are
+        Python or NumPy values, and a NumPy ``NaT`` becomes ``None``.
 
         Args:
             value: NumPy scalar, NumPy array, date or time to convert.
@@ -225,24 +224,53 @@ class JSONSink:
         """
         if isinstance(value, (datetime.date, datetime.time)):
             return value.isoformat()
-        # `.item()` and `.tolist()` return a date, a datetime or, for nanoseconds, a
-        # bare integer, depending on the unit. Format every unit as text instead.
-        if isinstance(value, (np.datetime64, np.ndarray)) and value.dtype.kind == "M":
-            dates = np.asarray(value)
-            return np.where(
-                np.isnat(dates), np.array(None), np.datetime_as_string(dates)
-            ).tolist()
-        # `.item()` returns the NumPy scalar itself for types with no Python
-        # equivalent, such as `np.longdouble`, which would loop in the hook.
-        # Use a NumPy scalar's Python value unless it has none; the result is reused.
-        if isinstance(value, np.generic) and not isinstance(
-            item := value.item(), np.generic
+        # The NumPy scalar itself comes back for types with no Python equivalent,
+        # such as `np.longdouble`, which would loop in the hook.
+        # Use a NumPy value's Python value unless it has none; the result is reused.
+        if isinstance(value, (np.generic, np.ndarray)) and not isinstance(
+            item := JSONSink._to_python(value), np.generic
         ):
             return item
-        if isinstance(value, np.ndarray):
-            return value.tolist()
         raise TypeError(
             f"Object of type {type(value).__name__} is not JSON serializable"
+        )
+
+    @staticmethod
+    def _to_python(value: np.generic | np.ndarray) -> Any:
+        """Return ``value.tolist()``, but with dates as ISO 8601 strings.
+
+        ``tolist()`` returns a date, a datetime or, for nanoseconds, a bare integer,
+        depending on the unit, also in the fields of a structured array.
+
+        Args:
+            value: NumPy scalar or array to convert.
+
+        Returns:
+            A Python scalar, string, or nested list, with a tuple per record of a
+            structured array and ``None`` for ``NaT`` and masked dates.
+        """
+        if value.dtype.kind == "M":
+            dates = np.asarray(value)
+            # `np.datetime_as_string` misreads dates stored in another byte order.
+            dates = dates.astype(dates.dtype.newbyteorder("="))
+            missing = np.isnat(dates) | np.ma.getmaskarray(value)
+            return np.where(
+                missing, np.array(None), np.datetime_as_string(dates)
+            ).tolist()
+        if value.dtype.names is None:
+            return value.tolist()
+        if isinstance(value, np.ndarray) and value.ndim:
+            return [JSONSink._to_python(records) for records in value]
+        record: Any = value
+        # A record of a masked array is a zero-dimensional array that rejects `[()]`.
+        if isinstance(value, np.ndarray) and not isinstance(value, np.ma.mvoid):
+            record = value[()]
+        return tuple(
+            # An object field yields the stored object, which need not be from NumPy.
+            record[name]
+            if value.dtype[name].kind == "O"
+            else JSONSink._to_python(record[name])
+            for name in value.dtype.names
         )
 
     @staticmethod
@@ -274,7 +302,7 @@ class JSONSink:
         if isinstance(value, float):
             return value if math.isfinite(value) else None
         if isinstance(value, np.generic):
-            item = value.item()
+            item = JSONSink._to_python(value)
             if isinstance(item, float):
                 return value if math.isfinite(item) else None
             if isinstance(item, tuple):
@@ -291,7 +319,7 @@ class JSONSink:
                 value.dtype.kind == "f" and np.isfinite(np.asarray(value)).all()
             ):
                 return value
-            converted = value.tolist()
+            converted = JSONSink._to_python(value)
             replaced = JSONSink._replace_non_finite(converted, snapshots)
             return value if replaced is converted else replaced
         if isinstance(value, dict):
@@ -419,7 +447,7 @@ class JSONSink:
             # Slicing a structured array can leave a single record in a row.
             if not value.dtype.hasobject:
                 return value
-            converted = value.tolist()
+            converted = JSONSink._to_python(value)
             copied = JSONSink._snapshot_sequences(converted, snapshots, parents)
             if copied is converted:
                 return value

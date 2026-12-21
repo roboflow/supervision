@@ -1100,6 +1100,34 @@ class TestJSONSinkDates:
                 {"2026-01-02T03:00:00.000000000": 5},
                 id="numpy-nanosecond-key",
             ),
+            pytest.param(
+                np.array([("2026-01-02", 1.0)], dtype=[("t", "M8[ns]"), ("v", "f8")]),
+                ["2026-01-02T00:00:00.000000000", 1.0],
+                id="numpy-nanosecond-record-field",
+            ),
+            pytest.param(
+                np.array([("NaT", np.nan)], dtype=[("t", "M8[ns]"), ("v", "f8")]),
+                [None, None],
+                id="numpy-record-nat-and-nan",
+            ),
+            pytest.param(
+                {"seen": np.array(["2026-01-02", "NaT"], dtype=">M8[D]")},
+                {"seen": ["2026-01-02", None]},
+                id="numpy-big-endian",
+            ),
+            pytest.param(
+                {"seen": np.ma.array(["2026-01-02"] * 2, "M8[D]", mask=[0, 1])},
+                {"seen": ["2026-01-02", None]},
+                id="numpy-masked",
+            ),
+            pytest.param(
+                np.ma.array(
+                    np.array([("2026-01-02", 1)], dtype=[("t", "M8[D]"), ("v", "i4")]),
+                    mask=[(False, True)],
+                ),
+                ["2026-01-02", None],
+                id="numpy-masked-record",
+            ),
         ],
     )
     def test_custom_data_is_written_as_iso_text(
