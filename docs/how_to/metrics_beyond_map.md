@@ -157,7 +157,7 @@ print(cm.matrix.astype(int).tolist())
 The car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing.
 
 - `from_detections()` takes a `conf_threshold` and an `iou_threshold` (default `0.5`).
-- A pair is eligible when it overlaps and its IoU meets `iou_threshold` after both values are rounded to float32. For example, an IoU of `0.5` meets a threshold of `0.50000001` because both round to `0.5`. The match ranking uses the native IoU values.
+- A box is eligible to match when it overlaps a target and its computed IoU is at least `iou_threshold`. The confusion matrix converts box coordinates to `float32` before computing IoU, so boundary results can differ from `Precision`, `Recall` and `F1Score`.
 - `plot(normalize=True)` draws a heatmap.
 - The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep.
 - See [Benchmark a Model](benchmark_a_model.md#visual-benchmarking) for `ConfusionMatrix.benchmark()`, which also saves per-image grids.

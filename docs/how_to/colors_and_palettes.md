@@ -62,7 +62,7 @@ Three helpers work on plain strings and tuples, without creating a `sv.Color`.
 | [sv.rgba_to_hex][supervision.annotators.utils.rgba_to_hex]   | always writes eight digits in upper case                   |
 | [sv.is_valid_hex][supervision.annotators.utils.is_valid_hex] | accepts only 6 or 8 digits                                 |
 
-So `sv.is_valid_hex` returns `False` for the shorthand `#f80` that `sv.Color.from_hex` and `sv.hex_to_rgba` accept. It accepts surrounding whitespace, which `sv.Color.from_hex` rejects with `ValueError`, so strip user input before you validate and before you pass it on.
+So `sv.is_valid_hex` returns `False` for the shorthand `#f80` that `sv.Color.from_hex` and `sv.hex_to_rgba` accept. All three ignore surrounding whitespace.
 
 ## A palette is a cycle
 
@@ -135,14 +135,14 @@ Tracking brings the next demand: reviewers want to follow single people. Switchi
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                                                    | Quick fix                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reversing channels by hand turns orange into blue.                                                      | Pass a `sv.Color` or hex string; use `Color.as_bgr()` only when you draw with OpenCV directly.                                                                                                                             |
-| `#f80` means `#ff8800`, and `sv.is_valid_hex` rejects it; `" #ff8000 "` passes it but fails `from_hex`. | Strip, then normalise: `sv.Color.from_hex(text.strip()).as_hex()` (`#f80` gives `#ff8800`, which passes the check).                                                                                                        |
-| A short palette wraps and repeats colours silently.                                                     | Colour is `id % length`, so ids that differ by a multiple of the length share one. Use a longer palette, for example `sv.ColorPalette.from_matplotlib("turbo", 40)` (needs Matplotlib); ids 1 and 41 still share a colour. |
-| `INDEX` follows row order, not the object, so colours change between frames.                            | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                                                                                                                                                |
-| A single colour still resolves the lookup, so missing `class_id` raises.                                | Add `color_lookup=sv.ColorLookup.INDEX` to the annotator.                                                                                                                                                                  |
-| Pending tracks (id `-1`) are grey under `TRACK`; other negative ids get a palette colour.               | Drop them first: `detections[detections.tracker_id >= 0]`.                                                                                                                                                                 |
+| Trap                                                                                      | Quick fix                                                                                                                                                                                                                  |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reversing channels by hand turns orange into blue.                                        | Pass a `sv.Color` or hex string; use `Color.as_bgr()` only when you draw with OpenCV directly.                                                                                                                             |
+| `#f80` means `#ff8800`, and `sv.is_valid_hex` rejects it.                                 | Normalise: `sv.Color.from_hex(text).as_hex()` (`#f80` gives `#ff8800`, which passes the check).                                                                                                                            |
+| A short palette wraps and repeats colours silently.                                       | Colour is `id % length`, so ids that differ by a multiple of the length share one. Use a longer palette, for example `sv.ColorPalette.from_matplotlib("turbo", 40)` (needs Matplotlib); ids 1 and 41 still share a colour. |
+| `INDEX` follows row order, not the object, so colours change between frames.              | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                                                                                                                                                |
+| A single colour still resolves the lookup, so missing `class_id` raises.                  | Add `color_lookup=sv.ColorLookup.INDEX` to the annotator.                                                                                                                                                                  |
+| Pending tracks (id `-1`) are grey under `TRACK`; other negative ids get a palette colour. | Drop them first: `detections[detections.tracker_id >= 0]`.                                                                                                                                                                 |
 
 !!! note "We are on it"
 

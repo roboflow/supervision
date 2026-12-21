@@ -13,7 +13,7 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.dataset.core import DetectionDataset
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import (
-    box_iou_batch,
+    _box_overlap_float64,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
@@ -22,7 +22,6 @@ from supervision.metrics._confusion_matrix import (
     _ConfusionMatrixMetric,
     _detections_content_for_target,
     _ignore_region_masks,
-    _iou_matrix_for_target,
     _match_unscored_targets,
 )
 from supervision.metrics.core import MetricTarget
@@ -116,16 +115,24 @@ def _validated_class_ids(
 
 
 def _fill_empty_fields(detections: Detections) -> Detections:
-    """Give an input with no rows the empty `class_id` and `confidence` it lacks.
+    """Supply missing class IDs and confidence only for empty detections.
 
-    An empty :class:`~supervision.detection.core.Detections` has nothing to label
-    or score. Preserve its other fields when adding the arrays needed downstream.
+    An empty :class:`~supervision.detection.core.Detections` has no rows to label or
+    score. Preserve the caller's fields without invoking subclass constructors.
+
+    Args:
+        detections: Detections to use for scoring or validation panels.
+
+    Returns:
+        The input when no fields need filling, or a base instance with empty fields.
 
     Examples:
         ```pycon
-        >>> empty = _fill_empty_fields(Detections(xyxy=np.empty((0, 4))))
-        >>> empty.class_id.tolist(), empty.confidence.tolist()
-        ([], [])
+        >>> import numpy as np
+        >>> from supervision import Detections
+        >>> empty = Detections(xyxy=np.empty((0, 4)))
+        >>> _fill_empty_fields(empty).class_id.tolist()
+        []
 
         ```
     """
@@ -135,6 +142,7 @@ def _fill_empty_fields(detections: Detections) -> Detections:
     confidence = detections.confidence
     if class_id is not None and confidence is not None:
         return detections
+
     return Detections(
         xyxy=detections.xyxy,
         mask=detections.mask,
@@ -149,22 +157,27 @@ def _fill_empty_fields(detections: Detections) -> Detections:
 def _matchable_pairs(
     iou_batch: npt.NDArray[np.floating], iou_threshold: float
 ) -> npt.NDArray[np.bool_]:
-    """Mark the target and detection pairs whose IoU allows a match.
+    """Mark positive IoUs at or above the threshold without rounding either operand.
 
-    An IoU equal to the threshold matches, as in the other metrics. Both sides are
-    compared as `float32`, so the threshold type and the array the IoU values arrive in
-    do not change a tie. Boxes or masks that do not overlap never match, so a threshold
-    of `0` does not pair them.
+    Args:
+        iou_batch: Computed target-by-prediction IoU values.
+        iou_threshold: Minimum IoU eligible for a match.
+
+    Returns:
+        Boolean array marking eligible pairs.
 
     Examples:
         ```pycon
-        >>> _matchable_pairs(np.array([[0.5, 0.0]]), 0.50000001).tolist()
-        [[True, False]]
+        >>> import numpy as np
+        >>> _matchable_pairs(np.array([[0.0, 0.5, 0.75]]), 0.50000001).tolist()
+        [[False, False, True]]
 
         ```
     """
-    ious = iou_batch.astype(np.float32, copy=False)
-    matchable: npt.NDArray[np.bool_] = (ious >= np.float32(iou_threshold)) & (ious > 0)
+    # NumPy's scalar promotion can otherwise narrow a caller cutoff to the array dtype.
+    comparison_dtype = np.result_type(iou_batch.dtype, type(iou_threshold))
+    ious = iou_batch.astype(comparison_dtype, copy=False)
+    matchable: npt.NDArray[np.bool_] = (ious >= iou_threshold) & (ious > 0)
     return matchable
 
 
@@ -193,7 +206,7 @@ def _iou_for_matching(
             ).reshape(len(predictions), 8),
         )
     # Rounded to `float32` as the matrix tensors are, so both see the same ties.
-    return box_iou_batch(
+    return _box_overlap_float64(
         boxes_true=np.asarray(targets.xyxy, dtype=np.float32),
         boxes_detection=np.asarray(predictions.xyxy, dtype=np.float32),
     )
@@ -298,7 +311,18 @@ def _apply_ignore_regions(
 
     target_geometry = _region_geometry(targets, metric_target)
     prediction_geometry = _region_geometry(predictions, metric_target)
-    iou = _iou_matrix_for_target(metric_target, target_geometry, prediction_geometry)
+    # Use the kernels directly so the unscored cutoff sees the computed overlap.
+    iou: npt.NDArray[np.floating]
+    if metric_target == MetricTarget.BOXES:
+        iou = _box_overlap_float64(
+            np.asarray(target_geometry), np.asarray(prediction_geometry)
+        )
+    elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        iou = oriented_box_iou_batch(
+            np.asarray(target_geometry), np.asarray(prediction_geometry)
+        )
+    else:
+        iou = mask_iou_batch(target_geometry, prediction_geometry)
     if crowd.any():
         iou[crowd] = _ConfusionMatrixMetric._crowd_overlaps(
             metric_target, target_geometry, prediction_geometry, crowd
@@ -372,9 +396,8 @@ def _confusion_matrix_from_iou(
 ) -> npt.NDArray[np.int32]:
     """Build one image's confusion matrix from a target x detection IoU matrix.
 
-    Matching is greedy. Eligible pairs overlap and meet the threshold when compared
-    in float32. Pairs are visited same-class first, then by descending native IoU.
-    Each target and detection is
+    Matching is greedy: overlapping pairs at or above `iou_threshold` are visited
+    same-class first, then by descending IoU, and each target and detection is
     matched at most once. A cross-class match counts as a misclassification,
     unmatched targets as `FN`, and unmatched detections as `FP`.
 
@@ -384,8 +407,8 @@ def _confusion_matrix_from_iou(
         true_classes: Validated class id of each target, shape `(N,)`.
         detection_classes: Validated class id of each detection, shape `(M,)`.
         num_classes: Number of classes.
-        iou_threshold: Minimum IoU after rounding the overlap and cutoff to
-            float32. Disjoint pairs are never matched.
+        iou_threshold: Candidate pairs below this IoU, and pairs that do not
+            overlap, are not matched.
 
     Returns:
         Confusion matrix of shape `(num_classes + 1, num_classes + 1)`.
@@ -1138,8 +1161,7 @@ class ConfusionMatrix:
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
             iou_threshold: Detection IoU threshold between `0` and `1`.
-                The overlap and threshold are compared in float32. Disjoint
-                pairs and pairs below the resulting cutoff do not match.
+                Disjoint pairs and pairs below the cutoff do not match.
             metric_target: The type of detection data to use.
                 Supports `MetricTarget.BOXES` (default),
                 `MetricTarget.ORIENTED_BOUNDING_BOXES` and `MetricTarget.MASKS`.
@@ -1147,7 +1169,7 @@ class ConfusionMatrix:
                 counted as misses. A prediction left unmatched by the other
                 targets that matches one of its class is not counted either; a
                 crowd target takes any number of them.
-                When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each
+                When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each non-empty
                 :class:`~supervision.detection.core.Detections` object must
                 include OBB coordinates in
                 `detections.data[ORIENTED_BOX_COORDINATES]` as a float32
@@ -1340,8 +1362,7 @@ class ConfusionMatrix:
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
             iou_threshold: Detection iou threshold between `0` and `1`.
-                The overlap and threshold are compared in float32. Disjoint
-                pairs and pairs below the resulting cutoff do not match.
+                Disjoint pairs and pairs below the cutoff do not match.
             metric_target: The type of detection data to use.
                 Determines expected tensor shapes (see Args above for column
                 layouts). Masks have no tensor row layout, so
@@ -1436,8 +1457,7 @@ class ConfusionMatrix:
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
             iou_threshold: Detection iou threshold between `0` and `1`.
-                The overlap and threshold are compared in float32. Disjoint
-                pairs and pairs below the resulting cutoff do not match.
+                Disjoint pairs and pairs below the cutoff do not match.
             metric_target: The type of detection data to use.
                 Determines IoU function
                 (:func:`~supervision.detection.overlap.iou.box_iou_batch`
@@ -1514,7 +1534,7 @@ class ConfusionMatrix:
                 boxes_true=true_boxes, boxes_detection=detection_boxes
             )
         else:
-            iou_batch = box_iou_batch(
+            iou_batch = _box_overlap_float64(
                 boxes_true=true_boxes, boxes_detection=detection_boxes
             )
 
@@ -1564,8 +1584,7 @@ class ConfusionMatrix:
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
             iou_threshold: Detection IoU threshold between `0` and `1`.
-                The overlap and threshold are compared in float32. Disjoint
-                pairs and pairs below the resulting cutoff do not match.
+                Disjoint pairs and pairs below the cutoff do not match.
             save_directory_path: Optional directory where per-image validation
                 result grids are saved directly using the original image filenames.
                 Extensionless names get `.jpg`. If the dataset also contains
