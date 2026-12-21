@@ -26,6 +26,7 @@ from supervision.geometry.core import (
     Position,
     Rect,
     Vector,
+    _coordinate_delta,
     _transform_points,
 )
 from supervision.image.conversion import _ensure_cv2_drawable_scene
@@ -64,14 +65,46 @@ def cross_product(
 
         ```
     """
-    vector_at_zero = np.array(
-        [
-            vector.end.x - vector.start.x,
-            vector.end.y - vector.start.y,
-        ]
+    dx = _coordinate_delta(vector.end.x, vector.start.x)
+    dy = _coordinate_delta(vector.end.y, vector.start.y)
+    start = (vector.start.x, vector.start.y)
+    endpoints = (*start, vector.end.x, vector.end.y)
+    integer_anchors = anchors.dtype.kind in "iu"
+    integer_line = all(isinstance(value, (int, np.integer)) for value in endpoints)
+    wide_anchors = anchors.dtype.kind == "u" and anchors.dtype.itemsize >= 4
+    wide_line = any(
+        isinstance(value, np.unsignedinteger) and value.dtype.itemsize >= 4
+        for value in endpoints
     )
-    vector_start = np.array([vector.start.x, vector.start.y])
-    diff = anchors - vector_start
+    wide_unsigned = wide_anchors or wide_line
+
+    if wide_unsigned and integer_anchors:
+        # Subtract integer origins exactly even for a floating endpoint.
+        origin = [
+            int(value) if isinstance(value, np.integer) else value for value in start
+        ]
+        offsets = np.subtract(anchors, np.array(origin, dtype=object), dtype=object)
+        if integer_line:
+            # Choose a numeric dtype after computing exact determinants.
+            determinant = np.asarray(dx * offsets[..., 1] - dy * offsets[..., 0])
+            minimum = determinant.min(initial=0)
+            maximum = determinant.max(initial=0)
+            signed = np.iinfo(np.int64)
+            if signed.min <= minimum and maximum <= signed.max:
+                return np.asarray(determinant, dtype=np.int64)
+            if 0 <= minimum and maximum <= np.iinfo(np.uint64).max:
+                return np.asarray(determinant, dtype=np.uint64)
+            return np.asarray(determinant, dtype=np.float64)
+
+        dtype = np.result_type(anchors.dtype, type(dx), type(dy), np.float64)
+        diff = np.asarray(offsets, dtype=dtype)
+    else:
+        vector_start = np.array(start)
+        # Narrow integer anchors can wrap when they precede the line origin.
+        if vector_start.dtype.kind in "iu" and vector_start.dtype.itemsize < 8:
+            vector_start = vector_start.astype(np.int64)
+        diff = anchors - vector_start
+    vector_at_zero = np.array([dx, dy])
     return cast(
         npt.NDArray[np.number],
         vector_at_zero[0] * diff[..., 1] - vector_at_zero[1] * diff[..., 0],
@@ -461,13 +494,14 @@ class LineZone:
 
     @staticmethod
     def _calculate_region_of_interest_limits(vector: Vector) -> tuple[Vector, Vector]:
+        """Compute the region boundaries from the normalized line direction."""
         magnitude = vector.magnitude
 
         if magnitude == 0:
             raise ValueError("The magnitude of the vector cannot be zero.")
 
-        delta_x = vector.end.x - vector.start.x
-        delta_y = vector.end.y - vector.start.y
+        delta_x = _coordinate_delta(vector.end.x, vector.start.x)
+        delta_y = _coordinate_delta(vector.end.y, vector.start.y)
 
         unit_vector_x = delta_x / magnitude
         unit_vector_y = delta_y / magnitude
