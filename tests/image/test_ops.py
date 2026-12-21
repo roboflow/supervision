@@ -1196,6 +1196,21 @@ def test_crop_image(
         pytest.param(
             (1.5, 0.5, 3.5, 2.5), (slice(0, 2), slice(2, 4)), id="half-integer"
         ),
+        pytest.param(
+            np.array([[[1, 1, 3, 2]]]), (slice(1, 2), slice(1, 3)), id="rank-three"
+        ),
+        pytest.param(
+            np.array(
+                [np.finfo(np.longdouble).min, 1, np.finfo(np.longdouble).max, 3],
+                dtype=np.longdouble,
+            ),
+            (slice(1, 3), slice(0, 6)),
+            id="finite-wide-bounds",
+            marks=pytest.mark.skipif(
+                np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
+                reason="np.longdouble has the float64 range on this platform",
+            ),
+        ),
         pytest.param((7, 1, 9, 3), (slice(1, 3), slice(6, 6)), id="outside-empty"),
     ],
 )
@@ -1208,7 +1223,7 @@ def test_crop_image(
     ],
 )
 def test_crop_image_clips_coordinates(
-    xyxy: tuple[int | float, ...],
+    xyxy: npt.NDArray[np.number] | tuple[int | float, ...],
     expected_yx: tuple[slice, slice],
     make_image: Callable[[npt.NDArray[np.uint8]], Image.Image | npt.NDArray[np.uint8]],
     crop: Callable[..., Image.Image | npt.NDArray[np.uint8]],
@@ -1345,10 +1360,7 @@ def test_clips_before_converting_to_integer(
     [
         pytest.param([0, 0, 10], "exactly four values", id="three-coords"),
         pytest.param([0, 0, 10, 10, 20], "exactly four values", id="five-coords"),
-        pytest.param(
-            [[[0, 0, 10, 10]]], "exactly four values", id="three-dimensional-box"
-        ),
-        pytest.param([[0, 0], [10]], "exactly four finite", id="ragged-sequence"),
+        pytest.param([[0, 0], [10]], "exactly four", id="ragged-sequence"),
         pytest.param(
             [0, 0, 10 + 2j, 10], "finite real numeric values", id="complex-array"
         ),
@@ -1365,9 +1377,9 @@ def test_clips_before_converting_to_integer(
         pytest.param([0, 0, "bad", 10], "exactly four finite", id="non-numeric"),
         pytest.param([0, 0, 10**400, 10], "exactly four finite", id="float64-overflow"),
         pytest.param(
-            np.array([0, 0, "1e400", 10], dtype=np.longdouble),
+            np.array([0, 0, np.inf, 10], dtype=np.longdouble),
             "only finite numeric values",
-            id="longdouble-overflow",
+            id="longdouble-infinity",
         ),
         pytest.param(
             [float("nan"), 0, 10, 10], "only finite numeric values", id="nan-coord"
@@ -1385,7 +1397,7 @@ def test_crop_image_rejects_invalid_xyxy(
     match: str,
     recwarn: pytest.WarningsRecorder,
 ) -> None:
-    """`crop_image` rejects wrong-shape, non-numeric, and non-finite boxes."""
+    """Reject invalid boxes in :func:`~supervision.image.ops.crop_image`."""
     image = np.zeros((10, 10, 3), dtype=np.uint8)
 
     with pytest.raises(ValueError, match=match):

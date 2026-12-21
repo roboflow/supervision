@@ -522,6 +522,7 @@ def crop_image(
         image: The image to crop.
         xyxy:
             Bounding box coordinates in `(x_min, y_min, x_max, y_max)` format.
+            Arrays are flattened in row-major order.
 
     Returns:
         Cropped image matching input
@@ -529,7 +530,7 @@ def crop_image(
 
     Raises:
         TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
-        ValueError: If ``xyxy`` does not contain exactly four finite real numeric
+        ValueError: If ``xyxy`` cannot be interpreted as exactly four finite real
             coordinates.
 
     Note:
@@ -572,7 +573,7 @@ def crop_image(
         raise ValueError(
             "xyxy must contain exactly four finite numeric values."
         ) from exc
-    if raw_xyxy.ndim not in (1, 2) or raw_xyxy.size != 4:
+    if raw_xyxy.size != 4:
         raise ValueError(
             f"xyxy must contain exactly four values; got shape {raw_xyxy.shape}."
         )
@@ -588,7 +589,10 @@ def crop_image(
         raise ValueError(
             "xyxy must contain exactly four finite numeric values."
         ) from exc
-    if not np.isfinite(xyxy_arr).all():
+    # Check floating inputs in their source dtype so a finite value that
+    # overflows during narrowing still clips to the image edge.
+    coordinates = raw_xyxy if np.issubdtype(raw_xyxy.dtype, np.floating) else xyxy_arr
+    if not np.isfinite(coordinates).all():
         raise ValueError(
             "xyxy must contain only finite numeric values (no NaN or inf)."
         )
