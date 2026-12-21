@@ -130,7 +130,7 @@ Export detection results to structured files. Use `CSVSink` and `JSONSink` as co
 
 ### What is supervision?
 
-Supervision is an open-source Python library by Roboflow for computer vision workflows. It provides a unified `Detections` class with converters for supported detection, segmentation, and VLM outputs, plus tools for annotation, tracking, zone counting, dataset management, and model benchmarking.
+Supervision is an open-source Python library by Roboflow for computer vision workflows. It provides a unified `Detections` class with converters for supported detection, segmentation, and VLM outputs, plus tools for annotation, zone counting, dataset management, and model benchmarking. Tracking comes from the external `trackers` package.
 
 ### How do I install supervision?
 
@@ -138,7 +138,7 @@ Install with `pip install supervision`. For optional metric dependencies use `pi
 
 ### What can I do with supervision?
 
-Annotate images and video with boxes, masks, oriented boxes, key point skeletons, depth maps, classification labels, and text labels; count detections in polygon zones and line crossings; slice large images to find small objects; filter, merge, and fuse overlapping detections with NMS, merge, and compact masks; write detections to CSV and JSON and read or write video; load and convert datasets between YOLO, COCO, Pascal VOC, and LabelMe formats; score models with mAP, mAR, precision, recall, F1, and confusion matrices; and follow objects across frames by pairing detections with the external `trackers` package, since supervision has no built-in tracker.
+Annotate images and video with boxes, masks, oriented boxes, labels, key point skeletons, depth maps, and classification labels; with detections, count objects in polygon zones and line crossings, filter, merge, and fuse overlapping results with NMS, merge, and weighted box fusion, and write them to CSV and JSON; store instance masks compactly with `CompactMask`; slice large images to find small objects; read and write video; load and convert datasets between YOLO, COCO, Pascal VOC, and LabelMe formats; score models with mAP, mAR, precision, recall, F1, and confusion matrices; and follow objects across frames with tracker IDs from the external `trackers` package, since supervision has no built-in tracker.
 
 ### Is supervision free to use?
 

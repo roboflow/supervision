@@ -32,7 +32,7 @@ With Supervision you can:
 - Load model output into `Detections`, `KeyPoints`, `DepthMap` or `Classifications`
 - Annotate boxes, masks, oriented boxes, heat maps, skeletons, joint angles and depth maps
 - Count and measure with polygon zones and line crossings, slice large images to find small objects, and pair detections with the external `trackers` package to follow objects across frames
-- Filter and merge results with NMS, merge, fusion and compact masks
+- Filter and merge results with NMS, merge and fusion, and keep instance masks small with compact masks
 - Save to CSV or JSON and read or write video
 - Load datasets (YOLO, COCO, Pascal VOC, LabelMe, CreateML, key point and classification) and score models with mAP, mAR, precision, recall, F1 and confusion matrices
 
@@ -173,7 +173,7 @@ You can install `supervision` in a [**Python>=3.10**](https://www.python.org/) e
 
     ---
 
-    Follow objects across video frames and draw where they have been
+    Follow objects across video frames with the external `trackers` package and draw where they have been
 
     [:octicons-arrow-right-24: Guide](how_to/track_objects.md)
 

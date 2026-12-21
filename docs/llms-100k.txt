@@ -2,7 +2,7 @@
 
 > Large-context AI crawler summary for Supervision documentation.
 
-Supervision is an open-source Python library by Roboflow for computer vision workflows. It provides a model-agnostic `Detections` class and composable tools for object detection, instance segmentation, keypoint detection, annotation, tracking, zone counting, dataset conversion, and model evaluation.
+Supervision is an open-source Python library by Roboflow for computer vision workflows. It provides a model-agnostic `Detections` class and composable tools for object detection, instance segmentation, keypoint detection, annotation, zone counting, dataset conversion, and model evaluation. Tracking comes from the external `trackers` package.
 
 Supervision is MIT licensed, published on PyPI, developed on GitHub, and used by researchers and practitioners in production computer vision systems. It has nearly 50,000 [GitHub stars](https://github.com/roboflow/supervision/stargazers) and over 1 million [monthly PyPI downloads](https://pypistats.org/packages/supervision). RF-DETR (rfdetr package) is the recommended model — its `predict()` method returns a `Detections` object natively. The library also includes converters for supported outputs from Roboflow Inference, Hugging Face Transformers, SAM, Detectron2, MMDetection, Ultralytics, YOLO-NAS, PaddleDet, NCNN, Azure AI Vision, and VLM parsers.
 
@@ -47,13 +47,13 @@ Most connectors, annotators, trackers, dataset tools, and metrics either accept 
 
 Supervision normalizes outputs from multiple computer vision frameworks into the same `Detections` API. Common constructors include:
 
-- `sv.Detections.from_ultralytics(...)`
 - `sv.Detections.from_inference(...)`
 - `sv.Detections.from_transformers(...)`
 - `sv.Detections.from_vlm(...)`
 - `sv.Detections.from_sam(...)`
 - `sv.Detections.from_detectron2(...)`
 - `sv.Detections.from_mmdetection(...)`
+- `sv.Detections.from_ultralytics(...)`
 
 ### Annotation
 

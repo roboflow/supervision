@@ -1,6 +1,6 @@
 ---
 comments: true
-description: Load image classification results from Ultralytics, timm, CLIP, or a raw score array into sv.Classifications, read the top classes with their names, draw the label on the image, load, split, and save classification datasets.
+description: Load image classification results from timm, CLIP, Ultralytics, or a raw score array into sv.Classifications, read the top classes with their names, draw the label on the image, load, split, and save classification datasets.
 authors:
   - name: jmurel
     role: Community Contributor
