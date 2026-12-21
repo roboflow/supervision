@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from decimal import Decimal
+from fractions import Fraction
 from functools import partial
 from inspect import unwrap
 from typing import Any, cast
@@ -581,6 +583,64 @@ class TestScaleImage:
 
         # then
         assert result.shape == (1, 1, 3)
+
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(True, id="bool-true"),
+            pytest.param(False, id="bool-false"),
+            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(1 + 1j, id="complex"),
+            pytest.param(np.complex64(1), id="numpy-complex"),
+            pytest.param("2.0", id="string"),
+            pytest.param(float("nan"), id="nan"),
+            pytest.param(float("inf"), id="pos-inf"),
+            pytest.param(float("-inf"), id="neg-inf"),
+            pytest.param(Decimal("NaN"), id="decimal-nan"),
+            pytest.param(Decimal("sNaN"), id="decimal-snan"),
+            pytest.param(Decimal("Infinity"), id="decimal-inf"),
+            pytest.param(Decimal("-1"), id="decimal-negative"),
+            pytest.param(0.0, id="zero"),
+            pytest.param(-1.0, id="negative"),
+        ],
+    )
+    def test_rejects_invalid_scale_factor(self, scale_factor: Any) -> None:
+        """Non-real, boolean, non-finite, and non-positive factors raise ValueError."""
+        image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="Scale factor must be"):
+            scale_image(image=image, scale_factor=scale_factor)
+
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(Decimal("0.5"), id="decimal-half"),
+            pytest.param(Fraction(1, 2), id="fraction-half"),
+        ],
+    )
+    def test_accepts_exact_real_scale_factors(self, scale_factor: Any) -> None:
+        """Positive finite Decimal and Fraction factors scale cleanly."""
+        image = np.zeros((8, 6, 3), dtype=np.uint8)
+
+        result = scale_image(image=image, scale_factor=scale_factor)
+
+        assert result.shape == (4, 3, 3)
+
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(10**1000, id="huge-int"),
+            pytest.param(Decimal("1e10000"), id="huge-decimal"),
+            pytest.param(Fraction(10**1000, 1), id="huge-fraction"),
+        ],
+    )
+    def test_huge_finite_arbitrary_precision_factor_passes_validation(
+        self, scale_factor: Any
+    ) -> None:
+        """Large finite int, Decimal, and Fraction factors are not rejected as inf."""
+        from supervision.image.ops import _is_positive_finite_scale_factor
+
+        assert _is_positive_finite_scale_factor(scale_factor)
 
 
 def test_letterbox_image_for_extreme_aspect_ratio() -> None:
