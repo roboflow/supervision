@@ -81,7 +81,7 @@ Each trap comes with the shortest fix that works today.
 | A PIL image comes back as PIL, not NumPy.                                                                | Convert at the edge: `sv.pillow_to_cv2(image)` and `sv.cv2_to_pillow(array)`.               |
 | Reversing channels by hand gives wrong colours.                                                          | Pass a `sv.Color`; the function converts it to the scene's channel order.                   |
 | Annotators ignore the `calculate_optimal_*` sizes.                                                       | Pass them: `sv.BoxAnnotator(thickness=sv.calculate_optimal_line_thickness(resolution_wh))`. |
-| Zero-size input to `resize_image(..., keep_aspect_ratio=True)` or `letterbox_image` raises `ValueError`. | Skip empty frames with `if image.size == 0: continue` before the call.                      |
+| Zero-size input to `resize_image(..., keep_aspect_ratio=True)` or `letterbox_image` raises `ValueError`. | Skip empty frames, NumPy or Pillow: `if 0 in sv.get_image_resolution_wh(image): continue`.  |
 | `keep_aspect_ratio=True` returns a smaller side than asked.                                              | Pad to the exact size with `sv.letterbox_image(resized, (width, height))`.                  |
 
 ## Related

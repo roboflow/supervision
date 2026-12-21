@@ -25,7 +25,7 @@ OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use re
 
 The legend's hex codes bring two parsing rules. `from_hex` takes 3-digit shorthand, which doubles each digit, so `#f80` is `#ff8800` and not `#ff8000`. A hex string with 4 or 8 digits carries alpha. One leading `#` is optional; a second `#`, a non-hex character or a length other than 3, 4, 6 or 8 digits raises `ValueError`.
 
-Three helpers work on plain strings and tuples, without creating a `sv.Color`. [sv.hex_to_rgba][supervision.annotators.utils.hex_to_rgba] accepts 3, 4, 6 or 8 digits and always returns four values. [sv.rgba_to_hex][supervision.annotators.utils.rgba_to_hex] always writes eight digits in upper case. [sv.is_valid_hex][supervision.annotators.utils.is_valid_hex] accepts only 6 or 8 digits, so it returns `False` for the shorthand `#f80` that `sv.Color.from_hex` and `sv.hex_to_rgba` accept. Use it to check user input before you pass it on.
+Three helpers work on plain strings and tuples, without creating a `sv.Color`. [sv.hex_to_rgba][supervision.annotators.utils.hex_to_rgba] accepts 3, 4, 6 or 8 digits and always returns four values. [sv.rgba_to_hex][supervision.annotators.utils.rgba_to_hex] always writes eight digits in upper case. [sv.is_valid_hex][supervision.annotators.utils.is_valid_hex] accepts only 6 or 8 digits, so it returns `False` for the shorthand `#f80` that `sv.Color.from_hex` and `sv.hex_to_rgba` accept. It accepts surrounding whitespace, which `sv.Color.from_hex` rejects with `ValueError`, so strip user input before you validate and before you pass it on.
 
 ## A palette is a cycle
 
@@ -92,14 +92,14 @@ Tracking brings the next demand: reviewers want to follow single people. Switchi
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                         | Quick fix                                                                                        |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Reversing channels by hand turns orange into blue.                           | Pass a `sv.Color` or hex string; use `Color.as_bgr()` only when you draw with OpenCV directly.   |
-| `#f80` means `#ff8800`, and `sv.is_valid_hex` rejects it.                    | Normalise first: `sv.Color.from_hex("#f80").as_hex()` gives `#ff8800`, which passes the check.   |
-| A short palette wraps and repeats colours silently.                          | Use more colours, for example `sv.ColorPalette.from_matplotlib("tab20", 20)` (needs Matplotlib). |
-| `INDEX` follows row order, not the object, so colours change between frames. | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                      |
-| A single colour still resolves the lookup, so missing `class_id` raises.     | Add `color_lookup=sv.ColorLookup.INDEX` to the annotator.                                        |
-| Pending tracks (`-1`) are grey under `TRACK`.                                | Drop them first: `detections[detections.tracker_id != -1]`.                                      |
+| Trap                                                                                                    | Quick fix                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reversing channels by hand turns orange into blue.                                                      | Pass a `sv.Color` or hex string; use `Color.as_bgr()` only when you draw with OpenCV directly.                                                                                                                  |
+| `#f80` means `#ff8800`, and `sv.is_valid_hex` rejects it; `" #ff8000 "` passes it but fails `from_hex`. | Strip, then normalise: `sv.Color.from_hex(text.strip()).as_hex()` (`#f80` gives `#ff8800`, which passes the check).                                                                                             |
+| A short palette wraps and repeats colours silently.                                                     | Use a palette longer than the ids on screen at once, for example `sv.ColorPalette.from_matplotlib("turbo", 40)` (needs Matplotlib); ids still wrap past its length, so a long video repeats colours eventually. |
+| `INDEX` follows row order, not the object, so colours change between frames.                            | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                                                                                                                                     |
+| A single colour still resolves the lookup, so missing `class_id` raises.                                | Add `color_lookup=sv.ColorLookup.INDEX` to the annotator.                                                                                                                                                       |
+| Pending tracks (negative ids, such as `-1`) are grey under `TRACK`.                                     | Drop them first: `detections[detections.tracker_id >= 0]`.                                                                                                                                                      |
 
 ## Related
 
