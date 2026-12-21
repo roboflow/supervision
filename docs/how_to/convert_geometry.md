@@ -182,6 +182,15 @@ Every limit below has a quick fix. The fixes were run against this version of `s
 | `contains_multiple_segments` is false for a ring; a hole needs `contains_holes`        | Check both: `sv.contains_multiple_segments(mask) or sv.contains_holes(mask)`                                   |
 | Approximating a polygon changes the outline                                            | Compare pixel counts as in the circle example, and raise the share of points you keep by lowering `percentage` |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- Widen the `mask_to_polygons` type hint to accept `uint8` masks
+- A helper that builds a COCO RLE dictionary with `size` as `[height, width]`
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).

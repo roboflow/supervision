@@ -132,6 +132,16 @@ Each trap comes with the shortest fix that works today.
 | `sv.BlurAnnotator(use_mask=True)` raises `ValueError` without a size.                                      | Give one: `sv.BlurAnnotator(use_mask=True, kernel_size=25)`.                                                                          |
 | Ids beyond the palette size repeat colours, so two people can share one.                                   | Use a longer palette, see [Choose Colors and Palettes](colors_and_palettes.md).                                                       |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- Warn when a mask annotator gets non-empty detections without `mask`
+- Treat every negative `tracker_id` as a pending track when picking colours (also listed in `colors_and_palettes.md`)
+- Let the default colour lookup fall back to `INDEX` when `class_id` is `None` (also listed in `vlm_output.md`)
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).

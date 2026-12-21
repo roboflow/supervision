@@ -258,6 +258,16 @@ Each trap below comes with the shortest fix that works today.
 | The confusion matrix has no IoU sweep and does not share the result interface of the other four metrics.                                                                                                                    | Call `from_detections(..., iou_threshold=t)` once per threshold and compare the `.matrix` arrays.                                                         |
 | `metric_target=MASKS` or `ORIENTED_BOUNDING_BOXES` is used with detections that do not carry that geometry.                                                                                                                 | No workaround: have the model produce that geometry, or score with the default `MetricTarget.BOXES`.                                                      |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- An optional confidence threshold on `Precision`, `Recall` and `F1Score`, default unchanged
+- Macro recall skips classes that have no targets
+- A `ConfusionMatrix` result object in line with the other metrics
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).

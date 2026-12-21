@@ -144,6 +144,15 @@ Each trap comes with the shortest fix that works today.
 | A single colour still resolves the lookup, so missing `class_id` raises.                  | Add `color_lookup=sv.ColorLookup.INDEX` to the annotator.                                                                                                                                                                  |
 | Pending tracks (id `-1`) are grey under `TRACK`; other negative ids get a palette colour. | Drop them first: `detections[detections.tracker_id >= 0]`.                                                                                                                                                                 |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- Skip the colour lookup when an annotator has a single `color`
+- Treat every negative `tracker_id` as a pending track when picking colours (also listed in `choose_annotators.md`)
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).

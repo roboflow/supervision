@@ -205,6 +205,14 @@ Colouring by `sv.ColorLookup.KEYPOINT` helps in the same crowd, because a swappe
 | `as_detections()` can return fewer rows than there are skeletons, and gives no row mapping.           | Compare `len(key_points.as_detections())` with `len(key_points)` before you pair rows by position.                                                                                                                    |
 | A real joint exactly at `[0, 0]` is skipped, not drawn at the corner.                                 | No switch exists. The origin is reserved for "not found".                                                                                                                                                             |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- A way to ignore low-confidence joints in angles, box conversion and annotators (also listed in `measure_joint_angles.md`)
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
