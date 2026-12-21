@@ -65,7 +65,7 @@ The first line prints `uint8 (8, 10) 24 [2, 3, 7, 6]` and the second `15`. Three
 
 **Dtypes differ between the two ends of a round trip.**
 
-- `polygon_to_mask` returns a `uint8` mask with `1` inside and `0` outside.
+- `polygon_to_mask` returns a `uint8` mask with `1` inside and `0` outside. A polygon lying wholly left of or above the image paints nothing.
 - `xyxy_to_mask` returns a boolean `(N, H, W)` array.
 - `mask_to_polygons` expects a boolean mask and returns one `(M, 2)` `int32` array per outline. Polygons that end up with fewer than three points are dropped.
 - So call `mask.astype(bool)` between `polygon_to_mask` and `mask_to_polygons`.

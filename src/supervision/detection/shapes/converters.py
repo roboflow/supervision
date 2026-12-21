@@ -153,7 +153,8 @@ def polygon_to_mask(
     """Generate a mask from a polygon.
 
     Finite polygons have their coordinates clipped to the signed 32-bit integer
-    range and truncated toward zero. Non-finite vertices retain their legacy
+    range and truncated toward zero. A polygon lying wholly left of or above the
+    image paints nothing. Non-finite vertices retain their legacy
     rasterization and emit a deprecation warning as of `0.34.0`. They will
     raise `ValueError` in `0.37.0`.
 
@@ -212,6 +213,10 @@ def polygon_to_mask(
             "and will raise ValueError in `0.37.0`."
         )
     if len(polygon_arr) < MIN_POLYGON_POINT_COUNT:
+        return mask
+    # Truncation toward zero would move a polygon lying wholly left of or above the
+    # image onto its first column or row.
+    if vertices is not None and bool((polygon_arr.max(axis=0) < 0).any()):
         return mask
     if vertices is None:
         # Non-finite vertices keep the unclipped cast until they raise in 0.37.0.
