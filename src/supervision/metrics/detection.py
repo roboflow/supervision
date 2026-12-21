@@ -122,10 +122,14 @@ def _matchable_pairs(
 ) -> npt.NDArray[np.bool_]:
     """Mark the target and detection pairs whose IoU allows a match.
 
-    An IoU equal to the threshold matches, as in the other metrics. Boxes or masks that
-    do not overlap never match, so a threshold of `0` does not pair them.
+    An IoU equal to the threshold matches, as in the other metrics. The threshold is
+    compared at the precision of the IoU values, so a NumPy `float64` threshold finds
+    the same ties as a Python float. Boxes or masks that do not overlap never match, so
+    a threshold of `0` does not pair them.
     """
-    return (iou_batch >= iou_threshold) & (iou_batch > 0)
+    threshold = iou_batch.dtype.type(iou_threshold)
+    matchable: npt.NDArray[np.bool_] = (iou_batch >= threshold) & (iou_batch > 0)
+    return matchable
 
 
 def _confusion_matrix_from_iou(
@@ -573,9 +577,10 @@ def _split_detections_by_outcome(
             ).reshape(len(filtered_predictions), 8),
         )
     else:
+        # Rounded to `float32` as the matrix tensors are, so both see the same ties.
         iou_matrix = box_iou_batch(
-            boxes_true=targets.xyxy,
-            boxes_detection=filtered_predictions.xyxy,
+            boxes_true=np.asarray(targets.xyxy, dtype=np.float32),
+            boxes_detection=np.asarray(filtered_predictions.xyxy, dtype=np.float32),
         )
 
     target_candidate_indices, prediction_candidate_indices = np.where(
@@ -1042,7 +1047,7 @@ class ConfusionMatrix:
             ```
 
             Instance segmentation is scored on the masks. Both instances below
-            share a box; only the first exceeds the default mask IoU threshold:
+            share a box; only the first reaches the default mask IoU threshold:
 
             ```pycon
             >>> from supervision.metrics import MetricTarget

@@ -243,7 +243,7 @@ All of them take `sv.Detections`, one pair of predictions and targets per image.
 - That includes a background image with no targets, where each prediction counts as a false positive.
 - `MeanAverageRecall` needs the same two fields on non-empty predictions whenever the image has targets to score, and skips those checks on an image with no targets.
 - An empty prediction can omit both, because it simply misses every target.
-- [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] is stricter: `from_detections()` needs `class_id` on predictions and targets and `confidence` on predictions, even when they are empty.
+- [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] asks the same: `from_detections()` needs `class_id` on non-empty targets, and `class_id` and `confidence` on non-empty predictions.
 
 ## What to keep
 

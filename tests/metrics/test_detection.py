@@ -1954,6 +1954,46 @@ class TestConfusionMatrixMatching:
         np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
         assert (len(tp), len(fp), len(fn)) == (1, 0, 0)
 
+    @pytest.mark.parametrize(
+        "iou_threshold",
+        [
+            pytest.param(0.7, id="python-float"),
+            pytest.param(np.float64(0.7), id="numpy-float64"),
+        ],
+    )
+    def test_threshold_type_does_not_change_tie(self, iou_threshold: float) -> None:
+        """A NumPy threshold matches the same tie as a Python float."""
+        predictions = _mask_detections([[0, 0, 10, 7]], [0], [0.9])
+        targets = _mask_detections([[0, 0, 10, 10]], [0])
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions],
+            targets=[targets],
+            classes=["box"],
+            iou_threshold=iou_threshold,
+        )
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+
+    def test_panels_round_boxes_like_matrix(self) -> None:
+        """Validation panels and matrix agree on a box a hair below the threshold."""
+        predictions = Detections(
+            xyxy=np.array([[100, 0, 104.999999, 10]], dtype=np.float64),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+        )
+        targets = Detections(
+            xyxy=np.array([[100, 0, 110, 10]], dtype=np.float64),
+            class_id=np.array([0]),
+        )
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions], targets=[targets], classes=["box"]
+        )
+        tp, _, _ = _split_detections_by_outcome(predictions, targets, 0.3, 0.5)
+
+        assert len(tp) == cm.matrix[0, 0]
+
     @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
     def test_zero_overlap_never_matches(self, metric_target: MetricTarget) -> None:
         """A threshold of zero still needs some overlap to match."""
