@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: Fixed incorrect `Detections.box_aspect_ratio` results for finite `float16` and `float32` boxes when a width, height or ratio overflowed. Only affected rows are recomputed in `float64`. ([#3394](https://github.com/roboflow/supervision/pull/3394))
+
 - **Datasets and metrics**: Use `sv.DetectionDataset.from_yolo(..., pose_predictions=True)` for Ultralytics pose predictions with confidence or track IDs when `data.yaml` declares `kpt_shape`. Previously the extra fields turned boxes into polygons. The default still accepts mixed label formats. ([#3391](https://github.com/roboflow/supervision/pull/3391))
 
 - **Detections**: `supervision.detection.inference.vlm.from_florence_2` now returns `(0, 4)` (and `(0, 4, 2)` for OCR quads) on empty payloads, skips malformed, complex-valued, non-finite, and overflowing boxes, OCR quads, and segmentation polygon parts without warnings, and raises `ValueError` when required labels are null or box and label counts differ. `sv.Detections.from_vlm` with `sv.VLM.FLORENCE_2` inherits the malformed/overflow filtering, while `sv.VLM.GOOGLE_GEMINI_3_6` and `sv.VLM.GOOGLE_GEMINI_3_7` now degrade polygon masks that overflow during conversion or scaling to all-false masks without warnings. ([#3389](https://github.com/roboflow/supervision/pull/3389))
