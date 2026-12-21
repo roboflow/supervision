@@ -81,8 +81,9 @@ def _validate_labelme_points(
         Finite ``float32`` array of shape ``(N, 2)``.
 
     Raises:
-        ValueError: If ``points_raw`` is not an ``(N, 2)`` real numeric array,
-            contains booleans or complex values, or has non-finite or
+        ValueError: If ``points_raw`` is not an ``(N, 2)`` array convertible to
+            finite real ``float32`` coordinates (including numeric strings), or
+            contains booleans, complex values, or non-finite /
             ``float32``-overflowing coordinates.
 
     Example:
@@ -170,8 +171,10 @@ def labelme_shapes_to_detections(
 
     Raises:
         ValueError: If a shape is missing its ``label`` or ``points`` field.
-        ValueError: If ``points`` is not an ``(N, 2)`` finite real numeric array,
-            or contains boolean, complex, or ``float32``-overflowing coordinates.
+        ValueError: If ``points`` is not an ``(N, 2)`` array convertible to
+            finite real ``float32`` coordinates (including numeric strings), or
+            contains boolean, complex, non-finite, or ``float32``-overflowing
+            coordinates.
         ValueError: If a ``polygon`` has fewer than 3 points.
         ValueError: If a ``rectangle`` has fewer than 2 points.
 
