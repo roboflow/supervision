@@ -1183,6 +1183,33 @@ class TestScaleBoxesWideFloatingSpans:
         assert result[0, 2] == np.inf
 
     @pytest.mark.parametrize(
+        ("boxes", "factor", "error"),
+        [
+            pytest.param(
+                np.array([[8e307, 0, 1.6e308, 1]], dtype=np.float64),
+                2.0,
+                "overflow encountered in add",
+                id="direct-corner-overflow",
+            ),
+            pytest.param(
+                np.array([[0, 0, np.inf, 1]], dtype=np.float64),
+                1.0,
+                "invalid value encountered in subtract",
+                id="direct-corner-invalid",
+            ),
+        ],
+    )
+    def test_direct_corner_errors_follow_numpy_settings(
+        self, boxes: npt.NDArray[np.float64], factor: float, error: str
+    ) -> None:
+        """Direct corner errors propagate when NumPy is configured to raise."""
+        with (
+            np.errstate(over="raise", invalid="raise"),
+            pytest.raises(FloatingPointError, match=error),
+        ):
+            scale_boxes(boxes, factor)
+
+    @pytest.mark.parametrize(
         ("dtype", "value", "factor"),
         [
             pytest.param(np.float16, 60000.0, 10.0, id="float16-cast-overflow"),
@@ -1202,5 +1229,5 @@ class TestScaleBoxesWideFloatingSpans:
         result = scale_boxes(boxes, factor)
 
         assert result.dtype == dtype
-        assert np.all(np.isinf(result))
+        np.testing.assert_array_equal(result, [[-np.inf, -np.inf, np.inf, np.inf]])
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
