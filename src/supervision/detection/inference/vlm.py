@@ -271,6 +271,9 @@ def from_paligemma(
     """Parse bounding boxes from paligemma-formatted text, scale them to the specified
     resolution, and optionally filter by classes.
 
+    Boxes whose coordinates overflow during scaling are skipped while keeping valid
+    siblings from the same response.
+
     Args:
         result: String containing paligemma-formatted locations and labels.
         resolution_wh: tuple (width, height) to which we scale the box coordinates.
@@ -297,8 +300,22 @@ def from_paligemma(
         return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty(0, dtype=str)
 
     xyxy_arr = np.array(matches_arr[:, [1, 0, 3, 2]], dtype=float)
-    xyxy_arr = xyxy_arr.astype(int) / 1024 * np.array([w, h, w, h])
+    scale = np.array(
+        [int.__float__(w), int.__float__(h), int.__float__(w), int.__float__(h)],
+        dtype=np.float64,
+    )
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        xyxy_arr = xyxy_arr.astype(int) / 1024 * scale
     class_name = np.char.strip(matches_arr[:, 4].astype(str))
+
+    # Scaling large `<locXXXX>` values at wide resolutions can overflow float64.
+    finite = np.isfinite(xyxy_arr).all(axis=1)
+    if not finite.all():
+        if not finite.any():
+            return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty(0, dtype=str)
+        xyxy_arr = xyxy_arr[finite]
+        class_name = class_name[finite]
+
     class_id: npt.NDArray[Any] | None = None
 
     if classes is not None:

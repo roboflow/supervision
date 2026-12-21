@@ -1988,3 +1988,57 @@ class TestPaliGemmaPunctuatedLabels:
         np.testing.assert_array_equal(boxes, [[0, 0, 50, 50], [0, 0, 25, 25]])
         assert class_ids is None
         np.testing.assert_array_equal(names, ["cat/dog", "person (left)"])
+
+
+class TestPaliGemmaScalingOverflow:
+    """`from_paligemma` drops boxes that overflow during scaling without warning."""
+
+    def test_keeps_valid_sibling_when_box_overflows(
+        self, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """An overflowing `<locXXXX>` box is skipped while keeping its valid sibling."""
+        response = (
+            "<loc0000><loc0000><loc0512><loc0512> cat; "
+            "<loc9999><loc9999><loc9999><loc9999> dog"
+        )
+
+        boxes, class_ids, names = from_paligemma(response, (10**308, 10**308))
+
+        np.testing.assert_allclose(boxes, [[0.0, 0.0, 5e307, 5e307]])
+        assert class_ids is None
+        np.testing.assert_array_equal(names, ["cat"])
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_returns_empty_when_all_boxes_overflow(
+        self, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """When every box overflows scaling, return empty `(0, 4)` and `int` ids."""
+        response = "<loc9999><loc9999><loc9999><loc9999> dog"
+
+        boxes, class_ids, names = from_paligemma(
+            response, (10**308, 10**308), classes=["dog"]
+        )
+
+        assert boxes.shape == (0, 4)
+        assert class_ids is not None
+        assert class_ids.shape == (0,)
+        assert class_ids.dtype == int
+        assert names.shape == (0,)
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_accepts_int_subclass_without_float(self) -> None:
+        """`int` subclasses blocking `__float__` still scale PaliGemma boxes."""
+
+        class _FloatlessInt(int):
+            def __float__(self) -> float:
+                raise TypeError("float conversion is not supported")
+
+        response = "<loc0000><loc0000><loc0512><loc0512> cat"
+
+        boxes, class_ids, names = from_paligemma(
+            response, (_FloatlessInt(1024), _FloatlessInt(1024))
+        )
+
+        np.testing.assert_array_equal(boxes, [[0.0, 0.0, 512.0, 512.0]])
+        assert class_ids is None
+        np.testing.assert_array_equal(names, ["cat"])
