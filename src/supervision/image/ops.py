@@ -522,10 +522,16 @@ def crop_image(
         image: The image to crop.
         xyxy:
             Bounding box coordinates in `(x_min, y_min, x_max, y_max)` format.
+            Arrays are flattened in row-major order.
 
     Returns:
         Cropped image matching input
             type.
+
+    Raises:
+        TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
+        ValueError: If ``xyxy`` cannot be interpreted as exactly four finite real
+            coordinates.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -561,8 +567,36 @@ def crop_image(
 
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    xyxy_arr = np.asarray(xyxy, dtype=np.float64).round()
-    x_min, y_min, x_max, y_max = xyxy_arr.flatten()
+    try:
+        raw_xyxy = np.asarray(xyxy)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "xyxy must contain exactly four finite numeric values."
+        ) from exc
+    if raw_xyxy.size != 4:
+        raise ValueError(
+            f"xyxy must contain exactly four values; got shape {raw_xyxy.shape}."
+        )
+    if np.iscomplexobj(raw_xyxy) or (
+        raw_xyxy.dtype == object
+        and any(isinstance(v, (complex, np.complexfloating)) for v in raw_xyxy.flat)
+    ):
+        raise ValueError("xyxy must contain only finite real numeric values.")
+    try:
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            xyxy_arr = np.asarray(raw_xyxy, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            "xyxy must contain exactly four finite numeric values."
+        ) from exc
+    # Check floating inputs in their source dtype so a finite value that
+    # overflows during narrowing still clips to the image edge.
+    coordinates = raw_xyxy if np.issubdtype(raw_xyxy.dtype, np.floating) else xyxy_arr
+    if not np.isfinite(coordinates).all():
+        raise ValueError(
+            "xyxy must contain only finite numeric values (no NaN or inf)."
+        )
+    x_min, y_min, x_max, y_max = xyxy_arr.round().flatten()
     rounded_xyxy = (x_min, y_min, x_max, y_max)
 
     if isinstance(image, np.ndarray):
