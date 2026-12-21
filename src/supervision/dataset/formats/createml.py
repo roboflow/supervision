@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -63,6 +64,47 @@ def _resolve_image_path(images_directory_path: str, image_name: str) -> str:
     return str(resolved_image_path)
 
 
+def _as_finite_createml_coord(value: Any, name: str, annotation: CreateMLDict) -> float:
+    """Convert a CreateML box coordinate to a finite float, rejecting booleans.
+
+    Args:
+        value: Raw coordinate value from ``annotation["coordinates"]``.
+        name: Coordinate key name included in error messages.
+        annotation: Owning annotation entry for error context.
+
+    Returns:
+        Finite Python ``float`` coordinate value.
+
+    Raises:
+        ValueError: If ``value`` is a boolean, cannot convert to ``float``, or is
+            non-finite (``NaN``, ``inf``, or overflows ``float``).
+
+    Example:
+        ```pycon
+        >>> _as_finite_createml_coord(50, "x", {"label": "dog"})
+        50.0
+
+        ```
+    """
+    if isinstance(value, (bool, np.bool_)):
+        raise ValueError(
+            f"Malformed CreateML annotation entry {annotation!r}: "
+            f"coordinate {name!r} must be a real number, got {type(value).__name__}."
+        )
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            f"Malformed CreateML annotation entry {annotation!r}: {exc}"
+        ) from exc
+    if not math.isfinite(number):
+        raise ValueError(
+            f"Non-finite coordinate {name!r}={value!r} in CreateML annotation "
+            f"entry {annotation!r}."
+        )
+    return number
+
+
 def createml_annotations_to_detections(
     image_annotations: list[CreateMLDict], class_to_index: dict[str, int]
 ) -> Detections:
@@ -86,7 +128,8 @@ def createml_annotations_to_detections(
     Raises:
         ValueError: If an annotation is missing required keys (``"coordinates"``,
             ``"label"``, or any coordinate sub-key).
-        ValueError: If a coordinate value cannot be converted to float.
+        ValueError: If a coordinate value is a boolean, cannot be converted to float,
+            is non-finite, or produces corners that overflow ``float32``.
         ValueError: If ``"width"`` or ``"height"`` is negative. A negative
             extent would place ``x_max`` before ``x_min`` once the corners are
             formed; a zero extent is accepted.
@@ -118,33 +161,43 @@ def createml_annotations_to_detections(
     for annotation in image_annotations:
         try:
             coordinates = annotation["coordinates"]
-            x_center = float(coordinates["x"])
-            y_center = float(coordinates["y"])
-            width = float(coordinates["width"])
-            height = float(coordinates["height"])
+            raw_x = coordinates["x"]
+            raw_y = coordinates["y"]
+            raw_width = coordinates["width"]
+            raw_height = coordinates["height"]
             label = annotation["label"]
         except (KeyError, TypeError) as exc:
             raise ValueError(
                 f"Malformed CreateML annotation entry {annotation!r}: {exc}"
             ) from exc
+        x_center = _as_finite_createml_coord(raw_x, "x", annotation)
+        y_center = _as_finite_createml_coord(raw_y, "y", annotation)
+        width = _as_finite_createml_coord(raw_width, "width", annotation)
+        height = _as_finite_createml_coord(raw_height, "height", annotation)
         if width < 0 or height < 0:
             raise ValueError(
-                f"Invalid box extent ({coordinates['width']}, "
-                f"{coordinates['height']}) in CreateML annotation for label "
+                f"Invalid box extent ({raw_width}, "
+                f"{raw_height}) in CreateML annotation for label "
                 f"{label!r}; expected a non-negative width and height."
             )
-        xyxy.append(
-            [
-                x_center - width / 2,
-                y_center - height / 2,
-                x_center + width / 2,
-                y_center + height / 2,
-            ]
-        )
+        corners = [
+            x_center - width / 2,
+            y_center - height / 2,
+            x_center + width / 2,
+            y_center + height / 2,
+        ]
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            box_f32 = np.asarray(corners, dtype=np.float32)
+        if not np.isfinite(box_f32).all():
+            raise ValueError(
+                f"Overflowing box coordinates for label {label!r} in CreateML "
+                f"annotation entry {annotation!r}; expected finite float32 corners."
+            )
+        xyxy.append(box_f32)
         class_ids.append(class_to_index[label])
 
     return Detections(
-        xyxy=np.array(xyxy, dtype=np.float32),
+        xyxy=np.stack(xyxy),
         class_id=np.array(class_ids, dtype=int),
     )
 

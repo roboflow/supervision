@@ -526,3 +526,64 @@ class TestCreatemlBoxExtent:
         ]["coordinates"]
 
         assert coordinates == {"x": 50.0, "y": 50.0, "width": 40.0, "height": 40.0}
+
+    @pytest.mark.parametrize(
+        ("coordinates", "match"),
+        [
+            pytest.param(
+                {"x": True, "y": 10, "width": 5, "height": 10},
+                "must be a real number",
+                id="bool-x",
+            ),
+            pytest.param(
+                {"x": 10, "y": 10, "width": np.bool_(True), "height": 10},
+                "must be a real number",
+                id="numpy-bool-width",
+            ),
+            pytest.param(
+                {"x": "bad", "y": 10, "width": 5, "height": 10},
+                "Malformed CreateML annotation",
+                id="non-numeric-x",
+            ),
+            pytest.param(
+                {"x": 10**400, "y": 10, "width": 5, "height": 10},
+                "Malformed CreateML annotation",
+                id="float-conversion-overflow",
+            ),
+            pytest.param(
+                {"x": float("nan"), "y": 10, "width": 5, "height": 10},
+                "Non-finite coordinate",
+                id="nan-x",
+            ),
+            pytest.param(
+                {"x": float("inf"), "y": 10, "width": 5, "height": 10},
+                "Non-finite coordinate",
+                id="inf-x",
+            ),
+            pytest.param(
+                {"x": 1e308, "y": 10, "width": 1e308, "height": 10},
+                "Overflowing box coordinates",
+                id="float32-overflow",
+            ),
+            pytest.param(
+                {"x": 3e38, "y": 10, "width": 3e38, "height": 10},
+                "Overflowing box coordinates",
+                id="corner-sum-overflows-float32",
+            ),
+        ],
+    )
+    def test_rejects_invalid_or_overflowing_coordinates(
+        self,
+        coordinates: dict[str, Any],
+        match: str,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Boolean, non-finite, and overflowing coordinates raise clear errors."""
+        annotations = [{"label": "thing", "coordinates": coordinates}]
+
+        with pytest.raises(ValueError, match=match):
+            createml_annotations_to_detections(
+                image_annotations=annotations, class_to_index={"thing": 0}
+            )
+
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
