@@ -481,7 +481,11 @@ def _class_ids_to_indices(
     Raises:
         ValueError: If a class id is not declared in data.yaml ``names``.
     """
-    declared = np.asarray(declared_class_ids, dtype=int)
+    try:
+        declared = np.asarray(declared_class_ids, dtype=int)
+    except OverflowError:
+        # Keep wide YAML IDs in sorted order so they still occupy their class positions.
+        declared = np.asarray(declared_class_ids, dtype=object)
     unknown = class_id[~np.isin(class_id, declared)]
     if unknown.size:
         raise ValueError(
@@ -646,6 +650,17 @@ def _drop_keypoints(
 
 def _obb_prediction_to_label(line: str) -> str:
     """Keep the class and four corners of an Ultralytics OBB prediction.
+
+    Args:
+        line: A class ID and four corner pairs, with up to two trailing fields.
+
+    Returns:
+        The first nine fields joined by single spaces.
+
+    Raises:
+        ValueError: If the row has fewer than nine or more than eleven fields, the
+            class ID is not a whole number that fits a NumPy integer, or any corner
+            or trailing field is not a finite number.
 
     Example:
         ```pycon

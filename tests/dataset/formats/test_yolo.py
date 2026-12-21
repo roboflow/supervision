@@ -1022,6 +1022,20 @@ class TestFromYoloObbPredictions:
         assert detections.confidence is None
         assert detections.tracker_id is None
 
+    def test_keeps_class_positions_with_unused_wide_ids(self, tmp_path: Path) -> None:
+        """Keep class positions when unused declarations exceed integer limits."""
+        wide_id = int(np.iinfo(int).max) + 1
+        paths = _write_yolo_dataset(
+            tmp_path,
+            label="0 0.1 0.2 0.4 0.2 0.4 0.6 0.1 0.6 0.91",
+            data_yaml=f"names: {{{-wide_id - 1}: before, 0: cat, {wide_id}: after}}\n",
+        )
+
+        dataset = DetectionDataset.from_yolo(*paths, is_obb=True, obb_predictions=True)
+
+        assert dataset.classes == ["before", "cat", "after"]
+        np.testing.assert_array_equal(dataset[0][2].class_id, [1])
+
     @pytest.mark.parametrize(
         "tail",
         [
