@@ -15,13 +15,27 @@ An analyst has a long recording of a station concourse and one question: when do
 
 ## The loop nobody wants to write
 
-Writing the loop with `cv2.VideoCapture` and `cv2.VideoWriter` repeats the same choices in every project. Supervision settles them in four small helpers: [sv.VideoInfo][supervision.video.info.VideoInfo] describes a file, [sv.get_video_frames_generator][supervision.video.frames.get_video_frames_generator] yields its frames, [sv.VideoSink][supervision.video.sink.VideoSink] writes frames to a new file and [sv.process_video][supervision.video.process.process_video] wires reading, your callback and writing together. Your code is left with one job: a function from a frame to a frame.
+Writing the loop with `cv2.VideoCapture` and `cv2.VideoWriter` repeats the same choices in every project. Supervision settles them in four small helpers:
+
+- [sv.VideoInfo][supervision.video.info.VideoInfo] describes a file.
+- [sv.get_video_frames_generator][supervision.video.frames.get_video_frames_generator] yields its frames.
+- [sv.VideoSink][supervision.video.sink.VideoSink] writes frames to a new file.
+- [sv.process_video][supervision.video.process.process_video] wires reading, your callback and writing together.
+
+Your code is left with one job: a function from a frame to a frame.
 
 **A frame is a BGR `uint8` array shaped `(height, width, 3)`.** OpenCV decodes this way and the PyAV backend converts its frames to BGR as well. Most models expect RGB, so convert with `frame[:, :, ::-1]` before inference and keep the frame you return in BGR.
 
 ## Reading a file you cannot see
 
-Before touching a frame, the analyst asks the file what it is. `VideoInfo` holds width, height, frame rate and frame count, and `resolution_wh` is `(width, height)`. The examples below run offline. The first block is shared setup: imports, a temporary directory and the path `source_path`. The second writes a tiny synthetic video to that path. With real footage, keep the setup block, skip the second one and set `source_path` to your own file; never let `VideoSink` write to a path that already holds something you want, because it overwrites its target.
+Before touching a frame, the analyst asks the file what it is. `VideoInfo` holds width, height, frame rate and frame count, and `resolution_wh` is `(width, height)`.
+
+The examples below run offline:
+
+1. The first block is shared setup: imports, a temporary directory and the path `source_path`.
+2. The second writes a tiny synthetic video to that path.
+
+With real footage, keep the setup block, skip the second one and set `source_path` to your own file; never let `VideoSink` write to a path that already holds something you want, because it overwrites its target.
 
 <!--phmdoctest-share-names-->
 
@@ -45,7 +59,11 @@ with sv.VideoSink(target_path=source_path, video_info=video_info) as sink:
         sink.write_frame(np.full((48, 64, 3), 10 * index, dtype=np.uint8))
 ```
 
-**Metadata describes the container, not the decoded stream.** `total_frames` comes from container metadata, or from measured timing when the PyAV backend finds it missing or wrong. When the metadata has no frame count, the PyAV backend opens a second container and decodes the whole file once to count frames, so `VideoInfo.from_video_path` can cost a full decode on a long file. The value can be zero, negative or lower than the number of frames the file really holds, as with variable frame rate files and some browser recordings. Treat it as a progress hint.
+**Metadata describes the container, not the decoded stream.** `total_frames` comes from container metadata, or from measured timing when the PyAV backend finds it missing or wrong. When the metadata has no frame count, the PyAV backend opens a second container and decodes the whole file once to count frames, so `VideoInfo.from_video_path` can cost a full decode on a long file.
+
+The value can be zero, negative or lower than the number of frames the file really holds, as with variable frame rate files and some browser recordings. Treat it as a progress hint.
+
+### Frames arrive lazily
 
 Frames arrive lazily. The generator yields one at a time and releases the file when it is exhausted or closed. `stride` keeps every n-th frame, and `start` and `end` select a half-open range of frame indices.
 
@@ -79,7 +97,14 @@ The same idea sets a trap on the way out. Save the strided frames with `VideoSin
 
 ## Writing the result: sink and process_video
 
-`VideoSink` is a context manager: it opens the file on entry and each `write_frame` appends one frame. A frame whose shape differs from the `video_info` you gave raises `ValueError`. It overwrites an existing target file, writes the `mp4v` codec unless you pass `codec="<FOURCC>"`, and never carries audio. Which codecs work depends on the OpenCV build or, without OpenCV, on PyAV.
+`VideoSink` is a context manager: it opens the file on entry and each `write_frame` appends one frame.
+
+- A frame whose shape differs from the `video_info` you gave raises `ValueError`.
+- It overwrites an existing target file.
+- It writes the `mp4v` codec unless you pass `codec="<FOURCC>"`.
+- It never carries audio.
+
+Which codecs work depends on the OpenCV build or, without OpenCV, on PyAV.
 
 When every frame goes through one function, `process_video` does the whole loop.
 
@@ -101,11 +126,23 @@ workdir.cleanup()
 
 The output is `VideoInfo(width=64, height=48, fps=10.0, total_frames=20)`. In the analyst's pipeline the callback runs the model and an annotator, for example `return box_annotator.annotate(frame.copy(), detections)`. Annotators work on the scene they receive, so pass a copy when the original frame must stay unchanged.
 
-**`process_video` is a frame-to-frame function.** The callback receives the frame and its zero-based index and must return a frame of the same shape. Returning `None` raises `TypeError`. The target must be a different file from the source: `process_video` compares the two paths and raises `ValueError` before it opens the writer, so the source is never touched. Processing always starts at frame 0, and `max_frames=5` stops early for a quick check. The callback runs on the main thread, so stateful objects such as a tracker or a `LineZone` need no locking.
+**`process_video` is a frame-to-frame function.** The callback runs on the main thread, so stateful objects such as a tracker or a `LineZone` need no locking.
 
-The analyst's second surprise: a count needs no video. The first version used `process_video` because it is the shortest path, and it wrote a full-size output file nobody opened. Counting, logging or saving detections belongs in `get_video_frames_generator` inside your own loop, and the writer disappears. Writing a different number of frames than you read also needs the generator plus `VideoSink`. To keep the source audio, pass `preserve_audio=True`. Counting itself is covered in [Count Objects Crossing a Line](count_line_crossings.md).
+- The callback receives the frame and its zero-based index and must return a frame of the same shape. Returning `None` raises `TypeError`.
+- The target must be a different file from the source: `process_video` compares the two paths and raises `ValueError` before it opens the writer, so the source is never touched.
+- Processing always starts at frame 0, and `max_frames=5` stops early for a quick check.
 
-Two helpers sit beside these. [sv.FPSMonitor][supervision.video.fps.FPSMonitor] keeps a rolling window of timestamps: call `tick()` once per frame and read `fps`, the average over the last 30 ticks by default, which is `0.0` until two ticks exist. The value depends on your machine, so print it or draw it on the frame and never assert a number. [sv.ImageSink][supervision.image.sink.ImageSink] writes numbered images such as `image_00000.png` to a directory it creates on entry, which suits dumping frames for labeling. It raises `FileExistsError` when a file already exists. Pass `image_name` to `save_image` or `image_name_pattern="frame_{:04d}.jpg"` to the sink to choose names.
+### When there is no video to write
+
+The analyst's second surprise: a count needs no video. The first version used `process_video` because it is the shortest path, and it wrote a full-size output file nobody opened.
+
+Counting, logging or saving detections belongs in `get_video_frames_generator` inside your own loop, and the writer disappears. Writing a different number of frames than you read also needs the generator plus `VideoSink`. To keep the source audio, pass `preserve_audio=True`. Counting itself is covered in [Count Objects Crossing a Line](count_line_crossings.md).
+
+### Speed meter and frame dumps
+
+[sv.FPSMonitor][supervision.video.fps.FPSMonitor] keeps a rolling window of timestamps: call `tick()` once per frame and read `fps`, the average over the last 30 ticks by default, which is `0.0` until two ticks exist. The value depends on your machine, so print it or draw it on the frame and never assert a number.
+
+[sv.ImageSink][supervision.image.sink.ImageSink] writes numbered images such as `image_00000.png` to a directory it creates on entry, which suits dumping frames for labeling. It raises `FileExistsError` when a file already exists. Pass `image_name` to `save_image` or `image_name_pattern="frame_{:04d}.jpg"` to the sink to choose names.
 
 ## What to keep
 
@@ -119,6 +156,10 @@ Every limit below has a quick fix you can use today. The fixes were run against 
 | `total_frames` is not an exact count, and PyAV may decode the file to guess it                             | `sum(1 for _ in sv.get_video_frames_generator(path))` counts the frames that decode successfully, at the cost of one full decode; OpenCV can end the stream early on a decode failure |
 | `ImageSink(overwrite=True)` deletes the whole directory, not only its own files                            | Point it at a new, empty directory used for nothing else                                                                                                                              |
 | If the audio copy of `preserve_audio=True` fails, a warning is logged and the video is saved without audio | No quick fix: the silent file is the result. `VideoSink` alone never carries audio                                                                                                    |
+
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
 
 ## Related
 

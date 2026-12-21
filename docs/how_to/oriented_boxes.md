@@ -29,9 +29,15 @@ An oriented bounding box (OBB) is a rectangle that can rotate, so it hugs an obj
 
 **Storage.** The corners live in `detections.data` under the key `ORIENTED_BOX_COORDINATES` from `supervision.config`, whose value is `"xyxyxyxy"`. The array has shape `(N, 4, 2)`: for each of the `N` detections, four `(x, y)` corners in winding order. `xyxy` stays required and holds the axis-aligned bounds of those corners, because most of the library, from `BoxAnnotator` to tracking, reads it. [sv.xyxyxyxy_to_xyxy][supervision.detection.shapes.boxes.xyxyxyxy_to_xyxy] computes the bounds from the corners.
 
+### Flat layouts
+
 **Layouts.** A few functions also accept the flat `(N, 8)` layout that YOLO label files use, one row of `x1 y1 x2 y2 x3 y3 x4 y4` per box: [sv.oriented_box_iou_batch][supervision.detection.overlap.iou.oriented_box_iou_batch], `with_nms`, `with_nmm` and the array functions. `detections.area` and `sv.OrientedBoxAnnotator` need `(N, 4, 2)` and raise an error on the flat layout, so reshape first with `flat.reshape(-1, 4, 2)`.
 
-**Corner order.** Corners are stored in winding order and the order is kept unchanged. Native Inference boxes keep their ordered corners, and for a class that has a front the first edge points toward it. `data["heading"]` is a boolean per box, not an angle: it says whether the box's class has a meaningful front. Boxes of two different rotations can both have `heading=True`, and a class with `heading=False` has no front, so read the direction from the ordered first edge, never from the flag. Boxes you build by hand can start at any corner.
+**Corner order.** Corners are stored in winding order and the order is kept unchanged. Boxes you build by hand can start at any corner.
+
+- Native Inference boxes keep their ordered corners, and for a class that has a front the first edge points toward it.
+- `data["heading"]` is a boolean per box, not an angle: it says whether the box's class has a meaningful front.
+- Boxes of two different rotations can both have `heading=True`, and a class with `heading=False` has no front, so read the direction from the ordered first edge, never from the flag.
 
 ## Getting rotated boxes in
 
@@ -82,9 +88,15 @@ The detector sometimes predicts one object twice. Which copy survives is the dec
 | `with_nmm`      | Merges each group into one box when the overlap reaches `threshold` (at or above, so an exact tie merges; disjoint boxes never merge, not even at `threshold=0`): the tightest rectangle at the winner's rotation that encloses every corner of the group. A native Inference box (`data["native_obb"]`) is not merged, the winner is kept as it is. |
 | `with_soft_nms` | Keeps every detection and lowers the confidence of overlapping ones; `score_threshold` then drops the weakest.                                                                                                                                                                                                                                       |
 
-Suppression is the safe default. Merging fits a tighter rectangle around all predictions of one object, which helps when the model splits a long ship into two overlapping pieces, but it replaces the model's own geometry, so choose it when you see split predictions, not by default. Both `with_nms` and `with_nmm` compare boxes within a class by default, so overlapping boxes of different classes are kept apart; pass `class_agnostic=True` to compare across classes. Overlap alone is not the whole rule: the class and the threshold comparison decide too.
+Suppression is the safe default. Merging fits a tighter rectangle around all predictions of one object, which helps when the model splits a long ship into two overlapping pieces, but it replaces the model's own geometry, so choose it when you see split predictions, not by default.
 
-**Overlap geometry is chosen for you.** `with_nms`, `with_nmm` and `with_soft_nms` use masks first when present, then oriented boxes, then axis-aligned boxes. Pass `overlap_on="box"` to measure the boxes even when masks are present; the masks are carried through. The overlap is computed on the rotated rectangles, so neighbors whose axis-aligned envelopes overlap but whose bodies do not are kept. The first two boxes below overlap with an IoU of 0.82 and the third overlaps nothing:
+Both `with_nms` and `with_nmm` compare boxes within a class by default, so overlapping boxes of different classes are kept apart; pass `class_agnostic=True` to compare across classes. Overlap alone is not the whole rule: the class and the threshold comparison decide too.
+
+### Which geometry is compared
+
+**Overlap geometry is chosen for you.** `with_nms`, `with_nmm` and `with_soft_nms` use masks first when present, then oriented boxes, then axis-aligned boxes. Pass `overlap_on="box"` to measure the boxes even when masks are present; the masks are carried through.
+
+The overlap is computed on the rotated rectangles, so neighbors whose axis-aligned envelopes overlap but whose bodies do not are kept. The first two boxes below overlap with an IoU of 0.82 and the third overlaps nothing:
 
 <!--phmdoctest-share-names-->
 
@@ -96,7 +108,16 @@ print(detections.with_nmm(threshold=0.5).confidence.round(2).tolist())
 
 The three lines print `[[1.0, 0.82, 0.0], [0.82, 1.0, 0.0], [0.0, 0.0, 1.0]]`, then `[0.9, 0.7]` for suppression and `[0.85, 0.7]` for merging.
 
-**Area and anchors follow the rotation.** `detections.area` is the area of the rotated rectangle, not of its axis-aligned bounds, and `get_anchors_coordinates` places anchors on the rotated body when the corners are present. Both change when masks are also present: `area` then counts mask pixels, so an empty mask has area 0, and `Position.CENTER_OF_MASS` uses the mask rather than the corners, falling back to the center of `xyxy` for an empty mask. Selection keeps the corners aligned too:
+### Area and anchors
+
+**Area and anchors follow the rotation.** `detections.area` is the area of the rotated rectangle, not of its axis-aligned bounds, and `get_anchors_coordinates` places anchors on the rotated body when the corners are present.
+
+Both change when masks are also present:
+
+- `area` then counts mask pixels, so an empty mask has area 0.
+- `Position.CENTER_OF_MASS` uses the mask rather than the corners, falling back to the center of `xyxy` for an empty mask.
+
+Selection keeps the corners aligned too:
 
 <!--phmdoctest-share-names-->
 
@@ -108,9 +129,20 @@ print(detections.get_anchors_coordinates(sv.Position.TOP_CENTER)[0].tolist())
 
 It prints `(2, 4, 2) [800.0, 800.0, 800.0]` and `[40.0, 20.0]`. The area of 800 is the diamond itself, where its axis-aligned bounds `[10, 10, 50, 50]` would give 1600. The top-center anchor sits on the rotated first edge, at `(40, 20)`, and not at the top of the bounds, `(30, 10)`.
 
-Boolean masks, index lists and `sv.Detections.merge` carry the corners along. `merge` drops them when every input is empty, because it then returns a plain empty `Detections`, so check `len(merged)` before reading `data["xyxyxyxy"]`. `with_fusion` is the exception to the rule that `Detections` methods keep working: it raises `ValueError` for non-empty detections that carry both masks and oriented boxes (empty input is returned unchanged first).
+### Carrying the corners along
 
-To draw, `sv.OrientedBoxAnnotator(thickness=2).annotate(scene=image.copy(), detections=detections)` outlines each box, colored by class by default. It truncates the corners to integers and returns the scene unchanged when `detections.data` has no `"xyxyxyxy"` key. On plain NumPy arrays, [sv.oriented_box_iou_batch][supervision.detection.overlap.iou.oriented_box_iou_batch] returns the `(N, M)` overlap between two sets of `(N, 4, 2)` boxes with `overlap_metric="iou"` or `"ios"`, and [sv.oriented_box_non_max_merge][supervision.detection.overlap.nms.oriented_box_non_max_merge] takes rows of `[x1, y1, x2, y2, score, class]` plus the corners and returns groups of row indices to merge.
+Boolean masks, index lists and `sv.Detections.merge` carry the corners along. `merge` drops them when every input is empty, because it then returns a plain empty `Detections`, so check `len(merged)` before reading `data["xyxyxyxy"]`.
+
+`with_fusion` is the exception to the rule that `Detections` methods keep working: it raises `ValueError` for non-empty detections that carry both masks and oriented boxes (empty input is returned unchanged first).
+
+### Drawing and array functions
+
+To draw, `sv.OrientedBoxAnnotator(thickness=2).annotate(scene=image.copy(), detections=detections)` outlines each box, colored by class by default. It truncates the corners to integers and returns the scene unchanged when `detections.data` has no `"xyxyxyxy"` key.
+
+On plain NumPy arrays:
+
+- [sv.oriented_box_iou_batch][supervision.detection.overlap.iou.oriented_box_iou_batch] returns the `(N, M)` overlap between two sets of `(N, 4, 2)` boxes with `overlap_metric="iou"` or `"ios"`.
+- [sv.oriented_box_non_max_merge][supervision.detection.overlap.nms.oriented_box_non_max_merge] takes rows of `[x1, y1, x2, y2, score, class]` plus the corners and returns groups of row indices to merge.
 
 !!! Warning
 
@@ -131,6 +163,10 @@ Every limit below has a quick fix, except one that has none. The fixes were run 
 | `merge` of all-empty inputs returns plain empty detections without the corners                                                                                   | Merge only the non-empty parts: `sv.Detections.merge([d for d in parts if len(d)])`. When every part is empty, no corners survive: check `len(merged)` before reading them, or build the empty result yourself with `data={ORIENTED_BOX_COORDINATES: np.empty((0, 4, 2))}` |
 | Without a `class_heading` entry in the Inference response, the result loads as axis-aligned detections and the connector warns                                   | No client-side fix. The response has to carry `class_heading`; the fallback is deprecated and will raise `ValueError` from `0.36.0`                                                                                                                                        |
 | Reusing the variable that holds your hand-built `detections` and `corners` mixes inputs, and `oriented_box_non_max_merge` needs rows and corners of equal length | Keep a loaded result under its own name and build rows and corners from the same array                                                                                                                                                                                     |
+
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
 
 ## Related
 

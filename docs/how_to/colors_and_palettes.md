@@ -9,7 +9,9 @@ date_modified: 2026-12-21
 
 ## A legend, a video and three colours that disagree
 
-Imagine a dashboard builder who shows four vehicle classes next to a video, with a legend drawn outside the library. The first demo looks right. Then a second annotator joins with its own palette, a tracker arrives, and the legend stops matching the boxes. The cause is that one `color` argument hides three separate decisions: how a single colour is written, which list of colours is available, and which detection gets which entry. This is an illustration, not a measured result; the picture below is a real run.
+Imagine a dashboard builder who shows four vehicle classes next to a video, with a legend drawn outside the library. The first demo looks right. Then a second annotator joins with its own palette, a tracker arrives, and the legend stops matching the boxes.
+
+The cause is that one `color` argument hides three separate decisions: how a single colour is written, which list of colours is available, and which detection gets which entry. This is an illustration, not a measured result; the picture below is a real run.
 
 ![Animated: a palette of five colours is read by tracker id, and ids 5 to 9 reuse colours 0 to 4 in the same order](../assets/learn/colors_and_palettes.svg){ align=center width="640" }
 
@@ -19,13 +21,48 @@ supervision keeps the three decisions apart. [sv.Color][supervision.draw.color.C
 
 ## A colour is four integers
 
-The builder's first bug is orange boxes that come out blue. `sv.Color` stores red, green, blue and alpha as integers from 0 to 255, with alpha defaulting to 255 (opaque). A channel outside that range raises `ValueError`. Build one from `sv.Color(r, g, b)`, from a hex string with `sv.Color.from_hex`, or from RGB, BGR, RGBA or BGRA tuples. Eight named colours are class attributes: `sv.Color.WHITE`, `BLACK`, `GREY`, `RED`, `GREEN`, `BLUE`, `YELLOW` and `ROBOFLOW`.
+The builder's first bug is orange boxes that come out blue. `sv.Color` stores red, green, blue and alpha as integers from 0 to 255, with alpha defaulting to 255 (opaque). A channel outside that range raises `ValueError`.
 
-OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use red, green, blue. **Pass a `sv.Color` or a hex string and let the annotator handle the channel order; convert only at the edge.** The converters are `as_rgb`, `as_bgr` and `as_hex`; the RGBA and BGRA variants keep alpha, and `as_hex` adds two digits only when alpha is not 255. For example, `sv.Color.from_hex("#ff8000")` prints as `Color(r=255, g=128, b=0)`, its `as_bgr()` is `(0, 128, 255)` and its `as_hex()` is `#ff8000`.
+Build one from `sv.Color(r, g, b)`, from a hex string with `sv.Color.from_hex`, or from RGB, BGR, RGBA or BGRA tuples. Eight named colours are class attributes: `sv.Color.WHITE`, `BLACK`, `GREY`, `RED`, `GREEN`, `BLUE`, `YELLOW` and `ROBOFLOW`.
 
-The legend's hex codes bring two parsing rules. `from_hex` takes 3-digit shorthand, which doubles each digit, so `#f80` is `#ff8800` and not `#ff8000`. A hex string with 4 or 8 digits carries alpha. One leading `#` is optional; a second `#`, a non-hex character or a length other than 3, 4, 6 or 8 digits raises `ValueError`.
+### Channel order and hex strings
 
-Three helpers work on plain strings and tuples, without creating a `sv.Color`. [sv.hex_to_rgba][supervision.annotators.utils.hex_to_rgba] accepts 3, 4, 6 or 8 digits and always returns four values. [sv.rgba_to_hex][supervision.annotators.utils.rgba_to_hex] always writes eight digits in upper case. [sv.is_valid_hex][supervision.annotators.utils.is_valid_hex] accepts only 6 or 8 digits, so it returns `False` for the shorthand `#f80` that `sv.Color.from_hex` and `sv.hex_to_rgba` accept. It accepts surrounding whitespace, which `sv.Color.from_hex` rejects with `ValueError`, so strip user input before you validate and before you pass it on.
+OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use red, green, blue. **Pass a `sv.Color` or a hex string and let the annotator handle the channel order; convert only at the edge.**
+
+- The converters are `as_rgb`, `as_bgr` and `as_hex`.
+- The RGBA and BGRA variants keep alpha.
+- `as_hex` adds two digits only when alpha is not 255.
+
+The legend's hex codes bring parsing rules:
+
+- `from_hex` takes 3-digit shorthand, which doubles each digit, so `#f80` is `#ff8800` and not `#ff8000`.
+- A hex string with 4 or 8 digits carries alpha.
+- One leading `#` is optional; a second `#`, a non-hex character or a length other than 3, 4, 6 or 8 digits raises `ValueError`.
+
+<!--phmdoctest-share-names-->
+
+```python
+import supervision as sv
+
+orange = sv.Color.from_hex("#ff8000")
+print(orange, orange.as_bgr(), orange.as_hex())
+print(sv.Color.from_hex("#f80").as_hex(), sv.is_valid_hex("#f80"))
+```
+
+```
+Color(r=255, g=128, b=0) (0, 128, 255) #ff8000
+#ff8800 False
+```
+
+Three helpers work on plain strings and tuples, without creating a `sv.Color`.
+
+| Helper                                                       | Digits and result                                          |
+| ------------------------------------------------------------ | ---------------------------------------------------------- |
+| [sv.hex_to_rgba][supervision.annotators.utils.hex_to_rgba]   | accepts 3, 4, 6 or 8 digits and always returns four values |
+| [sv.rgba_to_hex][supervision.annotators.utils.rgba_to_hex]   | always writes eight digits in upper case                   |
+| [sv.is_valid_hex][supervision.annotators.utils.is_valid_hex] | accepts only 6 or 8 digits                                 |
+
+So `sv.is_valid_hex` returns `False` for the shorthand `#f80` that `sv.Color.from_hex` and `sv.hex_to_rgba` accept. It accepts surrounding whitespace, which `sv.Color.from_hex` rejects with `ValueError`, so strip user input before you validate and before you pass it on.
 
 ## A palette is a cycle
 
@@ -35,7 +72,9 @@ Next the builder groups the legend colours into a list. Three palettes ship with
 
 ## A lookup picks the entry
 
-Most annotators accept a `sv.Color`, a `sv.ColorPalette` or a hex string as `color`; the exceptions are `sv.BackgroundOverlayAnnotator`, which accepts only a `sv.Color`, and `sv.LabelMapAnnotator`, which accepts only a `sv.ColorPalette`. A single colour or a hex string paints everything the same. A palette is indexed per detection, and the annotator's `color_lookup` argument picks the index:
+Most annotators accept a `sv.Color`, a `sv.ColorPalette` or a hex string as `color`; the exceptions are `sv.BackgroundOverlayAnnotator`, which accepts only a `sv.Color`, and `sv.LabelMapAnnotator`, which accepts only a `sv.ColorPalette`.
+
+A single colour or a hex string paints everything the same. A palette is indexed per detection, and the annotator's `color_lookup` argument picks the index:
 
 | `sv.ColorLookup` | Index used for the palette                     | Choose it when                                       |
 | ---------------- | ---------------------------------------------- | ---------------------------------------------------- |
@@ -82,7 +121,11 @@ Four consequences follow from how the lookup works:
 
 The builder builds one `sv.ColorPalette.from_hex` from the hex codes the legend already uses, passes it to every annotator and keeps the default `CLASS` lookup, so the box colour for a class equals its legend swatch by construction. Choose the palette once, near the top, and reuse it so boxes, labels and traces agree; keep the class order stable.
 
-Tracking brings the next demand: reviewers want to follow single people. Switching every annotator to `TRACK` gives each person an entry but breaks the legend, because colour no longer names the class. **Let colour carry one meaning per view.** A workable split keeps `CLASS` for boxes and uses `TRACK` only for the trace annotator. The picture shows the cost when a palette is shorter than the ids in view: with five colours, ids 2, 7, 12, 17, 22 and 37 are all yellow.
+### Following one person
+
+Tracking brings the next demand: reviewers want to follow single people. Switching every annotator to `TRACK` gives each person an entry but breaks the legend, because colour no longer names the class.
+
+**Let colour carry one meaning per view.** A workable split keeps `CLASS` for boxes and uses `TRACK` only for the trace annotator. The picture shows the cost when a palette is shorter than the ids in view: with five colours, ids 2, 7, 12, 17, 22 and 37 are all yellow.
 
 ![A busy walkway where each tracked person has a box and a numbered label; ids that differ by five share a colour](../assets/learn/colors_and_palettes-1.webp){ align=center width="900" }
 
@@ -100,6 +143,10 @@ Each trap comes with the shortest fix that works today.
 | `INDEX` follows row order, not the object, so colours change between frames.                            | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                                                                                                                                                |
 | A single colour still resolves the lookup, so missing `class_id` raises.                                | Add `color_lookup=sv.ColorLookup.INDEX` to the annotator.                                                                                                                                                                  |
 | Pending tracks (id `-1`) are grey under `TRACK`; other negative ids get a palette colour.               | Drop them first: `detections[detections.tracker_id >= 0]`.                                                                                                                                                                 |
+
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
 
 ## Related
 
