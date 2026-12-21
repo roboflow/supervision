@@ -35,7 +35,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed `LineZone` missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. `cross_product` promotes narrow integer origins to `int64` in the regular integer path. For integer inputs with `uint32` or `uint64` anchors or endpoints, it computes exact determinants and returns `int64` or `uint64` when the entire result fits, falling back to `float64` otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. ([#3390](https://github.com/roboflow/supervision/pull/3390))
 
-- **Datasets and metrics**: Fixed `sv.ConfusionMatrix` disagreeing with `Precision`, `Recall` and `F1Score`: an overlapping pair with IoU equal to `iou_threshold` now matches, and empty detections no longer need `class_id` or `confidence`. The old counts were wrong, so they change without a deprecation period. ([#3404](https://github.com/roboflow/supervision/pull/3404))
+- **Datasets and metrics**: `sv.ConfusionMatrix` now allows overlapping pairs whose computed IoU equals `iou_threshold` to match, and accepts empty detections without `class_id` or `confidence`. Previously an exact tie was counted as a miss, so this correction changes those counts without a deprecation period. ([#3404](https://github.com/roboflow/supervision/pull/3404))
 
 ## Releases
 

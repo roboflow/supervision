@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -13,7 +13,7 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.dataset.core import DetectionDataset
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import (
-    box_iou_batch,
+    _box_overlap_float64,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
@@ -109,34 +109,69 @@ def _validated_class_ids(
 
 
 def _fill_empty_fields(detections: Detections) -> Detections:
-    """Give an input with no rows the empty `class_id` and `confidence` it lacks.
+    """Supply missing class IDs and confidence only for empty detections.
 
-    A bare `Detections(xyxy=np.empty((0, 4)))` has nothing to label or score, and the
-    other metrics accept it.
+    An empty :class:`~supervision.detection.core.Detections` has no rows to label or
+    score. Preserve the caller's fields without invoking subclass constructors.
+
+    Args:
+        detections: Detections to use for scoring or validation panels.
+
+    Returns:
+        The input when no fields need filling, or a base instance with empty fields.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision import Detections
+        >>> empty = Detections(xyxy=np.empty((0, 4)))
+        >>> _fill_empty_fields(empty).class_id.tolist()
+        []
+
+        ```
     """
     if len(detections) > 0:
         return detections
     class_id = detections.class_id
     confidence = detections.confidence
-    return replace(
-        detections,
+    if class_id is not None and confidence is not None:
+        return detections
+
+    return Detections(
+        xyxy=detections.xyxy,
+        mask=detections.mask,
         class_id=np.empty(0, dtype=int) if class_id is None else class_id,
         confidence=np.empty(0, dtype=np.float32) if confidence is None else confidence,
+        tracker_id=detections.tracker_id,
+        data=detections.data,
+        metadata=detections.metadata,
     )
 
 
 def _matchable_pairs(
     iou_batch: npt.NDArray[np.floating], iou_threshold: float
 ) -> npt.NDArray[np.bool_]:
-    """Mark the target and detection pairs whose IoU allows a match.
+    """Mark positive IoUs at or above the threshold without rounding either operand.
 
-    An IoU equal to the threshold matches, as in the other metrics. Both sides are
-    compared as `float32`, so the threshold type and the array the IoU values arrive in
-    do not change a tie. Boxes or masks that do not overlap never match, so a threshold
-    of `0` does not pair them.
+    Args:
+        iou_batch: Computed target-by-prediction IoU values.
+        iou_threshold: Minimum IoU eligible for a match.
+
+    Returns:
+        Boolean array marking eligible pairs.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> _matchable_pairs(np.array([[0.0, 0.5, 0.75]]), 0.50000001).tolist()
+        [[False, False, True]]
+
+        ```
     """
-    ious = iou_batch.astype(np.float32, copy=False)
-    matchable: npt.NDArray[np.bool_] = (ious >= np.float32(iou_threshold)) & (ious > 0)
+    # NumPy's scalar promotion can otherwise narrow a caller cutoff to the array dtype.
+    comparison_dtype = np.result_type(iou_batch.dtype, type(iou_threshold))
+    ious = iou_batch.astype(comparison_dtype, copy=False)
+    matchable: npt.NDArray[np.bool_] = (ious >= iou_threshold) & (ious > 0)
     return matchable
 
 
@@ -586,7 +621,7 @@ def _split_detections_by_outcome(
         )
     else:
         # Rounded to `float32` as the matrix tensors are, so both see the same ties.
-        iou_matrix = box_iou_batch(
+        iou_matrix = _box_overlap_float64(
             boxes_true=np.asarray(targets.xyxy, dtype=np.float32),
             boxes_detection=np.asarray(filtered_predictions.xyxy, dtype=np.float32),
         )
@@ -996,7 +1031,7 @@ class ConfusionMatrix:
             metric_target: The type of detection data to use.
                 Supports `MetricTarget.BOXES` (default),
                 `MetricTarget.ORIENTED_BOUNDING_BOXES` and `MetricTarget.MASKS`.
-                When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each
+                When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each non-empty
                 :class:`~supervision.detection.core.Detections` object must
                 include OBB coordinates in
                 `detections.data[ORIENTED_BOX_COORDINATES]` as a float32
@@ -1346,7 +1381,7 @@ class ConfusionMatrix:
                 boxes_true=true_boxes, boxes_detection=detection_boxes
             )
         else:
-            iou_batch = box_iou_batch(
+            iou_batch = _box_overlap_float64(
                 boxes_true=true_boxes, boxes_detection=detection_boxes
             )
 

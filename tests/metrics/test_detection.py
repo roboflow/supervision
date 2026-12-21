@@ -1955,19 +1955,23 @@ class TestConfusionMatrixMatching:
         assert (len(tp), len(fp), len(fn)) == (1, 0, 0)
 
     @pytest.mark.parametrize(
-        "iou_threshold",
+        ("metric_target", "prediction_height", "iou_threshold"),
         [
-            pytest.param(0.7, id="python-float"),
-            pytest.param(np.float64(0.7), id="numpy-float64"),
+            pytest.param(MetricTarget.BOXES, 7, 0.7, id="box-python-float"),
+            pytest.param(MetricTarget.BOXES, 7, np.float64(0.7), id="box-numpy-float"),
+            pytest.param(MetricTarget.MASKS, 6, 0.75, id="mask-python-float"),
+            pytest.param(
+                MetricTarget.MASKS, 6, np.float64(0.75), id="mask-numpy-float"
+            ),
         ],
     )
-    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
     def test_threshold_type_does_not_change_tie(
-        self, iou_threshold: float, metric_target: MetricTarget
+        self, metric_target: MetricTarget, prediction_height: int, iou_threshold: float
     ) -> None:
-        """A NumPy threshold matches the same tie as a Python float."""
-        predictions = _mask_detections([[0, 0, 10, 7]], [0], [0.9])
-        targets = _mask_detections([[0, 0, 10, 10]], [0])
+        """A NumPy threshold matches the same computed IoU tie as a Python float."""
+        target_height = 10 if metric_target == MetricTarget.BOXES else 8
+        predictions = _mask_detections([[0, 0, 10, prediction_height]], [0], [0.9])
+        targets = _mask_detections([[0, 0, 10, target_height]], [0])
 
         cm = ConfusionMatrix.from_detections(
             predictions=[predictions],
@@ -1978,6 +1982,85 @@ class TestConfusionMatrixMatching:
         )
 
         np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+
+    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+    def test_cutoff_above_half_overlap_rejects_pair(
+        self, metric_target: MetricTarget
+    ) -> None:
+        """A cutoff just above the actual overlap still rejects the pair."""
+        predictions = _mask_detections([[0, 0, 10, 5]], [0], [0.9])
+        targets = _mask_detections([[0, 0, 10, 10]], [0])
+        threshold = 0.50000001
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions],
+            targets=[targets],
+            classes=["box"],
+            iou_threshold=threshold,
+            metric_target=metric_target,
+        )
+        tp, fp, fn = _split_detections_by_outcome(
+            predictions, targets, 0.3, threshold, metric_target
+        )
+
+        np.testing.assert_array_equal(cm.matrix, [[0, 1], [1, 0]])
+        assert (len(tp), len(fp), len(fn)) == (0, 1, 1)
+
+    def test_compact_mask_cutoff_preserves_float64_overlap(self) -> None:
+        """A compact mask ratio just below the sweep cutoff stays below it."""
+        image_shape = (4097, 4096)
+        prediction_mask = CompactMask.from_crops(
+            [np.ones((1, 3), dtype=bool)], np.array([[0, 0]]), image_shape
+        )
+        target_mask = CompactMask.from_crops(
+            [np.ones((1, 5), dtype=bool)], np.array([[0, 0]]), image_shape
+        )
+        predictions = Detections(
+            xyxy=np.array([[0, 0, 3, 1]]),
+            mask=prediction_mask,
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 5, 1]]), mask=target_mask, class_id=np.array([0])
+        )
+        threshold = float(np.float32(0.6))
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions],
+            targets=[targets],
+            classes=["box"],
+            iou_threshold=threshold,
+            metric_target=MetricTarget.MASKS,
+        )
+
+        np.testing.assert_array_equal(cm.matrix, [[0, 1], [1, 0]])
+
+    @pytest.mark.parametrize("has_fields", [False, True])
+    def test_accepts_empty_detections_subclass(self, has_fields: bool) -> None:
+        """Scoring an empty input does not call its subclass constructor again."""
+
+        class EmptyPrediction(Detections):
+            """Model an empty prediction whose constructor accepts no field keywords."""
+
+            def __init__(self) -> None:
+                """Initialize an empty prediction with optional scoring fields."""
+                super().__init__(
+                    xyxy=np.empty((0, 4)),
+                    class_id=np.empty(0, dtype=int) if has_fields else None,
+                    confidence=np.empty(0) if has_fields else None,
+                )
+
+        predictions = EmptyPrediction()
+        targets = _mask_detections([[0, 0, 10, 10]], [0])
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions], targets=[targets], classes=["box"]
+        )
+
+        np.testing.assert_array_equal(cm.matrix, [[0, 1], [0, 0]])
+        assert (predictions.class_id is not None) is has_fields
+        assert (predictions.confidence is not None) is has_fields
 
     def test_empty_input_keeps_fields_in_panels(self) -> None:
         """An empty prediction keeps its mask in the validation panel selections."""
@@ -2006,9 +2089,10 @@ class TestConfusionMatrixMatching:
         cm = ConfusionMatrix.from_detections(
             predictions=[predictions], targets=[targets], classes=["box"]
         )
-        tp, _, _ = _split_detections_by_outcome(predictions, targets, 0.3, 0.5)
+        tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.3, 0.5)
 
-        assert len(tp) == cm.matrix[0, 0]
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+        assert (len(tp), len(fp), len(fn)) == (1, 0, 0)
 
     @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
     def test_zero_overlap_never_matches(self, metric_target: MetricTarget) -> None:
