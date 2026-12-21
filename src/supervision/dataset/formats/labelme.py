@@ -24,6 +24,7 @@ from supervision.io.file import (
     read_json_file,
     save_json_file,
 )
+from supervision.utils.internal import warn_deprecated
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -67,6 +68,45 @@ def _xyxy_to_polygon(xyxy: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     )
 
 
+def _real_labelme_coordinate(value: Any, description: str) -> tuple[Any, bool]:
+    """Unwrap one point coordinate and report whether its type is deprecated.
+
+    Booleans and complex numbers with zero imaginary part converted to their
+    real value in 0.34.1. Both are deprecated in `0.34.2` and raise `ValueError`
+    from `0.37.0`. A nonzero imaginary part or a date or time value never was a
+    coordinate, so it raises now.
+
+    Example:
+        ```pycon
+        >>> _real_labelme_coordinate(np.array(True), "shape")
+        (1.0, True)
+        >>> _real_labelme_coordinate(7, "shape")
+        (7, False)
+
+        ```
+    """
+    seen: set[int] = set()
+    while isinstance(value, np.ndarray) and value.size == 1:
+        # A self-referential object array has no scalar coordinate.
+        if id(value) in seen:
+            raise ValueError(f"{description} has a cyclic point coordinate.")
+        seen.add(id(value))
+        value = value.flat[0]
+    if isinstance(value, (np.datetime64, np.timedelta64)):
+        raise ValueError(
+            f"{description} has temporal point coordinates; expected real numbers."
+        )
+    if isinstance(value, (bool, np.bool_)):
+        return float(value), True
+    if isinstance(value, (complex, np.complexfloating)):
+        if value.imag != 0:
+            raise ValueError(
+                f"{description} has complex point coordinates; expected real numbers."
+            )
+        return value.real, True
+    return value, False
+
+
 def _validate_labelme_points(
     points_raw: Any, shape_type: str, label: Any
 ) -> npt.NDArray[np.float32]:
@@ -83,8 +123,13 @@ def _validate_labelme_points(
     Raises:
         ValueError: If ``points_raw`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains booleans, complex values, or non-finite /
-            ``float32``-overflowing coordinates.
+            contains complex values with a nonzero imaginary part, date or time
+            values, or non-finite / ``float32``-overflowing coordinates.
+
+    Note:
+        Boolean points and complex points with zero imaginary part still convert
+        to their real value. Both are deprecated in `0.34.2` and raise
+        `ValueError` from `0.37.0`.
 
     Example:
         ```pycon
@@ -107,34 +152,36 @@ def _validate_labelme_points(
             f"malformed points: expected an (N, 2) array, got shape "
             f"{raw_points.shape}."
         )
-    # Inspect object view too: `np.asarray([[True, False], [5, 5]])` promotes to int.
-    values = (
-        tuple(np.asarray(points_raw, dtype=object).flat)
-        if isinstance(points_raw, (list, tuple)) or raw_points.dtype == object
-        else ()
-    )
-    if raw_points.dtype == np.bool_ or any(
-        isinstance(value, (bool, np.bool_)) for value in values
-    ):
+    description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
+    if raw_points.dtype.kind in "mM":
+        # Object conversion turns dates into `datetime` values and NaT into `None`.
         raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            "boolean point coordinates; expected real numbers."
+            f"{description} has temporal point coordinates; expected real numbers."
         )
-    if np.iscomplexobj(raw_points) or any(
-        isinstance(value, (complex, np.complexfloating)) for value in values
-    ):
-        raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            "complex point coordinates; expected real numbers."
-        )
+    # Promotion hides the real element types: `np.asarray([[True, False], [5, 5]])`
+    # is an int array and mixed text turns every number into text. Convert the
+    # original elements one by one instead, as `np.array(..., dtype=float32)` did.
+    if raw_points.dtype.kind not in "iuf" or isinstance(points_raw, (list, tuple)):
+        elements: list[Any] = []
+        needs_deprecation = False
+        for element in np.asarray(points_raw, dtype=object).flat:
+            element, deprecated = _real_labelme_coordinate(element, description)
+            elements.append(element)
+            needs_deprecation = needs_deprecation or deprecated
+        if needs_deprecation:
+            warn_deprecated(
+                "Boolean or complex LabelMe point coordinates are deprecated in "
+                "`0.34.2` and will raise `ValueError` from `0.37.0`. "
+                "Pass real numbers instead."
+            )
+        source = np.empty(len(elements), dtype=object)
+        source[:] = elements
+        raw_points = source.reshape(raw_points.shape)
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             points = np.asarray(raw_points, dtype=np.float32)
     except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            f"malformed points: {exc}"
-        ) from exc
+        raise ValueError(f"{description} has malformed points: {exc}") from exc
     if not np.isfinite(points).all():
         raise ValueError(
             f"LabelMe shape of type {shape_type!r} (label={label!r}) contains "

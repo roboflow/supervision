@@ -1669,6 +1669,7 @@ def _try_boxed_mask_iou(
     masks_true: npt.NDArray[np.bool_],
     masks_detection: npt.NDArray[np.bool_],
     overlap_metric: OverlapMetric,
+    float64_overlap: bool = False,
 ) -> npt.NDArray[np.floating] | None:
     """Count shared pixels only for masks whose boxes intersect, and only over the rows
     of the box. Requires NumPy >= 2.0.
@@ -1678,6 +1679,7 @@ def _try_boxed_mask_iou(
         masks_detection: Boolean masks of shape `(M, H, W)`, not empty. When it is
             `masks_true` itself, each pair is counted once.
         overlap_metric: Pairwise overlap measure.
+        float64_overlap: Divide exact counts in float64 for threshold comparisons.
 
     Returns:
         Pairwise overlap of shape `(N, M)`, or `None` if comparing the rows of all
@@ -1724,7 +1726,7 @@ def _try_boxed_mask_iou(
     detection_words = (
         true_words if symmetric else _pack_boxed_masks(masks_detection, detection_boxes)
     )
-    count_dtype = _count_dtype(height * width)
+    count_dtype = np.float64 if float64_overlap else _count_dtype(height * width)
     intersection_area = np.zeros(intersecting.shape, dtype=count_dtype)
     for index in np.flatnonzero(intersecting.any(axis=1)).tolist():
         columns = np.flatnonzero(intersecting[index])

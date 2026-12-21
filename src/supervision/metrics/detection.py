@@ -15,7 +15,9 @@ from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import (
     OverlapMetric,
     _box_overlap_float64,
+    _count_dtype,
     _mask_iou_batch_packed,
+    _try_boxed_mask_iou,
     _try_compact_masks,
     _use_packed,
     mask_iou_batch,
@@ -58,6 +60,11 @@ def _detections_masks(
     return detections.mask
 
 
+#: Float working-set budget in MiB, matching `mask_iou_batch`, above which mask
+#: matching counts overlaps on packed bits instead of one float matrix product.
+_MASK_MATCHING_MEMORY_MIB = 5 * 1024
+
+
 def _validate_masks(predictions: Detections, targets: Detections) -> None:
     """Raise unless every non-empty side carries masks of one resolution.
 
@@ -94,15 +101,44 @@ def _mask_iou_batch_for_matching(
     if target_masks.dtype != bool or prediction_masks.dtype != bool:
         return mask_iou_batch(target_masks, prediction_masks)
 
-    # Keep large images out of float buffers. Masked arrays need filling below.
+    # Masked arrays need filling below.
     if type(target_masks) is np.ndarray and type(prediction_masks) is np.ndarray:
         pixels = target_masks.shape[1] * target_masks.shape[2]
-        if pixels >= 256**2 and _use_packed(target_masks, prediction_masks):
+        # The float matrix product is the faster kernel, as in `mask_iou_batch`.
+        # Count bits only when the float copies exceed the budget, or a small
+        # batch of large masks makes converting the pixels dominate.
+        itemsize = np.dtype(_count_dtype(pixels)).itemsize
+        fixed_bytes = len(prediction_masks) * pixels * itemsize
+        per_target_row = pixels * itemsize + 3 * len(prediction_masks) * 8
+        float_fits = (
+            fixed_bytes + len(target_masks) * per_target_row
+            <= _MASK_MATCHING_MEMORY_MIB * 1024**2
+        )
+        small_batch = max(len(target_masks), len(prediction_masks)) <= 32
+        packed_available = _use_packed(target_masks, prediction_masks)
+        # Compare masks inside their boxes, as `mask_iou_batch` does; it returns
+        # `None` when a matrix product is cheaper.
+        if (
+            float_fits
+            # Below these sizes finding the boxes costs more than it saves.
+            and pixels >= (512**2 if small_batch else 256**2)
+            and packed_available
+        ):
+            boxed = _try_boxed_mask_iou(
+                target_masks,
+                prediction_masks,
+                OverlapMetric.IOU,
+                float64_overlap=True,
+            )
+            if boxed is not None:
+                return boxed
+        prefer_packed = not float_fits or (small_batch and pixels >= 256**2)
+        if prefer_packed and packed_available:
             return _mask_iou_batch_packed(
                 masks_true=target_masks,
                 masks_detection=prediction_masks,
                 overlap_metric=OverlapMetric.IOU,
-                memory_limit=5 * 1024,
+                memory_limit=_MASK_MATCHING_MEMORY_MIB,
                 float64_overlap=True,
             )
         # Without popcount, use tight crops for small batches as in mask_iou_batch.

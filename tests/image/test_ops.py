@@ -587,12 +587,14 @@ class TestScaleImage:
     @pytest.mark.parametrize(
         "scale_factor",
         [
-            pytest.param(True, id="bool-true"),
             pytest.param(False, id="bool-false"),
-            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(np.bool_(False), id="numpy-bool-false"),
             pytest.param(1 + 1j, id="complex"),
-            pytest.param(np.complex64(1), id="numpy-complex"),
+            pytest.param(np.complex64(1 + 1j), id="numpy-complex-imaginary"),
             pytest.param("2.0", id="string"),
+            pytest.param(np.array("2"), id="text-array"),
+            pytest.param(np.timedelta64(1, "s"), id="timedelta-seconds"),
+            pytest.param(np.timedelta64(1, "ns"), id="timedelta-nanoseconds"),
             pytest.param(float("nan"), id="nan"),
             pytest.param(float("inf"), id="pos-inf"),
             pytest.param(float("-inf"), id="neg-inf"),
@@ -610,6 +612,29 @@ class TestScaleImage:
 
         with pytest.raises(ValueError, match="Scale factor must be"):
             scale_image(image=image, scale_factor=scale_factor)
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(True, id="bool"),
+            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(np.array(True), id="zero-dim-bool-array"),
+            pytest.param(np.array([True]), id="one-element-bool-array"),
+            pytest.param(np.complex64(1), id="numpy-complex"),
+        ],
+    )
+    def test_deprecated_scale_factors_keep_scaling_like_one(
+        self, scale_factor: Any
+    ) -> None:
+        """Boolean and real-valued NumPy complex factors still scale as in 0.34.1."""
+        image = np.arange(48, dtype=np.uint8).reshape(4, 4, 3)
+
+        result = scale_image(image=image, scale_factor=scale_factor)
+
+        np.testing.assert_array_equal(result, image)
 
     @pytest.mark.parametrize(
         "scale_factor",
@@ -1329,6 +1354,18 @@ def test_crop_image_clips_coordinates(
     actual = np.asarray(cropped)
     assert actual.shape == expected.shape
     np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+def test_crop_image_accepts_zero_imaginary_part_among_text() -> None:
+    """Text in a coordinate list does not hide a real-valued complex coordinate."""
+    image = np.arange(24, dtype=np.uint8).reshape(4, 6)
+
+    xyxy: list[Any] = [0, 0, np.complex64(2), "3"]
+
+    cropped = crop_image(image, xyxy)
+
+    np.testing.assert_array_equal(cropped, image[0:3, 0:2])
 
 
 class TestCropImageEmptyResult:

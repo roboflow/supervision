@@ -2655,6 +2655,45 @@ def test_line_zone_large_diagonal_counts_only_changed_side(
     assert zone.out_count == 1
 
 
+@pytest.mark.parametrize(
+    "ys",
+    [
+        pytest.param([-10, 3], id="approach-from-above"),
+        pytest.param([3, -10], id="leave-towards-above"),
+    ],
+)
+def test_line_zone_exact_touch_near_float_limit_counts_nothing(ys: list[int]) -> None:
+    """An anchor exactly on a huge line is on neither side, whatever rounds off."""
+    scale = 2.0**600
+    offset = 2.0**53 * scale
+    # (scale, 3 * scale) lies exactly on this line, but float offsets round it away.
+    zone = LineZone(
+        Point(-offset, -3 * offset),
+        Point(2 * scale, 6 * scale),
+        triggering_anchors=[Position.TOP_LEFT],
+    )
+
+    for y in ys:
+        xyxy = np.array([[scale, y * scale, 2 * scale, (y + 1) * scale]])
+        zone.trigger(Detections(xyxy=xyxy, tracker_id=np.array([1])))
+
+    assert (zone.in_count, zone.out_count) == (0, 0)
+
+
+@pytest.mark.parametrize("anchor_dtype", [np.float32, np.int16])
+def test_cross_product_float32_endpoints_are_evaluated_in_float64(
+    anchor_dtype: type[np.generic],
+) -> None:
+    """Float32 endpoints give float64 on every NumPy, not only on NumPy 2."""
+    anchors = np.array([[[0, 1]]], dtype=anchor_dtype)
+    vector = Vector(Point(np.float32(0), np.float32(0)), Point(np.float32(3e30), 0))
+
+    result = cross_product(anchors, vector)
+
+    assert result.dtype == np.float64
+    assert result.item() == pytest.approx(float(np.float32(3e30)))
+
+
 def _count_boxes_at(
     positions: list[tuple[int, int]], minimum_crossing_threshold: int = 1
 ) -> tuple[int, int]:

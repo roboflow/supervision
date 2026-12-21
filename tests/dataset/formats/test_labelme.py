@@ -1282,24 +1282,19 @@ class TestLabelMePointValidation:
         [
             pytest.param([[0, 0], [5]], "malformed points", id="ragged-points"),
             pytest.param(
-                [[True, False], [5, 5]],
-                "boolean point coordinates",
-                id="bool-points",
-            ),
-            pytest.param(
-                np.array([[np.bool_(True), 0], [5, 5]], dtype=object),
-                "boolean point coordinates",
-                id="object-bool-point",
-            ),
-            pytest.param(
                 [[0, 0], [5 + 1j, 5]],
                 "complex point coordinates",
                 id="complex-points",
             ),
             pytest.param(
-                np.array([[0, 0], [5 + 0j, 5]], dtype=object),
+                np.array([[0, 0], [np.array(2 + 3j), 5]], dtype=object),
                 "complex point coordinates",
-                id="object-complex-point",
+                id="wrapped-complex-point",
+            ),
+            pytest.param(
+                np.array([["NaT", 0], [5, 5]], dtype="datetime64[D]"),
+                "temporal point coordinates",
+                id="datetime-nat-point",
             ),
             pytest.param([[0, 0], ["bad", 5]], "malformed points", id="non-numeric"),
             pytest.param(
@@ -1325,7 +1320,8 @@ class TestLabelMePointValidation:
         match: str,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Boolean, complex, non-numeric, non-finite, and overflowing points raise."""
+        """Imaginary, temporal, non-numeric, non-finite, and overflowing points
+        raise."""
         shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
 
         with pytest.raises(ValueError, match=match):
@@ -1337,6 +1333,62 @@ class TestLabelMePointValidation:
             )
 
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "points",
+        [
+            pytest.param([[True, False], [5, 6]], id="bool-points"),
+            pytest.param(
+                np.array([[np.bool_(True), 0], [5, 6]], dtype=object),
+                id="object-bool-point",
+            ),
+            pytest.param(np.array([[1, 0], [5, 6]], dtype=complex), id="complex-array"),
+            pytest.param(
+                np.array([[np.array(True), 0], [5, 6]], dtype=object),
+                id="wrapped-bool-point",
+            ),
+            pytest.param(
+                np.array([[np.array(1 + 0j), 0], [5, 6]], dtype=object),
+                id="wrapped-complex-point",
+            ),
+        ],
+    )
+    def test_deprecated_coordinate_types_keep_their_real_value(
+        self, points: Any
+    ) -> None:
+        """Boolean and zero-imaginary complex points convert as in 0.34.1."""
+        shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
+
+        result = labelme_shapes_to_detections(
+            shapes=shapes,
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(result.xyxy, [[1, 0, 5, 6]])
+
+    def test_text_coordinate_does_not_round_neighboring_float16(self) -> None:
+        """A numeric string among NumPy floats leaves the other values exact."""
+        shapes = [
+            {
+                "label": "cat",
+                "shape_type": "rectangle",
+                "points": [[np.float16(10008), 0], ["1", 6]],
+            }
+        ]
+
+        result = labelme_shapes_to_detections(
+            shapes=shapes,
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(result.xyxy, [[1, 0, 10008, 6]])
 
     def test_large_finite_polygon_mask_emits_no_cast_warning(
         self, recwarn: pytest.WarningsRecorder
