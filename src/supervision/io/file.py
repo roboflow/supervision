@@ -8,6 +8,7 @@ from shutil import copyfileobj
 from typing import Any, TextIO, cast
 
 import numpy as np
+import requests
 import yaml
 
 SUPERVISION_CACHE_DIR = Path(tempfile.gettempdir()) / "supervision"
@@ -26,8 +27,6 @@ def _normalize_http_url(url: str) -> str:
         ValueError: If the URL is invalid.
         ValueError: If the URL uses an unsupported scheme.
     """
-    import requests
-
     try:
         original_parsed_url = urllib.parse.urlparse(url)
         if "\\" in original_parsed_url.netloc:
@@ -69,8 +68,6 @@ def _download_to_file(
     Raises:
         requests.RequestException: If the request fails or returns an error status.
     """
-    import requests
-
     response = requests.get(url, stream=stream, allow_redirects=True, timeout=timeout)
     try:
         response.raise_for_status()
