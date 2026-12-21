@@ -2,6 +2,7 @@ import math
 import warnings
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable
+from fractions import Fraction
 from functools import lru_cache
 from itertools import islice
 from typing import Literal, cast
@@ -171,10 +172,78 @@ def _cross_product_from_origin(
             vector_start = vector_start.astype(np.int64)
         diff = anchors - vector_start
     vector_at_zero = np.array([dx, dy])
+    if "f" in (diff.dtype.kind, vector_at_zero.dtype.kind):
+        # NumPy 1.x value-based promotion can keep float32 or float16 endpoints
+        # narrow, while NumPy 2 widens them. Evaluate both in float64 or wider.
+        wide_dtype = np.result_type(diff.dtype, vector_at_zero.dtype, np.float64)
+        diff = diff.astype(wide_dtype, copy=False)
+        vector_at_zero = vector_at_zero.astype(wide_dtype, copy=False)
     return cast(
         npt.NDArray[np.number],
         vector_at_zero[0] * diff[..., 1] - vector_at_zero[1] * diff[..., 0],
     )
+
+
+def _exact_fraction(value: object) -> Fraction:
+    """Convert a finite real scalar to the exact rational it stores.
+
+    Example:
+        ```pycon
+        >>> _exact_fraction(0.75), _exact_fraction(np.float32(0.5)), _exact_fraction(3)
+        (Fraction(3, 4), Fraction(1, 2), Fraction(3, 1))
+
+        ```
+    """
+    if isinstance(value, (int, np.integer)):
+        return Fraction(int(value))
+    ratio = getattr(value, "as_integer_ratio", None)
+    if ratio is not None:
+        return Fraction(*ratio())
+    return Fraction(float(cast(float, value)))
+
+
+def _exact_cross_product_sign(
+    anchors: npt.NDArray[np.number], start: Point, end: Point
+) -> npt.NDArray[np.float64] | None:
+    """Return the exact side of each anchor for a line whose float math overflowed.
+
+    Floating-point coordinates are exact dyadic rationals, so the determinant of
+    the original values has a definite sign. Rounding offsets or the direction
+    first can turn an anchor that lies exactly on the line into a crossing.
+
+    Args:
+        anchors: Anchors with shape `(n, 2)`.
+        start: Start of the line.
+        end: End of the line.
+
+    Returns:
+        `1.0`, `-1.0` or `0.0` per anchor, or `None` when any coordinate is not
+        finite or has no exact rational value.
+
+    Example:
+        ```pycon
+        >>> anchors = np.array([[1.0, 1.0], [1.0, -1.0], [2.0, 0.0]])
+        >>> _exact_cross_product_sign(anchors, Point(0.0, 0.0), Point(1.0, 0.0))
+        array([ 1., -1.,  0.])
+
+        ```
+    """
+    values = (start.x, start.y, end.x, end.y, *anchors.ravel().tolist())
+    try:
+        if not all(math.isfinite(float(cast(float, value))) for value in values):
+            return None
+        origin_x, origin_y = _exact_fraction(start.x), _exact_fraction(start.y)
+        dx = _exact_fraction(end.x) - origin_x
+        dy = _exact_fraction(end.y) - origin_y
+        signs = []
+        for anchor in anchors:
+            offset_x = _exact_fraction(anchor[0]) - origin_x
+            offset_y = _exact_fraction(anchor[1]) - origin_y
+            determinant = dx * offset_y - dy * offset_x
+            signs.append((determinant > 0) - (determinant < 0))
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return np.asarray(signs, dtype=np.float64)
 
 
 def _uint64_cross_product_promotes_to_float(
@@ -655,8 +724,8 @@ class LineZone:
     ]:
         """Classify anchors against the segment limits and each side of the line.
 
-        Retry indeterminate floating-point determinants with the same scaled
-        direction used for the endpoint tests.
+        Decide floating-point determinants that overflow to NaN from the exact
+        values of the original coordinates, so an anchor on the line stays on it.
 
         Assumes:
             * At least 1 detection is provided
@@ -752,15 +821,22 @@ class LineZone:
             if sides.dtype.kind == "f":
                 indeterminate = np.isnan(sides)
                 if indeterminate.any():
-                    # The normalized components are below two in magnitude.
-                    # Quarter them so even two maximal finite offsets fit.
-                    sides[indeterminate] = _cross_product_from_origin(
-                        all_anchors[indeterminate],
-                        start,
-                        end,
-                        limit_dx / 4,
-                        limit_dy / 4,
+                    exact_signs = _exact_cross_product_sign(
+                        all_anchors[indeterminate], start, end
                     )
+                    if exact_signs is not None:
+                        sides[indeterminate] = exact_signs
+                    else:
+                        # Non-finite coordinates have no exact value. The
+                        # normalized components are below two in magnitude, so
+                        # quarter them to fit even two maximal finite offsets.
+                        sides[indeterminate] = _cross_product_from_origin(
+                            all_anchors[indeterminate],
+                            start,
+                            end,
+                            limit_dx / 4,
+                            limit_dy / 4,
+                        )
 
         # Treat touches and any remaining indeterminate sides as straddling.
         has_any_left_trigger = np.any(~(sides > 0), axis=0)

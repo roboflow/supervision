@@ -768,7 +768,9 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
         # Rebuilding an array from its elements can stringify numbers or narrow text.
         if value.ndim != 1:
             raise ValueError(f"Expected {name} to be a sequence of scalar labels.")
-        items = value
+        # Subclasses such as masked arrays and chararrays change values and
+        # comparisons, so keep the plain array that 0.34.1 returned.
+        items = np.asarray(value)
     else:
         try:
             items = list(value)
@@ -778,8 +780,8 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
             ) from exc
     if is_label_field:
         for label in items:
-            # NumPy treats mappings as zero-dimensional objects.
-            if isinstance(label, Mapping) or np.ndim(label) != 0:
+            # A mapping entry is a zero-dimensional object that stays aligned.
+            if np.ndim(label) != 0:
                 raise ValueError(f"Expected {name} to be a sequence of scalar labels.")
     return items
 
@@ -1014,9 +1016,12 @@ def _florence_2_segmentation_parts(
             if coords.size % 2 != 0:
                 continue
             coords = coords.reshape(-1, 2)
-        elif coords.ndim == 3 and coords.shape[2] == 2:
-            # OpenCV contours may store the points in a single row or column.
-            coords = coords.squeeze()
+        elif coords.ndim >= 3 and coords.shape[-1] == 2:
+            # OpenCV contours may wrap the points in a row, column or groups of pairs.
+            coords = coords.reshape(-1, 2)
+        elif coords.ndim == 2 and coords.shape[0] == 1 and coords.shape[1] % 2 == 0:
+            # A flat coordinate list wrapped in one row keeps its point order.
+            coords = coords.reshape(-1, 2)
         if coords.ndim != 2 or coords.shape[1] != 2:
             continue
         # Reject too-short or non-finite parts before rounding/casting to int32 so

@@ -70,6 +70,20 @@ class Point:
         return self.x, self.y
 
 
+def _is_integral(value: float) -> bool:
+    """Check that a float or NumPy longdouble is finite with no fractional part.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _is_integral(np.longdouble(2)), _is_integral(2.5), _is_integral(np.inf)
+        (True, False, False)
+
+        ```
+    """
+    return bool(np.isfinite(value) and value == np.floor(value))
+
+
 def _coordinate_delta(end: float, start: float) -> float:
     """Subtract unboxed coordinates before rounding mixed integral values.
 
@@ -89,9 +103,10 @@ def _coordinate_delta(end: float, start: float) -> float:
     # converting back to the original floating type to preserve unit steps.
     float_types = (float, np.longdouble)
     try:
-        if type(end) is int and type(start) in float_types and start.is_integer():
+        # np.longdouble.is_integer needs NumPy 1.22, so test integrality directly.
+        if type(end) is int and type(start) in float_types and _is_integral(start):
             return type(start)(end - int(start))
-        if type(start) is int and type(end) in float_types and end.is_integer():
+        if type(start) is int and type(end) in float_types and _is_integral(end):
             return type(end)(int(end) - start)
     except OverflowError:
         # Opposite extremes can subtract to infinity in floating-point arithmetic.

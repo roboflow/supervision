@@ -2,7 +2,7 @@ import re
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from importlib import import_module
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -438,6 +438,13 @@ def test_hex_to_rgba_invalid(hex_color: str) -> None:
     """Invalid formats raise instead of being normalized into valid colors."""
     with pytest.raises(ValueError, match="Invalid hex"):
         hex_to_rgba(hex_color)
+
+
+@pytest.mark.parametrize("helper", [hex_to_rgba, is_valid_hex])
+def test_hex_helpers_raise_attribute_error_for_non_string(helper: Any) -> None:
+    """A non-string value fails with the `AttributeError` that 0.34.1 raised."""
+    with pytest.raises(AttributeError):
+        helper(None)
 
 
 @pytest.mark.parametrize(

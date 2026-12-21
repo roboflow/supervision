@@ -24,7 +24,7 @@ The fallback keeps Supervision's documented APIs operational, with these differe
 
 ### Saved images and video
 
-The two backends use the same default quality settings. Lossless encoding preserves the samples sent to the encoder. Unsupported sample types can be converted to `uint8` first, losing precision. Encoded bytes can differ between backends.
+The two backends use the same default quality settings. Lossless encoding preserves the samples sent to the encoder, except the color under fully transparent pixels of a four-channel WebP image. Unsupported sample types can be converted to `uint8` first, losing precision. Encoded bytes can differ between backends.
 
 | Format | Default encoding                                                    |
 | ------ | ------------------------------------------------------------------- |

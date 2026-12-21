@@ -6,6 +6,7 @@ from contextlib import nullcontext as does_not_raise
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 import supervision.detection.core as detection_core
@@ -898,7 +899,6 @@ class TestFromFlorence2Segmentation:
             pytest.param("not-a-polygon", id="string-part"),
             pytest.param(np.array(0.5), id="zero-dim-array-part"),
             pytest.param(np.zeros((1, 4, 3)), id="three-coordinates-per-point"),
-            pytest.param(np.zeros((3, 2, 2)), id="multiple-points-per-row"),
             pytest.param(["a", "b", "c", "d", "e", "f"], id="non-numeric-part"),
         ],
     )
@@ -961,6 +961,13 @@ class TestFromFlorence2Segmentation:
                 id="opencv-row-contour",
             ),
             pytest.param(
+                np.array([[1, 2, 5, 2, 5, 4, 1, 4]]), id="flat-coordinates-in-one-row"
+            ),
+            pytest.param(
+                np.array([[1, 2], [5, 2], [5, 4], [1, 4]]).reshape(2, 2, 2),
+                id="grouped-point-pairs",
+            ),
+            pytest.param(
                 np.array(
                     [[[np.array(1, dtype=object), 2]], [[5, 2]], [[5, 4]], [[1, 4]]],
                     dtype=object,
@@ -999,6 +1006,12 @@ class TestFromFlorence2Validation:
             pytest.param(np.array(["cat", 7], dtype=object), id="mixed-object-array"),
             pytest.param(np.array(["cat"], dtype="U32"), id="fixed-width-unicode"),
             pytest.param(["cat", 7], id="mixed-list"),
+            pytest.param([{"name": "cat"}], id="mapping-entry"),
+            pytest.param(np.ma.array(["cat"], mask=[True]), id="masked-array"),
+            pytest.param(
+                np.array(["cat "]).view(np.char.chararray),
+                id="trailing-space-chararray",
+            ),
         ],
     )
     def test_preserves_one_dimensional_labels(self, labels: Any) -> None:
@@ -1010,6 +1023,8 @@ class TestFromFlorence2Validation:
         _, actual, _, _ = from_florence_2(result, (10, 10))
 
         assert actual is not None
+        # Array subclasses compare and mask differently from the released plain array.
+        assert type(actual) is np.ndarray
         assert actual.dtype == expected.dtype
         np.testing.assert_array_equal(actual, expected)
 
@@ -1055,8 +1070,8 @@ class TestFromFlorence2Validation:
         box_key: str,
         label_key: str,
         box: list[int],
-        labels: np.ndarray[Any, Any] | list[Any],
-        expected: np.ndarray[Any, Any],
+        labels: npt.NDArray[Any] | list[Any],
+        expected: npt.NDArray[Any],
     ) -> None:
         """Skipping an invalid box preserves the remaining label's value and dtype."""
         result = {task: {box_key: [[], box], label_key: labels}}
@@ -1255,11 +1270,6 @@ class TestFromFlorence2Validation:
                 {"<OD>": {"bboxes": [[1, 2, 3, 4]], "labels": {"0": "cat"}}},
                 "Expected labels to be a sequence",
                 id="mapping-od-labels",
-            ),
-            pytest.param(
-                {"<OD>": {"bboxes": [[1, 2, 3, 4]], "labels": [{"0": "cat"}]}},
-                "Expected labels to be a sequence of scalar labels",
-                id="mapping-label-entry",
             ),
             pytest.param(
                 {

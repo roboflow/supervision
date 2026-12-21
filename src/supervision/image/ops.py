@@ -611,10 +611,16 @@ def crop_image(
         )
     has_complex = False
     # A float cast can discard an imaginary part or turn NaT into a finite integer.
-    if raw_xyxy.dtype.kind in "cOmM":
-        # Keep the original precision and leave the caller's array untouched.
+    if raw_xyxy.dtype.kind in "cOmMUS":
+        # Keep the original precision and leave the caller's array untouched. Text
+        # in a mixed list promotes every entry to text, so scan the original objects.
+        scanned = (
+            raw_xyxy
+            if raw_xyxy.dtype.kind in "cOmM"
+            else np.asarray(xyxy, dtype=object)
+        )
         real_xyxy = np.empty(4, dtype=object)
-        for index, bound in enumerate(raw_xyxy.flat):
+        for index, bound in enumerate(scanned.flat):
             # Unwrap object entries without converting NumPy NaT scalars to None.
             seen: set[int] = set()
             while isinstance(bound, np.ndarray) and bound.size == 1:
@@ -789,7 +795,13 @@ def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
 
         ```
     """
-    if isinstance(scale_factor, (bool, np.bool_, complex, np.complexfloating)):
+    if isinstance(scale_factor, np.ndarray):
+        # Only a single numeric element can act as a factor.
+        if scale_factor.size != 1 or scale_factor.dtype.kind in "mMUS":
+            return False
+        return _is_positive_finite_scale_factor(scale_factor.flat[0])
+    non_real_types = (bool, np.bool_, complex, np.complexfloating, str, bytes)
+    if isinstance(scale_factor, (*non_real_types, np.datetime64, np.timedelta64)):
         return False
     if isinstance(scale_factor, (int, np.integer, Fraction)):
         return bool(scale_factor > 0)
@@ -802,6 +814,41 @@ def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
     except (TypeError, ValueError, OverflowError):
         return False
     return is_finite and bool(scale_factor > 0)
+
+
+def _real_scale_factor(scale_factor: Any) -> Any:
+    """Return a real factor for boolean or zero-imaginary NumPy complex input.
+
+    Both worked as their real value in 0.34.1. They are deprecated in `0.34.2` and
+    raise `ValueError` from `0.37.0`; any other value is returned unchanged.
+
+    Example:
+        ```pycon
+        >>> _real_scale_factor(2.5)
+        2.5
+
+        ```
+    """
+    value = scale_factor
+    if isinstance(value, np.ndarray) and value.size == 1:
+        value = value.flat[0]
+    if isinstance(value, (bool, np.bool_)):
+        if not value:
+            # False was rejected as non-positive in 0.34.1.
+            return scale_factor
+        warn_deprecated(
+            "Passing a boolean `scale_factor` to `scale_image` is deprecated in "
+            "`0.34.2` and will raise `ValueError` from `0.37.0`. Pass `1` instead."
+        )
+        return 1
+    if isinstance(value, np.complexfloating) and value.imag == 0:
+        warn_deprecated(
+            "Passing a complex `scale_factor` to `scale_image` is deprecated in "
+            "`0.34.2` and will raise `ValueError` from `0.37.0`. "
+            "Pass its real part instead."
+        )
+        return value.real
+    return scale_factor
 
 
 @ensure_cv2_image_for_standalone_function
@@ -818,10 +865,12 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If scale factor is boolean, complex, non-numeric, non-finite,
-            or non-positive.
+        ValueError: If scale factor is non-numeric, non-finite, or non-positive.
 
     Note:
+        `True` and a NumPy complex factor with zero imaginary part scale like `1`
+        and their real part. Passing either is deprecated in `0.34.2` and will raise
+        `ValueError` from `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
         product immediately below an integer is corrected to that integer when
         the multiplication rounded it there, so a factor within one binary64
@@ -855,6 +904,7 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     ![scale-image](https://media.roboflow.com/supervision-docs/supervision-docs-scale-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
+    scale_factor = _real_scale_factor(scale_factor)
     if not _is_positive_finite_scale_factor(scale_factor):
         raise ValueError("Scale factor must be a positive finite real number.")
 

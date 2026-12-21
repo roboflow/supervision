@@ -36,7 +36,7 @@ Here is how the filter looks on a real frame. The detections come from DETR (`fa
 **Use the same confidence threshold for scores and counts.** `Precision`, `Recall`, `F1Score` and `MeanAverageRecall` apply no confidence cutoff. The three `ConfusionMatrix` factory methods (`from_detections()`, `from_tensors()` and `benchmark()`) keep predictions with `confidence >= conf_threshold`. The default is `0.3`.
 
 1. Pick the threshold you will deploy, for example `0.5`.
-2. Before calling `update()`, filter each image's predictions with `detections[detections.confidence >= 0.5]`. The matrix reads confidence as `float32`, so for `float16` scores filter on `detections.confidence.astype(np.float32)`.
+2. Before calling `update()`, filter each image's predictions with `detections[detections.confidence >= 0.5]`. The matrix reads confidence as at least `float32`, so for `float16` scores filter on `detections.confidence.astype(np.float32)`.
 3. Pass `conf_threshold=0.5` to the matrix method so both keep predictions at exactly `0.5`.
 
 ## Counting before scoring
