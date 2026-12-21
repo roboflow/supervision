@@ -108,6 +108,26 @@ def _validated_class_ids(
     return class_ids
 
 
+def _fill_empty_fields(detections: Detections) -> Detections:
+    """Give an input with no rows the empty `class_id` and `confidence` it lacks.
+
+    A bare `Detections(xyxy=np.empty((0, 4)))` has nothing to label or score, and the
+    other metrics accept it.
+    """
+    return detections if len(detections) > 0 else Detections.empty()
+
+
+def _matchable_pairs(
+    iou_batch: npt.NDArray[np.floating], iou_threshold: float
+) -> npt.NDArray[np.bool_]:
+    """Mark the target and detection pairs whose IoU allows a match.
+
+    An IoU equal to the threshold matches, as in the other metrics. Boxes or masks that
+    do not overlap never match, so a threshold of `0` does not pair them.
+    """
+    return (iou_batch >= iou_threshold) & (iou_batch > 0)
+
+
 def _confusion_matrix_from_iou(
     iou_batch: npt.NDArray[np.floating],
     true_classes: npt.NDArray[np.int64],
@@ -117,7 +137,7 @@ def _confusion_matrix_from_iou(
 ) -> npt.NDArray[np.int32]:
     """Build one image's confusion matrix from a target x detection IoU matrix.
 
-    Matching is greedy: candidate pairs above `iou_threshold` are visited
+    Matching is greedy: overlapping pairs at or above `iou_threshold` are visited
     same-class first, then by descending IoU, and each target and detection is
     matched at most once. A cross-class match counts as a misclassification,
     unmatched targets as `FN`, and unmatched detections as `FP`.
@@ -128,7 +148,8 @@ def _confusion_matrix_from_iou(
         true_classes: Validated class id of each target, shape `(N,)`.
         detection_classes: Validated class id of each detection, shape `(M,)`.
         num_classes: Number of classes.
-        iou_threshold: Candidate pairs at or below this IoU are not matched.
+        iou_threshold: Candidate pairs below this IoU, and pairs that do not
+            overlap, are not matched.
 
     Returns:
         Confusion matrix of shape `(num_classes + 1, num_classes + 1)`.
@@ -137,12 +158,12 @@ def _confusion_matrix_from_iou(
         (num_classes + 1, num_classes + 1), dtype=np.int32
     )
 
-    # Find all valid matches (IoU > threshold, regardless of class)
+    # Find all valid matches, regardless of class
     # Use vectorized operations to avoid nested Python loops
-    iou_mask = iou_batch > iou_threshold
+    iou_mask = _matchable_pairs(iou_batch, iou_threshold)
     gt_indices, det_indices = np.nonzero(iou_mask)
 
-    # If no pairs exceed the IoU threshold, skip matching
+    # If no pair can match, skip matching
     if gt_indices.size == 0:
         valid_matches = []
     else:
@@ -491,6 +512,8 @@ def _split_detections_by_outcome(
         each element is a :class:`~supervision.detection.core.Detections`
         instance sliced from the input arrays.
     """
+    predictions = _fill_empty_fields(predictions)
+    targets = _fill_empty_fields(targets)
     if predictions.class_id is None:
         raise ValueError("Predictions must contain class_id values.")
 
@@ -556,7 +579,7 @@ def _split_detections_by_outcome(
         )
 
     target_candidate_indices, prediction_candidate_indices = np.where(
-        iou_matrix > iou_threshold
+        _matchable_pairs(iou_matrix, iou_threshold)
     )
 
     matched_predictions: npt.NDArray[np.bool_] = np.zeros(prediction_count, dtype=bool)
@@ -982,9 +1005,9 @@ class ConfusionMatrix:
 
         Raises:
             ValueError: If `predictions` and `targets` differ in length.
-            ValueError: If any :class:`~supervision.detection.core.Detections` lacks
-                `class_id`.
-            ValueError: If a prediction lacks `confidence`.
+            ValueError: If a non-empty
+                :class:`~supervision.detection.core.Detections` lacks `class_id`.
+            ValueError: If a non-empty prediction lacks `confidence`.
             ValueError: If `MetricTarget.MASKS` is requested and a non-empty
                 :class:`~supervision.detection.core.Detections` lacks `mask`.
             ValueError: If `MetricTarget.MASKS` is requested and the masks of one
@@ -1060,6 +1083,9 @@ class ConfusionMatrix:
                 f"Number of predictions ({len(predictions)}) and "
                 f"targets ({len(targets)}) must be equal."
             )
+
+        predictions = [_fill_empty_fields(prediction) for prediction in predictions]
+        targets = [_fill_empty_fields(target) for target in targets]
 
         if metric_target == MetricTarget.MASKS:
             num_classes = len(classes)

@@ -542,7 +542,8 @@ class TestDetectionMetrics:
                 CLASSES[:3],
                 0.6,
                 1.0,
-                np.array([[0, 0, 0, 1], [0, 0, 0, 1], [0, 0, 0, 1], [2, 3, 0, 0]]),
+                # Two predictions equal a target box, so they match at threshold 1.
+                np.array([[1, 0, 0, 0], [0, 0, 0, 1], [0, 1, 0, 0], [1, 2, 0, 0]]),
                 DoesNotRaise(),
             ),
             pytest.param(
@@ -1928,6 +1929,84 @@ class TestConfusionMatrixPlot:
         assert plotted[0, 1] == pytest.approx(0.001)
         assert [text.get_text() for text in ax.texts] == ["1.00"]
         plt.close(fig)
+
+
+class TestConfusionMatrixMatching:
+    """Which pairs ``ConfusionMatrix`` matches, and which empty inputs it takes."""
+
+    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+    def test_iou_equal_to_threshold_matches(self, metric_target: MetricTarget) -> None:
+        """An IoU of exactly the threshold matches, as in the other metrics."""
+        predictions = _mask_detections([[0, 0, 10, 5]], [0], [0.9])
+        targets = _mask_detections([[0, 0, 10, 10]], [0])
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions],
+            targets=[targets],
+            classes=["box"],
+            iou_threshold=0.5,
+            metric_target=metric_target,
+        )
+        tp, fp, fn = _split_detections_by_outcome(
+            predictions, targets, 0.3, 0.5, metric_target
+        )
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+        assert (len(tp), len(fp), len(fn)) == (1, 0, 0)
+
+    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+    def test_zero_overlap_never_matches(self, metric_target: MetricTarget) -> None:
+        """A threshold of zero still needs some overlap to match."""
+        predictions = _mask_detections([[20, 20, 30, 30]], [0], [0.9])
+        targets = _mask_detections([[0, 0, 10, 10]], [0])
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions],
+            targets=[targets],
+            classes=["box"],
+            iou_threshold=0.0,
+            metric_target=metric_target,
+        )
+        tp, fp, fn = _split_detections_by_outcome(
+            predictions, targets, 0.3, 0.0, metric_target
+        )
+
+        np.testing.assert_array_equal(cm.matrix, [[0, 1], [1, 0]])
+        assert (len(tp), len(fp), len(fn)) == (0, 1, 1)
+
+    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+    @pytest.mark.parametrize(
+        ("empty_side", "expected"),
+        [
+            pytest.param("predictions", [[0, 1], [0, 0]], id="empty-predictions"),
+            pytest.param("targets", [[0, 0], [1, 0]], id="empty-targets"),
+        ],
+    )
+    def test_accepts_bare_empty_detections(
+        self,
+        empty_side: str,
+        expected: list[list[int]],
+        metric_target: MetricTarget,
+    ) -> None:
+        """An input with no rows needs no `class_id` or `confidence`."""
+        inputs = {
+            "predictions": _mask_detections([[0, 0, 10, 10]], [0], [0.9]),
+            "targets": _mask_detections([[0, 0, 10, 10]], [0]),
+        }
+        inputs[empty_side] = Detections(xyxy=np.empty((0, 4)))
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[inputs["predictions"]],
+            targets=[inputs["targets"]],
+            classes=["box"],
+            metric_target=metric_target,
+        )
+        tp, fp, fn = _split_detections_by_outcome(
+            inputs["predictions"], inputs["targets"], 0.3, 0.5, metric_target
+        )
+
+        np.testing.assert_array_equal(cm.matrix, expected)
+        assert [len(tp), len(fp), len(fn)] == [0, expected[1][0], expected[0][1]]
 
 
 class TestConfusionMatrixMasks:

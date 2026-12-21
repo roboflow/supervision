@@ -157,7 +157,7 @@ print(cm.matrix.astype(int).tolist())
 The car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing.
 
 - `from_detections()` takes a `conf_threshold` and an `iou_threshold` (default `0.5`).
-- A box matches only when its IoU is strictly above `iou_threshold`, whereas `Precision`, `Recall` and `F1Score` accept an IoU equal to the threshold.
+- A box matches when it overlaps a target and its IoU is at least `iou_threshold`, the same rule as `Precision`, `Recall` and `F1Score`.
 - `plot(normalize=True)` draws a heatmap.
 - The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep.
 - See [Benchmark a Model](benchmark_a_model.md#visual-benchmarking) for `ConfusionMatrix.benchmark()`, which also saves per-image grids.
@@ -256,7 +256,6 @@ Each trap below comes with the shortest fix that works today.
 | `matched_classes` is read as "classes with targets". For `Precision`, `Recall` and `F1Score` it holds the class ids that appear in either the predictions or the targets, so a class seen only in predictions scores `0.0`. | Keep the rows of classes that have targets: `np.isin(result.matched_classes, np.unique(target_class_ids))`. `MeanAverageRecall` already lists only those. |
 | A class that appears only in ignored entries, such as a crowd target and the prediction that matches it, is excluded from scoring and can be missing.                                                                       | No workaround; this is how ignored entries are treated.                                                                                                   |
 | The confusion matrix has no IoU sweep and does not share the result interface of the other four metrics.                                                                                                                    | Call `from_detections(..., iou_threshold=t)` once per threshold and compare the `.matrix` arrays.                                                         |
-| `ConfusionMatrix.from_detections()` needs `class_id` and `confidence` even for empty predictions.                                                                                                                           | Pass `sv.Detections.empty()` for an image with no predictions.                                                                                            |
 | `metric_target=MASKS` or `ORIENTED_BOUNDING_BOXES` is used with detections that do not carry that geometry.                                                                                                                 | No workaround: have the model produce that geometry, or score with the default `MetricTarget.BOXES`.                                                      |
 
 !!! note "We are on it"
