@@ -183,10 +183,11 @@ class LineZone:
                 detection on one side of the line count: a frame in which it is
                 temporarily missing, falls outside the line's limits, or straddles
                 the line is skipped, and neither extends the run nor resets it.
-                A detection wholly past an endpoint is skipped too, but one seen
-                there on both sides of the line, with no observation within the
-                limits in between, takes the new side without counting. A crossing
-                already under way within the limits still counts.
+                A detection wholly past an endpoint is skipped too, but a track
+                already seen within the limits and then past one endpoint on both
+                sides of the line, with no observation within the limits in between,
+                takes the new side without counting. A crossing already under way
+                within the limits still counts.
                 This is useful when dealing with unstable bounding boxes or when
                 detections may linger on the line. Excursions shorter than this
                 are treated as noise: they neither count as a crossing nor as a
@@ -228,7 +229,7 @@ class LineZone:
         self._confirmed_crossing_side: dict[int, bool] = {}
         # Endpoint a tracker was last seen wholly past, and its side of the line
         # there, until its next observation within the limits.
-        self._seen_past_endpoint: dict[int, tuple[int, bool]] = {}
+        self._seen_past_endpoint: dict[int, dict[int, bool]] = {}
         # Tracks consecutive frames a tracker key has been absent; eviction
         # requires max_absent_frames absent frames so that a tracker keeping an ID
         # through an occlusion doesn't lose its mid-crossing state.
@@ -427,9 +428,11 @@ class LineZone:
         # A track never seen within the limits has no reference side to replace.
         if confirmed_side is None:
             return
-        previous = self._seen_past_endpoint.get(key)
-        self._seen_past_endpoint[key] = (endpoint, side)
-        if previous != (endpoint, not side):
+        # Kept per endpoint, so a visit past the far one does not erase this one.
+        seen_sides = self._seen_past_endpoint.setdefault(key, {})
+        previous = seen_sides.get(endpoint)
+        seen_sides[endpoint] = side
+        if previous != (not side):
             return
         history = self.crossing_state_history[key]
         # Nothing to take over, or a crossing already under way within the limits

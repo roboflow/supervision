@@ -2481,6 +2481,12 @@ class TestLineZoneAroundEndpoint:
 
         assert _count_boxes_at(positions) == (1, 0)
 
+    def test_visit_past_other_endpoint_keeps_walk_around(self) -> None:
+        """Passing the far endpoint does not erase what was seen past the near one."""
+        positions = [(100, 150), (300, 150), (-100, 150), (300, 50), (100, 50)]
+
+        assert _count_boxes_at(positions, minimum_crossing_threshold=1) == (0, 0)
+
     def test_history_read_after_eviction_does_not_raise(self) -> None:
         """Reading the public history of an evicted track leaves counting usable."""
         zone = LineZone(Point(0, 100), Point(200, 100), max_absent_frames=1)
