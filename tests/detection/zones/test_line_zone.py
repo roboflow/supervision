@@ -2553,6 +2553,41 @@ def test_cross_product_exact_values(
     assert result.item() == expected
 
 
+@pytest.mark.parametrize(
+    ("anchor_dtype", "line_dtype", "x", "y", "expected_dtype"),
+    [
+        pytest.param(np.uint64, int, 3, 5, np.float64, id="small-unsigned"),
+        pytest.param(np.uint64, int, 2**53, 0, np.float64, id="negative-exact-limit"),
+        pytest.param(np.uint64, int, 0, 2**53, np.float64, id="positive-exact-limit"),
+        pytest.param(
+            np.uint64, int, 2**53, 2**53 + 1, np.float64, id="large-cancellation"
+        ),
+        pytest.param(np.uint64, int, 0, 2**53 + 1, np.int64, id="beyond-exact-limit"),
+        pytest.param(np.uint32, int, 3, 5, np.int64, id="narrow-unsigned"),
+        pytest.param(np.int64, int, 3, 5, np.int64, id="signed"),
+        pytest.param(np.int64, np.uint64, 3, 5, np.float64, id="unsigned-line"),
+        pytest.param(np.int16, np.uint64, 3, 5, np.float64, id="narrow-signed-anchor"),
+    ],
+)
+def test_cross_product_integer_line_dtype(
+    anchor_dtype: type[np.integer],
+    line_dtype: type[int] | type[np.integer],
+    x: int,
+    y: int,
+    expected_dtype: type[np.number],
+) -> None:
+    """Keep float promotion for unsigned anchors or endpoints when exact."""
+    anchors = np.array([[[x, y]]], dtype=anchor_dtype)
+    vector = Vector(
+        Point(line_dtype(0), line_dtype(0)), Point(line_dtype(1), line_dtype(1))
+    )
+
+    result = cross_product(anchors, vector)
+
+    assert result.dtype == expected_dtype
+    assert result.item() == y - x
+
+
 @pytest.mark.skipif(
     np.finfo(np.longdouble).minexp >= -1100,
     reason="longdouble must represent a value below float64 range",
