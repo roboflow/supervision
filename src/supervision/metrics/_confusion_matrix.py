@@ -29,7 +29,6 @@ from supervision.detection.overlap.iou import (
     _has_coordinates_beyond_float64_exact_int,
     _large_integer_box_areas,
     box_iou_batch,
-    box_iou_batch_with_jaccard,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
@@ -37,7 +36,6 @@ from supervision.detection.overlap.matching import (
     _match_detection_batch_with_target_indices,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.detection.shapes.converters import xyxy_to_xywh
 from supervision.draw.color import LEGACY_COLOR_PALETTE
 from supervision.metrics.core import AveragingMethod, Metric, MetricTarget
 from supervision.metrics.mean_average_precision import (
@@ -112,10 +110,12 @@ def _ignore_region_masks(
     """
     crowd = np.zeros(len(targets), dtype=bool)
     if ISCROWD_DATA_FIELD in targets.data:
-        crowd |= np.asarray(targets.data[ISCROWD_DATA_FIELD]).astype(bool)
+        flags = np.asarray(targets.data[ISCROWD_DATA_FIELD]).astype(bool)
+        crowd |= flags.reshape(-1)
     ignored = crowd.copy()
     if "ignore" in targets.data:
-        ignored |= np.asarray(targets.data["ignore"]).astype(bool)
+        flags = np.asarray(targets.data["ignore"]).astype(bool)
+        ignored |= flags.reshape(-1)
     return crowd, ignored
 
 
@@ -129,13 +129,72 @@ def _mask_rows(
     """
     if isinstance(masks, CompactMask):
         return [(masks, int(index)) for index in indices]
-    return [np.asarray(masks[index], dtype=bool) for index in indices]
+    return [
+        np.asarray(np.ma.filled(masks[index], False), dtype=bool) for index in indices
+    ]
+
+
+def _crowd_box_overlaps(
+    crowd_boxes: npt.NDArray[np.number],
+    prediction_boxes: npt.NDArray[np.number],
+) -> npt.NDArray[np.float64]:
+    """Divide each crowd intersection by the prediction's area.
+
+    Compare the original corners so subtracting and reconstructing a side
+    cannot accidentally turn touching boxes into an intersection.
+
+    Examples:
+        ```pycon
+        >>> region = np.array([[0, 0, 4, 4]])
+        >>> prediction = np.array([[2, 2, 3, 3]])
+        >>> _crowd_box_overlaps(region, prediction).tolist()
+        [[1.0]]
+
+        ```
+    """
+    dtype = np.result_type(crowd_boxes.dtype, prediction_boxes.dtype, np.float64)
+    # Exact comparisons preserve integer/float corners that a common float64
+    # representation cannot distinguish.
+    wide_integer = _has_coordinates_beyond_float64_exact_int(
+        crowd_boxes
+    ) or _has_coordinates_beyond_float64_exact_int(prediction_boxes)
+    all_finite = np.isfinite(crowd_boxes).all() and np.isfinite(prediction_boxes).all()
+    if wide_integer and all_finite:
+        # as_integer_ratio also handles wider NumPy floats that Fraction cannot
+        # construct directly on all supported Python versions.
+        exact_float = np.vectorize(
+            lambda value: Fraction(*value.as_integer_ratio()), otypes=[object]
+        )
+        if np.issubdtype(crowd_boxes.dtype, np.floating):
+            crowd_boxes = exact_float(crowd_boxes.astype(object))
+        if np.issubdtype(prediction_boxes.dtype, np.floating):
+            prediction_boxes = exact_float(prediction_boxes.astype(object))
+        intersection, _, prediction_area = _large_integer_box_areas(
+            crowd_boxes, prediction_boxes
+        )
+    else:
+        crowd = crowd_boxes.astype(dtype, copy=False)
+        predictions = prediction_boxes.astype(dtype, copy=False)
+        # Work with endpoints in the widest input precision before subtraction.
+        lower = np.maximum(crowd[:, None, :2], predictions[None, :, :2])
+        upper = np.minimum(crowd[:, None, 2:], predictions[None, :, 2:])
+        intersection = np.prod(np.maximum(upper - lower, 0.0), axis=2)
+        prediction_area = np.prod(predictions[:, 2:] - predictions[:, :2], axis=1)
+
+    result = np.zeros(intersection.shape, dtype=np.float64)
+    np.divide(
+        intersection,
+        prediction_area[None, :],
+        out=result,
+        where=prediction_area[None, :] > 0,
+    )
+    return result
 
 
 def _match_unscored_targets(
     matched_target_indices: npt.NDArray[np.int32],
     prediction_class_ids: npt.NDArray[np.int32],
-    prediction_confidence: npt.NDArray[np.float32],
+    prediction_confidence: npt.NDArray[np.floating],
     target_class_ids: npt.NDArray[np.int32],
     iou: npt.NDArray[np.floating],
     iou_thresholds: npt.NDArray[np.float32],
@@ -547,7 +606,10 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             # Crowd overlap uses prediction area as the denominator. Round it like
             # the float32 thresholds so exact boundary matches survive assignment.
             iou[target_crowd] = self._crowd_overlaps(
-                target_contents, prediction_contents, target_crowd
+                self._metric_target,
+                target_contents,
+                prediction_contents,
+                target_crowd,
             ).astype(np.float32)
 
         for size_category in size_categories:
@@ -791,8 +853,9 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             detections, self._metric_target, self._metric_name
         )
 
+    @staticmethod
     def _crowd_overlaps(
-        self,
+        metric_target: MetricTarget,
         target_contents: npt.NDArray[Any] | CompactMask,
         prediction_contents: npt.NDArray[Any] | CompactMask,
         target_crowd: npt.NDArray[np.bool_],
@@ -806,6 +869,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         compute it.
 
         Args:
+            metric_target: The geometry to compare.
             target_contents: Boxes, masks or oriented boxes of all targets.
             prediction_contents: Boxes, masks or oriented boxes of all predictions.
             target_crowd: Which targets are crowd regions, shape ``(N,)``.
@@ -815,7 +879,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         """
         crowd_count = int(np.count_nonzero(target_crowd))
         always_crowd = [True] * crowd_count
-        if self._metric_target == MetricTarget.MASKS:
+        if metric_target == MetricTarget.MASKS:
             crowd_indices = np.flatnonzero(target_crowd)
             target_rows = _mask_rows(target_contents, crowd_indices)
             prediction_rows = _mask_rows(
@@ -824,49 +888,16 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             overlaps = _mask_iou_with_jaccard(
                 target_rows, prediction_rows, always_crowd
             )
-        elif self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
             overlaps = _oriented_box_iou_with_jaccard(
                 np.asarray(target_contents)[target_crowd],
                 np.asarray(prediction_contents),
                 always_crowd,
             )
         else:
-            crowd_boxes = np.asarray(target_contents)[target_crowd]
-            prediction_boxes = np.asarray(prediction_contents)
-            # Exact crowd overlaps when a coordinate is beyond float64's integer range.
-            if (
-                # Either box set has a 64-bit integer that float64 may not hold exactly.
-                (
-                    _has_coordinates_beyond_float64_exact_int(crowd_boxes)
-                    or _has_coordinates_beyond_float64_exact_int(prediction_boxes)
-                )
-                # All coordinates finite; a `Fraction` cannot hold NaN or infinity.
-                and np.isfinite(crowd_boxes).all()
-                and np.isfinite(prediction_boxes).all()
-            ):
-                # Mixed integer/float inputs need exact comparisons too: casting the
-                # large integer corner to float would erase a narrow intersection.
-                # Crowd boxes that are not integers become exact fractions.
-                if not np.issubdtype(crowd_boxes.dtype, np.integer):
-                    crowd_boxes = np.vectorize(Fraction, otypes=[object])(crowd_boxes)
-                # Prediction boxes that are not integers become exact fractions.
-                if not np.issubdtype(prediction_boxes.dtype, np.integer):
-                    prediction_boxes = np.vectorize(Fraction, otypes=[object])(
-                        prediction_boxes
-                    )
-                intersection, _, prediction_area = _large_integer_box_areas(
-                    crowd_boxes, prediction_boxes
-                )
-                return np.divide(
-                    intersection,
-                    prediction_area[None, :],
-                    out=np.zeros_like(intersection),
-                    where=prediction_area[None, :] > 0,
-                )
-            overlaps = box_iou_batch_with_jaccard(
-                xyxy_to_xywh(crowd_boxes).tolist(),
-                xyxy_to_xywh(prediction_boxes).tolist(),
-                always_crowd,
+            return _crowd_box_overlaps(
+                np.asarray(target_contents)[target_crowd],
+                np.asarray(prediction_contents),
             )
         # The helpers return `(predictions, targets)`.
         crowd_overlaps: npt.NDArray[np.float64] = np.asarray(

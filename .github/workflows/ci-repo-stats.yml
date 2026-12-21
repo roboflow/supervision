@@ -1,0 +1,54 @@
+# Record the stars, the Used by count and the PyPI downloads of supervision.
+#
+# The record is one SVG with its own history, on the `repo-stats` branch, apart from
+# `develop`, which needs reviewed pull requests. Create the branch once before the first run:
+#   git switch --orphan repo-stats
+#   git commit --allow-empty -m "docs: start repo stats"
+#   git push origin repo-stats
+# Embed it from https://raw.githubusercontent.com/roboflow/supervision/repo-stats/repo-stats.svg
+
+name: Repo Stats
+
+on:
+  schedule:
+    # 06:17 UTC Monday to Thursday: Monday records the week, the later runs retry it
+    - cron: "17 6 * * 1-4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    permissions:
+      contents: write
+    name: Record repo stats
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 📥 Checkout the stats branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: repo-stats
+
+      - name: 📈 Record the stats
+        id: stats
+        uses: Borda/pyRepoStats@97aa829e55760f685d83d92550059c5154772164 # main, 2026-12-21
+        with:
+          package: supervision
+          output: repo-stats.svg
+
+      - name: 💾 Commit the SVG
+        if: steps.stats.outputs.changed == 'true'
+        env:
+          SVG: ${{ steps.stats.outputs.path }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git --literal-pathspecs add -- "$SVG"
+          git commit -m "docs: update repo stats"
+          git push

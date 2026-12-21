@@ -19,6 +19,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: CreateML import raises a coordinate-specific `ValueError` for Boolean, non-finite, or unconvertible coordinates. Previously, Boolean values were coerced, non-finite coordinates reached generic detection validation, and Python float conversion could raise `OverflowError`. Boxes whose computed corners overflow `float32` now raise `ValueError` without a cast warning. An extent larger than the `float32` range still works when its computed corners fit, such as a width of `4e38` centered at zero. ([#3411](https://github.com/roboflow/supervision/pull/3411))
 
+- **Detections**: `sv.Detections.from_vlm` with `sv.VLM.PALIGEMMA` and `supervision.detection.inference.vlm.from_paligemma` now skip boxes whose scaled coordinates overflow `float64`, suppressing NumPy scaling warnings and keeping valid siblings aligned with their labels. ([#3410](https://github.com/roboflow/supervision/pull/3410))
+
 - **Detections**: Fixed incorrect `Detections.box_aspect_ratio` results for finite `float16` and `float32` boxes when a width, height or ratio overflowed. Only affected rows are recomputed in `float64`. ([#3394](https://github.com/roboflow/supervision/pull/3394))
 
 - **Datasets and metrics**: Use `sv.DetectionDataset.from_yolo(..., pose_predictions=True)` for Ultralytics pose predictions with confidence or track IDs when `data.yaml` declares `kpt_shape`. Previously the extra fields turned boxes into polygons. The default still accepts mixed label formats. ([#3391](https://github.com/roboflow/supervision/pull/3391))
@@ -48,6 +50,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 - **Annotators**: Fixed `sv.Color.from_hex` rejecting surrounding whitespace that `sv.is_valid_hex` accepts. Parsing uses the supplied hex text even when a string subclass overrides `strip()`. ([#3405](https://github.com/roboflow/supervision/pull/3405))
 
 - **Datasets and metrics**: `sv.ConfusionMatrix` now allows overlapping pairs whose computed IoU equals `iou_threshold` to match, and accepts empty detections without `class_id` or `confidence`. Previously an exact tie was counted as a miss, so this correction changes those counts without a deprecation period. ([#3404](https://github.com/roboflow/supervision/pull/3404))
+
+- **Datasets and metrics**: Fixed `sv.ConfusionMatrix.from_detections()`, `benchmark()` and the validation panels counting crowd and ignored targets as misses. They are now skipped, along with the predictions they absorb after ordinary matching. The matrix retains its own ordinary box precision and cross-class assignment. The old counts were wrong, so they change without a deprecation period. ([#3408](https://github.com/roboflow/supervision/pull/3408))
 
 ## Releases
 

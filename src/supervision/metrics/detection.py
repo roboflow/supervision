@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -18,6 +18,12 @@ from supervision.detection.overlap.iou import (
     oriented_box_iou_batch,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.metrics._confusion_matrix import (
+    _ConfusionMatrixMetric,
+    _detections_content_for_target,
+    _ignore_region_masks,
+    _match_unscored_targets,
+)
 from supervision.metrics.core import MetricTarget
 
 if TYPE_CHECKING:
@@ -175,6 +181,212 @@ def _matchable_pairs(
     return matchable
 
 
+def _iou_for_matching(
+    targets: Detections, predictions: Detections, metric_target: MetricTarget
+) -> npt.NDArray[np.floating]:
+    """Return the target x prediction IoU that the matrix and its panels match on.
+
+    Examples:
+        ```pycon
+        >>> box = Detections(xyxy=np.array([[0, 0, 2, 2]]))
+        >>> _iou_for_matching(box, box, MetricTarget.BOXES).tolist()
+        [[1.0]]
+
+        ```
+    """
+    if metric_target == MetricTarget.MASKS:
+        return _mask_iou_batch_for_matching(targets, predictions)
+    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        return oriented_box_iou_batch(
+            boxes_true=np.asarray(
+                targets.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
+            ).reshape(len(targets), 8),
+            boxes_detection=np.asarray(
+                predictions.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
+            ).reshape(len(predictions), 8),
+        )
+    # Rounded to `float32` as the matrix tensors are, so both see the same ties.
+    return _box_overlap_float64(
+        boxes_true=np.asarray(targets.xyxy, dtype=np.float32),
+        boxes_detection=np.asarray(predictions.xyxy, dtype=np.float32),
+    )
+
+
+def _region_geometry(
+    detections: Detections, metric_target: MetricTarget
+) -> npt.NDArray[Any] | CompactMask:
+    """Return the geometry used to compute overlaps with ignored targets.
+
+    Examples:
+        ```pycon
+        >>> box = Detections(xyxy=np.array([[0, 0, 2, 2]]))
+        >>> _region_geometry(box, MetricTarget.BOXES).tolist()
+        [[0, 0, 2, 2]]
+
+        ```
+    """
+    contents = _detections_content_for_target(
+        detections, metric_target, "ConfusionMatrix"
+    )
+    if metric_target == MetricTarget.MASKS:
+        return contents
+    geometry = np.asarray(contents)
+    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        # Keep the oriented kernel's exact mixed integer/float dispatch, which
+        # recognizes float64 but not NumPy's separate longdouble dtype.
+        if geometry.dtype.char == "g":
+            geometry = geometry.astype(np.float64)
+        geometry = geometry.reshape(-1, 4, 2)
+    return geometry
+
+
+def _apply_ignore_regions(
+    predictions: Detections,
+    targets: Detections,
+    conf_threshold: float,
+    iou_threshold: float,
+    metric_target: MetricTarget,
+    num_classes: int | None = None,
+) -> tuple[Detections, Detections]:
+    """Drop ignored targets, and the predictions they absorb, before counting.
+
+    Preserve ordinary matrix assignments, including misclassifications. A left-over
+    prediction can then match an ignored target of its own class in confidence order.
+    A crowd target takes any number of predictions, another ignored target one.
+
+    Examples:
+        ```pycon
+        >>> box = Detections(xyxy=np.array([[0, 0, 2, 2]]), class_id=np.array([0]))
+        >>> remaining, scored = _apply_ignore_regions(
+        ...     box, box, 0.3, 0.5, MetricTarget.BOXES
+        ... )
+        >>> len(remaining), len(scored)
+        (1, 1)
+
+        ```
+    """
+    crowd, ignored = _ignore_region_masks(targets)
+    if not ignored.any():
+        return predictions, targets
+    # Missing fields are left for the caller's own validation to report.
+    if predictions.class_id is None or targets.class_id is None:
+        return predictions, targets
+    # Check what the caller passed before any row is dropped.
+    if metric_target == MetricTarget.MASKS:
+        _validate_masks(predictions, targets)
+    elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES and any(
+        len(rows) > 0 and ORIENTED_BOX_COORDINATES not in rows.data
+        for rows in (predictions, targets)
+    ):
+        return predictions, targets
+    scored_targets = targets.select(~ignored)
+    confidence = predictions.confidence
+    if confidence is not None:
+        keep = _confidence_mask(confidence, conf_threshold)
+        predictions = predictions.select(keep)
+        confidence = confidence[keep]
+    if num_classes is not None:
+        # Dropped rows never reach the caller's own check, so check every ID here.
+        _validated_class_ids(np.asarray(targets.class_id), num_classes, "Target")
+        _validated_class_ids(
+            np.asarray(predictions.class_id), num_classes, "Prediction"
+        )
+    if len(predictions) == 0:
+        return predictions, scored_targets
+
+    prediction_classes = np.asarray(predictions.class_id)
+    scored_indices = np.flatnonzero(~ignored)
+    matched = np.full((len(predictions), 1), -1, dtype=np.int32)
+    if scored_indices.size:
+        # Reserve the exact pairs the matrix would assign, including cross-class
+        # pairs and the native overlap ordering within each class priority.
+        scored_iou = _iou_for_matching(scored_targets, predictions, metric_target)
+        for target, prediction in _iter_matrix_matches(
+            scored_iou,
+            np.asarray(scored_targets.class_id),
+            prediction_classes,
+            iou_threshold,
+        ):
+            matched[prediction, 0] = scored_indices[target]
+
+    target_geometry = _region_geometry(targets, metric_target)
+    prediction_geometry = _region_geometry(predictions, metric_target)
+    # Use the kernels directly so the unscored cutoff sees the computed overlap.
+    iou: npt.NDArray[np.floating]
+    if metric_target == MetricTarget.BOXES:
+        iou = _box_overlap_float64(
+            np.asarray(target_geometry), np.asarray(prediction_geometry)
+        )
+    elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        iou = oriented_box_iou_batch(
+            np.asarray(target_geometry), np.asarray(prediction_geometry)
+        )
+    else:
+        iou = mask_iou_batch(target_geometry, prediction_geometry)
+    if crowd.any():
+        iou[crowd] = _ConfusionMatrixMetric._crowd_overlaps(
+            metric_target, target_geometry, prediction_geometry, crowd
+        )
+    # Filter by the matrix's cutoff before ranking. A negative sentinel keeps
+    # ineligible pairs out of the shared unscored assignment at threshold zero.
+    iou = np.where(_matchable_pairs(iou, iou_threshold), iou, -1.0)
+    order_scores = np.zeros(len(predictions))
+    if confidence is not None:
+        # The descending sort negates its inputs. Promote non-floating scores
+        # to avoid unsigned wraparound while preserving floating-point order.
+        order_scores = confidence.astype(
+            np.result_type(confidence.dtype, np.float64), copy=False
+        )
+    _match_unscored_targets(
+        matched,
+        prediction_classes,
+        order_scores,
+        np.asarray(targets.class_id),
+        iou,
+        np.zeros(1, dtype=np.float32),
+        ~ignored,
+        crowd,
+    )
+    # An unassigned prediction has no target to index and remains countable.
+    target_index = matched[:, 0]
+    assigned = target_index >= 0
+    absorbed = np.zeros(len(predictions), dtype=bool)
+    absorbed[assigned] = ignored[target_index[assigned]]
+    return predictions.select(~absorbed), scored_targets
+
+
+def _iter_matrix_matches(
+    iou: npt.NDArray[np.floating],
+    true_classes: npt.NDArray[np.integer],
+    prediction_classes: npt.NDArray[np.integer],
+    iou_threshold: float,
+) -> Iterator[tuple[int, int]]:
+    """Yield the confusion matrix's greedy one-to-one pairs.
+
+    Same-class pairs take priority over other pairs. Within each group, keep
+    native IoU precision and resolve ties in target-row then prediction order.
+
+    Examples:
+        ```pycon
+        >>> overlaps = np.array([[1.0, 0.8]])
+        >>> list(_iter_matrix_matches(overlaps, np.array([0]), np.array([1, 0]), 0.5))
+        [(0, 1)]
+
+        ```
+    """
+    targets, predictions = np.nonzero(_matchable_pairs(iou, iou_threshold))
+    same_class = true_classes[targets] == prediction_classes[predictions]
+    order = np.lexsort((-iou[targets, predictions], ~same_class))
+    assigned_targets: set[int] = set()
+    assigned_predictions: set[int] = set()
+    for target, prediction in zip(targets[order].tolist(), predictions[order].tolist()):
+        if target in assigned_targets or prediction in assigned_predictions:
+            continue
+        assigned_targets.add(target)
+        assigned_predictions.add(prediction)
+        yield target, prediction
+
+
 def _confusion_matrix_from_iou(
     iou_batch: npt.NDArray[np.floating],
     true_classes: npt.NDArray[np.int64],
@@ -205,54 +417,14 @@ def _confusion_matrix_from_iou(
         (num_classes + 1, num_classes + 1), dtype=np.int32
     )
 
-    # Find all valid matches, regardless of class
-    # Use vectorized operations to avoid nested Python loops
-    iou_mask = _matchable_pairs(iou_batch, iou_threshold)
-    gt_indices, det_indices = np.nonzero(iou_mask)
-
-    # If no pair can match, skip matching
-    if gt_indices.size == 0:
-        valid_matches = []
-    else:
-        ious = iou_batch[gt_indices, det_indices]
-        gt_match_classes = true_classes[gt_indices]
-        det_match_classes = detection_classes[det_indices]
-        class_matches = gt_match_classes == det_match_classes
-
-        # Sort matches by class match first (True before False),
-        # then by IoU descending.
-        # np.lexsort sorts by the last key first, in ascending order.
-        # We use ~class_matches so that True becomes 0
-        # and False becomes 1 (True first),
-        # and -ious so that larger IoUs come first.
-        sort_indices = np.lexsort((-ious, ~class_matches))
-
-        # Build list of matches in the same format as before:
-        # (gt_idx, det_idx, iou, class_match)
-        valid_matches = [
-            (
-                int(gt_indices[idx]),
-                int(det_indices[idx]),
-                float(ious[idx]),
-                bool(class_matches[idx]),
-            )
-            for idx in sort_indices
-        ]
-    # Greedily assign matches, ensuring each GT
-    # and detection is matched at most once
-    matched_gt_idx = set()
-    matched_det_idx = set()
-
-    for gt_idx, det_idx, iou, class_match in valid_matches:
-        if gt_idx not in matched_gt_idx and det_idx not in matched_det_idx:
-            # Valid spatial match - record the class prediction
-            gt_class = true_classes[gt_idx]
-            det_class = detection_classes[det_idx]
-
-            # This handles both correct classification (TP) and misclassification
-            result_matrix[gt_class, det_class] += 1
-            matched_gt_idx.add(gt_idx)
-            matched_det_idx.add(det_idx)
+    matched_gt_idx: set[int] = set()
+    matched_det_idx: set[int] = set()
+    for gt_idx, det_idx in _iter_matrix_matches(
+        iou_batch, true_classes, detection_classes, iou_threshold
+    ):
+        result_matrix[true_classes[gt_idx], detection_classes[det_idx]] += 1
+        matched_gt_idx.add(gt_idx)
+        matched_det_idx.add(det_idx)
 
     # Count unmatched ground truth as FN
     for gt_idx, gt_class in enumerate(true_classes):
@@ -533,8 +705,9 @@ def _split_detections_by_outcome(
 ) -> tuple[Detections, Detections, Detections]:
     """Split detections into true positives, false positives, and false negatives.
 
-    Matching follows the same attribution logic as
-    ``ConfusionMatrix.evaluate_detection_batch``:
+    Remove ignored and crowd targets and their absorbed predictions before
+    applying the same attribution rules as
+    :meth:`~supervision.metrics.detection.ConfusionMatrix.evaluate_detection_batch`:
     - matches are computed globally across classes
     - same-class matches are prioritized
     - higher-IoU matches are preferred
@@ -561,6 +734,9 @@ def _split_detections_by_outcome(
     """
     predictions = _fill_empty_fields(predictions)
     targets = _fill_empty_fields(targets)
+    predictions, targets = _apply_ignore_regions(
+        predictions, targets, conf_threshold, iou_threshold, metric_target
+    )
     if predictions.class_id is None:
         raise ValueError("Predictions must contain class_id values.")
 
@@ -605,30 +781,7 @@ def _split_detections_by_outcome(
             targets.select(fn_indices),
         )
 
-    # IoU computation mirrors evaluate_detection_batch / _evaluate_mask_batch —
-    # keep in sync if either changes.
-    iou_matrix: npt.NDArray[np.floating]
-    if metric_target == MetricTarget.MASKS:
-        iou_matrix = _mask_iou_batch_for_matching(targets, filtered_predictions)
-    elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        iou_matrix = oriented_box_iou_batch(
-            boxes_true=np.asarray(
-                targets.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
-            ).reshape(len(targets), 8),
-            boxes_detection=np.asarray(
-                filtered_predictions.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
-            ).reshape(len(filtered_predictions), 8),
-        )
-    else:
-        # Rounded to `float32` as the matrix tensors are, so both see the same ties.
-        iou_matrix = _box_overlap_float64(
-            boxes_true=np.asarray(targets.xyxy, dtype=np.float32),
-            boxes_detection=np.asarray(filtered_predictions.xyxy, dtype=np.float32),
-        )
-
-    target_candidate_indices, prediction_candidate_indices = np.where(
-        _matchable_pairs(iou_matrix, iou_threshold)
-    )
+    iou_matrix = _iou_for_matching(targets, filtered_predictions, metric_target)
 
     matched_predictions: npt.NDArray[np.bool_] = np.zeros(prediction_count, dtype=bool)
     matched_targets: npt.NDArray[np.bool_] = np.zeros(target_count, dtype=bool)
@@ -636,42 +789,22 @@ def _split_detections_by_outcome(
     cross_class_prediction_indices: list[int] = []
     cross_class_target_indices: list[int] = []
 
-    if len(target_candidate_indices) > 0:
-        candidate_ious = iou_matrix[
-            target_candidate_indices,
-            prediction_candidate_indices,
-        ]
-
-        same_class_candidates = (
-            target_class_ids[target_candidate_indices]
-            == filtered_prediction_class_ids[prediction_candidate_indices]
-        )
-
-        candidate_order = np.lexsort(
-            (
-                -candidate_ious,
-                ~same_class_candidates,
-            )
-        )
-
-        for candidate_index in candidate_order:
-            target_index = int(target_candidate_indices[candidate_index])
-            prediction_index = int(prediction_candidate_indices[candidate_index])
-
-            if matched_predictions[prediction_index] or matched_targets[target_index]:
-                continue
-
-            matched_predictions[prediction_index] = True
-            matched_targets[target_index] = True
-
-            prediction_class = filtered_prediction_class_ids[prediction_index]
-            target_class = target_class_ids[target_index]
-
-            if prediction_class == target_class:
-                tp_indices.append(prediction_index)
-            else:
-                cross_class_prediction_indices.append(prediction_index)
-                cross_class_target_indices.append(target_index)
+    for target_index, prediction_index in _iter_matrix_matches(
+        iou_matrix,
+        target_class_ids,
+        filtered_prediction_class_ids,
+        iou_threshold,
+    ):
+        matched_predictions[prediction_index] = True
+        matched_targets[target_index] = True
+        if (
+            target_class_ids[target_index]
+            == filtered_prediction_class_ids[prediction_index]
+        ):
+            tp_indices.append(prediction_index)
+        else:
+            cross_class_prediction_indices.append(prediction_index)
+            cross_class_target_indices.append(target_index)
 
     fp_indices.extend(np.flatnonzero(~matched_predictions).tolist())
     fn_indices.extend(np.flatnonzero(~matched_targets).tolist())
@@ -854,9 +987,10 @@ def _save_detection_validation_visualization(
     """Build and save a 2x2 GT/TP/FP/FN mosaic for one image.
 
     Splits ``predictions`` into true-positive, false-positive, and false-negative
-    groups using the same matching logic as
-    ``ConfusionMatrix.evaluate_detection_batch``, renders four annotation panels,
+    groups after ignore-region filtering, renders four annotation panels,
     concatenates them into a 2x2 grid, and writes the result to ``save_path``.
+    The filtering uses the flags in
+    :class:`~supervision.detection.core.Detections` rows.
 
     A ``UserWarning`` is emitted if ``cv2.imwrite`` fails (e.g. unsupported
     extension or permission error); the benchmark loop continues regardless.
@@ -1027,10 +1161,14 @@ class ConfusionMatrix:
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
             iou_threshold: Detection IoU threshold between `0` and `1`.
-                Detections with lower IoU will be classified as `FP`.
+                Disjoint pairs and pairs below the cutoff do not match.
             metric_target: The type of detection data to use.
                 Supports `MetricTarget.BOXES` (default),
                 `MetricTarget.ORIENTED_BOUNDING_BOXES` and `MetricTarget.MASKS`.
+                Targets with `data["iscrowd"]` or `data["ignore"]` set are never
+                counted as misses. A prediction left unmatched by the other
+                targets that matches one of its class is not counted either; a
+                crowd target takes any number of them.
                 When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each non-empty
                 :class:`~supervision.detection.core.Detections` object must
                 include OBB coordinates in
@@ -1132,8 +1270,19 @@ class ConfusionMatrix:
                 f"targets ({len(targets)}) must be equal."
             )
 
-        predictions = [_fill_empty_fields(prediction) for prediction in predictions]
-        targets = [_fill_empty_fields(target) for target in targets]
+        pairs = [
+            _apply_ignore_regions(
+                _fill_empty_fields(prediction),
+                _fill_empty_fields(target),
+                conf_threshold,
+                iou_threshold,
+                metric_target,
+                num_classes=len(classes),
+            )
+            for prediction, target in zip(predictions, targets)
+        ]
+        predictions = [prediction for prediction, _ in pairs]
+        targets = [target for _, target in pairs]
 
         if metric_target == MetricTarget.MASKS:
             num_classes = len(classes)
@@ -1190,6 +1339,10 @@ class ConfusionMatrix:
     ) -> ConfusionMatrix:
         """Calculate confusion matrix based on predicted and ground-truth detections.
 
+        Tensor rows carry no crowd or ignore flags, so every target counts. Use
+        :meth:`~supervision.metrics.detection.ConfusionMatrix.from_detections` for
+        data with ignore regions.
+
         Args:
             predictions: A sequence (such as a list or tuple) of arrays, one per
                 image, with shape `(M, 6)` or `(M, 10)` depending on
@@ -1209,7 +1362,7 @@ class ConfusionMatrix:
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
             iou_threshold: Detection iou threshold between `0` and `1`.
-                Detections with lower iou will be classified as `FP`.
+                Disjoint pairs and pairs below the cutoff do not match.
             metric_target: The type of detection data to use.
                 Determines expected tensor shapes (see Args above for column
                 layouts). Masks have no tensor row layout, so
@@ -1304,7 +1457,7 @@ class ConfusionMatrix:
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
             iou_threshold: Detection iou threshold between `0` and `1`.
-                Detections with lower iou will be classified as `FP`.
+                Disjoint pairs and pairs below the cutoff do not match.
             metric_target: The type of detection data to use.
                 Determines IoU function
                 (:func:`~supervision.detection.overlap.iou.box_iou_batch`
@@ -1431,7 +1584,7 @@ class ConfusionMatrix:
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
             iou_threshold: Detection IoU threshold between `0` and `1`.
-                Detections with lower IoU will be classified as `FP`.
+                Disjoint pairs and pairs below the cutoff do not match.
             save_directory_path: Optional directory where per-image validation
                 result grids are saved directly using the original image filenames.
                 Extensionless names get `.jpg`. If the dataset also contains
