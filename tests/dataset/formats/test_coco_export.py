@@ -316,8 +316,9 @@ _SINGLE_COMPONENT_MASK = np.array(
         pytest.param(_SINGLE_COMPONENT_MASK, id="solid"),
     ],
 )
+@pytest.mark.parametrize("direct_save", [False, True])
 def test_rle_masks_keep_instance_in_yolo(
-    tmp_path: Path, mask: npt.NDArray[np.bool_]
+    tmp_path: Path, mask: npt.NDArray[np.bool_], direct_save: bool
 ) -> None:
     """One instance survives COCO and the default YOLO crowd filter."""
     _, height, width = mask.shape
@@ -334,7 +335,10 @@ def test_rle_masks_keep_instance_in_yolo(
     output = str(tmp_path / "parts.json")
     labels = tmp_path / "labels"
 
-    dataset.as_coco(annotations_path=output, rle_masks=True)
+    if direct_save:
+        save_coco_annotations(dataset=dataset, annotation_path=output, rle_masks=True)
+    else:
+        dataset.as_coco(annotations_path=output, rle_masks=True)
     reloaded = DetectionDataset.from_coco(str(tmp_path), output)
     reloaded.as_yolo(annotations_directory_path=str(labels))
 
@@ -343,14 +347,17 @@ def test_rle_masks_keep_instance_in_yolo(
     assert isinstance(annotation["segmentation"], dict)
     np.testing.assert_array_equal(restored.mask, detections.mask)
     np.testing.assert_array_equal(restored.data[ISCROWD_DATA_FIELD], [0])
-    assert len((labels / "parts.txt").read_text().splitlines()) == 1
+    (row,) = (labels / "parts.txt").read_text().splitlines()
+    class_id, *coordinates = row.split()
+    assert class_id == "0"
+    assert len(coordinates) >= 6
+    assert len(coordinates) % 2 == 0
+    points = np.asarray(coordinates, dtype=float)
+    assert np.all((points >= 0) & (points <= 1))
 
 
 def test_rle_masks_use_underlying_foreground() -> None:
-    """Encode the underlying pixels of a masked array.
-
-    This matches :func:`~supervision.detection.shapes.converters.mask_to_rle`.
-    """
+    """Match :func:`~supervision.detection.shapes.converters.mask_to_rle`."""
     pixels = np.ones((1, 2, 3), dtype=bool)
     detections = Detections(
         xyxy=np.array([[0, 0, 3, 2]], dtype=float),
@@ -392,7 +399,7 @@ def test_rle_masks_preserve_explicit_flag(crowd: int) -> None:
 
 @pytest.mark.parametrize("empty_mask", [False, True])
 def test_rle_masks_keep_box_only_area(empty_mask: bool) -> None:
-    """Neither an absent mask nor an empty placeholder should erase box area."""
+    """An empty instance without stored area keeps its box area."""
     detections = Detections(
         xyxy=np.array([[1, 1, 4, 3]], dtype=float),
         class_id=np.array([0]),

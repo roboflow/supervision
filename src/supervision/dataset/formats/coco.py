@@ -632,8 +632,9 @@ def detections_to_coco_annotations(
         (``iscrowd=0``). A nonempty mask whose pixels lie in one row or
         column, such as a straight line one pixel thick, traces no polygon
         and is also encoded as RLE (``iscrowd=1``). Supply
-        ``data={"iscrowd": np.array([0])}`` to force polygon output
-        regardless of mask topology when ``rle_masks=False``.
+        ``data={"iscrowd": np.array([0])}`` to select polygon encoding
+        when ``rle_masks=False``. If no polygon survives, the annotation has an
+        empty segmentation.
 
         The area limits filter only masks written as polygons: a mask with
         holes or multiple disjoint segments, written as RLE when ``iscrowd`` is

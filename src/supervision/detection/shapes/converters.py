@@ -1085,6 +1085,43 @@ def _require_whole_rle_counts(counts: Any) -> None:
                 raise ValueError(error)
 
 
+def _rle_counts_int32(counts: npt.NDArray[np.int64]) -> npt.NDArray[np.int32]:
+    """Split oversized runs with zero opposite runs to preserve int32 RLE storage.
+
+    A single foreground or background run can span more than 2**31 - 1 pixels.
+    Zero-length runs keep the foreground/background parity across each split. Only
+    the (typically zero or one) oversized runs are visited in Python; the runs
+    between them are copied in bulk through NumPy slicing.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.converters import _rle_counts_int32
+        >>> limit = np.iinfo(np.int32).max
+        >>> _rle_counts_int32(np.array([1, limit + 5], dtype=np.int64)).tolist()
+        [1, 2147483647, 0, 5]
+
+        ```
+    """
+    limit = np.iinfo(np.int32).max
+    oversized = np.flatnonzero(counts > limit)
+    if len(oversized) == 0:
+        return counts.astype(np.int32)
+
+    split_counts: list[int] = []
+    previous_end = 0
+    for index in oversized.tolist():
+        split_counts.extend(counts[previous_end:index].tolist())
+        count = int(counts[index])
+        while count > limit:
+            split_counts.extend((limit, 0))
+            count -= limit
+        split_counts.append(count)
+        previous_end = index + 1
+    split_counts.extend(counts[previous_end:].tolist())
+    return np.array(split_counts, dtype=np.int32)
+
+
 def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
     """Encode a 2D boolean mask as COCO F-order run lengths (int32 array).
 
@@ -1119,7 +1156,12 @@ def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
     # Different nonzero bytes in a bool view still form one foreground run.
     boundaries = np.flatnonzero(np.diff(flat)) + 1
     positions = np.concatenate(([0], boundaries, [len(flat)]))
-    run_lengths = np.diff(positions).astype(np.int32)
+    lengths = np.diff(positions)
+    # Only large masks can produce a run that wraps when narrowed to int32.
+    if flat.size > _INT32_LIMITS.max:
+        run_lengths = _rle_counts_int32(lengths.astype(np.int64, copy=False))
+    else:
+        run_lengths = lengths.astype(np.int32)
 
     if flat[0]:
         run_lengths = np.concatenate(([np.int32(0)], run_lengths))
@@ -1516,9 +1558,13 @@ def mask_to_rle(
         raise ValueError("Input mask cannot be empty")
 
     counts = _image_mask_to_rle_counts(mask)
+    # Padding the cropped columns can extend a background run beyond int32.
+    output_counts: npt.NDArray[np.integer[Any]] = counts
+    if mask.size > _INT32_LIMITS.max and counts.max() > _INT32_LIMITS.max:
+        output_counts = _rle_counts_int32(counts)
     if compressed:
-        return _counts_to_compressed_rle(counts)
-    return cast("list[int]", counts.tolist())
+        return _counts_to_compressed_rle(output_counts)
+    return cast("list[int]", output_counts.tolist())
 
 
 def polygon_to_xyxy(polygon: npt.NDArray[np.number]) -> npt.NDArray[np.number]:

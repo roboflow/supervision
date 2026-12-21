@@ -1465,6 +1465,17 @@ def test_counts_to_compressed_rle_matches_scalar_encoders(length: int) -> None:
     np.testing.assert_array_equal(counts, before)
 
 
+def test_mask_to_rle_splits_long_background_run() -> None:
+    """A long background run keeps the last column in the foreground."""
+    row = np.zeros(65537, dtype=bool)
+    row[-1] = True
+    mask = np.broadcast_to(row, (32768, row.size))
+
+    counts = mask_to_rle(mask)
+
+    assert counts == [2**31 - 1, 0, 1, 32768]
+
+
 @pytest.mark.parametrize("compressed", [False, True])
 def test_mask_to_rle_reads_data_of_masked_array(compressed: bool) -> None:
     """Foreground that a masked array hides is still encoded."""

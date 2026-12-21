@@ -37,6 +37,7 @@ from supervision.detection.shapes.converters import (
     _counts_to_compressed_rle,
     _mask_to_rle_counts,
     _require_whole_rle_counts,
+    _rle_counts_int32,
     _rle_counts_to_mask,
     polygon_to_mask,
     polygon_to_xyxy,
@@ -166,43 +167,6 @@ def _rle_to_column_intervals(
     )
 
 
-def _rle_counts_int32(counts: npt.NDArray[np.int64]) -> npt.NDArray[np.int32]:
-    """Split oversized runs with zero opposite runs to preserve int32 RLE storage.
-
-    A sparse union crop can exceed 2**31 pixels even when its input crops are tiny.
-    Zero-length runs keep the foreground/background parity across each split. Only
-    the (typically zero or one) oversized runs are visited in Python; the runs
-    between them are copied in bulk through NumPy slicing.
-
-    Examples:
-        ```pycon
-        >>> import numpy as np
-        >>> from supervision.detection.shapes.compact_mask import _rle_counts_int32
-        >>> limit = np.iinfo(np.int32).max
-        >>> _rle_counts_int32(np.array([1, limit + 5], dtype=np.int64)).tolist()
-        [1, 2147483647, 0, 5]
-
-        ```
-    """
-    limit = np.iinfo(np.int32).max
-    oversized = np.flatnonzero(counts > limit)
-    if len(oversized) == 0:
-        return counts.astype(np.int32)
-
-    split_counts: list[int] = []
-    previous_end = 0
-    for index in oversized.tolist():
-        split_counts.extend(counts[previous_end:index].tolist())
-        count = int(counts[index])
-        while count > limit:
-            split_counts.extend((limit, 0))
-            count -= limit
-        split_counts.append(count)
-        previous_end = index + 1
-    split_counts.extend(counts[previous_end:].tolist())
-    return np.array(split_counts, dtype=np.int32)
-
-
 def _run_bounds(
     starts: npt.NDArray[np.integer],
     stops: npt.NDArray[np.integer],
@@ -253,7 +217,7 @@ def _intervals_to_rle_counts(
     Abutting intervals are merged first, so no zero-length run separates two
     foreground runs; the counts then equal what a dense encoder emits for the same
     pixels. Oversized runs are split last by
-    :func:`~supervision.detection.shapes.compact_mask._rle_counts_int32`.
+    :func:`~supervision.detection.shapes.converters._rle_counts_int32`.
 
     Args:
         starts: Flat start index of each non-empty foreground interval, sorted

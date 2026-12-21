@@ -263,7 +263,18 @@ ds_train = sv.DetectionDataset.from_coco(
 
     Omitting `mask_rasterizer` still gives the current `"supervision"` masks, but loading a file that contains polygon segmentation now emits a `SupervisionWarnings` warning. The default changes to `"pycocotools"` no earlier than `v0.35.0`. Pass `mask_rasterizer="supervision"` to keep today's masks, or `"pycocotools"` to adopt the COCO ones now.
 
-RLE masks decode identically in both modes. For instance segmentation datasets such as YOLO, use `ds.as_coco(annotations_path="instances.json", rle_masks=True)` to keep the exact mask pixels. This writes uncompressed RLE, keeps existing `iscrowd` flags and assumes an individual instance when the flag is absent. The default export can mark a mask with holes or disconnected parts as a crowd, which a later YOLO export skips by default. Check that your reader supports RLE with `iscrowd=0`, as pycocotools does.
+RLE masks decode identically in both modes. For instance segmentation datasets such as YOLO, set `rle_masks=True` to write masks containing foreground pixels as uncompressed RLE. Empty non-crowd placeholders remain box-only. Export keeps explicit `iscrowd` flags and assumes an individual instance when the flag is absent. The default exporter can mark a mask with holes or disconnected parts as a crowd, which a later YOLO export skips by default. Check that your reader supports RLE with `iscrowd=0`, as pycocotools does.
+
+<!--phmdoctest-skip-->
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+with TemporaryDirectory() as output_directory:
+    annotations_path = Path(output_directory) / "instances.json"
+    ds_train.as_coco(annotations_path=str(annotations_path), rle_masks=True)
+```
 
 ## Split Dataset
 
