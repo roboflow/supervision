@@ -182,6 +182,10 @@ Every limit below has a quick fix. The fixes were run against this version of `s
 | `contains_multiple_segments` is false for a ring; a hole needs `contains_holes`        | Check both: `sv.contains_multiple_segments(mask) or sv.contains_holes(mask)`                                   |
 | Approximating a polygon changes the outline                                            | Compare pixel counts as in the circle example, and raise the share of points you keep by lowering `percentage` |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - API reference: [Converters](../detection/utils/converters.md), [Masks](../detection/utils/masks.md), [Polygons](../detection/utils/polygons.md), [Boxes](../detection/utils/boxes.md)

@@ -112,6 +112,10 @@ Each trap comes with the shortest fix that works today.
 | Zero-size input to `resize_image(..., keep_aspect_ratio=True)` or `letterbox_image` raises `ValueError`. | Skip empty frames, NumPy or Pillow: `if 0 in sv.get_image_resolution_wh(image): continue`.  |
 | `keep_aspect_ratio=True` returns a smaller side than asked.                                              | Pad to the exact size with `sv.letterbox_image(resized, (width, height))`.                  |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - API reference: [Draw utils](../utils/draw.md) for every primitive and [Image utils](../utils/image.md) for the image helpers.

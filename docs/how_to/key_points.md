@@ -205,6 +205,10 @@ Colouring by `sv.ColorLookup.KEYPOINT` helps in the same crowd, because a swappe
 | `as_detections()` can return fewer rows than there are skeletons, and gives no row mapping.           | Compare `len(key_points.as_detections())` with `len(key_points)` before you pair rows by position.                                                                                                                    |
 | A real joint exactly at `[0, 0]` is skipped, not drawn at the corner.                                 | No switch exists. The origin is reserved for "not found".                                                                                                                                                             |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - Cookbook: [Keypoint Detection](../notebooks/keypoint-detection.ipynb), [Evaluate Pose Estimation](../notebooks/evaluate-pose-estimation.ipynb)

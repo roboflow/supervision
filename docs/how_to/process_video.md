@@ -157,6 +157,10 @@ Every limit below has a quick fix you can use today. The fixes were run against 
 | `ImageSink(overwrite=True)` deletes the whole directory, not only its own files                            | Point it at a new, empty directory used for nothing else                                                                                                                              |
 | If the audio copy of `preserve_audio=True` fails, a warning is logged and the video is saved without audio | No quick fix: the silent file is the result. `VideoSink` alone never carries audio                                                                                                    |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - [Annotate a video with detections](../notebooks/annotate-video-with-detections.ipynb): cookbook that runs a model over a video.

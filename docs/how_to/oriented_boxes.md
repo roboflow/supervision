@@ -164,6 +164,10 @@ Every limit below has a quick fix, except one that has none. The fixes were run 
 | Without a `class_heading` entry in the Inference response, the result loads as axis-aligned detections and the connector warns                                   | No client-side fix. The response has to carry `class_heading`; the fallback is deprecated and will raise `ValueError` from `0.36.0`                                                                                                                                        |
 | Reusing the variable that holds your hand-built `detections` and `corners` mixes inputs, and `oriented_box_non_max_merge` needs rows and corners of equal length | Keep a loaded result under its own name and build rows and corners from the same array                                                                                                                                                                                     |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - Cookbook: [Oriented Bounding Boxes for Densely Packed Objects](../notebooks/oriented-bounding-boxes.ipynb)

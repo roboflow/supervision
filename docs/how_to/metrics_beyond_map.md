@@ -259,6 +259,10 @@ Each trap below comes with the shortest fix that works today.
 | `ConfusionMatrix.from_detections()` needs `class_id` and `confidence` even for empty predictions.                                                                                                                           | Pass `sv.Detections.empty()` for an image with no predictions.                                                                                            |
 | `metric_target=MASKS` or `ORIENTED_BOUNDING_BOXES` is used with detections that do not carry that geometry.                                                                                                                 | No workaround: have the model produce that geometry, or score with the default `MetricTarget.BOXES`.                                                      |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - [Benchmark a Model](benchmark_a_model.md): run a model over a dataset, compute mAP and F1 and save per-image grids.

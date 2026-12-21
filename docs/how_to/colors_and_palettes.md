@@ -144,6 +144,10 @@ Each trap comes with the shortest fix that works today.
 | A single colour still resolves the lookup, so missing `class_id` raises.                                | Add `color_lookup=sv.ColorLookup.INDEX` to the annotator.                                                                                                                                                                  |
 | Pending tracks (id `-1`) are grey under `TRACK`; other negative ids get a palette colour.               | Drop them first: `detections[detections.tracker_id >= 0]`.                                                                                                                                                                 |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - Cookbook: [Annotate videos with detections](../notebooks/annotate-video-with-detections.ipynb)

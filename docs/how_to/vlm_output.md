@@ -176,6 +176,10 @@ _After the fuzzy mapping: 3 persons, 1 water bottle, 1 bag. The flip-flops box i
 | `sv.fuzzy_match_index` returns the first match in list order, not the closest.                             | Order the candidates, or test `name in classes` before the fuzzy call.                                                                                                                |
 | `supervision` does not call the model.                                                                     | Prompt the model for the format in the model table.                                                                                                                                   |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - API reference: [Detections.from_vlm][supervision.detection.core.Detections.from_vlm] and [VLM Utils](../detection/utils/vlms.md)

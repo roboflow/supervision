@@ -743,6 +743,10 @@ Each trap below comes with the shortest fix that works today.
 | `kpt_shape` in `data.yaml` is required, and a `D` of `2` leaves no visibility data.                  | Declare `kpt_shape: [K, 3]` and label with flags. A `D` of `2` file has no flags to recover.                                                                                                                                                    |
 | Editing `xy` of a loaded dataset leaves the stored box stale, and `as_yolo()` writes the stored box. | Pop `data["xyxy"]` on the edited annotation, and the box is derived from the labelled key points when you write.                                                                                                                                |
 
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ### Raster windows
 
 `sv.WindowedRasterDataset` is not a dataset class and has no relation to the classes above. It is a structural type, a `Protocol`, for an object such as an open `rasterio` GeoTIFF reader that exposes:
