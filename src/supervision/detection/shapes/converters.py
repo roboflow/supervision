@@ -214,13 +214,33 @@ def polygon_to_mask(
         )
     if len(polygon_arr) < MIN_POLYGON_POINT_COUNT:
         return mask
-    # Truncation toward zero would move a polygon lying wholly left of or above the
-    # image onto its first column or row.
-    if vertices is not None and bool((polygon_arr < 0).all(axis=0).any()):
-        return mask
     if vertices is None:
         # Non-finite vertices keep the unclipped cast until they raise in 0.37.0.
         vertices = polygon_arr.astype(np.int32)
+    else:
+        if polygon_arr.dtype.kind == "O":
+            negative = vertices < 0
+            # Only truncation to zero can erase a sign. Use the converted coordinates
+            # elsewhere, so large numeric objects need no extra conversion or ordering.
+            for row, column in np.argwhere(vertices == 0):
+                coordinate = polygon_arr[row, column]
+                try:
+                    negative[row, column] = coordinate < 0
+                except TypeError:
+                    # An unsupported comparison must not make a convertible object
+                    # fail. Preserve exact rational signs and NumPy float precision.
+                    if isinstance(coordinate, numbers.Rational):
+                        coordinate = int(coordinate.numerator)
+                    elif isinstance(coordinate, np.floating):
+                        coordinate = np.asarray(coordinate)
+                    else:
+                        coordinate = float(coordinate)
+                    negative[row, column] = coordinate < 0
+        else:
+            negative = polygon_arr < 0
+        # A polygon wholly left of or above the image must not move onto its border.
+        if bool(negative.all(axis=0).any()):
+            return mask
     # OpenCV scans from the top vertex. Bound the offscreen rows it visits
     # to one canvas height, as in the detection footprint rasterizer.
     fill = _fill_poly if vertices[:, 1].min() < -height else cv2.fillPoly

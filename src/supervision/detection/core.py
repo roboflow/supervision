@@ -3110,10 +3110,10 @@ class Detections:
 
         Returns:
             A new :class:`~supervision.detection.core.Detections` instance
-            containing the selected rows. Its arrays and its `metadata` dictionary
-            are never shared with the original, even when the selection is empty or
-            the input has zero detections. The values inside `metadata` are shared,
-            so changing a list or array stored there changes both objects.
+            containing the selected rows. Direct NumPy array fields and top-level
+            arrays in `data` have independent storage, even for empty selections.
+            Nested objects in `data` can still be shared. The `metadata` dictionary
+            is shallow-copied, so its values are shared.
 
         A Python boolean `index` is deprecated in 0.34.0 and will raise
         `TypeError` in 0.37.0. Use an integer row index instead.

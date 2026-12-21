@@ -35,11 +35,11 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed `LineZone` missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. `cross_product` promotes narrow integer origins to `int64` in the regular integer path. For integer inputs with `uint32` or `uint64` anchors or endpoints, it computes exact determinants and returns `int64` or `uint64` when the entire result fits, falling back to `float64` otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. ([#3390](https://github.com/roboflow/supervision/pull/3390))
 
-- **Video and utilities**: Fixed `sv.process_video(max_frames=...)` raising "Requested frames are outbound" when a video holds more frames than OpenCV counts. ([#3409](https://github.com/roboflow/supervision/pull/3409))
+- **Video and utilities**: Fixed `sv.process_video(max_frames=...)` stopping early or raising "Requested frames are outbound" when a video holds more frames than OpenCV reports. ([#3409](https://github.com/roboflow/supervision/pull/3409))
 
-- **Masks and key points**: Fixed `sv.polygon_to_mask()` painting the first column or row for a finite polygon lying wholly left of or above the image. Such a polygon now gives an empty mask. ([#3409](https://github.com/roboflow/supervision/pull/3409))
+- **Masks and key points**: Fixed `sv.polygon_to_mask()` painting the first column or row for a finite polygon lying wholly left of or above the image. Such a polygon now gives an empty mask, including numeric object coordinates that support conversion without ordering. ([#3409](https://github.com/roboflow/supervision/pull/3409))
 
-- **Annotators**: Fixed `sv.TraceAnnotator` joining two boxes that share a `tracker_id` in one frame with a line. The trace now keeps the first box of each frame. ([#3409](https://github.com/roboflow/supervision/pull/3409))
+- **Annotators**: Fixed `sv.TraceAnnotator` joining two boxes that share a `tracker_id` in one frame with a line. The rendered path uses the first anchor per tracker per frame. ([#3409](https://github.com/roboflow/supervision/pull/3409))
 
 ## Releases
 

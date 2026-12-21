@@ -1152,8 +1152,8 @@ def test_trace_annotator_joins_no_points_of_one_frame(
     np.testing.assert_array_equal(scene, test_image)
 
 
-def test_trace_keeps_first_position_of_each_frame() -> None:
-    """A repeated `tracker_id` adds its first box only, frame after frame."""
+def test_trace_get_returns_first_position_of_each_frame() -> None:
+    """Trace lookup returns the first anchor per frame for a repeated tracker ID."""
     trace = Trace()
     for offset in (0, 10):
         trace.put(

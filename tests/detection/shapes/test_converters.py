@@ -1732,15 +1732,50 @@ def test_polygon_to_mask_off_image_box(xyxy: list[float], painted: int) -> None:
     assert mask.sum() == painted
 
 
-def test_polygon_to_mask_takes_unorderable_object_coordinates() -> None:
-    """Coordinates that convert one by one need no ordering between their types."""
-    polygon = np.array(
-        [[Fraction(1), 1], [np.longdouble(5), 1], [5, 5], [1, 5]], dtype=object
-    )
+class _UnorderableCoordinate(float):
+    """Provide a finite coordinate that can be converted without ordering."""
+
+    def __lt__(self, value: float, /) -> bool:
+        """Reject ordering while preserving the inherited numeric conversions."""
+        raise TypeError("Coordinate does not support ordering")
+
+
+class _UnorderableFraction(Fraction):
+    """Provide an exact rational coordinate without an ordering operation."""
+
+    def __lt__(self, value: object, /) -> bool:
+        """Reject comparisons so rasterization must preserve the exact sign."""
+        raise TypeError("Coordinate does not support ordering")
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "painted"),
+    [
+        pytest.param(Fraction(1), np.longdouble(5), 25, id="mixed-object-numeric"),
+        pytest.param(_UnorderableCoordinate(1), 5, 25, id="unorderable-inside"),
+        pytest.param(-1.5, _UnorderableCoordinate(-0.5), 0, id="unorderable-left"),
+        pytest.param(
+            Fraction(-1, 10**400), Fraction(-1, 10**401), 0, id="tiny-fractions"
+        ),
+        pytest.param(
+            _UnorderableFraction(-1, 10**400),
+            _UnorderableFraction(-1, 10**401),
+            0,
+            id="unorderable-tiny-fractions",
+        ),
+    ],
+)
+def test_polygon_to_mask_object_coordinates(
+    left: float | Fraction | np.longdouble,
+    right: float | Fraction | np.longdouble,
+    painted: int,
+) -> None:
+    """Numeric objects preserve their sign even when conversion or ordering is lossy."""
+    polygon = np.array([[left, 1], [right, 1], [right, 5], [left, 5]], dtype=object)
 
     mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
 
-    assert mask.sum() == 25
+    assert mask.sum() == painted
 
 
 def test_polygon_to_mask_full_canvas() -> None:

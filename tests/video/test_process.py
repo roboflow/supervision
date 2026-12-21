@@ -1044,10 +1044,10 @@ def test_process_video_max_frames_larger_than_video_processes_whole_video(
         pytest.param(-1, 0, id="negative"),
     ],
 )
-def test_process_video_max_frames_accepts_any_number(
+def test_process_video_max_frames_numeric_edge_cases(
     dummy_video_path: str, tmp_path: Path, max_frames: int, expected: int
 ) -> None:
-    """Limits a frame counter can compare against keep working."""
+    """Check fractional, oversized, and negative frame limits."""
     processed: list[int] = []
 
     def record(frame: npt.NDArray[np.uint8], index: int) -> npt.NDArray[np.uint8]:
