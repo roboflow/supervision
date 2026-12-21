@@ -35,7 +35,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed `LineZone` missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. `cross_product` promotes narrow integer origins to `int64` in the regular integer path. For integer inputs with `uint32` or `uint64` anchors or endpoints, it computes exact determinants and returns `int64` or `uint64` when the entire result fits, falling back to `float64` otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. ([#3390](https://github.com/roboflow/supervision/pull/3390))
 
-- **Annotators**: Fixed `sv.Color.from_hex` rejecting surrounding whitespace that `sv.is_valid_hex` accepts. ([#3405](https://github.com/roboflow/supervision/pull/3405))
+- **Annotators**: Fixed `sv.Color.from_hex` rejecting surrounding whitespace that `sv.is_valid_hex` accepts. Parsing uses the supplied hex text even when a string subclass overrides `strip()`. ([#3405](https://github.com/roboflow/supervision/pull/3405))
 
 ## Releases
 

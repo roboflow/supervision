@@ -148,8 +148,8 @@ class Color:
 
             ```
         """
-        # Stripped as `is_valid_hex` does, so a string it accepts also parses.
-        color_hex = color_hex.strip()
+        # Trim the supplied text without invoking a subclass's strip override.
+        color_hex = str.strip(color_hex)
         _validate_color_hex(color_hex)
         color_hex = color_hex.removeprefix("#")
         if len(color_hex) == 3:
