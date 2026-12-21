@@ -4448,7 +4448,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
-<p><strong>Video and utilities</strong>: <code>sv.crop_image</code> now raises a descriptive <code>ValueError</code> for boxes with the wrong number of coordinates, complex or non-finite bounds, and values that cannot be converted to real coordinates. Four-value arrays are still flattened, and finite floating-point bounds outside the image still clip to its edges. (<a href="https://github.com/roboflow/supervision/pull/3412">#3412</a>)</p>
+<p><strong>Video and utilities</strong>: <code>sv.crop_image</code> now raises a descriptive <code>ValueError</code> for boxes with the wrong number of coordinates, complex or NaN bounds, and values that cannot be converted to real coordinates. Four-value arrays are still flattened, and floating-point bounds outside the image, including infinite ones, still clip to its edges. Passing infinite bounds is deprecated and will raise <code>ValueError</code> from <code>0.37.0</code>. (<a href="https://github.com/roboflow/supervision/pull/3412">#3412</a>, <a href="https://github.com/roboflow/supervision/pull/3419">#3419</a>)</p>
 </li>
 <li>
 <p><strong>Datasets and metrics</strong>: CreateML import raises a coordinate-specific <code>ValueError</code> for Boolean, non-finite, or unconvertible coordinates. Previously, Boolean values were coerced, non-finite coordinates reached generic detection validation, and Python float conversion could raise <code>OverflowError</code>. Boxes whose computed corners overflow <code>float32</code> now raise <code>ValueError</code> without a cast warning. An extent larger than the <code>float32</code> range still works when its computed corners fit, such as a width of <code>4e38</code> centered at zero. (<a href="https://github.com/roboflow/supervision/pull/3411">#3411</a>)</p>
@@ -4481,7 +4481,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Video and utilities</strong>: Fixed <code>Vector.magnitude</code> returning incorrect lengths or raising an overflow error for extreme distances and NumPy scalar coordinates. (<a href="https://github.com/roboflow/supervision/pull/3390">#3390</a>)</p>
 </li>
 <li>
-<p><strong>Detections</strong>: Fixed <code>LineZone</code> missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. <code>cross_product</code> promotes narrow integer origins to <code>int64</code> in the regular integer path. For integer inputs with <code>uint32</code> or <code>uint64</code> anchors or endpoints, it computes exact determinants and returns <code>int64</code> or <code>uint64</code> when the entire result fits, falling back to <code>float64</code> otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. (<a href="https://github.com/roboflow/supervision/pull/3390">#3390</a>)</p>
+<p><strong>Detections</strong>: Fixed <code>LineZone</code> missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. <code>cross_product</code> promotes narrow integer origins to <code>int64</code> in the regular integer path. For integer inputs with <code>uint32</code> or <code>uint64</code> anchors or endpoints, it computes exact determinants and returns <code>int64</code> or <code>uint64</code> when the entire result fits, falling back to <code>float64</code> otherwise; <code>uint64</code> results that <code>float64</code> already represented exactly stay <code>float64</code>. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. (<a href="https://github.com/roboflow/supervision/pull/3390">#3390</a>, <a href="https://github.com/roboflow/supervision/pull/3419">#3419</a>)</p>
 </li>
 <li>
 <p><strong>Video and utilities</strong>: Fixed <code>sv.process_video(max_frames=...)</code> stopping early or raising "Requested frames are outbound" when a video holds more frames than OpenCV reports. (<a href="https://github.com/roboflow/supervision/pull/3409">#3409</a>)</p>
@@ -4629,7 +4629,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:02:55 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 17:48:37 UTC">December 21, 2026</span>
   </span>
 
     
@@ -4657,9 +4657,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/Pranav-Vinodh" class="md-author" title="@Pranav-Vinodh">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/144201810?v=4&size=72" alt="Pranav-Vinodh">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4667,9 +4667,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/Pranav-Vinodh" class="md-author" title="@Pranav-Vinodh">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/144201810?v=4&size=72" alt="Pranav-Vinodh">
         </a>
       
         <a href="https://github.com/mahmoudsegni" class="md-author" title="@mahmoudsegni">
