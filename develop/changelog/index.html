@@ -4475,6 +4475,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Detections</strong>: Fixed <code>LineZone</code> missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. <code>cross_product</code> promotes narrow integer origins to <code>int64</code> in the regular integer path. For integer inputs with <code>uint32</code> or <code>uint64</code> anchors or endpoints, it computes exact determinants and returns <code>int64</code> or <code>uint64</code> when the entire result fits, falling back to <code>float64</code> otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. (<a href="https://github.com/roboflow/supervision/pull/3390">#3390</a>)</p>
 </li>
 <li>
+<p><strong>Detections</strong>: Fixed <code>sv.LineZone</code> counting objects that never crossed the line: an anchor on the line adds no count. A track with a reference side can adopt the opposite side without counting after detections wholly past the same endpoint on both sides, provided no in-limit detection intervened and no crossing was already under way. Endpoint checks use the same geometry as the segment limits, and large integer determinants preserve their sign when they would otherwise overflow. The old counts were wrong, so they change without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3406">#3406</a>)</p>
+</li>
+<li>
 <p><strong>Annotators</strong>: Fixed <code>sv.Color.from_hex</code> rejecting surrounding whitespace that <code>sv.is_valid_hex</code> accepts. Parsing uses the supplied hex text even when a string subclass overrides <code>strip()</code>. (<a href="https://github.com/roboflow/supervision/pull/3405">#3405</a>)</p>
 </li>
 <li>
@@ -4605,7 +4608,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 14:59:43 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 15:06:25 UTC">December 21, 2026</span>
   </span>
 
     

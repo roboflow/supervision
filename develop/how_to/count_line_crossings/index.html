@@ -4742,10 +4742,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>in_count</code> and <code>out_count</code> hold the running totals, and when the detections carry <code>class_id</code>, <code>in_count_per_class</code> and <code>out_count_per_class</code> give dictionaries keyed by class ID. Detections without a <code>class_id</code> share the <code>None</code> key.</p>
 <h2 id="which-way-is-up-direction-follows-the-endpoints">Which way is up: direction follows the endpoints<a class="headerlink" href="#which-way-is-up-direction-follows-the-endpoints" title="Permanent link">&para;</a></h2>
 <p>The report wants "going up" to be the first number, and the first run says the opposite.</p>
-<p><strong>Direction follows the order of <code>start</code> and <code>end</code>.</strong> For a horizontal line drawn from left to right, a confirmed upward crossing counts as "in". Swapping the endpoints swaps the directions, and the annotator's <code>custom_in_text</code> and <code>custom_out_text</code> label the two sides so the overlay matches the report, as the "up" and "down" labels in the photo do.</p>
+<p><strong>Direction follows the order of <code>start</code> and <code>end</code>.</strong> For a horizontal line drawn from left to right, a confirmed upward crossing counts as "in". The annotator's <code>custom_in_text</code> and <code>custom_out_text</code> label the two sides so the overlay matches the report, as the "up" and "down" labels in the photo do.</p>
 <div class="admonition note">
 <p class="admonition-title">An anchor exactly on the line</p>
-<p>When no anchor lies exactly on the line, reversing the endpoints always swaps the directions. An anchor exactly on the line counts as being on one fixed side, so such a crossing can count in only one orientation.</p>
+<p>An anchor classified as on the line is on neither side, so touching the line adds no count. Reversing the endpoints swaps the directions when the side tests agree. Floating-point rounding can change the classification for an anchor very close to the line.</p>
 </div>
 <h2 id="the-person-who-straddles-the-line">The person who straddles the line<a class="headerlink" href="#the-person-who-straddles-the-line" title="Permanent link">&para;</a></h2>
 <p>People are tall and the line is thin, so a box often sits across it for several frames.</p>
@@ -4790,8 +4790,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>A tracker that loses people briefly behind a bus or a pillar keeps its lost track alive for its own buffer, so set the two to match.</p>
 <h3 id="two-limits-remain">Two limits remain<a class="headerlink" href="#two-limits-remain" title="Permanent link">&para;</a></h3>
 <ul>
-<li>A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints; observations beside the segment are skipped, not compared.</li>
-<li><code>LineZone</code> compares the side of each eligible observation with the last one it kept for that ID, not the whole trajectory, so an object that goes around an endpoint can still count when it re-enters the limits on the other side.</li>
+<li>Only detections within the line's limits can add to a count. The limits are the perpendicular boundaries at the two endpoints. Observations past an endpoint can still update the track's reference side.</li>
+<li>Once a tracker has a reference side from a detection within the limits, observations wholly past the same endpoint on opposite sides can move the reference to the new side without a count. This requires no intervening detection within the limits and no crossing already under way there. An in-limit touch clears the pending endpoint observations. A track seen past the endpoint on only one side still follows the ordinary crossing rules.</li>
 </ul>
 <h3 id="drawing-the-line-and-running-it-on-video">Drawing the line and running it on video<a class="headerlink" href="#drawing-the-line-and-running-it-on-video" title="Permanent link">&para;</a></h3>
 <p>To draw, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.zones.line_zone.LineZoneAnnotator&lt;/code&gt;" href="../../detection/tools/line_zone/#supervision.detection.zones.line_zone.LineZoneAnnotator">sv.LineZoneAnnotator</a> takes the frame and the zone and returns the annotated frame:</p>
@@ -4825,15 +4825,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td><code>triggering_anchors=[sv.Position.BOTTOM_CENTER]</code></td>
 </tr>
 <tr>
-<td>An anchor exactly on the line counts in only one orientation</td>
-<td>Shift the line off the pixel grid, between the anchor's positions before and after the crossing: for an anchor stepping from <code>y=100</code> to <code>99</code>, a line at <code>y=99.5</code> counts it in both orientations, while <code>100.5</code> never sees a crossing</td>
-</tr>
-<tr>
 <td>A box flickering across the line counts in and out</td>
 <td><code>minimum_crossing_threshold=3</code></td>
 </tr>
 <tr>
-<td>Objects beside the line segment are never compared</td>
+<td>Objects beside the line segment are never counted</td>
 <td>Extend the endpoints past the frame, for example <code>sv.Point(-1000, 100)</code> to <code>sv.Point(1000, 100)</code></td>
 </tr>
 <tr>
@@ -4846,10 +4842,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<div class="admonition note">
-<p class="admonition-title">We are on it</p>
-<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
-</div>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../../notebooks/count-objects-crossing-the-line/">Count objects crossing the line</a>: cookbook with a traffic video.</li>
@@ -4880,7 +4872,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 15:06:25 UTC">December 21, 2026</span>
   </span>
 
     
