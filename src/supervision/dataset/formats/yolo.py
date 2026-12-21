@@ -875,6 +875,11 @@ def load_yolo_annotations(
     """Loads YOLO annotations and returns class names, images, and their corresponding
     detections.
 
+    After listing images and before reading labels, checks both directories
+    once and warns for each missing path. This check does not change the
+    image list or determine whether a label is read. Individual missing
+    labels still mean background and do not trigger this warning.
+
     Warns when two images load the same nonempty label file, identified by its
     device and inode number. A label file whose status cannot be read, or whose
     inode is reported as `0`, does not warn.
@@ -966,6 +971,27 @@ def load_yolo_annotations(
         # the pose length when 5 + K * D == 9 and lose its corners; kpt_shape
         # is still validated by the call above.
         pose_value_count = 0
+
+    for argument, directory, effect in (
+        ("images_directory_path", images_directory_path, "Check the image path."),
+        (
+            "annotations_directory_path",
+            annotations_directory_path,
+            "Images without label files are treated as background.",
+        ),
+    ):
+        try:
+            Path(directory).stat()
+        except (FileNotFoundError, NotADirectoryError):
+            warnings.warn(
+                f"YOLO {argument} '{directory}' was missing when checked. {effect}",
+                UserWarning,
+                stacklevel=2,
+            )
+        except OSError:
+            # An inconclusive probe must not change how the loader handles I/O errors.
+            continue
+
     annotations = {}
     label_images: dict[tuple[int, int], list[tuple[str, str]]] = {}
 

@@ -1369,6 +1369,99 @@ def _load_labelled_images(root: Path) -> DetectionDataset:
     )
 
 
+def test_from_yolo_warns_once_for_missing_labels_directory(tmp_path: Path) -> None:
+    """A wrong directory still loads every image, without one warning per image."""
+    _write_labelled_images(tmp_path, {"a.png": (12, 9), "b.png": (10, 8)})
+    labels = tmp_path / "labels"
+    labels.rmdir()
+
+    with pytest.warns(UserWarning, match="annotations_directory_path") as caught:
+        dataset = _load_labelled_images(tmp_path)
+
+    assert len(caught) == 1
+    assert str(labels) in str(caught[0].message)
+    assert len(dataset) == 2
+    assert [len(d) for d in dataset.annotations.values()] == [0, 0]
+
+
+def test_from_yolo_warns_for_missing_images_directory(tmp_path: Path) -> None:
+    """Point out a missing image directory without changing the empty result."""
+    _write_labelled_images(tmp_path, {})
+    images = tmp_path / "images"
+    images.rmdir()
+
+    with pytest.warns(UserWarning, match="images_directory_path") as caught:
+        dataset = _load_labelled_images(tmp_path)
+
+    assert len(caught) == 1
+    assert str(images) in str(caught[0].message)
+    assert dataset.classes == ["object"]
+    assert len(dataset) == 0
+
+
+def test_from_yolo_accepts_empty_directories(
+    tmp_path: Path, recwarn: pytest.WarningsRecorder
+) -> None:
+    """Existing empty directories are not missing."""
+    _write_labelled_images(tmp_path, {})
+
+    dataset = _load_labelled_images(tmp_path)
+
+    assert len(dataset) == 0
+    assert not recwarn
+
+
+def test_from_yolo_warns_for_directories_below_file(tmp_path: Path) -> None:
+    """Warn for both missing directories when their parent is a regular file."""
+    _write_labelled_images(tmp_path, {})
+    parent = tmp_path / "file"
+    parent.touch()
+    images = parent / "images"
+    labels = parent / "labels"
+
+    with pytest.warns(
+        UserWarning, match=r"(images|annotations)_directory_path"
+    ) as caught:
+        dataset = DetectionDataset.from_yolo(
+            images_directory_path=str(images),
+            annotations_directory_path=str(labels),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+        )
+
+    assert len(caught) == 2
+    assert f"images_directory_path '{images}'" in str(caught[0].message)
+    assert f"annotations_directory_path '{labels}'" in str(caught[1].message)
+    assert dataset.classes == ["object"]
+    assert len(dataset) == 0
+
+
+def test_from_yolo_does_not_mistake_a_failed_stat_for_missing_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recwarn: pytest.WarningsRecorder
+) -> None:
+    """A readable label still loads if the directory probe is inconclusive."""
+    _write_labelled_images(tmp_path, {"frame.png": (12, 9)}, ("frame.txt",))
+    labels = tmp_path / "labels"
+    original_stat = Path.stat
+    failed_probes: list[Path] = []
+
+    def stat_directory(path: Path, **kwargs: Any) -> os.stat_result:
+        """Fail only the directory probe, not the label read."""
+        if path == labels:
+            failed_probes.append(path)
+            raise PermissionError
+        return original_stat(path, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat_directory)
+
+    dataset = _load_labelled_images(tmp_path)
+
+    assert failed_probes == [labels]
+    detections = dataset[0][2]
+    np.testing.assert_array_equal(detections.class_id, [0])
+    np.testing.assert_allclose(detections.xyxy, [[3.6, 2.7, 8.4, 6.3]])
+    assert not recwarn
+
+
 def _keep_label_files(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:
     """Leave the label files, and what the filesystem reports for them, as written."""
 

@@ -25,6 +25,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed false `sv.DetectionsSmoother` metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. ([#3387](https://github.com/roboflow/supervision/pull/3387))
 
+- **Datasets and metrics**: In `sv.DetectionDataset.from_yolo`, warn for each image or annotation directory missing at the time of the check, including paths whose parent is a regular file. Individual missing label files still load as background without a warning. ([#3393](https://github.com/roboflow/supervision/pull/3393))
+
 - **Video and utilities**: Fixed `Vector.magnitude` returning incorrect lengths or raising an overflow error for extreme distances and NumPy scalar coordinates. ([#3390](https://github.com/roboflow/supervision/pull/3390))
 
 - **Detections**: Fixed `LineZone` missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. `cross_product` promotes narrow integer origins to `int64` in the regular integer path. For integer inputs with `uint32` or `uint64` anchors or endpoints, it computes exact determinants and returns `int64` or `uint64` when the entire result fits, falling back to `float64` otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. ([#3390](https://github.com/roboflow/supervision/pull/3390))

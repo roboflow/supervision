@@ -1051,6 +1051,12 @@ class DetectionDataset(BaseDataset):
         :meth:`~supervision.dataset.core.DetectionDataset.split` results do not
         depend on the order in which the filesystem lists files.
 
+        A typo in a directory path can leave the dataset empty or turn all
+        images into background examples. The loader warns once for each
+        directory missing when checked, after listing images and before
+        reading labels. The check does not change the image list. Empty
+        directories and individual missing labels do not trigger this warning.
+
         Label files are matched by image filename without the extension. When
         images such as `frame.jpg` and `frame.png` share a nonempty label file,
         loading warns and still applies the labels to both images. The warning needs
