@@ -232,6 +232,12 @@ To derive normals and gradients from a depth map and try both annotators end to 
 
 Both annotators accept 3-channel `uint8` NumPy BGR scenes and `RGB` or `RGBA` Pillow images, draw in place, and stretch a map over the whole scene when their dimensions differ. A grayscale scene raises `ValueError`; convert a Pillow one with `.convert("RGB")` first. `sv.DepthAnnotator` has the same scene requirement. Nonfinite values remain transparent, and so does a two-component pixel whose Euclidean magnitude overflows `float64` (above about `1.8e308`), even with a fixed range. `sv.GradientMapAnnotator` clamps values outside its range to the range's ends, except when the bounds are equal: a `(low, high)` tuple with `low == high`, or `"auto"` on a map whose valid values are all the same, paints every valid pixel the colormap's low-end colour. When the 2nd and 98th percentiles coincide on a map that is not constant, such as a mostly flat map with a few edges, `"auto"` spans the valid minimum to maximum instead.
 
+## Related
+
+- Guides: [Draw Key Point Skeletons](key_points.md), [Classify Images](classify_images.md)
+- Cookbook: [Depth Maps](../notebooks/depth-maps.ipynb)
+- API reference: [Depth core](../depth/core.md), [Depth annotators](../depth/annotators.md)
+
 ## Attribution
 
 Image: frame 96 of sequence 0021 of the Spring dataset (Mehl et al., CVPR 2023, [doi:10.18419/darus-3376](https://doi.org/10.18419/darus-3376)) and the Spring open movie by Blender Foundation, both [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); downscaled, with an OpenCV StereoSGBM disparity layer coloured by `sv.DepthAnnotator`.

@@ -365,6 +365,12 @@ Yes. Pass a dict as the second argument: `sink.append(detections, {"frame_index"
 
 Filter the `Detections` object before saving: `sink.append(detections[detections.confidence > 0.7])`.
 
+## Related
+
+- Guides: [Filter Detections](filter_detections.md), [Read and Write Frames](process_video.md)
+- Cookbooks: [Serialise Detections to CSV](../notebooks/serialise-detections-to-csv.ipynb), [Serialise Detections to JSON](../notebooks/serialise-detections-to-json.ipynb)
+- API reference: [Save Detections](../detection/tools/save_detections.md)
+
 ## Author
 
 - [Piotr Skalski](https://github.com/SkalskiP) — Computer Vision Engineer, Roboflow
