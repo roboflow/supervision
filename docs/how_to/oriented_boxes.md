@@ -1,25 +1,27 @@
 ---
 comments: true
 title: Use Oriented Bounding Boxes with Supervision
-description: Principles for storing rotated boxes in sv.Detections, loading them from Roboflow Inference or Ultralytics, drawing them with sv.OrientedBoxAnnotator, and removing duplicates with with_nms, with_nmm and sv.oriented_box_iou_batch.
+description: When rotated boxes help, as for objects seen from above, and principles for storing them in sv.Detections, loading them from Roboflow Inference or Ultralytics, drawing them with sv.OrientedBoxAnnotator, and removing duplicates with with_nms, with_nmm and sv.oriented_box_iou_batch.
 date_modified: 2026-12-21
 ---
 
 # Use Oriented Bounding Boxes with Supervision
 
-An analyst watches an overhead camera and counts walkers. People cross at angles, and the boxes around them are mostly floor. Two neighbors walking side by side have boxes that overlap even though the people do not touch, so non-maximum suppression throws one of them away, and the count drops exactly where the crowd is thickest.
+An analyst is surveying a beach from the air and wants to know how much room each boat, board and towel takes. Seen from above, nothing has an "up": a paddle board drifts at any angle. The first boxes are axis-aligned, and a slanted board gets a rectangle that is mostly water.
 
-![Overhead view of people on a concourse. Each person has an orange rotated rectangle that follows the body and a grey axis-aligned box around it](../assets/learn/oriented_boxes-1.webp){ align=center width="640" }
+![An aerial view of sand with a red towel, a white boat hull and an inflatable toy, each with a pink rotated rectangle inside a white axis-aligned box](../assets/learn/oriented_boxes-1.webp){ align=center width="640" }
 
-*Frame 200 of the `people-walking` sample video (`sv.assets`), resized to 960 by 540. The orange rectangles are not model output: they were fitted with `cv2.minAreaRect` to GrabCut masks inside DETR ResNet-50 person boxes, then drawn by `sv.OrientedBoxAnnotator`. The grey boxes are the axis-aligned bounds of those rotated boxes. The scenario is an illustration.*
+*Frame 148 of the `beach-1` sample video (`VideoAssets.BEACH`), crop `x=930..1410, y=1030..1350`, shown at twice the size. Not oriented-box model output: a SAM mask (`facebook/sam-vit-base` through `transformers`) was taken for a hand-placed box around each object, a rectangle was fitted to the mask (along its principal axis for the hull, with `cv2.minAreaRect` for the others) and drawn by `sv.OrientedBoxAnnotator`. White boxes are the axis-aligned bounds of the pink ones. The survey is an illustration.*
 
-## Two walkers, one envelope
+## When a box should turn
 
-An axis-aligned box around a tilted ship, plane, person or line of text mostly encloses background. Its area and its anchors describe the empty corners and not the object. An oriented bounding box (OBB) is a rectangle that can rotate, so it hugs the object.
+An oriented bounding box (OBB) is a rectangle that can rotate, so it hugs an object that points any way in the image: ships, planes, vehicles or containers seen from overhead, or a line of text on a tilted page. An axis-aligned box around such an object mostly encloses background, and its area and anchors describe the empty corners and not the object.
 
-![Two walkers, one behind the other. Their grey axis-aligned boxes overlap, while the two rotated boxes overlap only slightly. Axis-aligned IoU is 0.051 and rotated IoU is 0.011](../assets/learn/oriented_boxes-2.webp){ align=center width="320" }
+**Oriented boxes are for orientation that is free in the image plane.** A grounded camera is a different case. People, cars and anything else standing on the ground are held upright by gravity and rest on their bottom edge, so an ordinary axis-aligned box with a `sv.Position.BOTTOM_CENTER` anchor is the better choice there, as in [Count Objects Crossing a Line](count_line_crossings.md). Rotation adds cost and nothing else.
 
-*Two neighbors from the same frame. Measured on these boxes: axis-aligned IoU 0.051, rotated IoU 0.011, about a quarter of the overlap.*
+![A red and white paddle board and a small orange board on green water, each with a pink rotated rectangle that follows the board and a much larger white axis-aligned box. The two white boxes overlap a little more than the rotated ones](../assets/learn/oriented_boxes-2.webp){ align=center width="560" }
+
+*Frame 445 of the same video, crop `x=170..450, y=1207..1387`, rectangles fitted the same way with `cv2.minAreaRect`. Measured on these boxes: the axis-aligned bounds cover 2.6 times the area of the rotated rectangle for the large board and 2.3 times for the small one. The two boards have an axis-aligned IoU of 0.035 and a rotated IoU of 0.005, both far below the default suppression threshold, so neither method would remove one here.*
 
 `supervision` keeps the four corners of each box in `detections.data["xyxyxyxy"]`, next to the usual axis-aligned `xyxy`. Everything that reads `xyxy` keeps working, and the parts that know about corners use them: [sv.OrientedBoxAnnotator][supervision.annotators.core.OrientedBoxAnnotator] draws the rotated outline, and NMS, merging, area and anchors measure the rotated body instead of its axis-aligned envelope.
 
@@ -112,9 +114,9 @@ To draw, `sv.OrientedBoxAnnotator(thickness=2).annotate(scene=image.copy(), dete
 
 !!! Warning
 
-    `sv.oriented_box_non_max_suppression` and `sv.oriented_box_soft_non_max_suppression` are deprecated in `0.33.0` and will be removed in `0.36.0`. Call `with_nms` and `with_soft_nms` on a `Detections` that carries `data["xyxyxyxy"]` instead.
+    `sv.oriented_box_non_max_suppression` and `sv.oriented_box_soft_non_max_suppression` are deprecated in `v0.33.0` and will be removed in `v0.36.0`. Call `with_nms` and `with_soft_nms` on a `Detections` that carries `data["xyxyxyxy"]` instead.
 
-The same trouble shows up in aerial photos of a harbor, where boats moored side by side at many angles get wide axis-aligned boxes that cover their neighbors. The [cookbook](../notebooks/oriented-bounding-boxes.ipynb) works through densely packed objects with the same steps.
+The same steps apply to boats moored side by side in a harbor or aircraft parked at angles. The [cookbook](../notebooks/oriented-bounding-boxes.ipynb) works through densely packed objects with them.
 
 ## What to keep
 
@@ -122,6 +124,7 @@ Every limit below has a quick fix, except one that has none. The fixes were run 
 
 | Trap                                                                                                                                                             | Quick fix                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rotated boxes on people or cars seen by a grounded camera add nothing                                                                                            | Use an axis-aligned box with the `sv.Position.BOTTOM_CENTER` anchor                                                                                                                                                                                                        |
 | A flat `(N, 8)` array works in the overlap functions, but `area` and the annotator need `(N, 4, 2)`                                                              | `flat.reshape(-1, 4, 2)`                                                                                                                                                                                                                                                   |
 | `data["heading"]` is a flag, not an angle                                                                                                                        | Read the direction from the first edge: `corners[:, 1] - corners[:, 0]`                                                                                                                                                                                                    |
 | `with_fusion` raises `ValueError` when non-empty detections carry both masks and oriented boxes                                                                  | `dataclasses.replace(detections, mask=None).with_fusion()`, which drops the masks                                                                                                                                                                                          |
