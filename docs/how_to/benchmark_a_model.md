@@ -591,6 +591,12 @@ Yes. Convert model outputs to `Detections` with masks and use `MeanAveragePrecis
 
 `sv.ConfusionMatrix` visualizes true positives, false positives, and false negatives per class. Create one with `sv.ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes, conf_threshold=0.5, iou_threshold=0.5)`, then call `confusion_matrix.plot()` to render a heatmap. To save a 2×2 grid for each image, pass `save_directory_path="./results"` to `sv.ConfusionMatrix.benchmark(...)`. See [Visual Benchmarking](#visual-benchmarking) for grid panels and filename handling.
 
+## Related
+
+- Guides: [Compute Detection Metrics Beyond mAP](metrics_beyond_map.md), [Process Datasets](process_datasets.md)
+- Cookbook: [Evaluate Pose Estimation](../notebooks/evaluate-pose-estimation.ipynb)
+- API reference: [mAP](../metrics/mean_average_precision.md)
+
 ## Author
 
 - [Piotr Skalski](https://github.com/SkalskiP) — Computer Vision Engineer, Roboflow

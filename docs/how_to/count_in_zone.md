@@ -195,6 +195,12 @@ If the total number of crossings differs, compare the tracker IDs on both sides 
 
 Yes. You can pass tracker IDs from `ByteTrackTracker` (external `trackers` package; `sv.ByteTrack` was removed as of `supervision-0.31.0`) alongside your detections, but `sv.PolygonZone` still evaluates the zone on each frame and reports which objects are currently inside it. To count entries into the zone, read `zone.in_count` (`supervision>=0.32.0`) after calling `zone.trigger(detections)` on every frame; `zone.out_count` counts exits. Both need `detections.tracker_id`, and an object first seen inside has not entered. If you instead want every distinct object that was ever inside, including those first seen there, discard unconfirmed detections, which carry a negative ID such as `-1`, with `detections = detections[detections.tracker_id >= 0]`, then call `mask = zone.trigger(detections)` and update a set from `detections.tracker_id[mask]`. The filter assumes `tracker_id` is the plain integer array a tracker returns; an object array holding `None` or a masked array must have its missing IDs removed or replaced first.
 
+## Related
+
+- Guides: [Count Line Crossings](count_line_crossings.md), [Track Objects](track_objects.md)
+- Cookbook: [Occupancy Analytics](../notebooks/occupancy_analytics.ipynb)
+- API reference: [PolygonZone](../detection/tools/polygon_zone.md)
+
 ## Author
 
 - [Piotr Skalski](https://github.com/SkalskiP) — Computer Vision Engineer, Roboflow

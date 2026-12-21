@@ -5,10 +5,10 @@ authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
     github: https://github.com/SkalskiP
-date_modified: 2026-06-25
+date_modified: 2026-12-21
 ---
 
-With Supervision, you can load and manipulate classification, object detection, and segmentation datasets. This tutorial will walk you through how to load, split, merge, visualize, and augment datasets in Supervision.
+With Supervision, you can load and manipulate classification, object detection, segmentation, and key point datasets. This tutorial will walk you through how to load, split, merge, visualize, and augment datasets in Supervision, using detection datasets for most examples. [Other Dataset Types](#other-dataset-types) covers classification and key point datasets.
 
 ## Download Dataset
 
@@ -247,7 +247,7 @@ ds_train = sv.DetectionDataset.from_coco(
 
 !!! warning
 
-    Omitting `mask_rasterizer` still gives the current `"supervision"` masks, but loading a file that contains polygon segmentation now emits a `SupervisionWarnings` warning. The default changes to `"pycocotools"` no earlier than `0.35.0`. Pass `mask_rasterizer="supervision"` to keep today's masks, or `"pycocotools"` to adopt the COCO ones now.
+    Omitting `mask_rasterizer` still gives the current `"supervision"` masks, but loading a file that contains polygon segmentation now emits a `SupervisionWarnings` warning. The default changes to `"pycocotools"` no earlier than `v0.35.0`. Pass `mask_rasterizer="supervision"` to keep today's masks, or `"pycocotools"` to adopt the COCO ones now.
 
 RLE masks decode identically in both modes, and `as_coco` export is unchanged. Use RLE when you need exact masks to survive a round trip through other COCO tools.
 
@@ -583,6 +583,114 @@ sv.plot_images_grid(
     )
     ```
 
+## Other Dataset Types
+
+A team has labelled pedestrians in overhead frames of a plaza and written them out as a YOLO folder. Reading that folder back works, and the boxes land where they should. Then the next project arrives: sort frames into classes, and track a skeleton for each person. The team's first worry is a familiar one. If each task needs its own loading and splitting code, they will rewrite the same steps (read lazily, split reproducibly, write back) three times.
+
+![An overhead photo of people crossing a plaza with violet boxes labelled person, drawn on a dataset that was written with as_yolo and read back with from_yolo](../assets/learn/process_datasets-1.webp){ align=center width="560" }
+
+*Boxes from DETR (`facebook/detr-resnet-50`, person class, confidence above 0.9) put into a `sv.DetectionDataset`, written with `as_yolo()` and read back with `from_yolo()`. The photo is the supervision sample asset `people-walking.jpg`. Coordinates came back within 0.012 pixels of the originals, the rounding of the five decimals the detection writer keeps.*
+
+### One pattern, three tasks
+
+They do not have to. [sv.ClassificationDataset][supervision.dataset.core.ClassificationDataset] and [sv.KeyPointsDataset][supervision.dataset.core.KeyPointsDataset] follow the same pattern as `sv.DetectionDataset`: they hold image paths and annotations, read each image from disk only when you ask for it, and offer `split()`. Both derive from the abstract `BaseDataset`, which only requires `__len__` and `split()`.
+
+**Iteration and indexing return `(image_path, image, annotation)`**, where the annotation is a [sv.Classifications][supervision.classification.core.Classifications] or a [sv.KeyPoints][supervision.key_points.core.KeyPoints]. `split()` takes the same `split_ratio`, `random_state` and `shuffle` arguments as for detection datasets. What differs is the on-disk layout, and each class reads exactly one.
+
+### Folders become classes
+
+The classification project comes first. Its images already sit in one subfolder per class, and that is the layout `ClassificationDataset` reads: the folder names become `classes` in sorted order, and each image gets a `Classifications` with that class id and no confidence. Hidden entries, files in the root and files without an image extension are ignored. `as_folder_structure()` writes a dataset back. The example builds two tiny classes in a temporary directory; the folder names `cat` and `dog` become the sorted `classes`, and iteration yields the loaded image with a one-element `class_id`.
+
+<!--phmdoctest-share-names-->
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import supervision as sv
+from PIL import Image
+
+class_directory = TemporaryDirectory()
+for name in ("cat", "dog"):
+    Path(class_directory.name, "pets", name).mkdir(parents=True)
+    Image.new("RGB", (8, 8)).save(f"{class_directory.name}/pets/{name}/{name}_0.png")
+cds = sv.ClassificationDataset.from_folder_structure(f"{class_directory.name}/pets")
+print(cds.classes, len(cds))
+print([(Path(p).name, c.class_id.tolist()) for p, _, c in cds])
+```
+
+```
+['cat', 'dog'] 2
+[('cat_0.png', [0]), ('dog_0.png', [1])]
+```
+
+[Classify Images](classify_images.md) covers loading model results into `sv.Classifications` and sorting unlabeled images into class folders.
+
+### A pose label fixes the shape of the data
+
+The pose project is stricter. `KeyPointsDataset` reads and writes only the YOLO pose format, with `from_yolo()` and `as_yolo()`, and the format fixes the shape of everything. `data.yaml` must declare `kpt_shape: [K, D]`: `K` key points per object, and `D` of `2` (`x`, `y`) or `3` (`x`, `y` and a visibility flag). It may declare `flip_idx`, which the dataset exposes as `flip_idx`. `value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values; the box and the key point `x` and `y` values are normalized to the image size, the class id and the visibility flags are not. `from_yolo()` converts coordinates back to pixels with each image's own resolution.
+
+The surprise comes with the flags. A labeller marks hidden joints with flag `1` (occluded) and expects `key_points.visible` to be false for them.
+
+![Animation of a three-joint skeleton with a ring visiting each joint: flag 2 is visible, flag 1 is occluded but visible is still True, flag 0 gives visible False](../assets/learn/process_datasets.svg){ align=center width="720" }
+
+*Illustration of how `key_points.visible` is derived from the raw flags.*
+
+**Visibility is stored as read.** The loader accepts fractional values (for example a key point confidence of `0.83`) and keeps them as floats in `keypoint_visibility`. With `D` of `3`, `key_points.xy` has shape `(objects, K, 2)`, the box of each object is in `data["xyxy"]` and the raw flags are in `data["keypoint_visibility"]`. `key_points.visible` is true for every key point with a positive raw value, so occluded key points (flag `1`) count as visible. With `D` of `2` there are no flags, so `keypoint_visibility` is absent and `visible` is unset. When the team needs to tell occluded from clearly visible joints, it reads `data["keypoint_visibility"]`.
+
+An image with no label file, or an empty one, is valid: it gets `sv.KeyPoints.empty()`, whose `xy` has shape `(0, 0, 2)` and which carries no `xyxy` or visibility data.
+
+### Writing it back and merging two batches
+
+The team labels the poses in two batches, each exported as its own YOLO pose folder with a single class named `person`. It loads both with `from_yolo()`, merges them with `KeyPointsDataset.merge()` and splits the result into train and test with a fixed `random_state`, so the split can be repeated. **`merge()` remaps ids**: it works as for detection datasets and remaps `class_id` values onto the merged class list, so the two batches share one class list.
+
+Then comes the write-back. A key point read by `from_yolo()` is written back with its stored flag, formatted to six significant digits, so the merged training set keeps every flag it had. On a dataset you built or edited, a point whose `visible` is cleared is written with flag `0`, and a point newly marked visible is written with flag `2`. See the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again. The round trip is the part worth knowing: build the dataset, write it with `as_yolo()`, read it back with `from_yolo()`. Coordinates return in pixels because normalization uses each image's own size, but the writer rounds normalized values to six significant digits, so a coordinate that does not divide evenly can come back slightly different.
+
+<!--phmdoctest-share-names-->
+
+```python
+import numpy as np
+
+path = f"{class_directory.name}/person.png"
+Image.new("RGB", (20, 10)).save(path)
+xy = np.array([[[2.0, 2.0], [8.0, 8.0], [12.0, 5.0]]])
+points = sv.KeyPoints(xy=xy, class_id=np.array([0]))
+kds = sv.KeyPointsDataset(
+    classes=["person"], images=[path], annotations={path: points}, keypoint_count=3
+)
+out = f"{class_directory.name}/out"
+kds.as_yolo(f"{out}/images", f"{out}/labels", f"{out}/data.yaml")
+loaded = sv.KeyPointsDataset.from_yolo(
+    f"{out}/images", f"{out}/labels", f"{out}/data.yaml"
+)
+print(loaded[0][2].xy[0].tolist(), sorted(loaded[0][2].data))
+```
+
+```
+[[2.0, 2.0], [8.0, 8.0], [12.0, 5.0]] ['class_name', 'keypoint_visibility', 'xyxy']
+```
+
+### What to keep
+
+Each trap below comes with the shortest fix that works today.
+
+| Trap                                                                                                 | Quick fix                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `KeyPointsDataset` reads YOLO pose only, not COCO or any other format.                               | No built-in reader: convert the labels to YOLO pose first.                                                                                                                                                                                      |
+| `key_points.visible` means "flag above zero", so occluded joints count as visible.                   | Read the raw flags, guarding for a missing key: `key_points.data.get("keypoint_visibility")` is `None` for empty annotations and two-coordinate labels, and `== 2` marks the clearly visible joints only for datasets that use the 0/1/2 flags. |
+| `kpt_shape` in `data.yaml` is required, and a `D` of `2` leaves no visibility data.                  | Declare `kpt_shape: [K, 3]` and label with flags. A `D` of `2` file has no flags to recover.                                                                                                                                                    |
+| Editing `xy` of a loaded dataset leaves the stored box stale, and `as_yolo()` writes the stored box. | Pop `data["xyxy"]` on the edited annotation, and the box is derived from the labelled key points when you write.                                                                                                                                |
+
+### Raster windows
+
+`sv.WindowedRasterDataset` is not a dataset class and has no relation to the classes above. It is a structural type, a `Protocol`, for an object that exposes `width`, `height`, `crs` and a `read(window)` method, such as an open `rasterio` GeoTIFF reader. A raster that satisfies the protocol must still have a projected coordinate reference system, or none: `sv.InferenceSlicer` raises `ValueError` for a geographic one, so reproject it first. [sv.InferenceSlicer][supervision.detection.tools.inference_slicer.InferenceSlicer] accepts such an object so it can read one tile at a time instead of loading the whole image. See the [InferenceSlicer reference](../detection/tools/inference_slicer.md) for the GeoTIFF example.
+
+### Related
+
+- [Classify Images](classify_images.md): load classification results and sort images into class folders.
+- [Key Points](key_points.md): load, filter and draw pose estimates.
+- [Benchmark a Model](benchmark_a_model.md) and [Compute Detection Metrics Beyond mAP](metrics_beyond_map.md): score a model on the datasets you build here.
+- API reference: [datasets](../datasets/core.md).
+
 ## Augment Dataset
 
 In this section, we'll explore using Supervision in combination with Albumentations to augment our dataset. Data augmentation is a common technique in computer vision to increase the size and diversity of training datasets, leading to improved model performance and generalization.
@@ -644,7 +752,7 @@ augmented_annotations = replace(
 
 ### What dataset formats does supervision support?
 
-For detection datasets, supervision supports YOLO, COCO JSON, Pascal VOC, CreateML, and LabelMe. Use `DetectionDataset.from_yolo()`, `from_coco()`, `from_pascal_voc()`, `from_createml()`, or `from_labelme()` to load, and `as_yolo()`, `as_coco()`, `as_pascal_voc()`, `as_createml()`, or `as_labelme()` to save. Classification datasets use `ClassificationDataset.from_folder_structure()` and `as_folder_structure()`.
+For detection datasets, supervision supports YOLO, COCO JSON, Pascal VOC, CreateML, and LabelMe. Use `DetectionDataset.from_yolo()`, `from_coco()`, `from_pascal_voc()`, `from_createml()`, or `from_labelme()` to load, and `as_yolo()`, `as_coco()`, `as_pascal_voc()`, `as_createml()`, or `as_labelme()` to save. Classification datasets use `ClassificationDataset.from_folder_structure()` and `as_folder_structure()`. Key point datasets use `KeyPointsDataset.from_yolo()` and `as_yolo()` with the YOLO pose format.
 
 ### Can I split a dataset into train/val/test sets?
 
