@@ -751,9 +751,47 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any]:
         ) from exc
 
 
+def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
+    """Convert real Florence-2 coordinates without discarding imaginary values.
+
+    Args:
+        value: Raw box, quadrilateral, or polygon coordinates from the model.
+
+    Returns:
+        The converted array, or `None` if coordinates are complex or cannot
+            convert. The caller validates shape and finiteness.
+
+    Example:
+        ```pycon
+        >>> _as_florence_2_coordinates([1, 2]).tolist()
+        [1.0, 2.0]
+        >>> _as_florence_2_coordinates([1 + 2j, 2]) is None
+        True
+
+        ```
+    """
+    try:
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            coordinates = np.asarray(value)
+            if np.iscomplexobj(coordinates):
+                return None
+            if coordinates.dtype.kind in "OSU":
+                # Object and text inference can conceal complex scalar types.
+                original_scalars = np.asarray(value, dtype=object)
+                if any(
+                    isinstance(coordinate, (complex, np.complexfloating))
+                    for coordinate in original_scalars.flat
+                ):
+                    return None
+            # Cast the original values to preserve conversion of mixed real inputs.
+            return np.asarray(value, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def _florence_2_boxes_and_labels(
     raw_boxes: Any,
-    raw_labels: Any | None = None,
+    labels: list[Any] | None = None,
 ) -> tuple[npt.NDArray[np.float32], npt.NDArray[Any] | None]:
     """Validate Florence-2 bounding boxes and keep any paired labels aligned.
 
@@ -762,15 +800,15 @@ def _florence_2_boxes_and_labels(
 
     Args:
         raw_boxes: Raw `bboxes` field from a Florence-2 task payload.
-        raw_labels: Optional raw `labels` or `bboxes_labels` field paired 1:1 with
-            `raw_boxes`.
+        labels: Validated labels paired 1:1 with `raw_boxes`, or `None` for
+            unlabeled region proposals.
 
     Returns:
         Tuple of `(xyxy, labels)` where `xyxy` has shape `(n, 4)` and `float32` dtype.
 
     Raises:
-        ValueError: If `raw_boxes` or `raw_labels` is not a sequence or their lengths
-            differ.
+        ValueError: If `raw_boxes` is not a sequence or a provided label list has
+            a different length.
 
     Example:
         ```pycon
@@ -781,34 +819,33 @@ def _florence_2_boxes_and_labels(
         ```
     """
     box_list = _florence_2_sequence(raw_boxes, "bboxes")
-    if raw_labels is None:
+    if labels is None:
         pairs: list[tuple[Any, Any]] = [(box, None) for box in box_list]
     else:
-        label_list = _florence_2_sequence(raw_labels, "labels")
-        if len(box_list) != len(label_list):
+        if len(box_list) != len(labels):
             raise ValueError(
                 f"Expected equal numbers of boxes ({len(box_list)}) and "
-                f"labels ({len(label_list)})."
+                f"labels ({len(labels)})."
             )
-        pairs = list(zip(box_list, label_list))
+        pairs = list(zip(box_list, labels))
 
     valid_boxes: list[npt.NDArray[np.float32]] = []
     valid_labels: list[Any] = []
     for raw_box, label in pairs:
-        parsed = _as_finite_box(raw_box)
-        if parsed is None:
+        parsed = _as_florence_2_coordinates(raw_box)
+        if parsed is None or parsed.shape != (4,) or not np.isfinite(parsed).all():
             continue
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             box_f32 = parsed.astype(np.float32)
         if not np.isfinite(box_f32).all():
             continue
         valid_boxes.append(box_f32)
-        if raw_labels is not None:
+        if labels is not None:
             valid_labels.append(label)
 
     xyxy = np.stack(valid_boxes) if valid_boxes else np.empty((0, 4), dtype=np.float32)
-    labels = None if raw_labels is None else np.array(valid_labels)
-    return xyxy, labels
+    label_array = None if labels is None else np.array(valid_labels)
+    return xyxy, label_array
 
 
 def _florence_2_ocr_quads_and_labels(
@@ -854,10 +891,8 @@ def _florence_2_ocr_quads_and_labels(
     valid_quads: list[npt.NDArray[np.float32]] = []
     valid_labels: list[Any] = []
     for raw_quad, label in zip(quad_list, label_list):
-        try:
-            with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-                quad = np.asarray(raw_quad, dtype=np.float64)
-        except (TypeError, ValueError, OverflowError):
+        quad = _as_florence_2_coordinates(raw_quad)
+        if quad is None:
             continue
         if quad.shape not in ((8,), (4, 2)) or not np.isfinite(quad).all():
             continue
@@ -915,10 +950,8 @@ def _florence_2_segmentation_parts(
     for part in part_iter:
         if isinstance(part, (str, bytes)):
             continue
-        try:
-            with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-                coords = np.asarray(part, dtype=np.float64)
-        except (TypeError, ValueError, OverflowError):
+        coords = _as_florence_2_coordinates(part)
+        if coords is None:
             continue
         if coords.ndim == 1:
             if coords.size % 2 != 0:
@@ -985,7 +1018,8 @@ def from_florence_2(
     result = result[task]
 
     if task in ["<OD>", "<CAPTION_TO_PHRASE_GROUNDING>", "<DENSE_REGION_CAPTION>"]:
-        xyxy, labels = _florence_2_boxes_and_labels(result["bboxes"], result["labels"])
+        label_list = _florence_2_sequence(result["labels"], "labels")
+        xyxy, labels = _florence_2_boxes_and_labels(result["bboxes"], label_list)
         return xyxy, labels, None, None
 
     if task == "<REGION_PROPOSAL>":
@@ -1033,9 +1067,8 @@ def from_florence_2(
 
     if task == "<OPEN_VOCABULARY_DETECTION>":
         # Also has "polygons" and "polygons_labels", but they don't seem to be used
-        xyxy, labels = _florence_2_boxes_and_labels(
-            result["bboxes"], result["bboxes_labels"]
-        )
+        label_list = _florence_2_sequence(result["bboxes_labels"], "bboxes_labels")
+        xyxy, labels = _florence_2_boxes_and_labels(result["bboxes"], label_list)
         return xyxy, labels, None, None
 
     if task in ["<REGION_TO_CATEGORY>", "<REGION_TO_DESCRIPTION>"]:

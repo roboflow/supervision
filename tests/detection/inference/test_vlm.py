@@ -871,6 +871,7 @@ class TestFromFlorence2Segmentation:
             pytest.param([0, 0, 1e308, 0, 0, 10], id="huge-float-vertex"),
             pytest.param([0, 0, 2147483647.6, 0, 0, 10], id="rounds-past-int32"),
             pytest.param([0, 0, 10**400, 0, 0, 10], id="float64-overflow"),
+            pytest.param(np.array([0, 0, 5 + 2j, 0, 0, 5]), id="complex-vertices"),
             pytest.param(
                 np.array([0, 0, "1e400", 0, 0, 10], dtype=np.longdouble),
                 id="longdouble-float64-overflow",
@@ -1001,6 +1002,14 @@ class TestFromFlorence2Validation:
             pytest.param([1, 2, float("inf"), 4], id="infinite"),
             pytest.param([0, 0, 5e38, 5e38], id="float32-overflow"),
             pytest.param([0, 0, 10**400, 4], id="float64-overflow"),
+            pytest.param(np.array([0, 0, 2 + 1j, 4]), id="complex-box"),
+            pytest.param(
+                np.array([0, 0, np.complex128(2 + 1j), 4], dtype=object),
+                id="complex-object-box",
+            ),
+            pytest.param(
+                [0, "0", np.complex128(2 + 1j), 4], id="mixed-text-and-complex-box"
+            ),
             pytest.param(
                 np.array([0, 0, "1e400", 4], dtype=np.longdouble),
                 id="longdouble-float64-overflow",
@@ -1037,6 +1046,7 @@ class TestFromFlorence2Validation:
             pytest.param([0, 0, float("inf"), 0, 1, 1, 0, 1], id="infinite"),
             pytest.param([0, 0, 5e38, 0, 1, 1, 0, 1], id="float32-overflow"),
             pytest.param([0, 0, 10**400, 0, 1, 1, 0, 1], id="float64-overflow"),
+            pytest.param(np.array([0, 0, 2 + 1j, 0, 2, 1, 0, 1]), id="complex-quad"),
             pytest.param(
                 np.array([0, 0, "1e400", 0, 1, 1, 0, 1], dtype=np.longdouble),
                 id="longdouble-float64-overflow",
@@ -1113,6 +1123,21 @@ class TestFromFlorence2Validation:
                 {"<OD>": {"bboxes": None, "labels": []}},
                 "Expected bboxes to be a sequence",
                 id="null-bboxes",
+            ),
+            pytest.param(
+                {"<OD>": {"bboxes": [[1, 2, 3, 4]], "labels": None}},
+                "Expected labels to be a sequence",
+                id="null-od-labels",
+            ),
+            pytest.param(
+                {
+                    "<OPEN_VOCABULARY_DETECTION>": {
+                        "bboxes": [[1, 2, 3, 4]],
+                        "bboxes_labels": None,
+                    }
+                },
+                "Expected bboxes_labels to be a sequence",
+                id="null-open-vocab-labels",
             ),
         ],
     )
