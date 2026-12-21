@@ -150,6 +150,46 @@ def _matchable_pairs(
     return matchable
 
 
+def _iou_for_matching(
+    targets: Detections, predictions: Detections, metric_target: MetricTarget
+) -> npt.NDArray[np.floating]:
+    """Return the target x prediction IoU that the matrix and its panels match on."""
+    if metric_target == MetricTarget.MASKS:
+        return _mask_iou_batch_for_matching(targets, predictions)
+    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        return oriented_box_iou_batch(
+            boxes_true=np.asarray(
+                targets.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
+            ).reshape(len(targets), 8),
+            boxes_detection=np.asarray(
+                predictions.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
+            ).reshape(len(predictions), 8),
+        )
+    # Rounded to `float32` as the matrix tensors are, so both see the same ties.
+    return box_iou_batch(
+        boxes_true=np.asarray(targets.xyxy, dtype=np.float32),
+        boxes_detection=np.asarray(predictions.xyxy, dtype=np.float32),
+    )
+
+
+def _region_geometry(
+    detections: Detections, metric_target: MetricTarget
+) -> npt.NDArray[Any] | CompactMask:
+    """Return the geometry that overlaps with ignored targets are computed from."""
+    contents = _detections_content_for_target(
+        detections, metric_target, "ConfusionMatrix"
+    )
+    if metric_target == MetricTarget.MASKS:
+        return contents
+    geometry = np.asarray(contents)
+    # Width and height subtraction is too coarse in half precision.
+    if geometry.dtype == np.float16:
+        geometry = geometry.astype(np.float32)
+    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        geometry = geometry.reshape(-1, 4, 2)
+    return geometry
+
+
 def _apply_ignore_regions(
     predictions: Detections,
     targets: Detections,
@@ -170,6 +210,14 @@ def _apply_ignore_regions(
     # Missing fields are left for the caller's own validation to report.
     if predictions.class_id is None or targets.class_id is None:
         return predictions, targets
+    # Check what the caller passed before any row is dropped.
+    if metric_target == MetricTarget.MASKS:
+        _validate_masks(predictions, targets)
+    elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES and any(
+        len(rows) > 0 and ORIENTED_BOX_COORDINATES not in rows.data
+        for rows in (predictions, targets)
+    ):
+        return predictions, targets
     scored_targets = targets.select(~ignored)
     confidence = predictions.confidence
     if confidence is not None:
@@ -178,32 +226,28 @@ def _apply_ignore_regions(
         confidence = confidence[keep]
     if len(predictions) == 0:
         return predictions, scored_targets
-    if metric_target == MetricTarget.MASKS:
-        _validate_masks(predictions, targets)
 
-    target_contents = _detections_content_for_target(
-        targets, metric_target, "ConfusionMatrix"
-    )
-    prediction_contents = _detections_content_for_target(
-        predictions, metric_target, "ConfusionMatrix"
-    )
-    iou = _iou_matrix_for_target(
-        metric_target, target_contents, prediction_contents
-    ).astype(np.float32)
+    target_geometry = _region_geometry(targets, metric_target)
+    prediction_geometry = _region_geometry(predictions, metric_target)
+    iou = _iou_matrix_for_target(metric_target, target_geometry, prediction_geometry)
     if crowd.any():
         iou[crowd] = _ConfusionMatrixMetric._crowd_overlaps(
-            metric_target, target_contents, prediction_contents, crowd
+            metric_target, target_geometry, prediction_geometry, crowd
         ).astype(np.float32)
     # Geometry that does not overlap never matches, even at a threshold of 0.
     iou[iou <= 0] = -1.0
 
     thresholds = np.array([iou_threshold], dtype=np.float32)
-    prediction_classes = np.asarray(predictions.class_id, dtype=np.int32)
-    target_classes = np.asarray(targets.class_id, dtype=np.int32)
+    prediction_classes = np.asarray(predictions.class_id)
+    target_classes = np.asarray(targets.class_id)
+    # Plain targets are matched on the same IoU as the matrix, so no true positive
+    # is taken away by rounding.
+    matrix_iou = _iou_for_matching(targets, predictions, metric_target)
+    plain = _matchable_pairs(matrix_iou, iou_threshold) & ~ignored[:, None]
     _, matched = _match_detection_batch_with_target_indices(
         prediction_classes,
         target_classes,
-        np.where(ignored[:, None], -1.0, iou).astype(np.float32),
+        np.where(plain, matrix_iou, -1.0).astype(np.float32),
         thresholds,
     )
     order_scores = np.zeros(len(predictions)) if confidence is None else confidence
@@ -656,26 +700,7 @@ def _split_detections_by_outcome(
             targets.select(fn_indices),
         )
 
-    # IoU computation mirrors evaluate_detection_batch / _evaluate_mask_batch —
-    # keep in sync if either changes.
-    iou_matrix: npt.NDArray[np.floating]
-    if metric_target == MetricTarget.MASKS:
-        iou_matrix = _mask_iou_batch_for_matching(targets, filtered_predictions)
-    elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        iou_matrix = oriented_box_iou_batch(
-            boxes_true=np.asarray(
-                targets.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
-            ).reshape(len(targets), 8),
-            boxes_detection=np.asarray(
-                filtered_predictions.data[ORIENTED_BOX_COORDINATES], dtype=np.float32
-            ).reshape(len(filtered_predictions), 8),
-        )
-    else:
-        # Rounded to `float32` as the matrix tensors are, so both see the same ties.
-        iou_matrix = box_iou_batch(
-            boxes_true=np.asarray(targets.xyxy, dtype=np.float32),
-            boxes_detection=np.asarray(filtered_predictions.xyxy, dtype=np.float32),
-        )
+    iou_matrix = _iou_for_matching(targets, filtered_predictions, metric_target)
 
     target_candidate_indices, prediction_candidate_indices = np.where(
         _matchable_pairs(iou_matrix, iou_threshold)

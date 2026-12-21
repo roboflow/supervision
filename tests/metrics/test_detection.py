@@ -13,7 +13,7 @@ from supervision import _cv2 as cv2
 from supervision.dataset.core import DetectionDataset
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.metrics import Recall
+from supervision.metrics import Precision, Recall
 from supervision.metrics.core import MetricTarget
 from supervision.metrics.detection import (
     ConfusionMatrix,
@@ -2135,6 +2135,45 @@ class TestConfusionMatrixIgnoredTargets:
 
         np.testing.assert_array_equal(cm.matrix, expected)
 
+    def test_column_shaped_flags_are_read_per_row(self) -> None:
+        """Flags stored as `(N, 1)` mark the same targets as `(N,)`."""
+        predictions, targets = _crowd_scene([[0, 0, 10, 10]], [0])
+        targets.data["iscrowd"] = np.asarray(targets.data["iscrowd"])[:, None]
+
+        cm = ConfusionMatrix.from_detections([predictions], [targets], ["a"])
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+
+    def test_flat_oriented_corners_with_crowd_target(self) -> None:
+        """Corners stored flat as `(N, 8)` work beside a crowd target."""
+        predictions, targets = _crowd_scene([[0, 0, 10, 10], [13, 13, 18, 18]], [0, 0])
+        for rows in (predictions, targets):
+            x_min, y_min, x_max, y_max = rows.xyxy.T
+            rows.data["xyxyxyxy"] = np.stack(
+                [x_min, y_min, x_max, y_min, x_max, y_max, x_min, y_max], axis=1
+            )
+
+        cm = ConfusionMatrix.from_detections(
+            [predictions],
+            [targets],
+            ["a"],
+            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES,
+        )
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+
+    def test_mask_resolution_is_checked_before_rows_are_dropped(self) -> None:
+        """A mismatch raises even when no prediction passes the threshold."""
+        predictions = _mask_detections(
+            [[0, 0, 10, 10]], [0], [0.1], resolution=(16, 16)
+        )
+        _, targets = _crowd_scene([[0, 0, 10, 10]], [0])
+
+        with pytest.raises(ValueError, match="resolution"):
+            ConfusionMatrix.from_detections(
+                [predictions], [targets], ["a"], metric_target=MetricTarget.MASKS
+            )
+
     def test_counts_agree_with_panels_and_recall(self) -> None:
         """Matrix, validation panels and `Recall` count the same outcomes."""
         predictions, targets = _crowd_scene(
@@ -2144,7 +2183,9 @@ class TestConfusionMatrixIgnoredTargets:
         cm = ConfusionMatrix.from_detections([predictions], [targets], ["a"])
         tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.3, 0.5)
         recall = Recall().update(predictions, targets).compute()
+        precision = Precision().update(predictions, targets).compute()
 
+        assert precision.precision_at_50 == 0.5
         np.testing.assert_array_equal(cm.matrix, [[1, 0], [1, 0]])
         assert [len(tp), len(fp), len(fn)] == [1, 1, 0]
         assert recall.recall_at_50 == 1.0

@@ -112,10 +112,12 @@ def _ignore_region_masks(
     """
     crowd = np.zeros(len(targets), dtype=bool)
     if ISCROWD_DATA_FIELD in targets.data:
-        crowd |= np.asarray(targets.data[ISCROWD_DATA_FIELD]).astype(bool)
+        flags = np.asarray(targets.data[ISCROWD_DATA_FIELD]).astype(bool)
+        crowd |= flags.reshape(len(targets))
     ignored = crowd.copy()
     if "ignore" in targets.data:
-        ignored |= np.asarray(targets.data["ignore"]).astype(bool)
+        flags = np.asarray(targets.data["ignore"]).astype(bool)
+        ignored |= flags.reshape(len(targets))
     return crowd, ignored
 
 
