@@ -108,16 +108,16 @@ For a public report the analyst must hide the surroundings and keep the people s
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                             | Quick fix                                                                                                                             |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| A mask annotator on detections without masks is a silent no-op.                  | Test `detections.mask is None` first, and fall back to `sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)`, which needs only `xyxy`. |
-| An annotator leaves the image unchanged.                                         | Check that `Detections` has the field it reads and is not empty.                                                                      |
-| The default `CLASS` lookup raises `ValueError` on detections without `class_id`. | Pass `color_lookup=sv.ColorLookup.INDEX`, or `TRACK` after a tracker ran.                                                             |
-| Reusing the original array annotates the already annotated image.                | Pass `scene.copy()`.                                                                                                                  |
-| A new `sv.TraceAnnotator` per frame never builds a history and draws nothing.    | Create it once before the loop and call `annotate` once per frame.                                                                    |
-| Pending tracks (negative `tracker_id`, such as `-1`) show up grey under `TRACK`. | Keep the confirmed ones: `detections[detections.tracker_id >= 0]`.                                                                    |
-| `sv.BlurAnnotator(use_mask=True)` raises `ValueError` without a size.            | Give one: `sv.BlurAnnotator(use_mask=True, kernel_size=25)`.                                                                          |
-| Ids beyond the palette size repeat colours, so two people can share one.         | Use a longer palette, see [Choose Colors and Palettes](colors_and_palettes.md).                                                       |
+| Trap                                                                                                       | Quick fix                                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A mask annotator on detections without masks is a silent no-op.                                            | Test `detections.mask is None` first, and fall back to `sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)`, which needs only `xyxy`. |
+| An annotator leaves the image unchanged.                                                                   | Check that `Detections` has the field it reads and is not empty.                                                                      |
+| The default `CLASS` lookup raises `ValueError` on detections without `class_id`.                           | Pass `color_lookup=sv.ColorLookup.INDEX`, or `TRACK` after a tracker ran.                                                             |
+| Reusing the original array annotates the already annotated image.                                          | Pass `scene.copy()`.                                                                                                                  |
+| A new `sv.TraceAnnotator` per frame never builds a history and draws nothing.                              | Create it once before the loop and call `annotate` once per frame.                                                                    |
+| Pending tracks (`tracker_id` of `-1`) show up grey under `TRACK`; other negative ids get a palette colour. | Keep the confirmed ones: `detections[detections.tracker_id >= 0]`.                                                                    |
+| `sv.BlurAnnotator(use_mask=True)` raises `ValueError` without a size.                                      | Give one: `sv.BlurAnnotator(use_mask=True, kernel_size=25)`.                                                                          |
+| Ids beyond the palette size repeat colours, so two people can share one.                                   | Use a longer palette, see [Choose Colors and Palettes](colors_and_palettes.md).                                                       |
 
 ## Related
 

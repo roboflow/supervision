@@ -322,7 +322,7 @@ A comparison on a `Detections` property gives one `True` or `False` per detectio
 
 ### Two conditions at once
 
-The reviewer wants high confidence and a large box. **Combine masks with `&`, `|` and `~`, and put each comparison in parentheses**, because `&` binds tighter than `>` and `==`. Write `(x > 0) & (y > 0)`, never `x > 0 & y > 0`, which parses as a chained comparison and raises `ValueError`. Optional fields can be `None`: `detections.class_id == 0` is then a single `False`, not an array, and indexing with it selects the first detection with a deprecation warning, so check `detections.class_id is not None` first. A filter on box width needs no helper: widen the coordinates, `xyxy = detections.xyxy.astype(float)`, and the mask `(xyxy[:, 2] - xyxy[:, 0]) > 30` keeps the wide boxes; narrow integer types such as `int8` would overflow in the subtraction. To filter by the share of the image a box covers, divide `detections.box_area` by the image area. `detections.area` is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.
+The reviewer wants high confidence and a large box. **Combine masks with `&`, `|` and `~`, and put each comparison in parentheses**, because `&` binds tighter than `>` and `==`. Write `(x > 0) & (y > 0)`, never `x > 0 & y > 0`, which parses as a chained comparison: it raises `ValueError` on arrays of several detections and silently returns a wrong one-element result for a single detection. Optional fields can be `None`: `detections.class_id == 0` is then a single `False`, not an array, and indexing with it selects the first detection with a deprecation warning, so check `detections.class_id is not None` first. A filter on box width needs no helper: widen the coordinates, `xyxy = detections.xyxy.astype(float)`, and the mask `(xyxy[:, 2] - xyxy[:, 0]) > 30` keeps the wide boxes; narrow integer types such as `int8` would overflow in the subtraction. To filter by the share of the image a box covers, divide `detections.box_area` by the image area. `detections.area` is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.
 
 The code runs on three hand-made detections, so every number can be checked without a model:
 
@@ -365,14 +365,14 @@ An integer, a slice or a list of integers returns a `Detections` object that kee
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                               | Quick fix                                                       |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `x > 0 & y > 0` raises `ValueError`, since `&` binds first.                        | Write `(x > 0) & (y > 0)`.                                      |
-| A Python `True` or `False` as a row index is deprecated.                           | Use an integer, or a boolean array from a comparison.           |
-| A missing `data` key returns `None`, not an error.                                 | Test first: `"class_name" in detections.data`.                  |
-| `detections.area` is not the box area when masks are present.                      | Use `detections.box_area` for the box.                          |
-| An optional field such as `class_id` can be `None`, so the comparison is a scalar. | Check `detections.class_id is not None` before filtering on it. |
-| A filter that matches nothing leaves an empty `Detections`.                        | Branch on `detections.is_empty()` before indexing a row.        |
+| Trap                                                                                                                 | Quick fix                                                       |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `x > 0 & y > 0` is wrong, since `&` binds first: `ValueError` for several detections, a silent wrong answer for one. | Write `(x > 0) & (y > 0)`.                                      |
+| A Python `True` or `False` as a row index is deprecated.                                                             | Use an integer, or a boolean array from a comparison.           |
+| A missing `data` key returns `None`, not an error.                                                                   | Test first: `"class_name" in detections.data`.                  |
+| `detections.area` is not the box area when masks are present.                                                        | Use `detections.box_area` for the box.                          |
+| An optional field such as `class_id` can be `None`, so the comparison is a scalar.                                   | Check `detections.class_id is not None` before filtering on it. |
+| A filter that matches nothing leaves an empty `Detections`.                                                          | Branch on `detections.is_empty()` before indexing a row.        |
 
 ### Related
 

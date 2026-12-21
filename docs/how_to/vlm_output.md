@@ -93,14 +93,14 @@ The `bird` box is dropped. Without `classes`, the models fall into two groups. G
 
 [sv.edit_distance][supervision.detection.inference.vlms.edit_distance] counts the single-character edits between two strings, and [sv.fuzzy_match_index][supervision.detection.inference.vlms.fuzzy_match_index] returns the index of the first candidate, in list order, within a distance `threshold`, or `None`. **Near misses need fuzzy matching, and the first match wins, not the closest.** With candidates `["cats", "cat"]` and threshold 1, the query `"cat"` selects index 0 although index 1 matches exactly. Pick a small `threshold`, because a large one maps unrelated words to a class: every string of up to `threshold` characters matches a candidate of the same length.
 
-The organizer parses without `classes`, maps each raw label with `case_sensitive=False` and a threshold of 1, keeps the rows that matched and sets `class_id` from the result. Here it runs on the PaliGemma response above, with the classes written in capitals so that every match is a near miss:
+The organizer parses without `classes`, maps each raw label with `case_sensitive=False` and a threshold of 1, keeps the rows that matched and sets `class_id` from the result. Here it runs on the PaliGemma response above, with the classes written as capitalised plurals so that every match is a near miss:
 
 <!--phmdoctest-share-names-->
 
 ```python
 import numpy as np
 
-classes = ["Cat", "Dog"]
+classes = ["Cats", "Dogs"]
 names = detections.data["class_name"]
 ids = [sv.fuzzy_match_index(classes, n, 1, case_sensitive=False) for n in names]
 keep = np.array([i is not None for i in ids])
@@ -109,7 +109,7 @@ matched.class_id = np.array([i for i in ids if i is not None])
 assert matched.class_id.tolist() == [0, 1] and len(matched) == 2
 ```
 
-`bird` finds no match and its box is dropped, which is the right call here. The unmatched labels are worth printing before she trusts a count: a label that should have matched shows up as a missing box. On the parking-lot response the same steps keep `Person`, `water bottles` and `Bag`, and drop `flip-flops`.
+`bird` finds no match and its box is dropped, which is the right call here. The unmatched labels are worth printing before she trusts a count: a label that should have matched shows up as a missing box. On the parking-lot response, with `classes = ["person", "water bottle", "bag"]`, the same steps keep `Person`, `water bottles` and `Bag`, and drop `flip-flops`.
 
 ![The same photo with three person boxes, one water bottle box and one bag box, each labelled with its class name and id](../assets/learn/vlm_output-2.webp){ align=center width="600" }
 
