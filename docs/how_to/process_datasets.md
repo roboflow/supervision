@@ -525,7 +525,7 @@ sv.plot_images_grid(
 )
 ```
 
-![visualize-dataset](https://media.roboflow.com/supervision-docs/visualize-dataset.png)
+![visualize-dataset](../assets/learn/examples/visualize-dataset.avif)
 
 ## Save Dataset
 
@@ -824,7 +824,7 @@ augmented_annotations = replace(
 )
 ```
 
-![augment-dataset](https://media.roboflow.com/supervision-docs/augment-dataset.png)
+![augment-dataset](../assets/learn/examples/augment-dataset.avif)
 
 ## Frequently Asked Questions
 

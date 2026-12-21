@@ -1031,18 +1031,16 @@ class DetectionDataset(BaseDataset):
         show_progress: bool = False,
         *,
         compact_masks: bool = False,
+        pose_predictions: bool = False,
     ) -> DetectionDataset:
         """Creates a Dataset instance from YOLO formatted data.
 
-        When `data.yaml` declares `kpt_shape: [K, D]`, as Ultralytics pose
-        datasets do, a row of exactly `class x y w h` followed by `K * D`
-        keypoint values is read as its box; the keypoints are not loaded, and
-        rows of other lengths are read as before. A polygon row of that same
-        length, with or without a trailing confidence, is read as a box too,
-        as Ultralytics does. Pose rows with a trailing confidence or tracker id,
-        or with a keypoint count that does not match `kpt_shape`, are not
-        supported and are parsed as before. A `kpt_shape` other than `[K, 2]`
-        or `[K, 3]` raises `ValueError`.
+        By default, if `data.yaml` declares `kpt_shape: [K, D]`, the loader
+        reads rows of exactly `5 + K * D` values as boxes and discards the
+        keypoints. This includes polygons of the same length. Other lengths
+        keep their usual interpretation. Set `pose_predictions=True` to read
+        pose rows with extra fields instead of mistaking them for polygons.
+        The separate `is_obb=True` mode always reads oriented boxes.
 
         Loaded `class_id` values index `classes`. When `names` is a dict whose
         keys start above `0` or skip values, such as `{1: cat, 2: dog}`, each
@@ -1089,12 +1087,20 @@ class DetectionDataset(BaseDataset):
                 for highly fragmented masks. Does not enable masks for box-only
                 datasets; combine with `force_masks=True` to generate compact box
                 masks. OBB annotations never generate masks.
+            pose_predictions: Read only Ultralytics pose predictions. Each box
+                must be followed by the declared keypoints, then optionally
+                confidence, track id or both, as written by `Results.save_txt`.
+                Only the class and box are retained. The loader checks that discarded
+                values are finite numbers, without interpreting them. Defaults to False.
 
         Returns:
             A DetectionDataset instance
                 containing the loaded images and annotations.
 
         Raises:
+            ValueError: If `pose_predictions=True` without `kpt_shape`, with
+                `is_obb=True`, or if a prediction row has the wrong field count or a
+                discarded field is nonnumeric or nonfinite.
             ValueError: If `data.yaml` is not a mapping.
             ValueError: If `data.yaml` `names` is missing, not a list or dict, a
                 dict mixing numeric and non-numeric keys, declared twice, or a
@@ -1141,6 +1147,7 @@ class DetectionDataset(BaseDataset):
             is_obb=is_obb,
             show_progress=show_progress,
             compact_masks=compact_masks,
+            pose_predictions=pose_predictions,
         )
         dataset = DetectionDataset(
             classes=classes, images=image_paths, annotations=annotations

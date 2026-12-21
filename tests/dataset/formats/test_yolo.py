@@ -13,7 +13,11 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
+from supervision.config import (
+    CLASS_NAME_DATA_FIELD,
+    ISCROWD_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+)
 from supervision.dataset.core import DetectionDataset
 from supervision.dataset.formats.yolo import (
     _extract_class_names,
@@ -1005,6 +1009,99 @@ class TestFromYoloPoseLabels:
             detections.xyxy, [[40.0, 24.0, 60.0, 56.0], [20.0, 16.0, 30.0, 24.0]]
         )
         assert detections.mask is None
+
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="plain"),
+            pytest.param(" 0.89", id="confidence"),
+            pytest.param(" 11", id="track-id"),
+            pytest.param(" 0.89 11", id="confidence-and-track-id"),
+        ],
+    )
+    def test_prediction_box(self, tmp_path: Path, suffix: str) -> None:
+        """Read the box before the joints and optional save_txt fields."""
+        paths = _write_pose_dataset(
+            tmp_path, label=f"0 0.5 0.5 0.2 0.4 0.1 0.2 0.7 0.8 0.9 0.6{suffix}\n"
+        )
+
+        detections = DetectionDataset.from_yolo(*paths, pose_predictions=True)[0][2]
+
+        np.testing.assert_allclose(detections.xyxy, [[40, 24, 60, 56]])
+        np.testing.assert_array_equal(detections.class_id, [0])
+        assert detections.mask is None
+        assert detections.confidence is None
+        assert detections.tracker_id is None
+        assert set(detections.data) == {CLASS_NAME_DATA_FIELD}
+        np.testing.assert_array_equal(
+            detections.data[CLASS_NAME_DATA_FIELD], ["person"]
+        )
+
+    @pytest.mark.parametrize(
+        ("load", "expected_box", "has_mask"),
+        [
+            pytest.param(
+                DetectionDataset.from_yolo, [10, 16, 80, 72], True, id="default-polygon"
+            ),
+            pytest.param(
+                partial(DetectionDataset.from_yolo, pose_predictions=True),
+                [40, 24, 60, 56],
+                False,
+                id="prediction-box",
+            ),
+        ],
+    )
+    def test_prediction_or_polygon(
+        self,
+        tmp_path: Path,
+        load: Callable[[str, str, str], DetectionDataset],
+        expected_box: list[int],
+        has_mask: bool,
+    ) -> None:
+        """Check how the selected import mode interprets an ambiguous polygon row."""
+        paths = _write_pose_dataset(
+            tmp_path,
+            label="0 0.5 0.5 0.2 0.4 0.1 0.2 0.8 0.9 0.75\n",
+            kpt_shape="[2, 2]",
+        )
+
+        detections = load(*paths)[0][2]
+
+        np.testing.assert_allclose(detections.xyxy, [expected_box])
+        assert (detections.mask is not None) == has_mask
+
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="no-joints"),
+            pytest.param("0.1 0.2 0.3 0.4 0.5 0.6 nan", id="nonfinite"),
+            pytest.param("1 2 3 4 5 6 7 8 9", id="too-many-fields"),
+        ],
+    )
+    def test_invalid_prediction(self, tmp_path: Path, suffix: str) -> None:
+        """A bad prediction must name the file instead of turning into a mask."""
+        paths = _write_pose_dataset(tmp_path, label=f"0 0.5 0.5 0.2 0.4 {suffix}\n")
+
+        with pytest.raises(ValueError, match=r"test\.txt"):
+            DetectionDataset.from_yolo(*paths, pose_predictions=True)
+
+    @pytest.mark.parametrize(
+        ("is_obb", "message"),
+        [
+            pytest.param(True, "is_obb", id="obb"),
+            pytest.param(False, "kpt_shape", id="no-schema"),
+        ],
+    )
+    def test_prediction_requires_pose_schema(
+        self, tmp_path: Path, is_obb: bool, message: str
+    ) -> None:
+        """Prediction mode needs a declared skeleton and axis-aligned boxes."""
+        paths = _write_pose_dataset(tmp_path, label="")
+        if not is_obb:
+            Path(paths[2]).write_text("names: [person]\n")
+
+        with pytest.raises(ValueError, match=message):
+            DetectionDataset.from_yolo(*paths, pose_predictions=True, is_obb=is_obb)
 
     def test_forced_masks_cover_box_not_keypoints(self, tmp_path: Path) -> None:
         """With `force_masks`, a pose label gets the same mask as its box alone."""
