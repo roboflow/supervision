@@ -983,6 +983,106 @@ def _write_pose_dataset(
     return str(images_dir), str(labels_dir), str(root / "data.yaml")
 
 
+class TestFromYoloObbPredictions:
+    """Read four corners without treating prediction fields as vertices."""
+
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="plain"),
+            pytest.param(" 0.91", id="confidence"),
+            pytest.param(" 12", id="track-id"),
+            pytest.param(" 0.91 12", id="confidence-and-track-id"),
+        ],
+    )
+    def test_keeps_corners_and_class_order(self, tmp_path: Path, suffix: str) -> None:
+        """Preserve rotated corners and their envelopes across mixed row lengths."""
+        paths = _write_yolo_dataset(
+            tmp_path,
+            label=(
+                f"1 0.5 0.1 0.9 0.5 0.5 0.9 0.1 0.5{suffix}\n"
+                "0 0.1 0.2 0.4 0.2 0.4 0.6 0.1 0.6\n"
+            ),
+            data_yaml="names: [cat, dog]\nkpt_shape: [2, 2]\n",
+        )
+
+        dataset = DetectionDataset.from_yolo(*paths, is_obb=True, obb_predictions=True)
+
+        detections = dataset[0][2]
+        np.testing.assert_array_equal(detections.class_id, [1, 0])
+        np.testing.assert_allclose(detections.xyxy, [[10, 8, 90, 72], [10, 16, 40, 48]])
+        np.testing.assert_allclose(
+            np.asarray(detections.data[ORIENTED_BOX_COORDINATES]),
+            [
+                [[50, 8], [90, 40], [50, 72], [10, 40]],
+                [[10, 16], [40, 16], [40, 48], [10, 48]],
+            ],
+        )
+        assert detections.mask is None
+        assert detections.confidence is None
+        assert detections.tracker_id is None
+
+    def test_keeps_class_positions_with_unused_wide_ids(self, tmp_path: Path) -> None:
+        """Keep class positions when unused declarations exceed integer limits."""
+        wide_id = int(np.iinfo(int).max) + 1
+        paths = _write_yolo_dataset(
+            tmp_path,
+            label="0 0.1 0.2 0.4 0.2 0.4 0.6 0.1 0.6 0.91",
+            data_yaml=f"names: {{{-wide_id - 1}: before, 0: cat, {wide_id}: after}}\n",
+        )
+
+        dataset = DetectionDataset.from_yolo(*paths, is_obb=True, obb_predictions=True)
+
+        assert dataset.classes == ["before", "cat", "after"]
+        np.testing.assert_array_equal(dataset[0][2].class_id, [1])
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            pytest.param("", id="missing-corner-value"),
+            pytest.param("0.5 0.9 12 3", id="too-many-fields"),
+            pytest.param("0.5 bad", id="nonnumeric"),
+            pytest.param("0.5 nan", id="nonfinite-confidence"),
+            pytest.param("0.5 0.9 inf", id="nonfinite-track-id"),
+            pytest.param("nan 0.9", id="nonfinite-corner"),
+        ],
+    )
+    def test_reports_invalid_file(self, tmp_path: Path, tail: str) -> None:
+        """An invalid prediction must identify the offending label file."""
+        paths = _write_yolo_dataset(
+            tmp_path, label=f"0 0.5 0.1 0.9 0.5 0.5 0.9 0.1 {tail}"
+        )
+
+        with pytest.raises(ValueError, match=r"test\.txt"):
+            DetectionDataset.from_yolo(*paths, is_obb=True, obb_predictions=True)
+
+    def test_reports_oversized_class_id(self, tmp_path: Path) -> None:
+        """Report the source file even when the class id overflows a NumPy integer."""
+        paths = _write_yolo_dataset(
+            tmp_path, label="1e20 0.1 0.2 0.4 0.2 0.4 0.6 0.1 0.6 0.91"
+        )
+
+        with pytest.raises(ValueError, match=r"test\.txt.*class id"):
+            load_yolo_annotations(*paths, is_obb=True, obb_predictions=True)
+
+    def test_requires_obb_mode(self, tmp_path: Path) -> None:
+        """Never truncate polygons outside explicit OBB mode."""
+        paths = _write_yolo_dataset(tmp_path, label="")
+
+        with pytest.raises(ValueError, match="is_obb"):
+            DetectionDataset.from_yolo(*paths, obb_predictions=True)
+
+    @pytest.mark.parametrize("suffix", ["0.91", "0.91 12"])
+    def test_labels_stay_strict(self, tmp_path: Path, suffix: str) -> None:
+        """Standard OBB annotations still require exactly nine tokens."""
+        paths = _write_yolo_dataset(
+            tmp_path, label=f"0 0.5 0.1 0.9 0.5 0.5 0.9 0.1 0.5 {suffix}"
+        )
+
+        with pytest.raises(ValueError, match="expected 9 tokens"):
+            DetectionDataset.from_yolo(*paths, is_obb=True)
+
+
 class TestFromYoloPoseLabels:
     @pytest.mark.parametrize(
         ("kpt_shape", "keypoints"),
