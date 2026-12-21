@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `sv.crop_image` now raises a descriptive `ValueError` for wrong-shape, non-numeric, non-finite (`NaN`, `inf`, `-inf`), and overflowing `xyxy` coordinates while continuing to clip finite out-of-bounds boxes.
+
 - **Detections**: Fixed incorrect `Detections.box_aspect_ratio` results for finite `float16` and `float32` boxes when a width, height or ratio overflowed. Only affected rows are recomputed in `float64`. ([#3394](https://github.com/roboflow/supervision/pull/3394))
 
 - **Datasets and metrics**: Use `sv.DetectionDataset.from_yolo(..., pose_predictions=True)` for Ultralytics pose predictions with confidence or track IDs when `data.yaml` declares `kpt_shape`. Previously the extra fields turned boxes into polygons. The default still accepts mixed label formats. ([#3391](https://github.com/roboflow/supervision/pull/3391))

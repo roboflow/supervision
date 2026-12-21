@@ -527,6 +527,11 @@ def crop_image(
         Cropped image matching input
             type.
 
+    Raises:
+        TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
+        ValueError: If ``xyxy`` does not contain exactly four finite numeric
+            coordinates.
+
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
         before slicing. This keeps NumPy and Pillow inputs aligned and avoids
@@ -561,8 +566,22 @@ def crop_image(
 
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    xyxy_arr = np.asarray(xyxy, dtype=np.float64).round()
-    x_min, y_min, x_max, y_max = xyxy_arr.flatten()
+    try:
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            xyxy_arr = np.asarray(xyxy, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            "xyxy must contain exactly four finite numeric values."
+        ) from exc
+    if xyxy_arr.ndim not in (1, 2) or xyxy_arr.size != 4:
+        raise ValueError(
+            f"xyxy must contain exactly four values; got shape {xyxy_arr.shape}."
+        )
+    if not np.isfinite(xyxy_arr).all():
+        raise ValueError(
+            "xyxy must contain only finite numeric values (no NaN or inf)."
+        )
+    x_min, y_min, x_max, y_max = xyxy_arr.round().flatten()
     rounded_xyxy = (x_min, y_min, x_max, y_max)
 
     if isinstance(image, np.ndarray):

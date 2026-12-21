@@ -1341,6 +1341,46 @@ def test_clips_before_converting_to_integer(
 
 
 @pytest.mark.parametrize(
+    ("xyxy", "match"),
+    [
+        pytest.param([0, 0, 10], "exactly four values", id="three-coords"),
+        pytest.param([0, 0, 10, 10, 20], "exactly four values", id="five-coords"),
+        pytest.param(
+            [[[0, 0, 10, 10]]], "exactly four values", id="three-dimensional-box"
+        ),
+        pytest.param([0, 0, "bad", 10], "exactly four finite", id="non-numeric"),
+        pytest.param([0, 0, 10**400, 10], "exactly four finite", id="float64-overflow"),
+        pytest.param(
+            np.array([0, 0, "1e400", 10], dtype=np.longdouble),
+            "only finite numeric values",
+            id="longdouble-overflow",
+        ),
+        pytest.param(
+            [float("nan"), 0, 10, 10], "only finite numeric values", id="nan-coord"
+        ),
+        pytest.param(
+            [0, 0, float("inf"), 10], "only finite numeric values", id="pos-inf-coord"
+        ),
+        pytest.param(
+            [float("-inf"), 0, 10, 10], "only finite numeric values", id="neg-inf-coord"
+        ),
+    ],
+)
+def test_crop_image_rejects_invalid_xyxy(
+    xyxy: Any,
+    match: str,
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    """`crop_image` rejects wrong-shape, non-numeric, and non-finite boxes."""
+    image = np.zeros((10, 10, 3), dtype=np.uint8)
+
+    with pytest.raises(ValueError, match=match):
+        crop_image(image=image, xyxy=xyxy)
+
+    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+
+@pytest.mark.parametrize(
     ("image", "expected"),
     [
         pytest.param(np.zeros((4, 6, 3), dtype=np.uint8), (6, 4), id="rgb"),
