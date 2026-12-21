@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title description">
+  <title id="title">roboflow/supervision weekly growth</title>
+  <desc id="description">roboflow/supervision, week ending 2026-12-20: 52,220 GitHub stars in total, 355,849 PyPI downloads, 6,938 dependent repositories.</desc>
+  <metadata id="weekly-metrics-state">{"frequency":"week","history":[{"downloads":355849,"end":"2026-12-20","new_stars":null,"stars":52220,"start":"2026-12-14","used_by":6938}],"package":"supervision","package_since":"2026-12-14","repository":{"id":571613891,"name":"roboflow/supervision"},"schema_version":2}</metadata>
+  <style>.bg{fill:#ffffff}.tx{fill:#0b0b0b}.mu{fill:#6b6a66}.cd{fill:#f6f5f0}.lg{fill:#52514e}.em{fill:#898781}.gr{stroke:#e1e0d9}.ax{stroke:#c3c2b7}.ring{stroke:#ffffff}</style>
+  <rect class="bg" width="1200" height="640" rx="18"/>
+  <text class="tx" x="56" y="58" font-family="DejaVu Sans, Arial, sans-serif" font-size="30.0" font-weight="700">roboflow/supervision weekly growth</text>
+  <text class="mu" x="56" y="86" font-family="DejaVu Sans, Arial, sans-serif" font-size="15">Latest completed week · Dec 14–Dec 20, 2026</text>
+  <g font-family="DejaVu Sans, Arial, sans-serif">
+    <rect class="cd" x="56.0" y="112" width="209.1" height="82" rx="10"/>
+    <rect x="76.0" y="131" width="12" height="10" rx="2" fill="#b8860b"/>
+    <text class="mu" x="94.0" y="141" font-size="14">GITHUB STARS</text>
+    <text class="tx" x="160.6" y="176" text-anchor="middle" font-size="28" font-weight="700">52.2k</text>
+    <rect class="cd" x="283.1" y="112" width="553.1" height="82" rx="10"/>
+    <rect x="303.1" y="131" width="12" height="10" rx="2" fill="#2a78d6"/>
+    <text class="mu" x="321.1" y="141" font-size="14">PYPI · EXCLUDING MIRRORS</text>
+    <text class="tx" x="559.7" y="176" text-anchor="middle" font-size="28" font-weight="700">355k weekly downloads</text>
+    <rect class="cd" x="854.2" y="112" width="289.8" height="82" rx="10"/>
+    <rect x="874.2" y="131" width="12" height="10" rx="2" fill="#8315f9"/>
+    <text class="mu" x="892.2" y="141" font-size="14">USED BY</text>
+    <text class="tx" x="999.1" y="176" text-anchor="middle" font-size="28" font-weight="700">6.9k repos</text>
+  </g>
+  <g aria-hidden="true" fill="none" stroke-width="1">
+    <path class="gr" d="M100 530.0H1100"/>
+    <path class="gr" d="M100 385.0H1100"/>
+    <path class="gr" d="M100 240.0H1100"/>
+  </g>
+  <path class="ax" d="M100 240V530H1100" fill="none" stroke-width="1.5"/>
+  <g class="mu" font-family="DejaVu Sans, Arial, sans-serif" font-size="13">
+    <text x="88" y="535.0" text-anchor="end">+0</text>
+    <text x="1112" y="535.0" text-anchor="start">0</text>
+    <text x="88" y="390.0" text-anchor="end">+1</text>
+    <text x="1112" y="390.0" text-anchor="start">180k</text>
+    <text x="88" y="245.0" text-anchor="end">+2</text>
+    <text x="1112" y="245.0" text-anchor="start">360k</text>
+    <rect x="100.0" y="211" width="12" height="10" rx="2" fill="#b8860b"/>
+    <text class="lg" x="118.0" y="221" font-size="14" font-weight="700">NEW STARS</text>
+    <rect x="232.5" y="211" width="12" height="10" rx="2" fill="#8315f9"/>
+    <text class="lg" x="250.5" y="221" font-size="14" font-weight="700">NEW USED BY</text>
+    <text class="lg" x="1086" y="221" font-size="14" font-weight="700" text-anchor="end">WEEKLY DOWNLOADS</text>
+    <rect x="1088.0" y="211" width="12" height="10" rx="2" fill="#2a78d6"/>
+  </g>
+  <g id="bars">
+  </g>
+  <g id="downloads">
+    <circle class="ring" cx="600.0" cy="243.3" r="5" fill="#2a78d6" stroke-width="2"/>
+  </g>
+  <g class="mu" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" text-anchor="middle">
+    <text x="600.0" y="552">Dec 20</text>
+  </g>
+  <g class="lg" font-family="DejaVu Sans, Arial, sans-serif" font-size="13">
+    <rect x="365" y="593" width="18" height="12" rx="2" fill="#b8860b"/>
+    <text x="393" y="604">New GitHub stars</text>
+    <rect x="515" y="593" width="18" height="12" rx="2" fill="#8315f9"/>
+    <text x="543" y="604">New used-by repos</text>
+    <path d="M675 599h28" fill="none" stroke="#2a78d6" stroke-width="4" stroke-linecap="round"/><circle cx="689" cy="599" r="4" fill="#2a78d6"/>
+    <text x="713" y="604">PyPI downloads (weekly)</text>
+  </g>
+</svg>
