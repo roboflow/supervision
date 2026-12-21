@@ -19,7 +19,7 @@ An object can be a box, a polygon, a pixel mask or a run-length encoding, and ea
 
 The forms differ in what they keep: a box keeps four numbers and loses the shape, a polygon keeps the outline, a mask keeps every pixel including holes, and run-length encoding keeps the same pixels in compact form.
 
-**Each function takes NumPy arrays or plain lists of them.** Most return arrays, but `mask_to_polygons` returns a list of polygons and `mask_to_rle` returns a list of counts, or a string with `compressed=True`.
+**Each function takes NumPy arrays.** Most return arrays, but `mask_to_polygons` returns a list of polygons and `mask_to_rle` returns a list of counts, or a string with `compressed=True`.
 
 | From                | To                           | Function                                                                        |
 | ------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
@@ -62,9 +62,9 @@ The first line prints `uint8 (8, 10) 24 [2, 3, 7, 6]` and the second `15`. Three
 
 ## One object, several outlines
 
-A real mask is rarely one clean blob. A person with a bag, a speck of noise, a ring with a hole each trace to more than one polygon.
+A real mask is rarely one clean blob. A person with a bag, a blob of noise, a ring with a hole each trace to more than one polygon.
 
-**One object can give several polygons.** A mask with separate regions, or a hole, gives one outline per region, with a hole as its own polygon. The two causes need different checks: [sv.contains_multiple_segments][supervision.detection.shapes.masks.contains_multiple_segments] is true only for disconnected foreground regions, joining pixels that share an edge (`connectivity=4`, or `connectivity=8` to join corner touches), and is false for a connected ring, while `sv.contains_holes` detects the hole. Separate regions usually give separate outlines, but not always: two squares that touch only at a corner are two segments with `connectivity=4` yet trace as one outline. [sv.merge_multi_segment][supervision.detection.shapes.polygons.merge_multi_segment] joins several polygons into one, which formats such as YOLO segmentation need, and [sv.filter_polygons_by_area][supervision.detection.shapes.polygons.filter_polygons_by_area] removes specks. The area is the polygon's own area, so a 3 by 3 block, whose outline spans 2 by 2 units, counts as 4.
+**One object can give several polygons.** A mask with separate regions, or a hole, gives one outline per region, with a hole as its own polygon. The two causes need different checks: [sv.contains_multiple_segments][supervision.detection.shapes.masks.contains_multiple_segments] is true only for disconnected foreground regions, joining pixels that share an edge (`connectivity=4`, or `connectivity=8` to join corner touches), and is false for a connected ring, while `sv.contains_holes` detects the hole. Separate regions usually give separate outlines, but not always: two squares that touch only at a corner are two segments with `connectivity=4` yet trace as one outline. [sv.merge_multi_segment][supervision.detection.shapes.polygons.merge_multi_segment] joins several polygons into one, which formats such as YOLO segmentation need, and [sv.filter_polygons_by_area][supervision.detection.shapes.polygons.filter_polygons_by_area] removes specks. A single isolated pixel is too small to trace and `mask_to_polygons` drops it, while a larger blob of noise gives its own polygon. The area is the polygon's own area, so a 3 by 3 block, whose outline spans 2 by 2 units, counts as 4.
 
 <!--phmdoctest-share-names-->
 

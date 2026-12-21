@@ -21,7 +21,7 @@ Writing the loop with `cv2.VideoCapture` and `cv2.VideoWriter` repeats the same 
 
 ## Reading a file you cannot see
 
-Before touching a frame, the analyst asks the file what it is. `VideoInfo` holds width, height, frame rate and frame count, and `resolution_wh` is `(width, height)`. The examples below run offline: the first block writes a tiny synthetic video to a temporary directory and sets `source_path`. With real footage, skip it and point `source_path` at your file, but never let `VideoSink` write to a path that already holds something you want, because it overwrites its target.
+Before touching a frame, the analyst asks the file what it is. `VideoInfo` holds width, height, frame rate and frame count, and `resolution_wh` is `(width, height)`. The examples below run offline. The first block is shared setup: imports, a temporary directory and the path `source_path`. The second writes a tiny synthetic video to that path. With real footage, keep the setup block, skip the second one and set `source_path` to your own file; never let `VideoSink` write to a path that already holds something you want, because it overwrites its target.
 
 <!--phmdoctest-share-names-->
 
@@ -34,6 +34,11 @@ import supervision as sv
 
 workdir = tempfile.TemporaryDirectory()
 source_path = os.path.join(workdir.name, "source.mp4")
+```
+
+<!--phmdoctest-share-names-->
+
+```python
 video_info = sv.VideoInfo(width=64, height=48, fps=10.0, total_frames=20)
 with sv.VideoSink(target_path=source_path, video_info=video_info) as sink:
     for index in range(20):
@@ -106,14 +111,14 @@ Two helpers sit beside these. [sv.FPSMonitor][supervision.video.fps.FPSMonitor] 
 
 Every limit below has a quick fix you can use today. The fixes were run against this version of `supervision`.
 
-| Trap                                                                                                       | Quick fix                                                                                                                         |
-| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `VideoSink` overwrites an existing target file                                                             | Write to a fresh path, such as a file inside `tempfile.TemporaryDirectory()`. `process_video` refuses a target that is the source |
-| Striding without lowering the output frame rate changes playback speed                                     | `dataclasses.replace(info, fps=info.fps / 3)` as the sink's `video_info`                                                          |
-| A model that expects RGB gets wrong colors, and the returned frame must stay BGR                           | Feed the model `np.ascontiguousarray(frame[:, :, ::-1])` and return the original BGR frame                                        |
-| `total_frames` is not an exact count, and PyAV may decode the file to guess it                             | `sum(1 for _ in sv.get_video_frames_generator(path))` gives the exact count, at the cost of one full decode                       |
-| `ImageSink(overwrite=True)` deletes the whole directory, not only its own files                            | Point it at a new, empty directory used for nothing else                                                                          |
-| If the audio copy of `preserve_audio=True` fails, a warning is logged and the video is saved without audio | No quick fix: the silent file is the result. `VideoSink` alone never carries audio                                                |
+| Trap                                                                                                       | Quick fix                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VideoSink` overwrites an existing target file                                                             | Write to a fresh path, such as a file inside `tempfile.TemporaryDirectory()`. `process_video` refuses a target that is the source                                                     |
+| Striding without lowering the output frame rate changes playback speed                                     | `dataclasses.replace(info, fps=info.fps / 3)` as the sink's `video_info`                                                                                                              |
+| A model that expects RGB gets wrong colors, and the returned frame must stay BGR                           | Feed the model `np.ascontiguousarray(frame[:, :, ::-1])` and return the original BGR frame                                                                                            |
+| `total_frames` is not an exact count, and PyAV may decode the file to guess it                             | `sum(1 for _ in sv.get_video_frames_generator(path))` counts the frames that decode successfully, at the cost of one full decode; OpenCV can end the stream early on a decode failure |
+| `ImageSink(overwrite=True)` deletes the whole directory, not only its own files                            | Point it at a new, empty directory used for nothing else                                                                                                                              |
+| If the audio copy of `preserve_audio=True` fails, a warning is logged and the video is saved without audio | No quick fix: the silent file is the result. `VideoSink` alone never carries audio                                                                                                    |
 
 ## Related
 

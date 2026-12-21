@@ -6,13 +6,13 @@
 <text x="170" y="34" text-anchor="middle" class="s b">with_nms: keep the best</text>
 <polygon points="141.4,179.1 247.4,122.7 268.0,161.6 162.1,217.9" fill="#fbbf24" fill-opacity=".15" stroke="#fbbf24" stroke-width="3"/>
 <polygon points="106.7,113.7 212.6,57.4 233.3,96.3 127.4,152.6" fill="#38bdf8" fill-opacity=".2" stroke="#38bdf8" stroke-width="3"/>
-<polygon points="120.7,123.7 226.6,67.4 247.3,106.3 141.4,162.6" class="lose" fill="#f87171" fill-opacity=".2" stroke="#f87171" stroke-width="3" opacity="0"/>
+<polygon points="114.7,118.7 220.6,62.4 241.3,101.3 135.4,157.6" class="lose" fill="#f87171" fill-opacity=".2" stroke="#f87171" stroke-width="3" opacity="0"/>
 <text x="170" y="262" text-anchor="middle" class="m">0.90 stays, 0.80 is dropped</text>
 <text x="490" y="34" text-anchor="middle" class="s b">with_nmm: merge the group</text>
 <polygon points="461.4,179.1 567.4,122.7 588.0,161.6 482.1,217.9" fill="#fbbf24" fill-opacity=".15" stroke="#fbbf24" stroke-width="3"/>
 <polygon points="426.7,113.7 532.6,57.4 553.3,96.3 447.4,152.6" class="ga" fill="none" stroke="#38bdf8" stroke-width="3" opacity=".3"/>
-<polygon points="440.7,123.7 546.6,67.4 567.3,106.3 461.4,162.6" class="gb" fill="none" stroke="#f87171" stroke-width="3" opacity=".3"/>
-<polygon points="426.7,113.7 539.4,53.8 567.3,106.3 454.6,166.2" class="mg" fill="#4ade80" fill-opacity=".2" stroke="#4ade80" stroke-width="3"/>
+<polygon points="434.7,118.7 540.6,62.4 561.3,101.3 455.4,157.6" class="gb" fill="none" stroke="#f87171" stroke-width="3" opacity=".3"/>
+<polygon points="426.7,113.7 536.8,55.2 561.3,101.3 451.2,159.8" class="mg" fill="#4ade80" fill-opacity=".2" stroke="#4ade80" stroke-width="3"/>
 <text x="490" y="262" text-anchor="middle" class="m">one box, tightest at the winner's tilt</text>
 <text x="320" y="288" text-anchor="middle" class="m">Yellow neighbour: its rotated body does not overlap, so both methods keep it.</text>
 </svg>
