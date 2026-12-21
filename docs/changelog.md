@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `createml_annotations_to_detections` now rejects boolean, non-finite, and `float32`-overflowing box coordinates with a descriptive `ValueError` instead of silently treating booleans as numbers or emitting `RuntimeWarning` during casting.
+- **Datasets and metrics**: `createml_annotations_to_detections` now rejects boolean, non-finite, and `float32`-overflowing box coordinates with a descriptive `ValueError` instead of silently treating booleans as numbers or emitting `RuntimeWarning` during casting. ([#3411](https://github.com/roboflow/supervision/pull/3411))
 
 - **Detections**: Fixed incorrect `Detections.box_aspect_ratio` results for finite `float16` and `float32` boxes when a width, height or ratio overflowed. Only affected rows are recomputed in `float64`. ([#3394](https://github.com/roboflow/supervision/pull/3394))
 
