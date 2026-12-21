@@ -1490,6 +1490,11 @@ class DetectionDataset(BaseDataset):
             A DetectionDataset instance containing the loaded images and
             annotations.
 
+        Raises:
+            ValueError: If a box has a Boolean, non-finite, or unconvertible
+                coordinate, a negative extent, or computed corners that overflow
+                ``float32``.
+
         Examples:
             ```python
             import roboflow

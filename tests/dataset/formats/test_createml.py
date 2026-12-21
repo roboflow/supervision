@@ -541,9 +541,34 @@ class TestCreatemlBoxExtent:
                 id="numpy-bool-width",
             ),
             pytest.param(
+                {"x": np.array(True), "y": 10, "width": 5, "height": 10},
+                "must be a real number",
+                id="scalar-bool-array",
+            ),
+            pytest.param(
+                {"x": np.array(True, dtype=object), "y": 10, "width": 5, "height": 10},
+                "must be a real number",
+                id="object-scalar-bool-array",
+            ),
+            pytest.param(
+                {
+                    "x": np.complex128(complex(10, float("inf"))),
+                    "y": 10,
+                    "width": 5,
+                    "height": 10,
+                },
+                "must be a real number",
+                id="non-finite-complex-coordinate",
+            ),
+            pytest.param(
                 {"x": "bad", "y": 10, "width": 5, "height": 10},
-                "Malformed CreateML annotation",
+                "coordinate 'x'.*cannot convert",
                 id="non-numeric-x",
+            ),
+            pytest.param(
+                {"x": 10, "y": 10, "width": 5, "height": 10**5000},
+                "coordinate 'height'.*cannot convert",
+                id="oversized-integer-diagnostic",
             ),
             pytest.param(
                 {"x": 10**400, "y": 10, "width": 5, "height": 10},
@@ -578,7 +603,7 @@ class TestCreatemlBoxExtent:
         match: str,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Boolean, non-finite, and overflowing coordinates raise clear errors."""
+        """Reject invalid coordinates without emitting conversion warnings."""
         annotations = [{"label": "thing", "coordinates": coordinates}]
 
         with pytest.raises(ValueError, match=match):
@@ -586,4 +611,26 @@ class TestCreatemlBoxExtent:
                 image_annotations=annotations, class_to_index={"thing": 0}
             )
 
-        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert list(recwarn) == []
+
+    def test_accepts_wide_extent_with_finite_corners(self) -> None:
+        """Accept numeric strings and real scalar arrays when the corners fit."""
+        annotations = [
+            {
+                "label": "thing",
+                "coordinates": {
+                    "x": np.array(0.0),
+                    "y": 10,
+                    "width": "4e38",
+                    "height": 0,
+                },
+            }
+        ]
+
+        result = createml_annotations_to_detections(
+            image_annotations=annotations, class_to_index={"thing": 0}
+        )
+
+        expected_xyxy = np.array([[-2e38, 10, 2e38, 10]], dtype=np.float32)
+        np.testing.assert_array_equal(result.xyxy, expected_xyxy)
+        assert result.xyxy.dtype == np.float32
