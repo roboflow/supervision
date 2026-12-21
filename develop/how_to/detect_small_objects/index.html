@@ -208,7 +208,7 @@
   ],
   "mainEntityOfPage": "https://supervision.roboflow.com/latest/how_to/detect_small_objects/",
   
-  "dateModified": "2026-12-18",
+  "dateModified": "2026-12-21",
   
   
   "articleBody": "Detect small objects in images by applying SAHI inference slicing with supervision\u0027s InferenceSlicer \u2014 improve recall for tiny targets.",
@@ -1319,6 +1319,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-ellipsis">
       
         Can I use InferenceSlicer with any detection model?
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#why-does-inferenceslicer-run-out-of-memory-with-a-segmentation-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why does InferenceSlicer run out of memory with a segmentation model?
       
     </span>
   </a>
@@ -4621,6 +4632,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#why-does-inferenceslicer-run-out-of-memory-with-a-segmentation-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why does InferenceSlicer run out of memory with a segmentation model?
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -5066,9 +5088,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>Empty tiles do not need scores.</li>
 </ul>
 <p>For native oriented-box results, every tile, including empty ones, must report the same <code>class_heading</code> map, so use one model for all tiles.</p>
+<h3 id="why-does-inferenceslicer-run-out-of-memory-with-a-segmentation-model">Why does InferenceSlicer run out of memory with a segmentation model?<a class="headerlink" href="#why-does-inferenceslicer-run-out-of-memory-with-a-segmentation-model" title="Permanent link">&para;</a></h3>
+<p>By default, each mask is a full-image <code>(H, W)</code> boolean array, so memory grows with the image size times the number of objects. On large images with many objects, this can exhaust RAM. Pass <code>compact_masks=True</code> to keep masks in run-length-encoded form through merging and annotation. See <a href="../use_compact_masks/">Use Compact Masks</a>.</p>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Guides: <a href="../fuse_detections/">Fuse Detections</a>, <a href="../filter_detections/">Filter Detections</a></li>
+<li>Guides: <a href="../fuse_detections/">Fuse Detections</a>, <a href="../filter_detections/">Filter Detections</a>, <a href="../use_compact_masks/">Use Compact Masks</a></li>
 <li>Cookbook: <a href="../../notebooks/small-object-detection-with-sahi/">Small Object Detection with SAHI</a></li>
 <li>API reference: <a href="../../detection/tools/inference_slicer/">InferenceSlicer</a></li>
 </ul>
@@ -5098,7 +5122,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 12:22:50 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 17:34:34 UTC">December 21, 2026</span>
   </span>
 
     
@@ -5126,9 +5150,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/aymanaboghonim" class="md-author" title="@aymanaboghonim">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/62246708?v=4&size=72" alt="aymanaboghonim">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -5136,14 +5160,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+        </a>
+      
         <a href="https://github.com/dhmnpunit" class="md-author" title="@dhmnpunit">
           
           <img src="https://avatars.githubusercontent.com/u/167708129?v=4&size=72" alt="dhmnpunit">
-        </a>
-      
-        <a href="https://github.com/aymanaboghonim" class="md-author" title="@aymanaboghonim">
-          
-          <img src="https://avatars.githubusercontent.com/u/62246708?v=4&size=72" alt="aymanaboghonim">
         </a>
       
       
