@@ -941,7 +941,8 @@ def _florence_2_segmentation_parts(
     `int32` range after rounding are skipped.
 
     Args:
-        polygons_of_instance: Raw list of polygon parts for one instance.
+        polygons_of_instance: Polygon parts as flat coordinates, `(k, 2)`
+            point pairs, or `(k, 1, 2)` OpenCV contours.
 
     Returns:
         List of `(k, 2)` `int32` vertex arrays ready for mask rasterization.
@@ -974,6 +975,8 @@ def _florence_2_segmentation_parts(
             if coords.size % 2 != 0:
                 continue
             coords = coords.reshape(-1, 2)
+        elif coords.shape[1:] == (1, 2):
+            coords = coords.squeeze(axis=1)
         elif coords.ndim != 2 or coords.shape[1] != 2:
             continue
         # Reject too-short or non-finite parts before rounding/casting to int32 so
