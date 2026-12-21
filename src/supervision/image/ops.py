@@ -14,6 +14,7 @@ primitives.
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any, cast
 
@@ -715,6 +716,35 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     return max(1, int(scaled))
 
 
+def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
+    """Return whether ``scale_factor`` is a positive, finite real number.
+
+    Uses type-aware checks for arbitrary-precision ``int``, ``Fraction``, and
+    ``Decimal`` values so huge finite factors do not overflow a ``float`` cast.
+
+    Example:
+        ```pycon
+        >>> from decimal import Decimal
+        >>> _is_positive_finite_scale_factor(Decimal("1e10000"))
+        True
+
+        ```
+    """
+    if isinstance(scale_factor, (bool, np.bool_, complex, np.complexfloating)):
+        return False
+    if isinstance(scale_factor, (int, np.integer, Fraction)):
+        return bool(scale_factor > 0)
+    if isinstance(scale_factor, Decimal):
+        return scale_factor.is_finite() and scale_factor > 0
+    if isinstance(scale_factor, (float, np.floating)):
+        return bool(np.isfinite(scale_factor)) and bool(scale_factor > 0)
+    try:
+        is_finite = bool(math.isfinite(scale_factor))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return is_finite and bool(scale_factor > 0)
+
+
 @ensure_cv2_image_for_standalone_function
 def scale_image(image: ImageType, scale_factor: float) -> ImageType:
     """Scale image by given factor. Scale factor > 1.0 zooms in, < 1.0 zooms out.
@@ -766,14 +796,8 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     ![scale-image](https://media.roboflow.com/supervision-docs/supervision-docs-scale-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    if isinstance(scale_factor, (bool, np.bool_, complex, np.complexfloating)):
+    if not _is_positive_finite_scale_factor(scale_factor):
         raise ValueError("Scale factor must be a positive finite real number.")
-    try:
-        is_finite = bool(math.isfinite(scale_factor))
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("Scale factor must be a positive finite real number.") from exc
-    if not is_finite or scale_factor <= 0:
-        raise ValueError("Scale factor must be positive and finite.")
 
     width_old, height_old = image.shape[1], image.shape[0]
     width_new = _scaled_image_dimension(width_old, scale_factor)
