@@ -10,9 +10,9 @@ from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
+import scipy
 from deprecate import deprecated, void
 from PIL import Image, ImageDraw, ImageFont, features
-from scipy.interpolate import splev, splprep
 
 from supervision import _cv2 as cv2
 from supervision._cv2._text import _label_frame
@@ -3804,8 +3804,8 @@ class TraceAnnotator(BaseAnnotator):
                     if len(unique_xy) > 3:
                         try:
                             x, y = unique_xy[:, 0], unique_xy[:, 1]
-                            tck, _u = splprep([x, y], s=20)
-                            x_new, y_new = splev(
+                            tck, _u = scipy.interpolate.splprep([x, y], s=20)
+                            x_new, y_new = scipy.interpolate.splev(
                                 np.linspace(0, 1, 100),
                                 cast(
                                     tuple[
