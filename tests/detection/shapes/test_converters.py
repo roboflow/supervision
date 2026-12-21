@@ -1732,6 +1732,17 @@ def test_polygon_to_mask_off_image_box(xyxy: list[float], painted: int) -> None:
     assert mask.sum() == painted
 
 
+def test_polygon_to_mask_takes_unorderable_object_coordinates() -> None:
+    """Coordinates that convert one by one need no ordering between their types."""
+    polygon = np.array(
+        [[Fraction(1), 1], [np.longdouble(5), 1], [5, 5], [1, 5]], dtype=object
+    )
+
+    mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
+
+    assert mask.sum() == 25
+
+
 def test_polygon_to_mask_full_canvas() -> None:
     """A polygon covering the entire canvas yields an all-ones mask."""
     w, h = 10, 10

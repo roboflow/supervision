@@ -1036,6 +1036,36 @@ def test_process_video_max_frames_larger_than_video_processes_whole_video(
     assert os.path.exists(target_path)
 
 
+@pytest.mark.parametrize(
+    ("max_frames", "expected"),
+    [
+        pytest.param(2.5, 3, id="float"),
+        pytest.param(2**64, 10, id="beyond-platform-int"),
+        pytest.param(-1, 0, id="negative"),
+    ],
+)
+def test_process_video_max_frames_accepts_any_number(
+    dummy_video_path: str, tmp_path: Path, max_frames: int, expected: int
+) -> None:
+    """Limits a frame counter can compare against keep working."""
+    processed: list[int] = []
+
+    def record(frame: npt.NDArray[np.uint8], index: int) -> npt.NDArray[np.uint8]:
+        """Record every processed frame index."""
+        processed.append(index)
+        return frame
+
+    _run_process_video_with_deadline(
+        30,
+        source_path=dummy_video_path,
+        target_path=str(tmp_path / "target.mp4"),
+        callback=record,
+        max_frames=max_frames,
+    )
+
+    assert len(processed) == expected
+
+
 def test_process_video_max_frames_caps_read_when_frame_count_is_unknown(
     dummy_video_path: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

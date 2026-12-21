@@ -41,6 +41,7 @@ from supervision.annotators.utils import (
     PENDING_TRACK_COLOR,
     PENDING_TRACK_ID,
     ColorLookup,
+    Trace,
 )
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
@@ -1149,6 +1150,23 @@ def test_trace_annotator_joins_no_points_of_one_frame(
     scene = TraceAnnotator().annotate(scene=test_image.copy(), detections=detections)
 
     np.testing.assert_array_equal(scene, test_image)
+
+
+def test_trace_keeps_first_position_of_each_frame() -> None:
+    """A repeated `tracker_id` adds its first box only, frame after frame."""
+    trace = Trace()
+    for offset in (0, 10):
+        trace.put(
+            _create_detections(
+                xyxy=[
+                    [offset, 0, offset + 2, 2],
+                    [50, 50, 60, 60],
+                ],
+                tracker_id=[7, 7],
+            )
+        )
+
+    np.testing.assert_array_equal(trace.get(tracker_id=7), [[1, 1], [11, 1]])
 
 
 class TestTraceAnnotatorSmoothStationary:
