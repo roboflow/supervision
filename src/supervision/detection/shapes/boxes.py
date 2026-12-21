@@ -805,8 +805,8 @@ def scale_boxes(
     centers = cast(npt.NDArray[np.floating], _box_midpoint(xyxy[:, :2], xyxy[:, 2:]))
     with np.errstate(over="ignore", invalid="ignore"):
         new_sizes = cast(npt.NDArray[np.floating], (xyxy[:, 2:] - xyxy[:, :2]) * factor)
-    lower = centers - new_sizes / 2
-    upper = centers + new_sizes / 2
+        lower = centers - new_sizes / 2
+        upper = centers + new_sizes / 2
     overflow = (
         ~np.isfinite(new_sizes) & np.isfinite(xyxy[:, :2]) & np.isfinite(xyxy[:, 2:])
     )
@@ -845,8 +845,9 @@ def scale_boxes(
                     corners[unresolved] = (first + second)[unresolved] + (
                         sign * half_spans
                     )
-        lower[overflow] = new_lower
-        upper[overflow] = new_upper
+        with np.errstate(over="ignore", invalid="ignore"):
+            lower[overflow] = new_lower
+            upper[overflow] = new_upper
     return cast(npt.NDArray[np.floating], np.concatenate((lower, upper), axis=1))
 
 

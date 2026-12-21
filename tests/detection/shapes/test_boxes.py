@@ -1181,3 +1181,26 @@ class TestScaleBoxesWideFloatingSpans:
 
         np.testing.assert_allclose(result[0, 0], 0.24 * limit, rtol=1e-12)
         assert result[0, 2] == np.inf
+
+    @pytest.mark.parametrize(
+        ("dtype", "value", "factor"),
+        [
+            pytest.param(np.float16, 60000.0, 10.0, id="float16-cast-overflow"),
+            pytest.param(np.float32, 1e38, 10.0, id="float32-cast-overflow"),
+        ],
+    )
+    def test_overflow_cast_emits_no_runtime_warning(
+        self,
+        dtype: type[np.floating],
+        value: float,
+        factor: float,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Casting promoted overflow corners back to narrow floats emits no warning."""
+        boxes: npt.NDArray[np.floating] = np.array([[0, 0, value, value]], dtype=dtype)
+
+        result = scale_boxes(boxes, factor)
+
+        assert result.dtype == dtype
+        assert np.all(np.isinf(result))
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
