@@ -67,6 +67,81 @@ def _xyxy_to_polygon(xyxy: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     )
 
 
+def _validate_labelme_points(
+    points_raw: Any, shape_type: str, label: Any
+) -> npt.NDArray[np.float32]:
+    """Validate and convert LabelMe shape points to a finite ``float32`` array.
+
+    Args:
+        points_raw: Raw ``points`` field from a LabelMe shape dict.
+        shape_type: Shape type string (``"rectangle"`` or ``"polygon"``).
+        label: Shape label included in error messages.
+
+    Returns:
+        Finite ``float32`` array of shape ``(N, 2)``.
+
+    Raises:
+        ValueError: If ``points_raw`` is not an ``(N, 2)`` real numeric array,
+            contains booleans or complex values, or has non-finite or
+            ``float32``-overflowing coordinates.
+
+    Example:
+        ```pycon
+        >>> _validate_labelme_points([[1, 2], [3, 4]], "rectangle", "cat")
+        array([[1., 2.],
+               [3., 4.]], dtype=float32)
+
+        ```
+    """
+    try:
+        raw_points = np.asarray(points_raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
+            f"malformed points: {exc}"
+        ) from exc
+    if raw_points.ndim != 2 or raw_points.shape[1] != 2:
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
+            f"malformed points: expected an (N, 2) array, got shape "
+            f"{raw_points.shape}."
+        )
+    # Inspect object view too: `np.asarray([[True, False], [5, 5]])` promotes to int.
+    values = (
+        tuple(np.asarray(points_raw, dtype=object).flat)
+        if isinstance(points_raw, (list, tuple)) or raw_points.dtype == object
+        else ()
+    )
+    if raw_points.dtype == np.bool_ or any(
+        isinstance(value, (bool, np.bool_)) for value in values
+    ):
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
+            "boolean point coordinates; expected real numbers."
+        )
+    if np.iscomplexobj(raw_points) or any(
+        isinstance(value, (complex, np.complexfloating)) for value in values
+    ):
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
+            "complex point coordinates; expected real numbers."
+        )
+    try:
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            points = np.asarray(raw_points, dtype=np.float32)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
+            f"malformed points: {exc}"
+        ) from exc
+    if not np.isfinite(points).all():
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) contains "
+            "non-finite or overflowing coordinates."
+        )
+    return points
+
+
 def labelme_shapes_to_detections(
     shapes: list[LabelMeDict],
     class_to_index: dict[str, int],
@@ -95,6 +170,8 @@ def labelme_shapes_to_detections(
 
     Raises:
         ValueError: If a shape is missing its ``label`` or ``points`` field.
+        ValueError: If ``points`` is not an ``(N, 2)`` finite real numeric array,
+            or contains boolean, complex, or ``float32``-overflowing coordinates.
         ValueError: If a ``polygon`` has fewer than 3 points.
         ValueError: If a ``rectangle`` has fewer than 2 points.
 
@@ -120,13 +197,7 @@ def labelme_shapes_to_detections(
                 f"LabelMe shape of type {shape_type!r} is missing the "
                 f"required {missing!r} field."
             )
-        points = np.array(points_raw, dtype=np.float32)
-        if points.ndim != 2 or points.shape[1] != 2:
-            raise ValueError(
-                f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-                f"malformed points: expected an (N, 2) array, got shape "
-                f"{points.shape}."
-            )
+        points = _validate_labelme_points(points_raw, shape_type, label)
         if shape_type == "rectangle":
             if len(points) < 2:
                 raise ValueError(
@@ -144,8 +215,10 @@ def labelme_shapes_to_detections(
             xyxy = polygon_to_xyxy(polygon=points).astype(np.float32)
             polygon = points
         if with_masks:
+            # Pass rounded float vertices so polygon_to_mask clips finite coordinates
+            # past int32 safely instead of wrapping them to INT32_MIN.
             mask = polygon_to_mask(
-                polygon=np.round(polygon).astype(np.int32),
+                polygon=np.round(polygon),
                 resolution_wh=resolution_wh,
             )
         group_id = shape.get("group_id")
