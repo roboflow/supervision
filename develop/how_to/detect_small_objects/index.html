@@ -4789,7 +4789,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 </div>
-<p><img alt="basic-detection" src="https://media.roboflow.com/supervision_detect_small_objects_example_1.png" /></p>
+<p><img alt="basic-detection" src="../../assets/learn/examples/supervision_detect_small_objects_example_1.avif" /></p>
 <h2 id="input-resolution">Input Resolution<a class="headerlink" href="#input-resolution" title="Permanent link">&para;</a></h2>
 <p>Modifying the input resolution of images before detection can enhance small object identification at the cost of processing speed and increased memory usage. This method is less effective for ultra-high-resolution images (4K and above).</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:3"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><input id="__tabbed_2_3" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">RF-DETR</label><label for="__tabbed_2_2">Inference</label><label for="__tabbed_2_3">Ultralytics</label></div>
@@ -4836,7 +4836,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 </div>
-<p><img alt="detection-with-high-input-resolution" src="https://media.roboflow.com/supervision_detect_small_objects_example_2.png" /></p>
+<p><img alt="detection-with-high-input-resolution" src="../../assets/learn/examples/supervision_detect_small_objects_example_2.avif" /></p>
 <h2 id="inference-slicer">Inference Slicer<a class="headerlink" href="#inference-slicer" title="Permanent link">&para;</a></h2>
 <p><a href="https://supervision.roboflow.com/latest/detection/tools/inference_slicer/#supervision.detection.inference.inference_slicer.InferenceSlicer"><code>InferenceSlicer</code></a> processes high-resolution images by dividing them into smaller segments, detecting objects within each, and aggregating the results.</p>
 <video controls>
@@ -4966,7 +4966,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 </div>
-<p><img alt="detection-with-inference-slicer" src="https://media.roboflow.com/supervision_detect_small_objects_example_3.png" /></p>
+<p><img alt="detection-with-inference-slicer" src="../../assets/learn/examples/supervision_detect_small_objects_example_3.avif" /></p>
 <h2 id="small-object-segmentation">Small Object Segmentation<a class="headerlink" href="#small-object-segmentation" title="Permanent link">&para;</a></h2>
 <p><a href="https://supervision.roboflow.com/latest/detection/tools/inference_slicer/#supervision.detection.inference.inference_slicer.InferenceSlicer"><code>InferenceSlicer</code></a> can perform segmentation tasks too.</p>
 <div class="admonition tip">
@@ -5051,7 +5051,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 </div>
-<p><img alt="detection-with-inference-slicer" src="https://media.roboflow.com/supervision-docs/inference-slicer-segmentation-example.png" /></p>
+<p><img alt="detection-with-inference-slicer" src="../../assets/learn/examples/inference-slicer-segmentation-example.avif" /></p>
 <h2 id="frequently-asked-questions">Frequently Asked Questions<a class="headerlink" href="#frequently-asked-questions" title="Permanent link">&para;</a></h2>
 <h3 id="how-do-i-detect-small-objects-with-supervision">How do I detect small objects with supervision?<a class="headerlink" href="#how-do-i-detect-small-objects-with-supervision" title="Permanent link">&para;</a></h3>
 <p>Use <code>sv.InferenceSlicer</code> to split a high-resolution image into overlapping tiles, run detection on each tile, and merge results with non-maximum suppression. This dramatically improves recall for tiny targets.</p>
@@ -5098,7 +5098,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 12:22:50 UTC">December 21, 2026</span>
   </span>
 
     
