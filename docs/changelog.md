@@ -23,7 +23,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed false `sv.DetectionsSmoother` metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. ([#3387](https://github.com/roboflow/supervision/pull/3387))
 
-- **Datasets and metrics**: In `sv.DetectionDataset.from_yolo`, warn for each image or annotation directory missing at the time of the check. Individual missing label files still load as background without a warning. ([#3393](https://github.com/roboflow/supervision/pull/3393))
+- **Datasets and metrics**: In `sv.DetectionDataset.from_yolo`, warn for each image or annotation directory missing at the time of the check, including paths whose parent is a regular file. Individual missing label files still load as background without a warning. ([#3393](https://github.com/roboflow/supervision/pull/3393))
 
 ## Releases
 

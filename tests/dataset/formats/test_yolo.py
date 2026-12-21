@@ -1314,6 +1314,30 @@ def test_from_yolo_accepts_empty_directories(
     assert not recwarn
 
 
+def test_from_yolo_warns_for_directories_below_file(tmp_path: Path) -> None:
+    """Warn for both missing directories when their parent is a regular file."""
+    _write_labelled_images(tmp_path, {})
+    parent = tmp_path / "file"
+    parent.touch()
+    images = parent / "images"
+    labels = parent / "labels"
+
+    with pytest.warns(
+        UserWarning, match=r"(images|annotations)_directory_path"
+    ) as caught:
+        dataset = DetectionDataset.from_yolo(
+            images_directory_path=str(images),
+            annotations_directory_path=str(labels),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+        )
+
+    assert len(caught) == 2
+    assert f"images_directory_path '{images}'" in str(caught[0].message)
+    assert f"annotations_directory_path '{labels}'" in str(caught[1].message)
+    assert dataset.classes == ["object"]
+    assert len(dataset) == 0
+
+
 def test_from_yolo_does_not_mistake_a_failed_stat_for_missing_labels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recwarn: pytest.WarningsRecorder
 ) -> None:
@@ -1321,10 +1345,12 @@ def test_from_yolo_does_not_mistake_a_failed_stat_for_missing_labels(
     _write_labelled_images(tmp_path, {"frame.png": (12, 9)}, ("frame.txt",))
     labels = tmp_path / "labels"
     original_stat = Path.stat
+    failed_probes: list[Path] = []
 
     def stat_directory(path: Path, **kwargs: Any) -> os.stat_result:
         """Fail only the directory probe, not the label read."""
         if path == labels:
+            failed_probes.append(path)
             raise PermissionError
         return original_stat(path, **kwargs)
 
@@ -1332,7 +1358,10 @@ def test_from_yolo_does_not_mistake_a_failed_stat_for_missing_labels(
 
     dataset = _load_labelled_images(tmp_path)
 
-    assert len(dataset[0][2]) == 1
+    assert failed_probes == [labels]
+    detections = dataset[0][2]
+    np.testing.assert_array_equal(detections.class_id, [0])
+    np.testing.assert_allclose(detections.xyxy, [[3.6, 2.7, 8.4, 6.3]])
     assert not recwarn
 
 

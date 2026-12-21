@@ -958,7 +958,7 @@ def load_yolo_annotations(
     ):
         try:
             Path(directory).stat()
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             warnings.warn(
                 f"YOLO {argument} '{directory}' was missing when checked. {effect}",
                 UserWarning,
