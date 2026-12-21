@@ -2174,6 +2174,57 @@ class TestConfusionMatrixIgnoredTargets:
                 [predictions], [targets], ["a"], metric_target=MetricTarget.MASKS
             )
 
+    @pytest.mark.parametrize("class_id", [-1, 5, 2**32])
+    def test_invalid_class_of_an_ignored_target_is_rejected(
+        self, class_id: int
+    ) -> None:
+        """A row that is dropped is still checked against the class list."""
+        predictions, targets = _crowd_scene([[0, 0, 10, 10]], [0])
+        targets.class_id = np.array([0, class_id])
+
+        with pytest.raises(ValueError, match="class ids must be in"):
+            ConfusionMatrix.from_detections([predictions], [targets], ["a"])
+
+    def test_longdouble_predictions_beside_integer_crowd(self) -> None:
+        """Extended precision boxes are compared with integer crowd boxes."""
+        predictions, targets = _crowd_scene([[0, 0, 10, 10]], [0])
+        big = 2**60
+        targets.xyxy = np.array(
+            [[0, 0, 10, 10], [big, big, big + 10, big + 10]], dtype=np.int64
+        )
+        predictions.xyxy = np.asarray(predictions.xyxy, dtype=np.longdouble)
+
+        cm = ConfusionMatrix.from_detections([predictions], [targets], ["a"])
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+
+    def test_crowd_does_not_take_a_match_lost_to_rounding(self) -> None:
+        """A pair the matrix matches after rounding stays with its plain target."""
+        predictions, targets = _crowd_scene([[0, 0, 10, 10]], [0])
+        edge = 1e8
+        targets.xyxy = np.array(
+            [[edge, 0, edge + 16, 10], [edge, 0, edge + 40, 20]], dtype=np.float64
+        )
+        # Below half of the target in float64, exactly half once rounded to float32.
+        predictions.xyxy = np.array([[edge, 0, edge + 7, 10]], dtype=np.float64)
+
+        cm = ConfusionMatrix.from_detections([predictions], [targets], ["a"])
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+
+    def test_half_precision_crowd_does_not_grow(self) -> None:
+        """A prediction touching a half precision crowd region stays counted."""
+        predictions, targets = _crowd_scene([[0, 0, 10, 10], [20, 20, 30, 30]], [0, 0])
+        # The region is 2051 wide, which half precision rounds up to 2052.
+        targets.xyxy = np.array([[0, 0, 10, 10], [3, 0, 2054, 10]], dtype=np.float16)
+        predictions.xyxy = np.array(
+            [[0, 0, 10, 10], [2054, 0, 2056, 10]], dtype=np.float16
+        )
+
+        cm = ConfusionMatrix.from_detections([predictions], [targets], ["a"])
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [1, 0]])
+
     def test_counts_agree_with_panels_and_recall(self) -> None:
         """Matrix, validation panels and `Recall` count the same outcomes."""
         predictions, targets = _crowd_scene(

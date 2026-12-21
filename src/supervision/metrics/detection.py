@@ -185,6 +185,9 @@ def _region_geometry(
     # Width and height subtraction is too coarse in half precision.
     if geometry.dtype == np.float16:
         geometry = geometry.astype(np.float32)
+    # The exact crowd overlap cannot read extended precision scalars.
+    if geometry.dtype.char == "g":
+        geometry = geometry.astype(np.float64)
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         geometry = geometry.reshape(-1, 4, 2)
     return geometry
@@ -196,6 +199,7 @@ def _apply_ignore_regions(
     conf_threshold: float,
     iou_threshold: float,
     metric_target: MetricTarget,
+    num_classes: int | None = None,
 ) -> tuple[Detections, Detections]:
     """Drop ignored targets, and the predictions they absorb, before counting.
 
@@ -224,6 +228,12 @@ def _apply_ignore_regions(
         keep = _confidence_mask(confidence, conf_threshold)
         predictions = predictions.select(keep)
         confidence = confidence[keep]
+    if num_classes is not None:
+        # Dropped rows never reach the caller's own check, so check every ID here.
+        _validated_class_ids(np.asarray(targets.class_id), num_classes, "Target")
+        _validated_class_ids(
+            np.asarray(predictions.class_id), num_classes, "Prediction"
+        )
     if len(predictions) == 0:
         return predictions, scored_targets
 
@@ -1219,6 +1229,7 @@ class ConfusionMatrix:
                 conf_threshold,
                 iou_threshold,
                 metric_target,
+                num_classes=len(classes),
             )
             for prediction, target in zip(predictions, targets)
         ]
