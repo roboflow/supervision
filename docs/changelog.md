@@ -19,6 +19,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed `float16` overflow in the norm of summed center differences when `spread_out_boxes` runs without frame bounds. ([#3388](https://github.com/roboflow/supervision/pull/3388))
 
+- **Detections**: Fixed false `sv.DetectionsSmoother` metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. ([#3387](https://github.com/roboflow/supervision/pull/3387))
+
 ## Releases
 
 Each release links to its GitHub release page.
