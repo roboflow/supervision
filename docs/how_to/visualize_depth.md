@@ -12,7 +12,7 @@ date_modified: 2026-11-05
 
 A depth map holds a distance for every pixel of an image: stereo disparity in pixels, metric depth in metres, or a monocular model's relative depth, larger meaning nearer. [sv.DepthMap][supervision.depth.core.DepthMap] holds it with what it measures, and [sv.DepthAnnotator][supervision.depth.annotators.DepthAnnotator] colours it over the image, near objects warm, leaving pixels without depth unpainted.
 
-![Stereo disparity coloured with sv.DepthAnnotator](https://media.roboflow.com/supervision-annotator-examples/depth-annotator-example.png){ align=center width="800" }
+![Stereo disparity coloured with sv.DepthAnnotator](../assets/learn/examples/depth-annotator-example.avif){ align=center width="800" }
 
 ## Load a Depth Map
 
