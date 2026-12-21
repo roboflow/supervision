@@ -17,7 +17,17 @@ from supervision.detection.overlap.iou import (
     mask_iou_batch,
     oriented_box_iou_batch,
 )
+from supervision.detection.overlap.matching import (
+    _match_detection_batch_with_target_indices,
+)
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.metrics._confusion_matrix import (
+    _ConfusionMatrixMetric,
+    _detections_content_for_target,
+    _ignore_region_masks,
+    _iou_matrix_for_target,
+    _match_unscored_targets,
+)
 from supervision.metrics.core import MetricTarget
 
 if TYPE_CHECKING:
@@ -138,6 +148,79 @@ def _matchable_pairs(
     ious = iou_batch.astype(np.float32, copy=False)
     matchable: npt.NDArray[np.bool_] = (ious >= np.float32(iou_threshold)) & (ious > 0)
     return matchable
+
+
+def _apply_ignore_regions(
+    predictions: Detections,
+    targets: Detections,
+    conf_threshold: float,
+    iou_threshold: float,
+    metric_target: MetricTarget,
+) -> tuple[Detections, Detections]:
+    """Drop ignored targets, and the predictions they absorb, before counting.
+
+    The rule of :class:`~supervision.metrics.precision.Precision` and
+    :class:`~supervision.metrics.recall.Recall`: predictions match plain targets first.
+    A prediction left over may then match an ignored target of its class and is not
+    counted. A crowd target takes any number of them, another ignored target one.
+    """
+    crowd, ignored = _ignore_region_masks(targets)
+    if not ignored.any():
+        return predictions, targets
+    # Missing fields are left for the caller's own validation to report.
+    if predictions.class_id is None or targets.class_id is None:
+        return predictions, targets
+    scored_targets = targets.select(~ignored)
+    confidence = predictions.confidence
+    if confidence is not None:
+        keep = _confidence_mask(confidence, conf_threshold)
+        predictions = predictions.select(keep)
+        confidence = confidence[keep]
+    if len(predictions) == 0:
+        return predictions, scored_targets
+    if metric_target == MetricTarget.MASKS:
+        _validate_masks(predictions, targets)
+
+    target_contents = _detections_content_for_target(
+        targets, metric_target, "ConfusionMatrix"
+    )
+    prediction_contents = _detections_content_for_target(
+        predictions, metric_target, "ConfusionMatrix"
+    )
+    iou = _iou_matrix_for_target(
+        metric_target, target_contents, prediction_contents
+    ).astype(np.float32)
+    if crowd.any():
+        iou[crowd] = _ConfusionMatrixMetric._crowd_overlaps(
+            metric_target, target_contents, prediction_contents, crowd
+        ).astype(np.float32)
+    # Geometry that does not overlap never matches, even at a threshold of 0.
+    iou[iou <= 0] = -1.0
+
+    thresholds = np.array([iou_threshold], dtype=np.float32)
+    prediction_classes = np.asarray(predictions.class_id, dtype=np.int32)
+    target_classes = np.asarray(targets.class_id, dtype=np.int32)
+    _, matched = _match_detection_batch_with_target_indices(
+        prediction_classes,
+        target_classes,
+        np.where(ignored[:, None], -1.0, iou).astype(np.float32),
+        thresholds,
+    )
+    order_scores = np.zeros(len(predictions)) if confidence is None else confidence
+    _match_unscored_targets(
+        matched,
+        prediction_classes,
+        np.asarray(order_scores, dtype=np.float32),
+        target_classes,
+        iou,
+        thresholds,
+        ~ignored,
+        crowd,
+    )
+    target_index = matched[:, 0]
+    # `-1` marks an unmatched prediction, so it must not index `ignored`.
+    absorbed = (target_index >= 0) & ignored[target_index]
+    return predictions.select(~absorbed), scored_targets
 
 
 def _confusion_matrix_from_iou(
@@ -526,6 +609,9 @@ def _split_detections_by_outcome(
     """
     predictions = _fill_empty_fields(predictions)
     targets = _fill_empty_fields(targets)
+    predictions, targets = _apply_ignore_regions(
+        predictions, targets, conf_threshold, iou_threshold, metric_target
+    )
     if predictions.class_id is None:
         raise ValueError("Predictions must contain class_id values.")
 
@@ -996,6 +1082,10 @@ class ConfusionMatrix:
             metric_target: The type of detection data to use.
                 Supports `MetricTarget.BOXES` (default),
                 `MetricTarget.ORIENTED_BOUNDING_BOXES` and `MetricTarget.MASKS`.
+                Targets with `data["iscrowd"]` or `data["ignore"]` set are never
+                counted as misses. A prediction left unmatched by the other
+                targets that matches one of its class is not counted either; a
+                crowd target takes any number of them.
                 When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each
                 :class:`~supervision.detection.core.Detections` object must
                 include OBB coordinates in
@@ -1097,8 +1187,18 @@ class ConfusionMatrix:
                 f"targets ({len(targets)}) must be equal."
             )
 
-        predictions = [_fill_empty_fields(prediction) for prediction in predictions]
-        targets = [_fill_empty_fields(target) for target in targets]
+        pairs = [
+            _apply_ignore_regions(
+                _fill_empty_fields(prediction),
+                _fill_empty_fields(target),
+                conf_threshold,
+                iou_threshold,
+                metric_target,
+            )
+            for prediction, target in zip(predictions, targets)
+        ]
+        predictions = [prediction for prediction, _ in pairs]
+        targets = [target for _, target in pairs]
 
         if metric_target == MetricTarget.MASKS:
             num_classes = len(classes)
@@ -1154,6 +1254,10 @@ class ConfusionMatrix:
         metric_target: MetricTarget = MetricTarget.BOXES,
     ) -> ConfusionMatrix:
         """Calculate confusion matrix based on predicted and ground-truth detections.
+
+        Tensor rows carry no crowd or ignore flags, so every target counts. Use
+        :meth:`~supervision.metrics.detection.ConfusionMatrix.from_detections` for
+        data with ignore regions.
 
         Args:
             predictions: A sequence (such as a list or tuple) of arrays, one per

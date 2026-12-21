@@ -13,6 +13,7 @@ from supervision import _cv2 as cv2
 from supervision.dataset.core import DetectionDataset
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.metrics import Recall
 from supervision.metrics.core import MetricTarget
 from supervision.metrics.detection import (
     ConfusionMatrix,
@@ -2063,6 +2064,90 @@ class TestConfusionMatrixMatching:
 
         np.testing.assert_array_equal(cm.matrix, expected)
         assert [len(tp), len(fp), len(fn)] == [0, expected[1][0], expected[0][1]]
+
+
+def _crowd_scene(
+    predicted: list[list[int]], predicted_class: list[int], flag: str = "iscrowd"
+) -> tuple[Detections, Detections]:
+    """One plain target and one flagged region, with the given predictions."""
+    targets = _mask_detections([[0, 0, 10, 10], [12, 12, 30, 30]], [0, 0])
+    targets.data[flag] = np.array([0, 1])
+    predictions = _mask_detections(
+        predicted, predicted_class, [0.9 - 0.1 * i for i in range(len(predicted))]
+    )
+    return predictions, targets
+
+
+class TestConfusionMatrixIgnoredTargets:
+    """How ``ConfusionMatrix`` treats crowd and ignored targets."""
+
+    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+    @pytest.mark.parametrize(
+        ("flag", "predicted", "predicted_class", "expected"),
+        [
+            pytest.param(
+                "iscrowd",
+                [[0, 0, 10, 10]],
+                [0],
+                [[1, 0, 0], [0, 0, 0], [0, 0, 0]],
+                id="unpredicted-crowd-is-no-miss",
+            ),
+            pytest.param(
+                "iscrowd",
+                [[0, 0, 10, 10], [13, 13, 18, 18], [20, 20, 25, 25]],
+                [0, 0, 0],
+                [[1, 0, 0], [0, 0, 0], [0, 0, 0]],
+                id="crowd-absorbs-several-small-predictions",
+            ),
+            pytest.param(
+                "iscrowd",
+                [[13, 13, 18, 18]],
+                [1],
+                [[0, 0, 1], [0, 0, 0], [0, 1, 0]],
+                id="other-class-in-crowd-stays-false-positive",
+            ),
+            pytest.param(
+                "ignore",
+                [[12, 12, 30, 30], [12, 12, 30, 30]],
+                [0, 0],
+                [[0, 0, 1], [0, 0, 0], [1, 0, 0]],
+                id="ignored-target-absorbs-one-prediction",
+            ),
+        ],
+    )
+    def test_flagged_targets_leave_the_counts(
+        self,
+        flag: str,
+        predicted: list[list[int]],
+        predicted_class: list[int],
+        expected: list[list[int]],
+        metric_target: MetricTarget,
+    ) -> None:
+        """A flagged target is never a miss and absorbs same-class predictions."""
+        predictions, targets = _crowd_scene(predicted, predicted_class, flag)
+
+        cm = ConfusionMatrix.from_detections(
+            predictions=[predictions],
+            targets=[targets],
+            classes=["a", "b"],
+            metric_target=metric_target,
+        )
+
+        np.testing.assert_array_equal(cm.matrix, expected)
+
+    def test_counts_agree_with_panels_and_recall(self) -> None:
+        """Matrix, validation panels and `Recall` count the same outcomes."""
+        predictions, targets = _crowd_scene(
+            [[0, 0, 10, 10], [13, 13, 18, 18], [0, 20, 8, 28]], [0, 0, 0]
+        )
+
+        cm = ConfusionMatrix.from_detections([predictions], [targets], ["a"])
+        tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.3, 0.5)
+        recall = Recall().update(predictions, targets).compute()
+
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [1, 0]])
+        assert [len(tp), len(fp), len(fn)] == [1, 1, 0]
+        assert recall.recall_at_50 == 1.0
 
 
 class TestConfusionMatrixMasks:

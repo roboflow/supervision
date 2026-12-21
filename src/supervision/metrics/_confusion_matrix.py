@@ -547,7 +547,10 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             # Crowd overlap uses prediction area as the denominator. Round it like
             # the float32 thresholds so exact boundary matches survive assignment.
             iou[target_crowd] = self._crowd_overlaps(
-                target_contents, prediction_contents, target_crowd
+                self._metric_target,
+                target_contents,
+                prediction_contents,
+                target_crowd,
             ).astype(np.float32)
 
         for size_category in size_categories:
@@ -791,8 +794,9 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             detections, self._metric_target, self._metric_name
         )
 
+    @staticmethod
     def _crowd_overlaps(
-        self,
+        metric_target: MetricTarget,
         target_contents: npt.NDArray[Any] | CompactMask,
         prediction_contents: npt.NDArray[Any] | CompactMask,
         target_crowd: npt.NDArray[np.bool_],
@@ -806,6 +810,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         compute it.
 
         Args:
+            metric_target: The geometry to compare.
             target_contents: Boxes, masks or oriented boxes of all targets.
             prediction_contents: Boxes, masks or oriented boxes of all predictions.
             target_crowd: Which targets are crowd regions, shape ``(N,)``.
@@ -815,7 +820,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         """
         crowd_count = int(np.count_nonzero(target_crowd))
         always_crowd = [True] * crowd_count
-        if self._metric_target == MetricTarget.MASKS:
+        if metric_target == MetricTarget.MASKS:
             crowd_indices = np.flatnonzero(target_crowd)
             target_rows = _mask_rows(target_contents, crowd_indices)
             prediction_rows = _mask_rows(
@@ -824,7 +829,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             overlaps = _mask_iou_with_jaccard(
                 target_rows, prediction_rows, always_crowd
             )
-        elif self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
             overlaps = _oriented_box_iou_with_jaccard(
                 np.asarray(target_contents)[target_crowd],
                 np.asarray(prediction_contents),
