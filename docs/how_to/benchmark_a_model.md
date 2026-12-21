@@ -8,7 +8,7 @@ authors:
 date_modified: 2026-04-22
 ---
 
-![Corgi Example](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/corgi-sorted-2.png)
+![Corgi Example](../assets/learn/examples/corgi-sorted-2.avif)
 
 # Benchmark a Model
 
@@ -57,9 +57,8 @@ project = rf.workspace("<WORKSPACE_NAME>").project("<PROJECT_NAME>")
 dataset = project.version("<DATASET_VERSION_NUMBER>").download("<FORMAT>")
 ```
 
-If your dataset is from Universe, go to `Dataset` > `Download Dataset` > select the format (e.g. `YOLOv11`) > `Show download code`.
-
-If labeling your own data, go to the [dashboard](https://app.roboflow.com/) and check this [guide](https://docs.roboflow.com/api-reference/workspace-and-project-ids) to find your workspace and project IDs.
+- If your dataset is from Universe, go to `Dataset` > `Download Dataset` > select the format (e.g. `YOLOv11`) > `Show download code`.
+- If labeling your own data, go to the [dashboard](https://app.roboflow.com/) and check this [guide](https://docs.roboflow.com/api-reference/workspace-and-project-ids) to find your workspace and project IDs.
 
 In this guide, we shall use a small [Corgi v2](https://universe.roboflow.com/model-examples/segmented-animals-basic) dataset. It is well-labeled and comes with a test set.
 
@@ -261,7 +260,9 @@ Let's also remove the predictions that are not in the dataset classes.
 
 === "RF-DETR"
 
-    Loaded class IDs are positions in `dataset.classes`, so map predictions to those positions. They match the `data.yaml` keys only when `names` starts at 0 without gaps; for a dict such as `{1: cat, 2: dog}`, print `dataset.classes` to see the order. RF-DETR ships with COCO class configuration, matching the mapping used below. Filter the remapped class IDs rather than model-generated class names so the benchmark remains compatible with RF-DETR versions whose sparse COCO name lookup differs.
+    Loaded class IDs are positions in `dataset.classes`, so map predictions to those positions. They match the `data.yaml` keys only when `names` starts at 0 without gaps; for a dict such as `{1: cat, 2: dog}`, print `dataset.classes` to see the order.
+
+    RF-DETR ships with COCO class configuration, matching the mapping used below. Filter the remapped class IDs rather than model-generated class names so the benchmark remains compatible with RF-DETR versions whose sparse COCO name lookup differs.
 
     ```python
     import numpy as np
@@ -400,7 +401,7 @@ sv.plot_images_grid(images=annotated_images, grid_size=GRID_SIZE)
 
 Here, predictions in purple are targets (ground truth), and predictions in teal are model predictions.
 
-![Basic Model Comparison](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/basic-model-comparison-corgi.png)
+![Basic Model Comparison](../assets/learn/examples/basic-model-comparison-corgi.avif)
 
 !!! tip
 
@@ -412,7 +413,12 @@ Here, predictions in purple are targets (ground truth), and predictions in teal 
 
 To inspect where a model succeeds and fails, pass `save_directory_path` to `sv.ConfusionMatrix.benchmark(...)`. For every dataset image it writes a 2×2 grid with `Ground Truth`, `True Positives`, `False Positives`, and `False Negatives` panels directly into that directory.
 
-Grids keep the original filenames. An extensionless name such as `frame` gets `.jpg`. If the dataset also contains `frame.jpg`, the extensionless image uses `frame.1.jpg`, `frame.2.jpg`, and so on until the name is free in the dataset. A grid that already exists in the output directory is overwritten with a `UserWarning`. Give images in different folders distinct filenames to keep every grid, since `a/frame.jpg` and `b/frame.jpg` both write `frame.jpg`.
+Grid filenames follow these rules:
+
+- Grids keep the original filenames. An extensionless name such as `frame` gets `.jpg`.
+- If the dataset also contains `frame.jpg`, the extensionless image uses `frame.1.jpg`, `frame.2.jpg`, and so on until the name is free in the dataset.
+- A grid that already exists in the output directory is overwritten with a `UserWarning`.
+- Give images in different folders distinct filenames to keep every grid, since `a/frame.jpg` and `b/frame.jpg` both write `frame.jpg`.
 
 The callback below uses the RF-DETR model and class mappings from the preceding example.
 
@@ -450,15 +456,15 @@ With multiple models, fine details matter. Visual inspection may not be enough. 
 
 ### Mean Average Precision (mAP)
 
-We'll start with [MeanAveragePrecision (mAP)](https://supervision.roboflow.com/latest/metrics/mean_average_precision/#supervision.metrics.mean_average_precision.MeanAveragePrecision), which is the most commonly used metric for object detection. It measures the average precision across all classes and IoU thresholds.
+We'll start with [MeanAveragePrecision (mAP)](https://supervision.roboflow.com/latest/metrics/mean_average_precision/#supervision.metrics.mean_average_precision.MeanAveragePrecision), which is the most commonly used metric for object detection. It measures the average precision across all classes and IoU thresholds. For a thorough explanation, check out our [blog](https://blog.roboflow.com/mean-average-precision/) and [Youtube video](https://www.youtube.com/watch?v=oqXDdxF_Wuw).
 
-For a thorough explanation, check out our [blog](https://blog.roboflow.com/mean-average-precision/) and [Youtube video](https://www.youtube.com/watch?v=oqXDdxF_Wuw).
+| Value                      | Average precision across all classes at |
+| -------------------------- | --------------------------------------- |
+| `mAP 50:95` (most popular) | IoU thresholds `0.5` to `0.95`          |
+| `mAP 50`                   | the single IoU threshold `0.5`          |
+| `mAP 75`                   | the single IoU threshold `0.75`         |
 
-Here, the most popular value is `mAP 50:95`. It represents the average precision across all classes and IoU thresholds (`0.5` to `0.95`), whereas other values such as `mAP 50` or `mAP 75` only consider a single IoU threshold (`0.5` and `0.75` respectively).
-
-Let's compute the mAP:
-
-Set `metric_target` to the geometry that both your predictions and targets carry, here and for the F1 score below. The examples use `MASKS` because this guide benchmarks a segmentation model.
+Let's compute the mAP. Set `metric_target` to the geometry that both your predictions and targets carry, here and for the F1 score below. The examples use `MASKS` because this guide benchmarks a segmentation model.
 
 - Axis-aligned boxes: `MetricTarget.BOXES`, the default, so `MeanAveragePrecision()` and `F1Score()`.
 - Instance masks: `MetricTarget.MASKS`. Non-empty detections without masks raise `ValueError`.
@@ -500,9 +506,17 @@ You can also plot the results:
 map_result.plot()
 ```
 
-![mAP Plot](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/mAP-plot-corgi.png)
+![mAP Plot](../assets/learn/examples/mAP-plot-corgi.avif)
 
-The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits: small is area ≤ 32², medium is 32² ≤ area ≤ 96², and large is area ≥ 96² pixels, so an object exactly on a limit counts in both neighbouring buckets. A target's area is `detections.data["area"]` when present. Otherwise, and always for predictions, it is the box area, mask pixel count or oriented-box area, matching `metric_target`.
+The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits, so an object exactly on a limit counts in both neighbouring buckets.
+
+| Size   | Area in pixels   |
+| ------ | ---------------- |
+| small  | area ≤ 32²       |
+| medium | 32² ≤ area ≤ 96² |
+| large  | area ≥ 96²       |
+
+A target's area is `detections.data["area"]` when present. Otherwise, and always for predictions, it is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
 ### F1 Score
 
@@ -551,7 +565,7 @@ Similarly, you can plot the results:
 f1_result.plot()
 ```
 
-![F1 Plot](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/f1-score-corgi.png)
+![F1 Plot](../assets/learn/examples/f1-score-corgi.avif)
 
 F1 reports the same three sizes with different limits: small is area < 32², medium is 32² ≤ area < 96², and large is area ≥ 96² pixels. For targets and predictions alike, `detections.data["area"]` takes precedence when present. Otherwise the area is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
@@ -561,15 +575,15 @@ Here to compare the basic models? We've got you covered. Check out our [Model Le
 
 Even better, the repository is open source! You can see how the models were benchmarked, run the evaluation yourself, and even add your own models to the leaderboard. Check it out on [GitHub](https://github.com/roboflow/model-leaderboard)!
 
-![Model Leaderboard Example](https://media.roboflow.com/model-leaderboard/model-leaderboard-example.png)
+![Model Leaderboard Example](../assets/learn/examples/model-leaderboard-example.avif)
 
 ## Conclusion
 
 In this guide, you've learned how to set up your environment, train or use pre-trained models, visualize predictions, and evaluate model performance with metrics like [mAP](https://supervision.roboflow.com/latest/metrics/mean_average_precision/), [F1 score](https://supervision.roboflow.com/latest/metrics/f1_score/), and got to know our Model Leaderboard.
 
-A condensed version of this guide is also available as a [Colab Notebook](https://colab.research.google.com/drive/1HoOY9pZoVwGiRMmLHtir0qT6Uj45w6Ps?usp=sharing).
-
-For more details, be sure to check out our [documentation](https://supervision.roboflow.com/latest/) and join our community discussions. If you find any issues, please let us know on [GitHub](https://github.com/roboflow/supervision/issues).
+- A condensed version of this guide is also available as a [Colab Notebook](https://colab.research.google.com/drive/1HoOY9pZoVwGiRMmLHtir0qT6Uj45w6Ps?usp=sharing).
+- For more details, be sure to check out our [documentation](https://supervision.roboflow.com/latest/) and join our community discussions.
+- If you find any issues, please let us know on [GitHub](https://github.com/roboflow/supervision/issues).
 
 Best of luck with your benchmarking!
 
@@ -590,6 +604,12 @@ Yes. Convert model outputs to `Detections` with masks and use `MeanAveragePrecis
 ### What is a ConfusionMatrix and how do I use it?
 
 `sv.ConfusionMatrix` visualizes true positives, false positives, and false negatives per class. Create one with `sv.ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes, conf_threshold=0.5, iou_threshold=0.5)`, then call `confusion_matrix.plot()` to render a heatmap. To save a 2×2 grid for each image, pass `save_directory_path="./results"` to `sv.ConfusionMatrix.benchmark(...)`. See [Visual Benchmarking](#visual-benchmarking) for grid panels and filename handling.
+
+## Related
+
+- Guides: [Compute Detection Metrics Beyond mAP](metrics_beyond_map.md), [Process Datasets](process_datasets.md)
+- Cookbook: [Evaluate Pose Estimation](../notebooks/evaluate-pose-estimation.ipynb)
+- API reference: [mAP](../metrics/mean_average_precision.md)
 
 ## Author
 
