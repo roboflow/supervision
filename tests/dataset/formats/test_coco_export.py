@@ -347,7 +347,10 @@ def test_rle_masks_keep_instance_in_yolo(
 
 
 def test_rle_masks_use_underlying_foreground() -> None:
-    """A masked array should use the same underlying pixels as mask_to_rle."""
+    """Encode the underlying pixels of a masked array.
+
+    This matches :func:`~supervision.detection.shapes.converters.mask_to_rle`.
+    """
     pixels = np.ones((1, 2, 3), dtype=bool)
     detections = Detections(
         xyxy=np.array([[0, 0, 3, 2]], dtype=float),
