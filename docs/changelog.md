@@ -35,9 +35,9 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed `LineZone` missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. `cross_product` promotes narrow integer origins to `int64` in the regular integer path. For integer inputs with `uint32` or `uint64` anchors or endpoints, it computes exact determinants and returns `int64` or `uint64` when the entire result fits, falling back to `float64` otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. ([#3390](https://github.com/roboflow/supervision/pull/3390))
 
-- **Datasets and metrics**: Fixed `sv.ConfusionMatrix` disagreeing with `Precision`, `Recall` and `F1Score`: an overlapping pair with IoU equal to `iou_threshold` now matches, and empty detections no longer need `class_id` or `confidence`. The old counts were wrong, so they change without a deprecation period. ([#3404](https://github.com/roboflow/supervision/pull/3404))
+- **Datasets and metrics**: Fixed `sv.ConfusionMatrix` disagreeing with `Precision`, `Recall` and `F1Score`: an overlapping pair with IoU equal to `iou_threshold` after float32 rounding now matches, and empty detections no longer need `class_id` or `confidence`. The old counts were wrong, so they change without a deprecation period. ([#3404](https://github.com/roboflow/supervision/pull/3404))
 
-- **Datasets and metrics**: Fixed `sv.ConfusionMatrix.from_detections()`, `benchmark()` and the validation panels counting crowd and ignored targets as misses. They are now skipped, along with the predictions they absorb, as in `Precision` and `Recall`. The old counts were wrong, so they change without a deprecation period. ([#3408](https://github.com/roboflow/supervision/pull/3408))
+- **Datasets and metrics**: Fixed `sv.ConfusionMatrix.from_detections()`, `benchmark()` and the validation panels counting crowd and ignored targets as misses. They are now skipped, along with the predictions they absorb after ordinary matching. The matrix retains its own ordinary box precision and cross-class assignment. The old counts were wrong, so they change without a deprecation period. ([#3408](https://github.com/roboflow/supervision/pull/3408))
 
 ## Releases
 

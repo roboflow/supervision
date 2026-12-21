@@ -62,7 +62,7 @@ The three metrics report the whole `0.50:0.95` IoU range in steps of `0.05`, so 
 For `Precision`, `Recall` and `F1Score`, confidence does not decide which prediction claims a target; `MeanAverageRecall` differs:
 
 - `Precision`, `Recall` and `F1Score` pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap.
-- Those three, and `ConfusionMatrix`, match ignored and crowd targets last, from the predictions left over, in order of confidence.
+- Those three metrics match ignored and crowd targets last, in order of confidence. `ConfusionMatrix` also applies ignore matching after ordinary assignment, including cross-class matches.
 - `MeanAverageRecall` matches in order of confidence, because the cap on boxes per image is the point of the metric.
 
 At an IoU of 0.5 the toy case is 2 true positives, 1 false positive and 1 false negative. This is the setup:
@@ -157,7 +157,7 @@ print(cm.matrix.astype(int).tolist())
 The car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing.
 
 - `from_detections()` takes a `conf_threshold` and an `iou_threshold` (default `0.5`).
-- A box matches when it overlaps a target and its IoU is at least `iou_threshold`, the same rule as `Precision`, `Recall` and `F1Score`.
+- A pair is eligible when it overlaps and its IoU meets `iou_threshold` after both values are rounded to float32. For example, an IoU of `0.5` meets a threshold of `0.50000001` because both round to `0.5`. The match ranking uses the native IoU values.
 - `plot(normalize=True)` draws a heatmap.
 - The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep.
 - See [Benchmark a Model](benchmark_a_model.md#visual-benchmarking) for `ConfusionMatrix.benchmark()`, which also saves per-image grids.
@@ -230,7 +230,7 @@ For those three metrics the size buckets split on object area:
 Matching uses IoU, with one exception in `Precision`, `Recall` and `F1Score`: a crowd target divides the intersection by the prediction's own area. So a small prediction inside a large crowd region counts as matched however low its IoU.
 
 - `MeanAverageRecall` removes crowd and ignored targets before matching.
-- `ConfusionMatrix.from_detections()` and `benchmark()` treat them as these three do. `from_tensors()` takes no flags, so it counts every target.
+- `ConfusionMatrix.from_detections()` and `benchmark()` likewise omit ignored and crowd targets and the predictions they absorb. The matrix still uses float32 box coordinates for ordinary matching and can record cross-class matches, so its counts can differ from the other metrics. `from_tensors()` has no ignore flags and counts every target.
 
 The Intersection over Smaller option, `sv.OverlapMetric.IOS`, belongs to the overlap filters such as [sv.Detections.with_nms][supervision.detection.core.Detections.with_nms], not to evaluation.
 
