@@ -1980,6 +1980,26 @@ class TestConfusionMatrixMatching:
 
         np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
 
+    def test_complete_empty_subtype_needs_no_constructor_call(self) -> None:
+        """An empty subtype with complete fields can be passed to the matrix."""
+
+        class EmptyDetection(Detections):
+            """An application subtype with a no-argument constructor."""
+
+            def __init__(self) -> None:
+                """Initialize complete empty detection fields."""
+                super().__init__(
+                    xyxy=np.empty((0, 4)),
+                    class_id=np.empty(0, dtype=int),
+                    confidence=np.empty(0),
+                )
+
+        result = ConfusionMatrix.from_detections(
+            [EmptyDetection()], [Detections.empty()], ["a"]
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [0, 0]])
+
     def test_empty_input_keeps_fields_in_panels(self) -> None:
         """An empty prediction keeps its mask in the validation panel selections."""
         predictions = Detections(
@@ -2009,7 +2029,8 @@ class TestConfusionMatrixMatching:
         )
         tp, _, _ = _split_detections_by_outcome(predictions, targets, 0.3, 0.5)
 
-        assert len(tp) == cm.matrix[0, 0]
+        np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+        assert len(tp) == 1
 
     @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
     def test_zero_overlap_never_matches(self, metric_target: MetricTarget) -> None:
@@ -2162,6 +2183,30 @@ class TestConfusionMatrixIgnoredTargets:
 
         np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
 
+    def test_oriented_crowd_keeps_narrow_integer_region(self) -> None:
+        """A narrow integer crowd region can absorb a nearby floating oriented box."""
+        origin = 2**54
+        predictions, targets = _crowd_scene([[0, 0, 10, 10]], [0])
+        targets = targets.select([1])
+        targets.data["xyxyxyxy"] = np.array(
+            [[origin + 1, 0, origin + 2, 0, origin + 2, 1, origin + 1, 1]],
+            dtype=np.int64,
+        )
+        predictions.data["xyxyxyxy"] = np.array(
+            [[origin, 0, origin + 4, 0, origin + 4, 1, origin, 1]],
+            dtype=np.longdouble,
+        )
+
+        result = ConfusionMatrix.from_detections(
+            [predictions],
+            [targets],
+            ["a"],
+            iou_threshold=0.25,
+            metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES,
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [0, 0]])
+
     def test_mask_resolution_is_checked_before_rows_are_dropped(self) -> None:
         """A mismatch raises even when no prediction passes the threshold."""
         predictions = _mask_detections(
@@ -2240,6 +2285,181 @@ class TestConfusionMatrixIgnoredTargets:
         np.testing.assert_array_equal(cm.matrix, [[1, 0], [1, 0]])
         assert [len(tp), len(fp), len(fn)] == [1, 1, 0]
         assert recall.recall_at_50 == 1.0
+
+    @pytest.mark.parametrize("flag", ["iscrowd", "ignore"])
+    @pytest.mark.parametrize("ignored", [False, True])
+    def test_scalar_region_flags_broadcast(self, flag: str, ignored: bool) -> None:
+        """A scalar flag marks both targets in an image."""
+        _, targets = _crowd_scene([[0, 0, 10, 10]], [0])
+        targets.data = {flag: np.array(ignored)}
+        expected = [[0, 0], [0, 0]] if ignored else [[0, 2], [0, 0]]
+
+        result = ConfusionMatrix.from_detections([Detections.empty()], [targets], ["a"])
+
+        np.testing.assert_array_equal(result.matrix, expected)
+
+    @pytest.mark.parametrize(
+        ("crowd_box", "prediction_box", "threshold", "expected_fp"),
+        [
+            pytest.param(
+                [1, 0, 2**25, 1], [2**25, 0, 2**25 + 4, 1], 0.25, 1, id="touching"
+            ),
+            pytest.param([0.1, 0, 1, 1], [0.5, 0, 1, 1], 1.0, 0, id="contained"),
+        ],
+    )
+    def test_crowd_overlap_uses_box_endpoints(
+        self,
+        crowd_box: list[float],
+        prediction_box: list[float],
+        threshold: float,
+        expected_fp: int,
+    ) -> None:
+        """Converting boxes must not move either side of the crowd intersection."""
+        targets = Detections(
+            xyxy=np.array([crowd_box], dtype=np.float32),
+            class_id=np.array([0]),
+            data={"iscrowd": np.array([True])},
+        )
+        predictions = Detections(
+            xyxy=np.array([prediction_box], dtype=np.float32),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+        )
+
+        result = ConfusionMatrix.from_detections(
+            [predictions], [targets], ["a"], iou_threshold=threshold
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [expected_fp, 0]])
+
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+        reason="longdouble needs extra precision to represent the unit-width box",
+    )
+    def test_wide_float_prediction_inside_integer_crowd(self) -> None:
+        """Wide floating corners retain width beside a large integer crowd box."""
+        origin = 2**54
+        _, targets = _crowd_scene([[0, 0, 10, 10]], [0])
+        targets = targets.select([1])
+        targets.xyxy = np.array([[origin, 0, origin + 1, 1]], dtype=np.int64)
+        wide_origin = np.longdouble(origin)
+        predictions = Detections(
+            xyxy=np.array([[wide_origin, 0, wide_origin + 1, 1]], dtype=np.longdouble),
+            class_id=np.array([0]),
+            confidence=np.array([0.9]),
+        )
+
+        result = ConfusionMatrix.from_detections(
+            [predictions], [targets], ["a"], iou_threshold=1.0
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [0, 0]])
+
+    def test_masked_pixels_do_not_absorb_predictions(self) -> None:
+        """Masked-out foreground in a crowd region counts as background."""
+        predictions, targets = _crowd_scene([[0, 0, 1, 1]], [0])
+        targets = targets.select([1])
+        targets.mask = np.ma.array(
+            np.ones((1, 2, 2), dtype=bool), mask=[[[False, True], [True, True]]]
+        )
+        predictions.mask = np.array([[[False, False], [False, True]]])
+
+        result = ConfusionMatrix.from_detections(
+            [predictions], [targets], ["a"], metric_target=MetricTarget.MASKS
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [1, 0]])
+
+    def test_crowd_keeps_ordinary_cross_class_match(self) -> None:
+        """An ordinary target claims a misclassification before crowd absorption."""
+        box = [0, 0, 10, 10]
+        predictions, targets = _crowd_scene([box], [1])
+        targets.xyxy = np.array([box, box])
+        targets.class_id = np.array([0, 1])
+
+        result = ConfusionMatrix.from_detections([predictions], [targets], ["a", "b"])
+        tp, fp, fn = _split_detections_by_outcome(predictions, targets, 0.3, 0.5)
+
+        np.testing.assert_array_equal(result.matrix, [[0, 1, 0], [0, 0, 0], [0, 0, 0]])
+        assert (len(tp), len(fp), len(fn)) == (0, 1, 1)
+
+    def test_crowd_keeps_higher_iou_mask_match(self) -> None:
+        """The higher native IoU wins when float32 would tie the mask overlaps."""
+        plain = np.zeros(24004, dtype=bool)
+        plain[:16000] = True
+        first = np.zeros_like(plain)
+        first[:10002] = first[20001:] = True
+        second = np.zeros_like(plain)
+        second[5999:20001] = True
+        predictions, targets = _crowd_scene([[0, 0, 10, 10]] * 2, [0, 0])
+        origins = np.zeros((2, 2), dtype=int)
+        # A large canvas uses the float64 count path without dense allocations.
+        canvas = (8192, 24576)
+        predictions.mask = CompactMask.from_crops(
+            [first[None, :], second[None, :]], origins, canvas
+        )
+        targets.mask = CompactMask.from_crops(
+            [plain[None, :], second[None, :]], origins, canvas
+        )
+        predictions.tracker_id = np.array([3, 7])
+
+        result = ConfusionMatrix.from_detections(
+            [predictions], [targets], ["a"], metric_target=MetricTarget.MASKS
+        )
+        tp, fp, fn = _split_detections_by_outcome(
+            predictions, targets, 0.3, 0.5, MetricTarget.MASKS
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[1, 0], [1, 0]])
+        np.testing.assert_array_equal(tp.tracker_id, [7])
+        np.testing.assert_array_equal(fp.tracker_id, [3])
+        assert len(fn) == 0
+
+    @pytest.mark.parametrize(
+        "confidence",
+        [
+            pytest.param(np.array([0.9, 0.900000001]), id="close-float"),
+            pytest.param(np.array([0, 1], dtype=np.uint8), id="unsigned"),
+            pytest.param(np.array([False, True]), id="boolean"),
+        ],
+    )
+    def test_ignored_regions_preserve_confidence_order(
+        self, confidence: np.ndarray
+    ) -> None:
+        """The higher confidence prediction keeps its only eligible region."""
+        predictions, targets = _crowd_scene([[0, 0, 15, 10], [0, 0, 10, 10]], [0, 0])
+        targets.xyxy = np.array([[0, 0, 10, 10], [5, 0, 15, 10]])
+        targets.data = {"ignore": np.array([True, True])}
+        predictions.confidence = confidence
+
+        result = ConfusionMatrix.from_detections(
+            [predictions], [targets], ["a"], conf_threshold=0.0
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [0, 0]])
+
+    def test_compact_ignored_mask_matches_cutoff_tie(self) -> None:
+        """Compact mask eligibility uses the same cutoff for plain and ignored rows."""
+        predictions, targets = _crowd_scene([[0, 0, 3, 1]], [0])
+        targets = targets.select([1])
+        origin = np.array([[0, 0]])
+        predictions.mask = CompactMask.from_crops(
+            [np.ones((1, 3), dtype=bool)], origin, (4097, 4096)
+        )
+        targets.mask = CompactMask.from_crops(
+            [np.ones((1, 5), dtype=bool)], origin, (4097, 4096)
+        )
+        targets.data = {"ignore": np.array([True])}
+
+        result = ConfusionMatrix.from_detections(
+            [predictions],
+            [targets],
+            ["a"],
+            iou_threshold=0.6,
+            metric_target=MetricTarget.MASKS,
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [0, 0]])
 
 
 class TestConfusionMatrixMasks:
