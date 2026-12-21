@@ -13,7 +13,7 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.dataset.core import DetectionDataset
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import (
-    box_iou_batch,
+    _box_overlap_float64,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
@@ -108,6 +108,73 @@ def _validated_class_ids(
     return class_ids
 
 
+def _fill_empty_fields(detections: Detections) -> Detections:
+    """Supply missing class IDs and confidence only for empty detections.
+
+    An empty :class:`~supervision.detection.core.Detections` has no rows to label or
+    score. Preserve the caller's fields without invoking subclass constructors.
+
+    Args:
+        detections: Detections to use for scoring or validation panels.
+
+    Returns:
+        The input when no fields need filling, or a base instance with empty fields.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision import Detections
+        >>> empty = Detections(xyxy=np.empty((0, 4)))
+        >>> _fill_empty_fields(empty).class_id.tolist()
+        []
+
+        ```
+    """
+    if len(detections) > 0:
+        return detections
+    class_id = detections.class_id
+    confidence = detections.confidence
+    if class_id is not None and confidence is not None:
+        return detections
+
+    return Detections(
+        xyxy=detections.xyxy,
+        mask=detections.mask,
+        class_id=np.empty(0, dtype=int) if class_id is None else class_id,
+        confidence=np.empty(0, dtype=np.float32) if confidence is None else confidence,
+        tracker_id=detections.tracker_id,
+        data=detections.data,
+        metadata=detections.metadata,
+    )
+
+
+def _matchable_pairs(
+    iou_batch: npt.NDArray[np.floating], iou_threshold: float
+) -> npt.NDArray[np.bool_]:
+    """Mark positive IoUs at or above the threshold without rounding either operand.
+
+    Args:
+        iou_batch: Computed target-by-prediction IoU values.
+        iou_threshold: Minimum IoU eligible for a match.
+
+    Returns:
+        Boolean array marking eligible pairs.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> _matchable_pairs(np.array([[0.0, 0.5, 0.75]]), 0.50000001).tolist()
+        [[False, False, True]]
+
+        ```
+    """
+    # NumPy's scalar promotion can otherwise narrow a caller cutoff to the array dtype.
+    comparison_dtype = np.result_type(iou_batch.dtype, type(iou_threshold))
+    ious = iou_batch.astype(comparison_dtype, copy=False)
+    matchable: npt.NDArray[np.bool_] = (ious >= iou_threshold) & (ious > 0)
+    return matchable
+
+
 def _confusion_matrix_from_iou(
     iou_batch: npt.NDArray[np.floating],
     true_classes: npt.NDArray[np.int64],
@@ -117,7 +184,7 @@ def _confusion_matrix_from_iou(
 ) -> npt.NDArray[np.int32]:
     """Build one image's confusion matrix from a target x detection IoU matrix.
 
-    Matching is greedy: candidate pairs above `iou_threshold` are visited
+    Matching is greedy: overlapping pairs at or above `iou_threshold` are visited
     same-class first, then by descending IoU, and each target and detection is
     matched at most once. A cross-class match counts as a misclassification,
     unmatched targets as `FN`, and unmatched detections as `FP`.
@@ -128,7 +195,8 @@ def _confusion_matrix_from_iou(
         true_classes: Validated class id of each target, shape `(N,)`.
         detection_classes: Validated class id of each detection, shape `(M,)`.
         num_classes: Number of classes.
-        iou_threshold: Candidate pairs at or below this IoU are not matched.
+        iou_threshold: Candidate pairs below this IoU, and pairs that do not
+            overlap, are not matched.
 
     Returns:
         Confusion matrix of shape `(num_classes + 1, num_classes + 1)`.
@@ -137,12 +205,12 @@ def _confusion_matrix_from_iou(
         (num_classes + 1, num_classes + 1), dtype=np.int32
     )
 
-    # Find all valid matches (IoU > threshold, regardless of class)
+    # Find all valid matches, regardless of class
     # Use vectorized operations to avoid nested Python loops
-    iou_mask = iou_batch > iou_threshold
+    iou_mask = _matchable_pairs(iou_batch, iou_threshold)
     gt_indices, det_indices = np.nonzero(iou_mask)
 
-    # If no pairs exceed the IoU threshold, skip matching
+    # If no pair can match, skip matching
     if gt_indices.size == 0:
         valid_matches = []
     else:
@@ -491,6 +559,8 @@ def _split_detections_by_outcome(
         each element is a :class:`~supervision.detection.core.Detections`
         instance sliced from the input arrays.
     """
+    predictions = _fill_empty_fields(predictions)
+    targets = _fill_empty_fields(targets)
     if predictions.class_id is None:
         raise ValueError("Predictions must contain class_id values.")
 
@@ -550,13 +620,14 @@ def _split_detections_by_outcome(
             ).reshape(len(filtered_predictions), 8),
         )
     else:
-        iou_matrix = box_iou_batch(
-            boxes_true=targets.xyxy,
-            boxes_detection=filtered_predictions.xyxy,
+        # Rounded to `float32` as the matrix tensors are, so both see the same ties.
+        iou_matrix = _box_overlap_float64(
+            boxes_true=np.asarray(targets.xyxy, dtype=np.float32),
+            boxes_detection=np.asarray(filtered_predictions.xyxy, dtype=np.float32),
         )
 
     target_candidate_indices, prediction_candidate_indices = np.where(
-        iou_matrix > iou_threshold
+        _matchable_pairs(iou_matrix, iou_threshold)
     )
 
     matched_predictions: npt.NDArray[np.bool_] = np.zeros(prediction_count, dtype=bool)
@@ -960,7 +1031,7 @@ class ConfusionMatrix:
             metric_target: The type of detection data to use.
                 Supports `MetricTarget.BOXES` (default),
                 `MetricTarget.ORIENTED_BOUNDING_BOXES` and `MetricTarget.MASKS`.
-                When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each
+                When using `MetricTarget.ORIENTED_BOUNDING_BOXES`, each non-empty
                 :class:`~supervision.detection.core.Detections` object must
                 include OBB coordinates in
                 `detections.data[ORIENTED_BOX_COORDINATES]` as a float32
@@ -982,9 +1053,9 @@ class ConfusionMatrix:
 
         Raises:
             ValueError: If `predictions` and `targets` differ in length.
-            ValueError: If any :class:`~supervision.detection.core.Detections` lacks
-                `class_id`.
-            ValueError: If a prediction lacks `confidence`.
+            ValueError: If a non-empty
+                :class:`~supervision.detection.core.Detections` lacks `class_id`.
+            ValueError: If a non-empty prediction lacks `confidence`.
             ValueError: If `MetricTarget.MASKS` is requested and a non-empty
                 :class:`~supervision.detection.core.Detections` lacks `mask`.
             ValueError: If `MetricTarget.MASKS` is requested and the masks of one
@@ -1019,7 +1090,7 @@ class ConfusionMatrix:
             ```
 
             Instance segmentation is scored on the masks. Both instances below
-            share a box; only the first exceeds the default mask IoU threshold:
+            share a box; only the first reaches the default mask IoU threshold:
 
             ```pycon
             >>> from supervision.metrics import MetricTarget
@@ -1060,6 +1131,9 @@ class ConfusionMatrix:
                 f"Number of predictions ({len(predictions)}) and "
                 f"targets ({len(targets)}) must be equal."
             )
+
+        predictions = [_fill_empty_fields(prediction) for prediction in predictions]
+        targets = [_fill_empty_fields(target) for target in targets]
 
         if metric_target == MetricTarget.MASKS:
             num_classes = len(classes)
@@ -1307,7 +1381,7 @@ class ConfusionMatrix:
                 boxes_true=true_boxes, boxes_detection=detection_boxes
             )
         else:
-            iou_batch = box_iou_batch(
+            iou_batch = _box_overlap_float64(
                 boxes_true=true_boxes, boxes_detection=detection_boxes
             )
 
