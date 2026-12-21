@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.scale_boxes` no longer emits `RuntimeWarning` when promoted overflow corners are cast back to `float16` or `float32` as infinite values. ([#3416](https://github.com/roboflow/supervision/pull/3416))
+
 - **Video and utilities**: `sv.scale_image` now raises a descriptive `ValueError` for boolean, complex, non-numeric, non-finite (`NaN`, `inf`, `-inf`), and non-positive `scale_factor` values instead of silently accepting booleans or raising raw `OverflowError` / ratio-conversion errors. ([#3417](https://github.com/roboflow/supervision/pull/3417))
 
 - **Video and utilities**: `sv.crop_image` now raises a descriptive `ValueError` for boxes with the wrong number of coordinates, complex or NaN bounds, and values that cannot be converted to real coordinates. Four-value arrays are still flattened, and floating-point bounds outside the image, including infinite ones, still clip to its edges. Passing infinite bounds is deprecated and will raise `ValueError` from `0.37.0`. ([#3412](https://github.com/roboflow/supervision/pull/3412), [#3419](https://github.com/roboflow/supervision/pull/3419))

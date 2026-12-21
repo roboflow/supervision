@@ -845,8 +845,9 @@ def scale_boxes(
                     corners[unresolved] = (first + second)[unresolved] + (
                         sign * half_spans
                     )
-        lower[overflow] = new_lower
-        upper[overflow] = new_upper
+        with np.errstate(over="ignore", invalid="ignore"):
+            lower[overflow] = new_lower
+            upper[overflow] = new_upper
     return cast(npt.NDArray[np.floating], np.concatenate((lower, upper), axis=1))
 
 
