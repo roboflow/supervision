@@ -4,6 +4,7 @@ import re
 import sys
 import warnings
 from collections.abc import Callable
+from typing import cast
 
 import numpy as np
 import pytest
@@ -14,7 +15,6 @@ from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.smoother import DetectionsSmoother
 from supervision.utils.internal import SupervisionWarnings
-from tests.helpers import peak_traced_bytes
 
 
 class _CountsComparisons:
@@ -30,6 +30,25 @@ class _CountsComparisons:
         return isinstance(other, _CountsComparisons)
 
     __hash__ = None  # type: ignore[assignment]
+
+
+class _IdentityValue:
+    """Carry metadata that uses identity equality."""
+
+    def __init__(self, value: str) -> None:
+        """Store a payload that the test can recognize after copying."""
+        self.value = value
+
+
+class _ImageWithCopyCount(np.ndarray):
+    """Count deep copies of an image supplied as frame metadata."""
+
+    copies: int
+
+    def __deepcopy__(self, memo: dict[int, object] | None, /) -> "_ImageWithCopyCount":
+        """Count a copy and return independent pixels."""
+        self.copies += 1
+        return cast("_ImageWithCopyCount", super().__deepcopy__(memo))
 
 
 class _IntegerWithDifferentConversion(int):
@@ -283,13 +302,15 @@ class TestDetectionsSmoother:
         """A shared object that never equals its own copy is still kept."""
         frame = _both_tracks()
         frame.tracker_id = np.array(ids)
-        frame.metadata = {"camera": object()}
+        frame.metadata = {"camera": _IdentityValue("camera-1")}
 
         result = DetectionsSmoother().update_with_detections(frame)
 
         assert result.tracker_id is not None
         assert result.tracker_id.tolist() == ids
-        assert type(result.metadata["camera"]) is object
+        camera = result.metadata["camera"]
+        assert isinstance(camera, _IdentityValue)
+        assert camera.value == "camera-1"
 
     @pytest.mark.parametrize(
         "read",
@@ -405,17 +426,22 @@ class TestDetectionsSmoother:
     def test_tracks_return_one_independent_source_image(self) -> None:
         """Two confirmed tracks return one private copy of the frame."""
         frame = _both_tracks()
-        image = np.arange(480 * 640 * 3, dtype=np.uint8).reshape(480, 640, 3)
+        image = (
+            np.arange(480 * 640 * 3, dtype=np.uint8)
+            .reshape(480, 640, 3)
+            .view(_ImageWithCopyCount)
+        )
+        image.copies = 0
         frame.metadata = {"source_image": image}
         smoother = DetectionsSmoother()
 
-        result, peak = peak_traced_bytes(lambda: smoother.update_with_detections(frame))
+        result = smoother.update_with_detections(frame)
 
         assert result.tracker_id is not None
         assert result.tracker_id.tolist() == [1, 2]
         np.testing.assert_array_equal(result.metadata["source_image"], image)
         assert not np.shares_memory(result.metadata["source_image"], image)
-        assert peak < 2 * image.nbytes
+        assert image.copies == 1
 
     def test_cached_tracks_keep_their_last_shared_calibration(self) -> None:
         """A missed frame leaves the previous frame's shared calibration intact."""
