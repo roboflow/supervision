@@ -140,7 +140,7 @@ The Supervision library provides convenient functions to load datasets in variou
     )
     ```
 
-    Compact loading keeps the pixels and saves memory:
+    Compact loading keeps the pixels and can save memory:
 
     - It is lossless: the masks decode to exactly the pixels of the dense loader.
     - Retained memory is roughly the size of each object's run-length encoding inside its rounded vertex bounds, rather than a full `(N, H, W)` array per image, so the saving depends on mask size and complexity.
@@ -696,13 +696,13 @@ The team labels the poses in two batches, each exported as its own YOLO pose fol
 
 **`merge()` remaps ids**: it works as for detection datasets and remaps `class_id` values onto the merged class list, so the two batches share one class list.
 
-Then comes the write-back. These are the flags `as_yolo()` writes:
+Then comes the write-back. These are the flags `as_yolo()` writes when the labels carry visibility (`value_dim=3`):
 
 | Key point                                                | Flag written                               |
 | -------------------------------------------------------- | ------------------------------------------ |
 | Read by `from_yolo()`                                    | Its stored flag, to six significant digits |
 | On a dataset you built or edited, with `visible` cleared | `0`                                        |
-| On a dataset you built or edited, newly marked visible   | `2`                                        |
+| Newly marked visible, with no positive stored flag       | `2`                                        |
 
 So the merged training set keeps every flag it had. See the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again.
 

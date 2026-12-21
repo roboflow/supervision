@@ -89,7 +89,7 @@ _Left: all joints the model returned. Right: `key_points.visible = key_points.ke
 
 `key_points.keypoint_confidence` is `None` for a `KeyPoints` built without it, and comparing it then raises `TypeError`. A `visible` mask that already exists must be kept too, so the safe form combines the two, shown in the example below. Assigning `visible` keeps all array shapes, which indexing cannot do.
 
-Indexing with `[]` returns a new `KeyPoints`:
+Indexing with `[]` returns a new `KeyPoints`, except for a string key, which returns the stored `data` value itself (or `None`):
 
 | Index                                                            | Selects                                 |
 | ---------------------------------------------------------------- | --------------------------------------- |

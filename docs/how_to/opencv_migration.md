@@ -44,7 +44,7 @@ Without OpenCV, non-interlaced 16-bit color PNGs that the built-in PNG reader ac
 
 !!! warning "One exception since `v0.33.1`"
 
-    A long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels and width plus height above 16,385) decodes at 8 bits, because keeping 16 bits could take seconds per image, and transparency keyed to a 16-bit RGB value can be lost. OpenCV keeps 16 bits for such images with the same flag.
+    A long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels and width plus height above 16,385) decodes at 8 bits, because keeping 16 bits could take seconds per image, and transparency keyed to a 16-bit RGB value can be lost. OpenCV keeps 16 bits for such images with `IMREAD_UNCHANGED`.
 
 ### Boolean images and arm64 resize
 

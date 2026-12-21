@@ -34,12 +34,13 @@ Positions start at zero, unlike the one-based numbers of the skeleton edges. In 
 
 **An angle is three positions: the joint, and one joint on each side of it.**
 
-[sv.joint_angles][supervision.key_points.angles.joint_angles] takes the `KeyPoints` and a list of `JointAngle`, and returns degrees:
+[sv.joint_angles][supervision.key_points.angles.joint_angles] takes the `KeyPoints` and a list of `JointAngle`. It returns degrees:
 
 - one row per skeleton and one column per joint, in the order of the list;
 - the interior angle, between 0 and 180, so a joint that bends through straight reads the same on either side: 45 degrees can be a knee bent forward or backward;
-- `ValueError` for a joint number that does not exist in the skeleton;
 - an array with no rows for an empty `KeyPoints`.
+
+It raises `ValueError` for a joint number that does not exist in the skeleton.
 
 The first example measures three people whose knees are a right angle, a straight leg and a sharp bend:
 

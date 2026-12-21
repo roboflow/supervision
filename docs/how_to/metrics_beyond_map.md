@@ -59,7 +59,7 @@ The analyst builds a small case by hand to see the arithmetic: one image with th
 
 The three metrics report the whole `0.50:0.95` IoU range in steps of `0.05`, so the IoU threshold is not a setting; `precision_at_50` and `precision_at_75` are shortcuts into that range.
 
-Confidence does not decide which prediction claims a target:
+For `Precision`, `Recall` and `F1Score`, confidence does not decide which prediction claims a target; `MeanAverageRecall` differs:
 
 - `Precision`, `Recall` and `F1Score` pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap.
 - Those three match ignored and crowd targets last, from the predictions left over, in order of confidence.
