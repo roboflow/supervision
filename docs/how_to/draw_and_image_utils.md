@@ -9,7 +9,9 @@ date_modified: 2026-12-21
 
 ## A square model, a wide camera and boxes in the wrong place
 
-Imagine an engineer who feeds a 1920 by 1080 camera frame to a model that wants 640 by 640. Stretching the frame distorts people, so the engineer pads it instead. The detections come back, are drawn on the original frame, and sit well above and to the left of the people. The boxes are right, but they live in the padded image. This is an illustration, not a measured result; the numbers below come from a real run.
+Imagine an engineer who feeds a 1920 by 1080 camera frame to a model that wants 640 by 640. Stretching the frame distorts people, so the engineer pads it instead.
+
+The detections come back, are drawn on the original frame, and sit well above and to the left of the people. The boxes are right, but they live in the padded image. This is an illustration, not a measured result; the numbers below come from a real run.
 
 ![Animated: a wide frame shrinks into a square model input with grey bars above and below, and the detected box is mapped back to the original frame](../assets/learn/draw_and_image_utils.svg){ align=center width="640" }
 
@@ -30,7 +32,29 @@ The image helpers accept a NumPy BGR array or a `PIL.Image.Image` and **return t
 | [sv.grayscale_image][supervision.image.ops.grayscale_image] | Keeps three channels with equal values                                   | you want colour annotations on a neutral background   |
 | [sv.tint_image][supervision.image.ops.tint_image]           | Blends a solid colour over the image at `opacity`; input stays unchanged | you want to dim or highlight a frame                  |
 
-`sv.letterbox_image` keeps the aspect ratio and pads the rest, and `color=sv.Color.GREY` chooses a neutral grey if black confuses the model. A 1920 by 1080 frame letterboxed to 640 by 640 is scaled by 1/3 to 640 by 360 and gets 140 rows of padding above and 140 below. **The padded frame is what the model sees, so any box it returns is in letterboxed coordinates and must be mapped back before it is drawn on the original**: subtract the padding, then divide by the scale. With `keep_aspect_ratio=True` the result can be smaller than asked on one side: a `(320, 240)` image resized to `(160, 80)` gives `(106, 80)`.
+`sv.letterbox_image` keeps the aspect ratio and pads the rest, and `color=sv.Color.GREY` chooses a neutral grey if black confuses the model. A 1920 by 1080 frame letterboxed to 640 by 640 is scaled by 1/3 to 640 by 360 and gets 140 rows of padding above and 140 below.
+
+**The padded frame is what the model sees, so any box it returns is in letterboxed coordinates and must be mapped back before it is drawn on the original**: subtract the padding, then divide by the scale.
+
+<!--phmdoctest-share-names-->
+
+```python
+import numpy as np
+import supervision as sv
+
+frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+padded = sv.letterbox_image(frame, (640, 640), color=sv.Color.GREY)
+scale, top = 640 / 1920, 140
+box = np.array([[100.0, 240.0, 200.0, 440.0]])  # found in the padded image
+restored = sv.move_boxes(box, np.array([0, -top])) / scale
+print(padded.shape, restored.round().tolist())
+```
+
+```
+(640, 640, 3) [[300.0, 300.0, 600.0, 900.0]]
+```
+
+With `keep_aspect_ratio=True` the result can be smaller than asked on one side: a `(320, 240)` image resized to `(160, 80)` gives `(106, 80)`.
 
 `sv.resize_image(..., keep_aspect_ratio=True)` and `sv.letterbox_image` raise `ValueError` (`Resize dimensions must be positive`) when the source image has zero width or height. Earlier releases raised `ZeroDivisionError` or `cv2.error`, so code that catches those exceptions around these calls must catch `ValueError`.
 
@@ -40,12 +64,16 @@ The image helpers accept a NumPy BGR array or a `PIL.Image.Image` and **return t
 
 ## Draw the extras, on a copy
 
-For a review video the same pipeline needs a watermark and a legend. Each drawing primitive takes the scene first, then the shape, then a [sv.Color][supervision.draw.color.Color]. Points and rectangles use [sv.Point][supervision.geometry.core.Point] and [sv.Rect][supervision.geometry.core.Rect], and polygons are an `(N, 2)` integer array. **A primitive draws on the scene you pass in and returns that same array, not a copy**, so a surprise follows: the stored original frame changes. Call the primitive on `scene.copy()` to keep it.
+For a review video the same pipeline needs a watermark and a legend. Each drawing primitive takes the scene first, then the shape, then a [sv.Color][supervision.draw.color.Color]. Points and rectangles use [sv.Point][supervision.geometry.core.Point] and [sv.Rect][supervision.geometry.core.Rect], and polygons are an `(N, 2)` integer array.
+
+**A primitive draws on the scene you pass in and returns that same array, not a copy**, so a surprise follows: the stored original frame changes. Call the primitive on `scene.copy()` to keep it.
 
 - `draw_line`, `draw_rectangle` and `draw_polygon` draw outlines, so the inside stays untouched. `draw_filled_rectangle` and `draw_filled_polygon` fill the shape.
 - `opacity` on the filled shapes blends with what is below. Blue at `0.5` over black gives `128`; over a gray scene of `100` it gives `(178, 50, 50)`. A half-opaque panel makes a legend that does not hide the scene.
 - `draw_text(scene, text, text_anchor, ...)` writes text at a `sv.Point`; give it `background_color` to draw a box behind it. `draw_image(scene, image, opacity, rect)` pastes an array or an image file into a `sv.Rect` at the given opacity.
-- `sv.calculate_optimal_text_scale(resolution_wh)` and `sv.calculate_optimal_line_thickness(resolution_wh)` return recommended sizes for a resolution, so the same code reads correctly at 320 by 240 and at 1920 by 1080. Annotators do not apply them on their own, since `sv.LabelAnnotator` defaults to a text scale of `0.5` and `sv.BoxAnnotator` to a thickness of `2`, so pass them in explicitly. For `(1920, 1080)` they are a text scale of `1.08` and thickness `4`, and for `(320, 240)`, `0.24` and `2`.
+- `sv.calculate_optimal_text_scale(resolution_wh)` and `sv.calculate_optimal_line_thickness(resolution_wh)` return recommended sizes for a resolution, so the same code reads correctly at 320 by 240 and at 1920 by 1080.
+    - Annotators do not apply them on their own, since `sv.LabelAnnotator` defaults to a text scale of `0.5` and `sv.BoxAnnotator` to a thickness of `2`, so pass them in explicitly.
+    - For `(1920, 1080)` they are a text scale of `1.08` and thickness `4`, and for `(320, 240)`, `0.24` and `2`.
 
 The scene is a BGR array, so a pixel prints as blue, green, red. This snippet draws a line, an outlined rectangle and a half-opaque filled rectangle on a black scene, then reads pixels to show where each landed:
 

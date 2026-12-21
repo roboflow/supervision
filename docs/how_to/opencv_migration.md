@@ -16,11 +16,35 @@ Install Supervision normally when your application does not otherwise require Op
 pip install supervision
 ```
 
-Import Matplotlib before the first text draw if its font configuration must apply.
+The fallback keeps Supervision's documented APIs operational, with these differences in drawing:
 
-The fallback keeps Supervision's documented APIs operational. Some text and anti-aliased drawing pixels can differ from OpenCV, so use the same backend while validating image-level baselines. JPEG and WebP files written by either backend now use the same default quality settings (JPEG quality 95, lossless WebP); PNG and TIFF stay lossless in both backends, but their encoded bytes are not guaranteed to be identical between backends. Videos written with `sv.VideoSink` use OpenCV's encoder rate control in both backends, so `mp4v` and `MJPG` videos come out at about the same bit rate and quality, though their bytes differ. That also means larger files than the fallback wrote before, and `vp09` encodes several times slower; pass `codec="avc1"` to `sv.VideoSink` for smaller files. Without OpenCV, non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision when read with `cv2.IMREAD_UNCHANGED` (`-1`), with one exception since `v0.33.1`: a long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels and width plus height above 16,385) decodes at 8 bits, because keeping 16 bits could take seconds per image, and transparency keyed to a 16-bit RGB value can be lost. OpenCV keeps 16 bits for such images with the same flag. The default color flag returns 8 bits with either backend.
+- Some text and anti-aliased drawing pixels can differ from OpenCV, so use the same backend while validating image-level baselines.
+- Import Matplotlib before the first text draw if its font configuration must apply.
+- Since `v0.33.3`, the fallback draws each line of `sv.draw_text` separately, including on Pillow builds with Raqm. Leading newlines and one trailing newline add no extra lines. Blank lines between lines of text preserve their spacing.
 
-Since `v0.33.3`, the fallback draws each line of `sv.draw_text` separately, including on Pillow builds with Raqm. Leading newlines and one trailing newline add no extra lines. Blank lines between lines of text preserve their spacing.
+### Saved images and video
+
+JPEG and WebP files written by either backend now use the same default quality settings. PNG and TIFF stay lossless in both backends, but their encoded bytes are not guaranteed to be identical between backends.
+
+| Format    | In both backends |
+| --------- | ---------------- |
+| JPEG      | quality 95       |
+| WebP      | lossless         |
+| PNG, TIFF | lossless         |
+
+Videos written with `sv.VideoSink` use OpenCV's encoder rate control in both backends:
+
+- `mp4v` and `MJPG` videos come out at about the same bit rate and quality, though their bytes differ.
+- That also means larger files than the fallback wrote before, and `vp09` encodes several times slower.
+- Pass `codec="avc1"` to `sv.VideoSink` for smaller files.
+
+### Reading 16-bit PNGs
+
+Without OpenCV, non-interlaced 16-bit color PNGs that the built-in PNG reader accepts keep full precision when read with `cv2.IMREAD_UNCHANGED` (`-1`). The default color flag returns 8 bits with either backend.
+
+!!! warning "One exception since `v0.33.1`"
+
+    A long, thin, filtered 16-bit RGB or RGBA PNG (one side under 256 pixels and width plus height above 16,385) decodes at 8 bits, because keeping 16 bits could take seconds per image, and transparency keyed to a 16-bit RGB value can be lost. OpenCV keeps 16 bits for such images with the same flag.
 
 ### Boolean images and arm64 resize
 

@@ -7,7 +7,7 @@ date_modified: 2026-12-21
 
 # Measure Joint Angles from Key Points
 
-A movement coach reviews photos of her athletes in a side lunge. The question is simple: how deep is the front knee, and is the arm really straight? She has a skeleton for every photo, but a skeleton is only a set of points. To answer her question she needs the angle at a joint, and the first numbers she computes look fine until one photo gives her nothing at all.
+A movement coach reviews photos of her athletes in a side lunge. The question is simple: how deep is the front knee, and is the arm really straight? She has a skeleton for every photo, but a skeleton is only a set of points. Answering needs the angle at a joint, and her first numbers look fine until one photo gives nothing at all.
 
 A joint angle is the angle at one joint between the lines to the two joints beside it, such as the knee between the hip and the ankle. `sv.joint_angles` measures it for every skeleton in a [sv.KeyPoints][supervision.key_points.core.KeyPoints] in one vectorized call, and [sv.JointAngleAnnotator][supervision.key_points.annotators.JointAngleAnnotator] draws it on the image. Both need `supervision` `v0.33.0` or newer. To load a `KeyPoints` from a model, see [Draw Key Point Skeletons on Images](key_points.md).
 
@@ -17,15 +17,29 @@ _The angle at the joint, between the lines to the start and end joints, sweeping
 
 ## Three joints make an angle
 
-The coach starts with a single leg. [JointAngle][supervision.key_points.angles.JointAngle] names three joints by their position along the second axis of `key_points.xy`. `joint` is where the angle is measured, and `start` and `end` are the joints at the far ends of the two lines. Positions start at zero, unlike the one-based numbers of the skeleton edges. In the COCO 17-joint layout the left knee is hip (11), knee (13) and ankle (15). Another layout, such as MediaPipe's, needs its own numbers.
+The coach starts with a single leg. [JointAngle][supervision.key_points.angles.JointAngle] names three joints by their position along the second axis of `key_points.xy`:
+
+- `joint` is where the angle is measured;
+- `start` and `end` are the joints at the far ends of the two lines.
+
+Positions start at zero, unlike the one-based numbers of the skeleton edges. In the COCO 17-joint layout the left knee is hip (11), knee (13) and ankle (15). Another layout, such as MediaPipe's, needs its own numbers.
 
 ![A joint angle between the rays from the joint to start and to end](../assets/joint-angle.svg){ align=center width="380" }
 
-`JointAngle` is not exported as `sv.JointAngle`; import it from `supervision.key_points.angles`. It raises `TypeError` for a position that is not an integer and `ValueError` for a negative position or one that repeats. Swapping `start` and `end` does not change the measured angle. It only changes which side the arc is drawn on for a joint of exactly 180 degrees, where the two sides are equally short.
+`JointAngle` is not exported as `sv.JointAngle`; import it from `supervision.key_points.angles`.
+
+- A position that is not an integer raises `TypeError`.
+- A negative position, or one that repeats, raises `ValueError`.
+- Swapping `start` and `end` does not change the measured angle. It only changes which side the arc is drawn on for a joint of exactly 180 degrees, where the two sides are equally short.
 
 **An angle is three positions: the joint, and one joint on each side of it.**
 
-[sv.joint_angles][supervision.key_points.angles.joint_angles] takes the `KeyPoints` and a list of `JointAngle` and returns degrees, one row per skeleton and one column per joint, in the order of the list. The value is the interior angle, between 0 and 180. A joint that bends through straight reads the same on either side, so 45 degrees can be a knee bent forward or backward. A joint number that does not exist in the skeleton raises `ValueError`, and an empty `KeyPoints` returns an array with no rows.
+[sv.joint_angles][supervision.key_points.angles.joint_angles] takes the `KeyPoints` and a list of `JointAngle`, and returns degrees:
+
+- one row per skeleton and one column per joint, in the order of the list;
+- the interior angle, between 0 and 180, so a joint that bends through straight reads the same on either side: 45 degrees can be a knee bent forward or backward;
+- `ValueError` for a joint number that does not exist in the skeleton;
+- an array with no rows for an empty `KeyPoints`.
 
 The first example measures three people whose knees are a right angle, a straight leg and a sharp bend:
 
@@ -80,7 +94,12 @@ assert np.isnan(sv.joint_angles(trusted, [knee])[0, 0])
 
 ## Trust the number only as far as the joints
 
-Confidence is not a rule. A joint the model is unsure about still gets an angle unless you hide it first. A model places every joint somewhere, so an angle is a number even for a person whose leg is hidden behind another. The cookbook measures angles on a photo of children on a tennis court, with YOLO26 pose and four elbow and knee angles per person. The first result has a number for every angle, even for the children in the back row. Marking joints with a confidence of 0.5 or lower as not visible turns 18 of the 48 angles into `NaN`: a missing value instead of a guess, and the remaining numbers can be trusted.
+Confidence is not a rule. A joint the model is unsure about still gets an angle unless you hide it first. A model places every joint somewhere, so an angle is a number even for a person whose leg is hidden behind another.
+
+The cookbook measures angles on a photo of children on a tennis court, with YOLO26 pose and four elbow and knee angles per person:
+
+- The first result has a number for every angle, even for the children in the back row.
+- Marking joints with a confidence of 0.5 or lower as not visible turns 18 of the 48 angles into `NaN`: a missing value instead of a guess, and the remaining numbers can be trusted.
 
 The same step on the group-class photo changes the picture for the two people in front. With joints under 0.5 hidden, only 3 of the 8 requested angles survive for them (two elbows of one person at 170 and 153 degrees, one elbow of the other at 168), and the annotator draws only those.
 
@@ -90,11 +109,31 @@ _The two front people of a group class. The four knees and one elbow are `NaN` a
 
 The annotator skips a joint whose angle is `NaN`, and a joint narrower than one degree gets no arc, only its label. It applies no confidence filter of its own. To draw the skeleton under the angles, annotate with the edge and vertex annotators first and pass that image on.
 
-Options: `show_value=False` draws the arc without the number; `radius` and `thickness` size the arc in pixels and must be positive; `text_scale`, `text_thickness` and `text_padding` size the label. `color` and `text_color` take one `sv.Color` or a `sv.ColorPalette`, with defaults `sv.Color.ROBOFLOW` and `sv.Color.WHITE`. `color_lookup` picks the palette color by skeleton (`sv.ColorLookup.INDEX`), class (`sv.ColorLookup.CLASS`, the default) or joint (`sv.ColorLookup.KEYPOINT`, which uses the `joint` point and needs `v0.32.0` or newer). `sv.ColorLookup.TRACK` raises `ValueError`.
+Options:
+
+- `show_value=False` draws the arc without the number.
+- `radius` and `thickness` size the arc in pixels and must be positive.
+- `text_scale`, `text_thickness` and `text_padding` size the label.
+- `color` and `text_color` take one `sv.Color` or a `sv.ColorPalette`, with defaults `sv.Color.ROBOFLOW` and `sv.Color.WHITE`.
+- `color_lookup` picks the palette color by skeleton (`sv.ColorLookup.INDEX`), class (`sv.ColorLookup.CLASS`, the default) or joint (`sv.ColorLookup.KEYPOINT`, which uses the `joint` point and needs `v0.32.0` or newer). `sv.ColorLookup.TRACK` raises `ValueError`.
 
 ## What the camera hides
 
-The last lesson is about the viewpoint. Angles use the `x` and `y` of each joint. A third coordinate in `xy`, such as depth, is accepted and ignored. The result is not the angle of the body in 3D: a forearm that points at the camera looks short in the image, and the elbow angle measured from it can differ a lot from the real one. In the tennis-court photo one boy bends his left elbow to 53 degrees and his right elbow to 126, while a girl has elbows at 158 and 178 degrees, almost straight. The numbers describe how the pose looks in the photo. They are a good measure for people seen from the side, as in a squat filmed from the side, and a weak one for a camera looking along a limb. Compare angles only between people seen from a similar viewpoint.
+The last lesson is about the viewpoint. Angles use the `x` and `y` of each joint. A third coordinate in `xy`, such as depth, is accepted and ignored.
+
+!!! warning
+
+    The result is not the angle of the body in 3D. A forearm that points at the camera looks short in the image, and the elbow angle measured from it can differ a lot from the real one.
+
+![Two drawings of one arm: seen square on the elbow reads 135 degrees, and after the camera swings around it reads 109 degrees](../assets/learn/measure_joint_angles-projection.svg){ align=center width="640" }
+
+_An illustration, not a model result: one arm bent to 135 degrees, drawn square on and with the camera swung 70 degrees around a vertical axis, ignoring perspective._
+
+In the tennis-court photo one boy bends his left elbow to 53 degrees and his right elbow to 126, while a girl has elbows at 158 and 178 degrees, almost straight. The numbers describe how the pose looks in the photo:
+
+- They are a good measure for people seen from the side, as in a squat filmed from the side.
+- They are a weak one for a camera looking along a limb.
+- Compare angles only between people seen from a similar viewpoint.
 
 ## What to keep
 

@@ -23,17 +23,47 @@ Here is how the filter looks on a real frame. The detections come from DETR (`fa
 
 *The same frame filtered at two thresholds, drawn with [sv.BoxAnnotator][supervision.annotators.core.BoxAnnotator]. The photo is the supervision sample asset `people-walking.jpg`. There is no ground truth here, so the image shows the filter, not a score.*
 
-**Metrics at a threshold answer what mAP cannot.** [Precision][supervision.metrics.precision.Precision] asks how many drawn boxes were right. [Recall][supervision.metrics.recall.Recall] asks how many real objects were found. [F1Score][supervision.metrics.f1_score.F1Score] balances the two. [MeanAverageRecall][supervision.metrics.mean_average_recall.MeanAverageRecall] asks how many objects the model finds when you keep only its top few boxes. [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] counts instead of scoring, and shows which classes get mixed up. [Benchmark a Model](benchmark_a_model.md) runs a model over a dataset, computes mAP and F1 and saves per-image grids; this page explains what the other metrics mean and when to trust each one.
+**Metrics at a threshold answer what mAP cannot.** Each asks its own question:
 
-**None of the metrics applies a confidence threshold.** The analyst has to fix the deployed threshold first and filter the predictions, for example with `detections[detections.confidence > 0.5]`, before calling `update()`. `ConfusionMatrix.from_detections()` is the exception: it applies its `conf_threshold` (default `0.3`). So the order of work is: pick the threshold you will deploy, filter, then read the metrics at that operating point. Mind the ties: `confidence > 0.5` drops a prediction at exactly 0.5, while `ConfusionMatrix` keeps it (it keeps `confidence >= conf_threshold`), so filter with `>=` when you compare the two.
+- [Precision][supervision.metrics.precision.Precision] asks how many drawn boxes were right.
+- [Recall][supervision.metrics.recall.Recall] asks how many real objects were found.
+- [F1Score][supervision.metrics.f1_score.F1Score] balances the two.
+- [MeanAverageRecall][supervision.metrics.mean_average_recall.MeanAverageRecall] asks how many objects the model finds when you keep only its top few boxes.
+- [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] counts instead of scoring, and shows which classes get mixed up.
+
+[Benchmark a Model](benchmark_a_model.md) runs a model over a dataset, computes mAP and F1 and saves per-image grids; this page explains what the other metrics mean and when to trust each one.
+
+**None of the metrics applies a confidence threshold.** `ConfusionMatrix.from_detections()` is the exception: it applies its `conf_threshold` (default `0.3`). So the order of work is:
+
+1. Pick the threshold you will deploy.
+2. Filter the predictions before calling `update()`, for example with `detections[detections.confidence > 0.5]`.
+3. Read the metrics at that operating point.
+
+Mind the ties: `confidence > 0.5` drops a prediction at exactly 0.5, while `ConfusionMatrix` keeps it (it keeps `confidence >= conf_threshold`), so filter with `>=` when you compare the two.
 
 ## Counting before scoring
 
 The analyst builds a small case by hand to see the arithmetic: one image with three targets (two cars and a bike). The model finds one car and the bike, misses the other car and adds a stray car box where there is no object.
 
-**Every score starts from matching.** A prediction is a true positive when it overlaps a target of the same class by at least the IoU threshold. Matching is one-to-one: each target is claimed by at most one prediction, so two predictions that overlap the same target above the threshold cannot both be true positives, and the extra one is a false positive. A prediction with no such target is a false positive; a target with no such prediction is a false negative. Precision is `TP / (TP + FP)`, recall is `TP / (TP + FN)`, and F1 is their harmonic mean. The three metrics report the whole `0.50:0.95` IoU range in steps of `0.05`, so the IoU threshold is not a setting; `precision_at_50` and `precision_at_75` are shortcuts into that range.
+**Every score starts from matching.**
 
-Confidence does not decide which prediction claims a target. `Precision`, `Recall` and `F1Score` pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap; only ignored and crowd targets are matched last, from the predictions left over, in order of confidence. `MeanAverageRecall` matches in order of confidence, because the cap on boxes per image is the point of the metric.
+- A prediction is a true positive when it overlaps a target of the same class by at least the IoU threshold.
+- Matching is one-to-one: each target is claimed by at most one prediction. Two predictions that overlap the same target above the threshold cannot both be true positives, and the extra one is a false positive.
+- A prediction with no such target is a false positive; a target with no such prediction is a false negative.
+
+| Score     | Formula                  |
+| --------- | ------------------------ |
+| Precision | `TP / (TP + FP)`         |
+| Recall    | `TP / (TP + FN)`         |
+| F1        | Harmonic mean of the two |
+
+The three metrics report the whole `0.50:0.95` IoU range in steps of `0.05`, so the IoU threshold is not a setting; `precision_at_50` and `precision_at_75` are shortcuts into that range.
+
+Confidence does not decide which prediction claims a target:
+
+- `Precision`, `Recall` and `F1Score` pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap.
+- Those three match ignored and crowd targets last, from the predictions left over, in order of confidence.
+- `MeanAverageRecall` matches in order of confidence, because the cap on boxes per image is the point of the metric.
 
 At an IoU of 0.5 the toy case is 2 true positives, 1 false positive and 1 false negative. This is the setup:
 
@@ -89,27 +119,131 @@ weighted 0.667
 
 In the first printed list, row 0 is `car` (`matched_classes` is `[0, 1]`) and row 1 is `bike`. Cars have a precision of 0.5 (of two car predictions, one matches) and a recall of 0.5; bikes score 1.0 on both. The analyst now knows where the problem sits: the rare class is clean, and the common class carries both the false alarm and the miss.
 
-**The averaging method decides what the single number means.** Macro is the mean of 0.5 and 1.0. Micro pools 2 true positives against 3 predictions and 3 targets, so `2 / 3`. Weighted gives the two car targets and the one bike target their share, and lands on `2 / 3` as well. `Recall` is built the same way. The `MACRO` value of 0.75 would have looked acceptable, and `MICRO` at 0.667 sobering, so a report should name the method; `result.averaging_method` records it, and a `WEIGHTED` score is not comparable to a `MACRO` one from another report.
+**The averaging method decides what the single number means.**
+
+| Method     | Value on the toy case                                                        |
+| ---------- | ---------------------------------------------------------------------------- |
+| `MACRO`    | 0.75, the mean of 0.5 and 1.0                                                |
+| `MICRO`    | `2 / 3`: 2 true positives pooled against 3 predictions and 3 targets         |
+| `WEIGHTED` | `2 / 3` as well: the two car targets and the one bike target get their share |
+
+`Recall` is built the same way. The `MACRO` value of 0.75 would have looked acceptable, and `MICRO` at 0.667 sobering, so a report should name the method. `result.averaging_method` records it, and a `WEIGHTED` score is not comparable to a `MACRO` one from another report.
 
 ## Counting instead of scoring
 
-The analyst still has to tell the operator which mistake is which. A confusion matrix does that with counts. At `conf_threshold=0.5` the toy case gives the 3 by 3 matrix with rows `[1 0 1]`, `[0 1 0]` and `[1 0 0]`.
+The analyst still has to tell the operator which mistake is which. A confusion matrix does that with counts. At `conf_threshold=0.5` the toy case gives a 3 by 3 matrix:
 
-**The confusion matrix counts.** It has `len(classes) + 1` rows and columns. Rows are the true class and columns the predicted class, in the order of `classes`. The extra last column counts targets that no prediction matched (false negatives), and the extra last row counts predictions that matched no target (false positives). Here the car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing. `from_detections()` takes a `conf_threshold` and an `iou_threshold` (default `0.5`); a box matches only when its IoU is strictly above `iou_threshold`, whereas `Precision`, `Recall` and `F1Score` accept an IoU equal to the threshold, and `plot(normalize=True)` draws a heatmap. The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep; see [Benchmark a Model](benchmark_a_model.md#visual-benchmarking) for `ConfusionMatrix.benchmark()`, which also saves per-image grids.
+<!--phmdoctest-share-names-->
 
-Raising the threshold to `0.7` drops the stray box, so the false-positive count falls to zero, but the missed car stays missed, because it was never predicted at all. Micro precision goes from 0.67 to 1.00 and recall stays at 0.67. Raise it to `0.85` and the bike (confidence 0.8) goes too: precision stays at 1.00 and recall falls to 0.33. That is the trade-off in miniature, as the animation shows: precision and recall tend to move in opposite directions, though not in lockstep (dropping a false positive raises precision and leaves recall unchanged). A stricter threshold removes false alarms and cannot recover misses. The fix for the misses lies in the model or the data; the threshold only moves the balance. Report precision when false alarms cost more, recall when misses cost more, F1 when one number must serve, a confusion matrix when you need to know which classes get mixed up, and mAP, as in [Benchmark a Model](benchmark_a_model.md), when you compare models over all thresholds.
+```python
+cm = sv.ConfusionMatrix.from_detections(
+    predictions, targets, classes=["car", "bike"], conf_threshold=0.5
+)
+print(cm.matrix.astype(int).tolist())
+```
+
+```
+[[1, 0, 1], [0, 1, 0], [1, 0, 0]]
+```
+
+**The confusion matrix counts.** It has `len(classes) + 1` rows and columns. Rows are the true class and columns the predicted class, in the order of `classes`. On the toy case it reads:
+
+| True class                  | car | bike | unmatched (false negatives) |
+| --------------------------- | --- | ---- | --------------------------- |
+| car                         | 1   | 0    | 1                           |
+| bike                        | 0   | 1    | 0                           |
+| no target (false positives) | 1   | 0    | 0                           |
+
+The car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing.
+
+- `from_detections()` takes a `conf_threshold` and an `iou_threshold` (default `0.5`).
+- A box matches only when its IoU is strictly above `iou_threshold`, whereas `Precision`, `Recall` and `F1Score` accept an IoU equal to the threshold.
+- `plot(normalize=True)` draws a heatmap.
+- The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep.
+- See [Benchmark a Model](benchmark_a_model.md#visual-benchmarking) for `ConfusionMatrix.benchmark()`, which also saves per-image grids.
+
+### What raising the threshold does
+
+The animation at the top shows the trade-off in miniature:
+
+| Threshold | What goes                     | Micro precision | Recall        |
+| --------- | ----------------------------- | --------------- | ------------- |
+| `0.5`     | nothing                       | 0.67            | 0.67          |
+| `0.7`     | the stray box                 | 1.00            | stays at 0.67 |
+| `0.85`    | the bike too (confidence 0.8) | stays at 1.00   | falls to 0.33 |
+
+At `0.7` the false-positive count falls to zero, but the missed car stays missed, because it was never predicted at all.
+
+Precision and recall tend to move in opposite directions, though not in lockstep (dropping a false positive raises precision and leaves recall unchanged). A stricter threshold removes false alarms and cannot recover misses. The fix for the misses lies in the model or the data; the threshold only moves the balance.
+
+| Report           | When                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| Precision        | False alarms cost more                                                                  |
+| Recall           | Misses cost more                                                                        |
+| F1               | One number must serve                                                                   |
+| Confusion matrix | You need to know which classes get mixed up                                             |
+| mAP              | You compare models over all thresholds, as in [Benchmark a Model](benchmark_a_model.md) |
 
 ## When the box budget is the question
 
-Some detectors return a fixed number of boxes per image, and the analyst wonders what a lower cap would cost. **Mean average recall is a different question.** It is recall averaged over the IoU thresholds, with the cap `k` on boxes per class in each image set to 1, 10 and 100 (the COCO convention). It has no `averaging_method`; it averages over classes by itself, and its `matched_classes` lists only classes that have targets. Its `recall_per_class` has shape `(len(max_detections), num_classes, num_iou_thresholds)`, and a score of `-1` means there were no targets to measure against. `mAR_at_1` can be lower than `mAR_at_10` when an image holds several objects of one class, because one box per class can find only one of them; it is equal when the extra boxes would not have matched anything.
+Some detectors return a fixed number of boxes per image, and the analyst wonders what a lower cap would cost. **Mean average recall is a different question.** It is recall averaged over the IoU thresholds, with the cap `k` on boxes per class in each image set to 1, 10 and 100 (the COCO convention).
+
+- It has no `averaging_method`; it averages over classes by itself.
+- Its `matched_classes` lists only classes that have targets.
+- Its `recall_per_class` has shape `(len(max_detections), num_classes, num_iou_thresholds)`.
+- A score of `-1` means there were no targets to measure against.
+
+`mAR_at_1` can be lower than `mAR_at_10` when an image holds several objects of one class, because one box per class can find only one of them; it is equal when the extra boxes would not have matched anything.
 
 ## Reading the result and choosing what to match
 
-**What a result holds.** Each result is a dataclass. For `Precision`, `Recall` and `F1Score`, the averaged score at each IoU threshold has shape `(10,)` (`precision_scores`, `recall_scores`, `f1_scores`); the per-class scores have shape `(num_classes, 10)` (`precision_per_class` and the like), with `matched_classes` naming the class ids that make up the rows. `small_objects`, `medium_objects` and `large_objects` hold the same result for one object size, or `None`; for those three metrics the buckets split on object area, below `32²` pixels small, from `32²` up to below `96²` medium, `96²` or more large. `MeanAverageRecall` has its own layout: its `recall_scores` is indexed by the detection cap (`max_detections`), not by IoU threshold, and its size buckets are inclusive at both ends, so a target whose area is exactly `32²` or `96²` counts in both neighbouring buckets. `metric_target` and, where it exists, `averaging_method` record the settings. A result prints a summary with `print(result)`, plots with `result.plot()` and converts to a one-row table with `result.to_pandas()`; only `to_pandas()` needs `pip install "supervision[metrics]"`.
+### What a result holds
 
-**What to match.** `metric_target` selects the geometry used for IoU, the same switch as in [Benchmark a Model](benchmark_a_model.md): `MetricTarget.BOXES` (default), `MetricTarget.MASKS` or `MetricTarget.ORIENTED_BOUNDING_BOXES`. Predictions and targets must both carry that geometry; this works for all four metrics and for `ConfusionMatrix.from_detections()`. Matching uses IoU, with one exception in `Precision`, `Recall` and `F1Score`: a crowd target divides the intersection by the prediction's own area, so a small prediction inside a large crowd region counts as matched however low its IoU. `MeanAverageRecall` removes crowd and ignored targets before matching, and `ConfusionMatrix` uses ordinary IoU. The Intersection over Smaller option, `sv.OverlapMetric.IOS`, belongs to the overlap filters such as [sv.Detections.with_nms][supervision.detection.core.Detections.with_nms], not to evaluation.
+Each result is a dataclass. For `Precision`, `Recall` and `F1Score`:
 
-**What the metrics need as input.** All of them take `sv.Detections`, one pair of predictions and targets per image, and call `update()` any number of times (for example once per batch) before `compute()`; `reset()` clears what was stored. `Precision`, `Recall`, `F1Score` and `MeanAverageRecall` need `class_id` on non-empty targets. `Precision`, `Recall` and `F1Score` also need `class_id` and `confidence` on every non-empty prediction, including on a background image with no targets, where each prediction counts as a false positive; a missing one raises `ValueError`. `MeanAverageRecall` needs the same two fields on non-empty predictions whenever the image has targets to score, and skips those checks on an image with no targets. An empty prediction can omit both, because it simply misses every target. [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] is stricter: `from_detections()` needs `class_id` on predictions and targets and `confidence` on predictions, even when they are empty.
+| Field                                              | Content                                             |
+| -------------------------------------------------- | --------------------------------------------------- |
+| `precision_scores`, `recall_scores`, `f1_scores`   | Averaged score at each IoU threshold, shape `(10,)` |
+| `precision_per_class` and the like                 | Per-class scores, shape `(num_classes, 10)`         |
+| `matched_classes`                                  | The class ids that make up the rows                 |
+| `small_objects`, `medium_objects`, `large_objects` | The same result for one object size, or `None`      |
+
+For those three metrics the size buckets split on object area:
+
+| Size   | Area                         |
+| ------ | ---------------------------- |
+| small  | below `32²` pixels           |
+| medium | from `32²` up to below `96²` |
+| large  | `96²` or more                |
+
+`MeanAverageRecall` has its own layout:
+
+- Its `recall_scores` is indexed by the detection cap (`max_detections`), not by IoU threshold.
+- Its size buckets are inclusive at both ends, so a target whose area is exactly `32²` or `96²` counts in both neighbouring buckets.
+
+`metric_target` and, where it exists, `averaging_method` record the settings. A result prints a summary with `print(result)`, plots with `result.plot()` and converts to a one-row table with `result.to_pandas()`; only `to_pandas()` needs `pip install "supervision[metrics]"`.
+
+### What to match
+
+`metric_target` selects the geometry used for IoU, the same switch as in [Benchmark a Model](benchmark_a_model.md): `MetricTarget.BOXES` (default), `MetricTarget.MASKS` or `MetricTarget.ORIENTED_BOUNDING_BOXES`. Predictions and targets must both carry that geometry; this works for all four metrics and for `ConfusionMatrix.from_detections()`.
+
+Matching uses IoU, with one exception in `Precision`, `Recall` and `F1Score`: a crowd target divides the intersection by the prediction's own area. So a small prediction inside a large crowd region counts as matched however low its IoU.
+
+- `MeanAverageRecall` removes crowd and ignored targets before matching.
+- `ConfusionMatrix` uses ordinary IoU.
+
+The Intersection over Smaller option, `sv.OverlapMetric.IOS`, belongs to the overlap filters such as [sv.Detections.with_nms][supervision.detection.core.Detections.with_nms], not to evaluation.
+
+### What the metrics need as input
+
+All of them take `sv.Detections`, one pair of predictions and targets per image. Call `update()` any number of times (for example once per batch) before `compute()`; `reset()` clears what was stored.
+
+- `Precision`, `Recall`, `F1Score` and `MeanAverageRecall` need `class_id` on non-empty targets.
+- `Precision`, `Recall` and `F1Score` also need `class_id` and `confidence` on every non-empty prediction; a missing one raises `ValueError`.
+- That includes a background image with no targets, where each prediction counts as a false positive.
+- `MeanAverageRecall` needs the same two fields on non-empty predictions whenever the image has targets to score, and skips those checks on an image with no targets.
+- An empty prediction can omit both, because it simply misses every target.
+- [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] is stricter: `from_detections()` needs `class_id` on predictions and targets and `confidence` on predictions, even when they are empty.
 
 ## What to keep
 

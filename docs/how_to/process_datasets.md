@@ -140,7 +140,14 @@ The Supervision library provides convenient functions to load datasets in variou
     )
     ```
 
-    Compact loading is lossless: the masks decode to exactly the pixels of the dense loader. Retained memory is roughly the size of each object's run-length encoding inside its rounded vertex bounds, rather than a full `(N, H, W)` array per image, so the saving depends on mask size and complexity. Each polygon is encoded before the next one is drawn, so the temporary memory used while loading stays bounded by a few frame-sized buffers, however many objects an image has. Images remain lazily loaded, as before. Use `detections.mask.to_dense()` only when a consumer requires a NumPy stack; that allocates full-size masks again.
+    Compact loading keeps the pixels and saves memory:
+
+    - It is lossless: the masks decode to exactly the pixels of the dense loader.
+    - Retained memory is roughly the size of each object's run-length encoding inside its rounded vertex bounds, rather than a full `(N, H, W)` array per image, so the saving depends on mask size and complexity.
+    - Each polygon is encoded before the next one is drawn, so the temporary memory used while loading stays bounded by a few frame-sized buffers, however many objects an image has.
+    - Images remain lazily loaded, as before.
+
+    Use `detections.mask.to_dense()` only when a consumer requires a NumPy stack; that allocates full-size masks again.
 
     The option does not generate masks for box-only datasets unless `force_masks=True` is also set. Empty annotations still have `mask=None`, and OBB annotations never generate masks. The default `compact_masks=False` keeps the existing dense representation.
 
@@ -227,7 +234,14 @@ The Supervision library provides convenient functions to load datasets in variou
 
 ### COCO polygon masks
 
-COCO polygon vertices are points on a continuous boundary. A square from `(1.65, 1.65)` to `(5.65, 5.65)` encloses a 4 × 4 area, so the COCO reference tools, which evaluation metrics are built on, produce a 16-pixel mask for it: a pixel is on when its centre lies inside the boundary. The default `mask_rasterizer="supervision"` rounds each vertex and fills inclusively, treating the rounded vertices as pixel indices, so the same polygon becomes 25 pixels: one extra row and one extra column. The same holds for integer vertices, where `(1, 1)` to `(5, 5)` gives 25 pixels instead of 16. On large objects the difference is small. On small objects it changes mask area and IoU noticeably.
+COCO polygon vertices are points on a continuous boundary. The two rasterizers read them differently:
+
+| Square from `(1.65, 1.65)` to `(5.65, 5.65)`, a 4 × 4 area  | How it fills                                                                             | Mask pixels |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ----------- |
+| COCO reference tools, which evaluation metrics are built on | A pixel is on when its centre lies inside the boundary                                   | 16          |
+| Default `mask_rasterizer="supervision"`                     | Rounds each vertex and fills inclusively, treating the rounded vertices as pixel indices | 25          |
+
+The default adds one extra row and one extra column. The same holds for integer vertices, where `(1, 1)` to `(5, 5)` gives 25 pixels instead of 16. On large objects the difference is small. On small objects it changes mask area and IoU noticeably.
 
 ![Animation of one square polygon: "supervision" rounds the vertices and fills 25 pixels, "pycocotools" keeps them continuous and fills the 16 pixels whose centres are inside the boundary, leaving 9 extra pixels and an IoU of 0.64](../assets/coco-polygon-rasterizer.svg){ align=center width="760" }
 
@@ -285,7 +299,11 @@ assert (len(ds_train), len(ds_valid), len(ds_test)) == (800, 100, 100)
 
 If you have multiple datasets that you would like to merge, you can do so using the [`sv.DetectionDataset.merge`](https://supervision.roboflow.com/latest/datasets/core/#supervision.dataset.core.DetectionDataset.merge) method.
 
-Classes are merged by name: the merged dataset lists each distinct class name once, in sorted order, and remaps every `class_id` to that list. Classes that share a name become one class, whether they come from different datasets or from one dataset, such as a YOLO `data.yaml` with `names: [car, car, person]` or a COCO file with two categories named `car`. To keep such classes apart, give them distinct names before merging.
+Classes are merged by name:
+
+- The merged dataset lists each distinct class name once, in sorted order, and remaps every `class_id` to that list.
+- Classes that share a name become one class, whether they come from different datasets or from one dataset, such as a YOLO `data.yaml` with `names: [car, car, person]` or a COCO file with two categories named `car`.
+- To keep such classes apart, give them distinct names before merging.
 
 === "COCO"
 
@@ -474,7 +492,11 @@ for idx in range(len(ds)):
 
 ## Visualize Dataset
 
-The Supervision library provides tools for easily visualizing your detection dataset. You can create a grid of annotated images to quickly inspect your data and labels. First, initialize the [`sv.BoxAnnotator`](https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.BoxAnnotator) and [`sv.LabelAnnotator`](https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.LabelAnnotator). Then, iterate through a subset of the dataset (e.g., the first 25 images), drawing bounding boxes and class labels on each image. Finally, combine the annotated images into a grid for display.
+The Supervision library provides tools for easily visualizing your detection dataset. You can create a grid of annotated images to quickly inspect your data and labels:
+
+1. Initialize the [`sv.BoxAnnotator`](https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.BoxAnnotator) and [`sv.LabelAnnotator`](https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.LabelAnnotator).
+2. Iterate through a subset of the dataset (e.g., the first 25 images), drawing bounding boxes and class labels on each image.
+3. Combine the annotated images into a grid for display.
 
 <!--phmdoctest-skip-->
 
@@ -585,7 +607,9 @@ sv.plot_images_grid(
 
 ## Other Dataset Types
 
-A team has labelled pedestrians in overhead frames of a plaza and written them out as a YOLO folder. Reading that folder back works, and the boxes land where they should. Then the next project arrives: sort frames into classes, and track a skeleton for each person. The team's first worry is a familiar one. If each task needs its own loading and splitting code, they will rewrite the same steps (read lazily, split reproducibly, write back) three times.
+A team has labelled pedestrians in overhead frames of a plaza and written them out as a YOLO folder. Reading that folder back works, and the boxes land where they should.
+
+Then the next project arrives: sort frames into classes, and track a skeleton for each person. The team's first worry is a familiar one. If each task needs its own loading and splitting code, they will rewrite the same steps (read lazily, split reproducibly, write back) three times.
 
 ![An overhead photo of people crossing a plaza with violet boxes labelled person, drawn on a dataset that was written with as_yolo and read back with from_yolo](../assets/learn/process_datasets-1.webp){ align=center width="560" }
 
@@ -599,7 +623,14 @@ They do not have to. [sv.ClassificationDataset][supervision.dataset.core.Classif
 
 ### Folders become classes
 
-The classification project comes first. Its images already sit in one subfolder per class, and that is the layout `ClassificationDataset` reads: the folder names become `classes` in sorted order, and each image gets a `Classifications` with that class id and no confidence. Hidden entries, files in the root and files without an image extension are ignored. `as_folder_structure()` writes a dataset back. The example builds two tiny classes in a temporary directory; the folder names `cat` and `dog` become the sorted `classes`, and iteration yields the loaded image with a one-element `class_id`.
+The classification project comes first. Its images already sit in one subfolder per class, and that is the layout `ClassificationDataset` reads:
+
+- The folder names become `classes` in sorted order.
+- Each image gets a `Classifications` with that class id and no confidence.
+- Hidden entries, files in the root and files without an image extension are ignored.
+- `as_folder_structure()` writes a dataset back.
+
+The example builds two tiny classes in a temporary directory; the folder names `cat` and `dog` become the sorted `classes`, and iteration yields the loaded image with a one-element `class_id`.
 
 <!--phmdoctest-share-names-->
 
@@ -627,7 +658,16 @@ print([(Path(p).name, c.class_id.tolist()) for p, _, c in cds])
 
 ### A pose label fixes the shape of the data
 
-The pose project is stricter. `KeyPointsDataset` reads and writes only the YOLO pose format, with `from_yolo()` and `as_yolo()`, and the format fixes the shape of everything. `data.yaml` must declare `kpt_shape: [K, D]`: `K` key points per object, and `D` of `2` (`x`, `y`) or `3` (`x`, `y` and a visibility flag). It may declare `flip_idx`, which the dataset exposes as `flip_idx`. `value_dim` defaults to `3`. Each label line is `class x y w h` followed by `K * D` values; the box and the key point `x` and `y` values are normalized to the image size, the class id and the visibility flags are not. `from_yolo()` converts coordinates back to pixels with each image's own resolution.
+The pose project is stricter. `KeyPointsDataset` reads and writes only the YOLO pose format, with `from_yolo()` and `as_yolo()`, and the format fixes the shape of everything.
+
+| Where               | What it holds                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `kpt_shape: [K, D]` | Required in `data.yaml`: `K` key points per object, `D` of `2` (`x`, `y`) or `3` (`x`, `y`, visibility flag) |
+| `flip_idx`          | Optional in `data.yaml`; the dataset exposes it as `flip_idx`                                                |
+| `value_dim`         | Defaults to `3`                                                                                              |
+| Each label line     | `class x y w h` followed by `K * D` values                                                                   |
+
+In a label line, the box and the key point `x` and `y` values are normalized to the image size; the class id and the visibility flags are not. `from_yolo()` converts coordinates back to pixels with each image's own resolution.
 
 The surprise comes with the flags. A labeller marks hidden joints with flag `1` (occluded) and expects `key_points.visible` to be false for them.
 
@@ -635,15 +675,38 @@ The surprise comes with the flags. A labeller marks hidden joints with flag `1` 
 
 *Illustration of how `key_points.visible` is derived from the raw flags.*
 
-**Visibility is stored as read.** The loader accepts fractional values (for example a key point confidence of `0.83`) and keeps them as floats in `keypoint_visibility`. With `D` of `3`, `key_points.xy` has shape `(objects, K, 2)`, the box of each object is in `data["xyxy"]` and the raw flags are in `data["keypoint_visibility"]`. `key_points.visible` is true for every key point with a positive raw value, so occluded key points (flag `1`) count as visible. With `D` of `2` there are no flags, so `keypoint_visibility` is absent and `visible` is unset. When the team needs to tell occluded from clearly visible joints, it reads `data["keypoint_visibility"]`.
+**Visibility is stored as read.** The loader accepts fractional values (for example a key point confidence of `0.83`) and keeps them as floats in `keypoint_visibility`.
+
+| `D` | What you get                                                                                                                         |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `3` | `key_points.xy` of shape `(objects, K, 2)`, the box of each object in `data["xyxy"]`, the raw flags in `data["keypoint_visibility"]` |
+| `2` | No flags, so `keypoint_visibility` is absent and `visible` is unset                                                                  |
+
+`key_points.visible` is true for every key point with a positive raw value, so occluded key points (flag `1`) count as visible. When the team needs to tell occluded from clearly visible joints, it reads `data["keypoint_visibility"]`.
 
 An image with no label file, or an empty one, is valid: it gets `sv.KeyPoints.empty()`, whose `xy` has shape `(0, 0, 2)` and which carries no `xyxy` or visibility data.
 
 ### Writing it back and merging two batches
 
-The team labels the poses in two batches, each exported as its own YOLO pose folder with a single class named `person`. It loads both with `from_yolo()`, merges them with `KeyPointsDataset.merge()` and splits the result into train and test with a fixed `random_state`, so the split can be repeated. **`merge()` remaps ids**: it works as for detection datasets and remaps `class_id` values onto the merged class list, so the two batches share one class list.
+The team labels the poses in two batches, each exported as its own YOLO pose folder with a single class named `person`:
 
-Then comes the write-back. A key point read by `from_yolo()` is written back with its stored flag, formatted to six significant digits, so the merged training set keeps every flag it had. On a dataset you built or edited, a point whose `visible` is cleared is written with flag `0`, and a point newly marked visible is written with flag `2`. See the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again. The round trip is the part worth knowing: build the dataset, write it with `as_yolo()`, read it back with `from_yolo()`. Coordinates return in pixels because normalization uses each image's own size, but the writer rounds normalized values to six significant digits, so a coordinate that does not divide evenly can come back slightly different.
+1. Load both with `from_yolo()`.
+2. Merge them with `KeyPointsDataset.merge()`.
+3. Split the result into train and test with a fixed `random_state`, so the split can be repeated.
+
+**`merge()` remaps ids**: it works as for detection datasets and remaps `class_id` values onto the merged class list, so the two batches share one class list.
+
+Then comes the write-back. These are the flags `as_yolo()` writes:
+
+| Key point                                                | Flag written                               |
+| -------------------------------------------------------- | ------------------------------------------ |
+| Read by `from_yolo()`                                    | Its stored flag, to six significant digits |
+| On a dataset you built or edited, with `visible` cleared | `0`                                        |
+| On a dataset you built or edited, newly marked visible   | `2`                                        |
+
+So the merged training set keeps every flag it had. See the [KeyPointsDataset reference][supervision.dataset.core.KeyPointsDataset] before you edit `xy` and write the dataset again.
+
+The round trip is the part worth knowing: build the dataset, write it with `as_yolo()`, read it back with `from_yolo()`. Coordinates return in pixels because normalization uses each image's own size. The writer rounds normalized values to six significant digits, though, so a coordinate that does not divide evenly can come back slightly different.
 
 <!--phmdoctest-share-names-->
 
@@ -682,7 +745,18 @@ Each trap below comes with the shortest fix that works today.
 
 ### Raster windows
 
-`sv.WindowedRasterDataset` is not a dataset class and has no relation to the classes above. It is a structural type, a `Protocol`, for an object that exposes `width`, `height`, `crs` and a `read(window)` method, such as an open `rasterio` GeoTIFF reader. A raster that satisfies the protocol must still have a projected coordinate reference system, or none: `sv.InferenceSlicer` raises `ValueError` for a geographic one, so reproject it first. [sv.InferenceSlicer][supervision.detection.tools.inference_slicer.InferenceSlicer] accepts such an object so it can read one tile at a time instead of loading the whole image. See the [InferenceSlicer reference](../detection/tools/inference_slicer.md) for the GeoTIFF example.
+`sv.WindowedRasterDataset` is not a dataset class and has no relation to the classes above. It is a structural type, a `Protocol`, for an object such as an open `rasterio` GeoTIFF reader that exposes:
+
+- `width`
+- `height`
+- `crs`
+- a `read(window)` method
+
+[sv.InferenceSlicer][supervision.detection.tools.inference_slicer.InferenceSlicer] accepts such an object so it can read one tile at a time instead of loading the whole image. See the [InferenceSlicer reference](../detection/tools/inference_slicer.md) for the GeoTIFF example.
+
+!!! warning
+
+    A raster that satisfies the protocol must still have a projected coordinate reference system, or none: `sv.InferenceSlicer` raises `ValueError` for a geographic one, so reproject it first.
 
 ### Related
 
