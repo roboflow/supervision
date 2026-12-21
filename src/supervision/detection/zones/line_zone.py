@@ -67,20 +67,43 @@ def cross_product(
     """
     dx = _coordinate_delta(vector.end.x, vector.start.x)
     dy = _coordinate_delta(vector.end.y, vector.start.y)
-    vector_start = np.array([vector.start.x, vector.start.y])
-    integer_inputs = vector_start.dtype.kind in "iu" and anchors.dtype.kind in "iu"
-    wide_origin = vector_start.dtype.kind == "u" and vector_start.dtype.itemsize >= 4
+    start = (vector.start.x, vector.start.y)
+    endpoints = (*start, vector.end.x, vector.end.y)
+    integer_anchors = anchors.dtype.kind in "iu"
+    integer_line = all(isinstance(value, (int, np.integer)) for value in endpoints)
     wide_anchors = anchors.dtype.kind == "u" and anchors.dtype.itemsize >= 4
-    if integer_inputs and (wide_origin or wide_anchors):
-        # Products can exceed int64 or differ by one above float64 precision.
-        offsets = np.subtract(anchors, vector_start, dtype=object)
-        determinant = dx * offsets[..., 1] - dy * offsets[..., 0]
-        return np.asarray(determinant, dtype=np.float64)
+    wide_line = any(
+        isinstance(value, np.unsignedinteger) and value.dtype.itemsize >= 4
+        for value in endpoints
+    )
+    wide_unsigned = wide_anchors or wide_line
 
-    # Narrow integer anchors can also wrap when they precede the line origin.
-    if vector_start.dtype.kind in "iu" and vector_start.dtype.itemsize < 8:
-        vector_start = vector_start.astype(np.int64)
-    diff = anchors - vector_start
+    if wide_unsigned and integer_anchors:
+        # Subtract integer origins exactly even for a floating endpoint.
+        origin = [
+            int(value) if isinstance(value, np.integer) else value for value in start
+        ]
+        offsets = np.subtract(anchors, np.array(origin, dtype=object), dtype=object)
+        if integer_line:
+            # Choose a numeric dtype after computing exact determinants.
+            determinant = np.asarray(dx * offsets[..., 1] - dy * offsets[..., 0])
+            minimum = determinant.min(initial=0)
+            maximum = determinant.max(initial=0)
+            signed = np.iinfo(np.int64)
+            if signed.min <= minimum and maximum <= signed.max:
+                return np.asarray(determinant, dtype=np.int64)
+            if 0 <= minimum and maximum <= np.iinfo(np.uint64).max:
+                return np.asarray(determinant, dtype=np.uint64)
+            return np.asarray(determinant, dtype=np.float64)
+
+        dtype = np.result_type(anchors.dtype, type(dx), type(dy), np.float64)
+        diff = np.asarray(offsets, dtype=dtype)
+    else:
+        vector_start = np.array(start)
+        # Narrow integer anchors can wrap when they precede the line origin.
+        if vector_start.dtype.kind in "iu" and vector_start.dtype.itemsize < 8:
+            vector_start = vector_start.astype(np.int64)
+        diff = anchors - vector_start
     vector_at_zero = np.array([dx, dy])
     return cast(
         npt.NDArray[np.number],

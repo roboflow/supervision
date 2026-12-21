@@ -2495,3 +2495,67 @@ def test_cross_product_sign(
     """Verify cross_product returns correct sign for known anchor/vector pairs."""
     result = cross_product(anchors, vector)
     assert int(np.sign(result[0, 0])) == expected_sign
+
+
+@pytest.mark.parametrize(
+    ("anchors", "vector", "expected"),
+    [
+        pytest.param(
+            np.array([[[0, 2**53 + 1]]], dtype=np.uint64),
+            Vector(
+                Point(np.uint64(0), np.uint64(0)),
+                Point(np.uint64(1), np.uint64(0)),
+            ),
+            2**53 + 1,
+            id="uint64-exact-value-above-float64-precision",
+        ),
+        pytest.param(
+            np.array([[[1, 1]]], dtype=np.uint16),
+            Vector(
+                Point(np.uint16(0), np.uint16(0)),
+                Point(np.uint64(2**63 + 1), np.uint64(2**63)),
+            ),
+            1,
+            id="wide-unsigned-endpoint-with-narrow-origin-and-anchors",
+        ),
+        pytest.param(
+            np.array([[[0, 2**32 - 1]]], dtype=np.uint32),
+            Vector(
+                Point(np.uint32(0), np.uint32(0)),
+                Point(np.uint32(2**32 - 1), np.uint32(0)),
+            ),
+            (2**32 - 1) ** 2,
+            id="uint32-product-above-int64-range",
+        ),
+        pytest.param(
+            np.array([[[0, 2**53 + 1]]], dtype=np.uint64),
+            Vector(
+                Point(np.uint64(0), np.uint64(2**53)),
+                Point(-1.0, np.uint64(2**53)),
+            ),
+            -1,
+            id="float-endpoint-with-nearby-large-unsigned-anchor",
+        ),
+    ],
+)
+def test_cross_product_exact_values(
+    anchors: np.ndarray, vector: Vector, expected: int
+) -> None:
+    """Preserve small and large determinants for wide unsigned coordinates."""
+    result = cross_product(anchors, vector)
+    assert result.item() == expected
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).minexp >= -1100,
+    reason="longdouble must represent a value below float64 range",
+)
+def test_cross_product_preserves_longdouble_sign() -> None:
+    """Keep the side of a line with an extended-precision endpoint."""
+    delta = np.ldexp(np.longdouble(1), -1100)
+    vector = Vector(Point(0, 1), Point(delta, 0))
+    anchors = np.array([[[0, 0]]], dtype=np.uint32)
+
+    result = cross_product(anchors, vector)
+
+    assert result.item() == -delta
