@@ -2425,3 +2425,90 @@ def test_cross_product_sign(
     """Verify cross_product returns correct sign for known anchor/vector pairs."""
     result = cross_product(anchors, vector)
     assert int(np.sign(result[0, 0])) == expected_sign
+
+
+def _count_boxes_at(
+    positions: list[tuple[int, int]], minimum_crossing_threshold: int = 1
+) -> tuple[int, int]:
+    """Count one tracked 10 px box centered at each position, on a 200 px line."""
+    zone = LineZone(
+        start=Point(0, 100),
+        end=Point(200, 100),
+        minimum_crossing_threshold=minimum_crossing_threshold,
+    )
+    for x, y in positions:
+        box = np.array([[x - 5, y - 5, x + 5, y + 5]], dtype=float)
+        zone.trigger(Detections(xyxy=box, tracker_id=np.array([1])))
+    return zone.in_count, zone.out_count
+
+
+class TestLineZoneAroundEndpoint:
+    """A track that passes an endpoint does not cross the segment."""
+
+    @pytest.mark.parametrize("minimum_crossing_threshold", [1, 3])
+    @pytest.mark.parametrize(
+        "beyond_x", [pytest.param(300, id="end"), pytest.param(-100, id="start")]
+    )
+    def test_walk_around_is_not_counted(
+        self, beyond_x: int, minimum_crossing_threshold: int
+    ) -> None:
+        """Passing an endpoint to the other side counts nothing."""
+        path = [(100, 150), (beyond_x, 150), (beyond_x, 50), (100, 50)]
+        positions = [position for position in path for _ in range(4)]
+
+        assert _count_boxes_at(positions, minimum_crossing_threshold) == (0, 0)
+
+    @pytest.mark.parametrize("minimum_crossing_threshold", [1, 3])
+    def test_crossing_after_walk_around_counts(
+        self, minimum_crossing_threshold: int
+    ) -> None:
+        """The side reached around the end is where the next crossing starts."""
+        path = [(100, 150), (300, 150), (300, 50), (100, 50), (100, 150)]
+        positions = [position for position in path for _ in range(4)]
+
+        assert _count_boxes_at(positions, minimum_crossing_threshold) == (0, 1)
+
+    def test_stray_frame_past_endpoint_adds_no_count(self) -> None:
+        """One frame past an endpoint on the other side leaves the side unchanged."""
+        positions = [(100, 150), (300, 50), (100, 150), (100, 150)]
+
+        assert _count_boxes_at(positions) == (0, 0)
+
+    def test_stray_frame_past_endpoint_keeps_real_crossing(self) -> None:
+        """One frame past an endpoint between both sides does not hide a crossing."""
+        positions = [(100, 150), (300, 50), (100, 50)]
+
+        assert _count_boxes_at(positions) == (1, 0)
+
+    def test_crossing_started_within_limits_still_counts(self) -> None:
+        """Going round an endpoint does not discard a crossing under way."""
+        around = [(300, 50), (300, 150), (300, 50)]
+        positions = [(100, 150)] * 4 + [(100, 50)] + around + [(100, 50)] * 2
+
+        assert _count_boxes_at(positions, minimum_crossing_threshold=3) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    ("ys", "expected"),
+    [
+        pytest.param([99, 100, 99], (0, 0), id="touch-from-above"),
+        pytest.param([101, 100, 101], (0, 0), id="touch-from-below"),
+        pytest.param([99, 100, 101], (0, 1), id="pause-going-down"),
+        pytest.param([101, 100, 99], (1, 0), id="pause-going-up"),
+    ],
+)
+def test_line_zone_anchor_on_line_is_on_neither_side(
+    ys: list[int], expected: tuple[int, int]
+) -> None:
+    """Touching the line counts nothing, and pausing on it counts one crossing."""
+    zone = LineZone(
+        start=Point(0, 100),
+        end=Point(200, 100),
+        triggering_anchors=[Position.BOTTOM_CENTER],
+    )
+
+    for y in ys:
+        box = np.array([[50, y - 10, 60, y]], dtype=float)
+        zone.trigger(Detections(xyxy=box, tracker_id=np.array([1])))
+
+    assert (zone.in_count, zone.out_count) == expected
