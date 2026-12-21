@@ -123,7 +123,7 @@ class Color:
             color_hex: The hex string representing the color. This string can
                 start with '#' followed by 3, 4, 6, or 8 hexadecimal characters.
                 For 3- or 4-character codes, each character is doubled to form the
-                full hex code.
+                full hex code. Surrounding whitespace is ignored.
 
         Returns:
             An instance representing the color.
@@ -148,6 +148,8 @@ class Color:
 
             ```
         """
+        # Stripped as `is_valid_hex` does, so a string it accepts also parses.
+        color_hex = color_hex.strip()
         _validate_color_hex(color_hex)
         color_hex = color_hex.removeprefix("#")
         if len(color_hex) == 3:

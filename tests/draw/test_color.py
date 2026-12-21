@@ -67,6 +67,24 @@ from tests.helpers import run_python_source
             pytest.raises(ValueError, match="Invalid characters in color"),
             id="multiple-hashes-short",
         ),
+        pytest.param(
+            " #ff00ff ",
+            Color(r=255, g=0, b=255),
+            DoesNotRaise(),
+            id="surrounding-spaces",
+        ),
+        pytest.param(
+            "\tf0f\n",
+            Color(r=255, g=0, b=255),
+            DoesNotRaise(),
+            id="surrounding-tab-newline",
+        ),
+        pytest.param(
+            "#ff 00ff",
+            None,
+            pytest.raises(ValueError, match="Invalid characters in color"),
+            id="inner-space",
+        ),
     ],
 )
 def test_color_from_hex(
