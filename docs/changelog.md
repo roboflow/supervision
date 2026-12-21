@@ -23,6 +23,12 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed false `sv.DetectionsSmoother` metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. ([#3387](https://github.com/roboflow/supervision/pull/3387))
 
+- **Video and utilities**: Fixed `sv.process_video(max_frames=...)` raising "Requested frames are outbound" when a video holds more frames than OpenCV counts. ([#3409](https://github.com/roboflow/supervision/pull/3409))
+
+- **Masks and key points**: Fixed `sv.polygon_to_mask()` painting the first column or row for a finite polygon lying wholly left of or above the image. Such a polygon now gives an empty mask. ([#3409](https://github.com/roboflow/supervision/pull/3409))
+
+- **Annotators**: Fixed `sv.TraceAnnotator` joining two boxes that share a `tracker_id` in one frame with a line. The trace now keeps the first box of each frame. ([#3409](https://github.com/roboflow/supervision/pull/3409))
+
 ## Releases
 
 Each release links to its GitHub release page.
