@@ -729,7 +729,8 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If scale factor is non-positive.
+        ValueError: If scale factor is boolean, complex, non-numeric, non-finite,
+            or non-positive.
 
     Note:
         Each axis is truncated to at least one pixel. A fractional binary64
@@ -765,8 +766,14 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     ![scale-image](https://media.roboflow.com/supervision-docs/supervision-docs-scale-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    if scale_factor <= 0:
-        raise ValueError("Scale factor must be positive.")
+    if isinstance(scale_factor, (bool, np.bool_, complex, np.complexfloating)):
+        raise ValueError("Scale factor must be a positive finite real number.")
+    try:
+        is_finite = bool(math.isfinite(scale_factor))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Scale factor must be a positive finite real number.") from exc
+    if not is_finite or scale_factor <= 0:
+        raise ValueError("Scale factor must be positive and finite.")
 
     width_old, height_old = image.shape[1], image.shape[0]
     width_new = _scaled_image_dimension(width_old, scale_factor)

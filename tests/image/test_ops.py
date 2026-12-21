@@ -582,6 +582,29 @@ class TestScaleImage:
         # then
         assert result.shape == (1, 1, 3)
 
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(True, id="bool-true"),
+            pytest.param(False, id="bool-false"),
+            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(1 + 1j, id="complex"),
+            pytest.param(np.complex64(1), id="numpy-complex"),
+            pytest.param("2.0", id="string"),
+            pytest.param(float("nan"), id="nan"),
+            pytest.param(float("inf"), id="pos-inf"),
+            pytest.param(float("-inf"), id="neg-inf"),
+            pytest.param(0.0, id="zero"),
+            pytest.param(-1.0, id="negative"),
+        ],
+    )
+    def test_rejects_invalid_scale_factor(self, scale_factor: Any) -> None:
+        """Non-real, boolean, non-finite, and non-positive factors raise ValueError."""
+        image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="Scale factor must be"):
+            scale_image(image=image, scale_factor=scale_factor)
+
 
 def test_letterbox_image_for_extreme_aspect_ratio() -> None:
     """A strip too thin to scale into the target still fills the target resolution."""
