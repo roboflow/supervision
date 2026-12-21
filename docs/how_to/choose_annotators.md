@@ -54,7 +54,7 @@ The analyst stacks three annotators and the labels turn into smudges. A fill, a 
 
 ![Two crops of the same detections with a coloured fill, a box and a label, drawn in two orders: with the fill last the label text is dimmed, with the fill first it stays crisp](../assets/learn/choose_annotators-1.webp){ align=center width="900" }
 
-*A real run: DETR ResNet-50 person detections (score above 0.5) on a crop of the `people-walking.jpg` sample asset, drawn with `sv.ColorAnnotator`, `sv.BoxAnnotator` and `sv.LabelAnnotator` at fill opacity v0.8.*
+*A real run: DETR ResNet-50 person detections (score above 0.5) on a crop of the `people-walking.jpg` sample asset, drawn with `sv.ColorAnnotator` (`opacity=0.8`), `sv.BoxAnnotator` and `sv.LabelAnnotator`.*
 
 **Order decides what you see: later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last.** Swapping two annotators that touch the same pixels can give a different image, and the exact pixels of rendered label text depend on the OpenCV build and on the pure NumPy fallback backend, so compare shapes or booleans rather than pixel counts in tests. Compose by passing each annotator the image the previous one returned.
 
