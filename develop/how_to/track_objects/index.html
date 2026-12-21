@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Track objects across video frames with ByteTrack in supervision — assign persistent IDs and analyze motion from any object detection model.">
+        <meta name="description" content="Follow objects across video frames by pairing supervision detections with the external trackers package, then trace paths, label track IDs and analyze motion from any detection model.">
       
       
         <meta name="author" content="Roboflow">
@@ -15,10 +15,10 @@
         <link rel="canonical" href="https://supervision.roboflow.com/latest/how_to/track_objects/">
       
       
-        <link rel="prev" href="../detect_small_objects/">
+        <link rel="prev" href="../process_video/">
       
       
-        <link rel="next" href="../process_datasets/">
+        <link rel="next" href="../count_in_zone/">
       
       
         
@@ -86,6 +86,10 @@
 
 
 
+
+
+
+
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -121,7 +125,7 @@
   "downloadUrl": "https://pypi.org/project/supervision",
   "codeRepository": "https://github.com/roboflow/supervision",
   "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
-  "description": "Open-source Python library for computer vision: load datasets, draw detections, count objects in zones, and track across frames.",
+  "description": "Open-source Python library for computer vision: annotate detections, key points, depth maps and masks, count in zones and lines, filter and merge results, and evaluate models on your datasets.",
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
@@ -182,7 +186,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "name": "Track Objects on Video",
-  "description": "Track objects across video frames with ByteTrack in supervision \u2014 assign persistent IDs and analyze motion from any object detection model.",
+  "description": "Follow objects across video frames by pairing supervision detections with the external trackers package, then trace paths, label track IDs and analyze motion from any detection model.",
   "url": "https://supervision.roboflow.com/latest/how_to/track_objects/",
   "publisher": {
     "@type": "Organization",
@@ -215,7 +219,7 @@
   "dateModified": "2026-12-18",
   
   
-  "articleBody": "Track objects across video frames with ByteTrack in supervision \u2014 assign persistent IDs and analyze motion from any object detection model.",
+  "articleBody": "Follow objects across video frames by pairing supervision detections with the external trackers package, then trace paths, label track IDs and analyze motion from any detection model.",
   "speakable": {
     "@type": "SpeakableSpecification",
     "cssSelector": [".md-content h1", ".md-content h2", ".md-typeset > p"]
@@ -236,7 +240,7 @@
       "name": "How do I track objects on video with supervision?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Track objects across video frames with ByteTrack in supervision \u2014 assign persistent IDs and analyze motion from any object detection model."
+        "text": "Follow objects across video frames by pairing supervision detections with the external trackers package, then trace paths, label track IDs and analyze motion from any detection model."
       }
     }
   ]
@@ -271,7 +275,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Supervision" />
 <meta property="og:title" content="Track Objects on Video" />
-<meta property="og:description" content="Track objects across video frames with ByteTrack in supervision — assign persistent IDs and analyze motion from any object detection model." />
+<meta property="og:description" content="Follow objects across video frames by pairing supervision detections with the external trackers package, then trace paths, label track IDs and analyze motion from any detection model." />
 <meta property="og:url" content="https://supervision.roboflow.com/latest/how_to/track_objects/" />
 <meta property="og:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
 <meta property="og:image:alt" content="Supervision computer vision Python library by Roboflow" />
@@ -281,7 +285,7 @@
 <meta name="twitter:site" content="@roboflow" />
 <meta name="twitter:creator" content="@roboflow" />
 <meta name="twitter:title" content="Track Objects on Video" />
-<meta name="twitter:description" content="Track objects across video frames with ByteTrack in supervision — assign persistent IDs and analyze motion from any object detection model." />
+<meta name="twitter:description" content="Follow objects across video frames by pairing supervision detections with the external trackers package, then trace paths, label track IDs and analyze motion from any detection model." />
 <meta name="twitter:image" content="https://media.roboflow.com/open-source/supervision/rf-supervision-banner.png" />
 <meta name="twitter:image:alt" content="Supervision computer vision Python library by Roboflow" />
 <meta name="twitter:image:width" content="1200" />
@@ -590,7 +594,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     
       <li class="md-tabs__item md-tabs__item--active">
-        <a href="../detect_and_annotate/" class="md-tabs__link">
+        <a href="../" class="md-tabs__link">
           
   
   
@@ -1017,14 +1021,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../detect_and_annotate/" class="md-nav__link">
+      <a href="../" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Detect and Annotate
+    Overview
   
 
     
@@ -1044,15 +1048,65 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get Started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
     <li class="md-nav__item">
-      <a href="../save_detections/" class="md-nav__link">
+      <a href="../detect_and_annotate/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Save Detections
+    Detect and Annotate
   
 
     
@@ -1101,14 +1155,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../fuse_detections/" class="md-nav__link">
+      <a href="../choose_annotators/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fuse Detections
+    Choose Annotators
   
 
     
@@ -1154,6 +1208,122 @@ APIs described here may change or may never ship in a release, so use the <a hre
                 
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video and Analytics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Video and Analytics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_video/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and Write Frames
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
     
   
   
@@ -1173,7 +1343,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <span class="md-ellipsis">
     
   
-    Track Objects on Video
+    Track Objects
   
 
     
@@ -1191,7 +1361,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <span class="md-ellipsis">
     
   
-    Track Objects on Video
+    Track Objects
   
 
     
@@ -1422,6 +1592,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
+  <a href="#related" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#authors" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1448,62 +1629,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../process_datasets/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process Datasets
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../benchmark_a_model/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Benchmark a Model
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../count_in_zone/" class="md-nav__link">
         
   
@@ -1512,6 +1637,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
   
     Count in Zone
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../count_line_crossings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Count Line Crossings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Segmentation and Geometry
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Segmentation and Geometry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../semantic_segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load Per-Pixel Classes
   
 
     
@@ -1560,14 +1799,184 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../semantic_segmentation/" class="md-nav__link">
+      <a href="../oriented_boxes/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Load Semantic Segmentation
+    Use Oriented Boxes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../convert_geometry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Convert Masks and Polygons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fuse_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fuse Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Other Model Outputs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Other Model Outputs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../key_points/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw Key Point Skeletons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../measure_joint_angles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Measure Joint Angles
   
 
     
@@ -1644,6 +2053,290 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../vlm_output/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parse VLM Responses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data and Evaluation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data and Evaluation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmark_a_model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark a Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../metrics_beyond_map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compute More Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize and Migrate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Customize and Migrate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../colors_and_palettes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose Colors and Palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../draw_and_image_utils/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw and Resize Images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../opencv_migration/" class="md-nav__link">
         
   
@@ -1660,6 +2353,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 
       </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -4156,6 +4857,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
+  <a href="#related" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#authors" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5209,6 +5921,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Yes. ByteTrack tracks bounding boxes. For instance masks, use <code>sv.MaskAnnotator</code> with the tracker IDs to color-code each tracked object consistently.</p>
 <h3 id="does-bytetrack-work-with-any-detection-model">Does ByteTrack work with any detection model?<a class="headerlink" href="#does-bytetrack-work-with-any-detection-model" title="Permanent link">&para;</a></h3>
 <p>Yes. ByteTrack is model-agnostic - it accepts any <code>Detections</code> object with bounding boxes, regardless of the supported converter or model output that produced it.</p>
+<h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Guides: <a href="../process_video/">Read and Write Frames</a>, <a href="../count_in_zone/">Count in Zone</a>, <a href="../count_line_crossings/">Count Line Crossings</a>, <a href="../key_points/">Draw Key Point Skeletons</a></li>
+<li>Cookbook: <a href="../../notebooks/object-tracking/">Object Tracking</a></li>
+<li>API reference: <a href="../../detection/tools/smoother/">Detection Smoother</a></li>
+</ul>
 <h2 id="authors">Authors<a class="headerlink" href="#authors" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="https://github.com/SkalskiP">Piotr Skalski</a> — Computer Vision Engineer, Roboflow</li>
@@ -5236,7 +5954,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 18:35:35 UTC">December 18, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
   </span>
 
     

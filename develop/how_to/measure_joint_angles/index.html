@@ -15,6 +15,10 @@
         <link rel="canonical" href="https://supervision.roboflow.com/latest/how_to/measure_joint_angles/">
       
       
+        <link rel="prev" href="../key_points/">
+      
+      
+        <link rel="next" href="../visualize_depth/">
       
       
         
@@ -82,6 +86,10 @@
 
 
 
+
+
+
+
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -117,7 +125,7 @@
   "downloadUrl": "https://pypi.org/project/supervision",
   "codeRepository": "https://github.com/roboflow/supervision",
   "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
-  "description": "Open-source Python library for computer vision: load datasets, draw detections, count objects in zones, and track across frames.",
+  "description": "Open-source Python library for computer vision: annotate detections, key points, depth maps and masks, count in zones and lines, filter and merge results, and evaluate models on your datasets.",
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
@@ -196,7 +204,7 @@
   ],
   "mainEntityOfPage": "https://supervision.roboflow.com/latest/how_to/measure_joint_angles/",
   
-  "dateModified": "2026-12-20",
+  "dateModified": "2026-12-21",
   
   
   "articleBody": "Understand how a joint angle is defined, when it is NaN, why it is a 2D image measurement, and how to measure it with JointAngle and sv.joint_angles and draw it with sv.JointAngleAnnotator.",
@@ -568,11 +576,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
+    
+  
   
     
     
-      <li class="md-tabs__item">
-        <a href="../detect_and_annotate/" class="md-tabs__link">
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
           
   
   
@@ -941,24 +951,29 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
   
   
+    
   
   
+  
     
     
     
     
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
             
   
   
@@ -976,12 +991,90 @@ APIs described here may change or may never ship in a release, so use the <a hre
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
           <label class="md-nav__title" for="__nav_2">
             <span class="md-nav__icon md-icon"></span>
             
   
     Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get Started
   
 
           </label>
@@ -1002,34 +1095,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
   
     Detect and Annotate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../save_detections/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Save Detections
   
 
     
@@ -1078,14 +1143,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../fuse_detections/" class="md-nav__link">
+      <a href="../choose_annotators/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fuse Detections
+    Choose Annotators
   
 
     
@@ -1134,6 +1199,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video and Analytics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Video and Analytics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_video/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and Write Frames
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../track_objects/" class="md-nav__link">
         
   
@@ -1141,63 +1320,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <span class="md-ellipsis">
     
   
-    Track Objects on Video
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process_datasets/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process Datasets
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../benchmark_a_model/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Benchmark a Model
+    Track Objects
   
 
     
@@ -1246,6 +1369,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../count_line_crossings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Count Line Crossings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Segmentation and Geometry
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Segmentation and Geometry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../semantic_segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load Per-Pixel Classes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../use_compact_masks/" class="md-nav__link">
         
   
@@ -1274,14 +1511,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../semantic_segmentation/" class="md-nav__link">
+      <a href="../oriented_boxes/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Load Semantic Segmentation
+    Use Oriented Boxes
   
 
     
@@ -1290,6 +1527,291 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../convert_geometry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Convert Masks and Polygons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fuse_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fuse Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Other Model Outputs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Other Model Outputs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../key_points/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw Key Point Skeletons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Measure Joint Angles
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Measure Joint Angles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#three-joints-make-an-angle" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Three joints make an angle
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-photo-that-returned-nothing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The photo that returned nothing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#trust-the-number-only-as-far-as-the-joints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trust the number only as far as the joints
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-camera-hides" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the camera hides
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-to-keep" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
     </li>
   
 
@@ -1358,6 +1880,290 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../vlm_output/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parse VLM Responses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data and Evaluation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data and Evaluation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmark_a_model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark a Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../metrics_beyond_map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compute More Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize and Migrate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Customize and Migrate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../colors_and_palettes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose Colors and Palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../draw_and_image_utils/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw and Resize Images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../opencv_migration/" class="md-nav__link">
         
   
@@ -1374,6 +2180,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 
       </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3665,10 +4479,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#why-it-matters" class="md-nav__link">
+  <a href="#three-joints-make-an-angle" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why it matters
+        Three joints make an angle
       
     </span>
   </a>
@@ -3676,71 +4490,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#core-principles" class="md-nav__link">
+  <a href="#the-photo-that-returned-nothing" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Core principles
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Core principles">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#a-joint-is-three-positions" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        A joint is three positions
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#the-result-is-an-array-of-degrees" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        The result is an array of degrees
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#missing-means-nan-never-a-guess" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Missing means NaN, never a guess
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#the-angle-lives-in-the-image-plane" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        The angle lives in the image plane
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#application" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Application
+        The photo that returned nothing
       
     </span>
   </a>
@@ -3748,10 +4501,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#case-study-judging-a-group-photo" class="md-nav__link">
+  <a href="#trust-the-number-only-as-far-as-the-joints" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Case study: judging a group photo
+        Trust the number only as far as the joints
       
     </span>
   </a>
@@ -3759,10 +4512,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#pitfalls" class="md-nav__link">
+  <a href="#what-the-camera-hides" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Pitfalls
+        What the camera hides
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-to-keep" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep
       
     </span>
   </a>
@@ -3808,41 +4572,27 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="measure-joint-angles-from-key-points">Measure Joint Angles from Key Points<a class="headerlink" href="#measure-joint-angles-from-key-points" title="Permanent link">&para;</a></h1>
-<h2 id="why-it-matters">Why it matters<a class="headerlink" href="#why-it-matters" title="Permanent link">&para;</a></h2>
-<p>A skeleton says where the joints are. Many questions are about how far a joint bends: how deep a squat goes, whether an arm is straight, whether a worker's back leans too far. Joint coordinates answer those only after some geometry, and the geometry has edge cases that are easy to get wrong: a missing joint, a limb that folds onto itself, an angle that reads the same from both sides.</p>
+<p>A movement coach reviews photos of her athletes in a side lunge. The question is simple: how deep is the front knee, and is the arm really straight? She has a skeleton for every photo, but a skeleton is only a set of points. To answer her question she needs the angle at a joint, and the first numbers she computes look fine until one photo gives her nothing at all.</p>
 <p>A joint angle is the angle at one joint between the lines to the two joints beside it, such as the knee between the hip and the ankle. <code>sv.joint_angles</code> measures it for every skeleton in a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.core.KeyPoints&lt;/code&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints">sv.KeyPoints</a> in one vectorized call, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.annotators.JointAngleAnnotator&lt;/code&gt;" href="../../keypoint/annotators/#supervision.key_points.annotators.JointAngleAnnotator">sv.JointAngleAnnotator</a> draws it on the image. Both need <code>supervision</code> <code>0.33.0</code> or newer.</p>
-<p><img align="center" alt="A joint angle between the rays from the joint to start and to end" src="../../assets/joint-angle.svg" width="380" /></p>
-<p>To load a <code>KeyPoints</code> from a model, see <a href="../key_points/">Draw Key Point Skeletons on Images</a>.</p>
-<h2 id="core-principles">Core principles<a class="headerlink" href="#core-principles" title="Permanent link">&para;</a></h2>
-<h3 id="a-joint-is-three-positions">A joint is three positions<a class="headerlink" href="#a-joint-is-three-positions" title="Permanent link">&para;</a></h3>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.angles.JointAngle&lt;/code&gt;
+  &lt;/span&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints">sv.KeyPoints</a> in one vectorized call, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.annotators.JointAngleAnnotator&lt;/code&gt;" href="../../keypoint/annotators/#supervision.key_points.annotators.JointAngleAnnotator">sv.JointAngleAnnotator</a> draws it on the image. Both need <code>supervision</code> <code>v0.33.0</code> or newer. To load a <code>KeyPoints</code> from a model, see <a href="../key_points/">Draw Key Point Skeletons on Images</a>.</p>
+<p><img align="center" alt="An animated knee: a thigh and a shin, with an arc and a number showing the angle falling from 180 to 45 degrees and rising again" src="../../assets/learn/measure_joint_angles.svg" width="640" /></p>
+<p><em>The angle at the joint, between the lines to the start and end joints, sweeping from straight (180) to sharply bent (45).</em></p>
+<h2 id="three-joints-make-an-angle">Three joints make an angle<a class="headerlink" href="#three-joints-make-an-angle" title="Permanent link">&para;</a></h2>
+<p>The coach starts with a single leg. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.angles.JointAngle&lt;/code&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../keypoint/angles/#supervision.key_points.angles.JointAngle">JointAngle</a> names three joints by their position along the second axis of <code>key_points.xy</code>. <code>joint</code> is where the angle is measured, and <code>start</code> and <code>end</code> are the joints at the far ends of the two lines. Positions start at zero, unlike the one-based numbers of the skeleton edges. In the COCO 17-joint layout the left knee is hip (11), knee (13) and ankle (15). Another layout, such as MediaPipe's, needs its own numbers.</p>
+<p><img align="center" alt="A joint angle between the rays from the joint to start and to end" src="../../assets/joint-angle.svg" width="380" /></p>
 <p><code>JointAngle</code> is not exported as <code>sv.JointAngle</code>; import it from <code>supervision.key_points.angles</code>. It raises <code>TypeError</code> for a position that is not an integer and <code>ValueError</code> for a negative position or one that repeats. Swapping <code>start</code> and <code>end</code> does not change the measured angle. It only changes which side the arc is drawn on for a joint of exactly 180 degrees, where the two sides are equally short.</p>
-<h3 id="the-result-is-an-array-of-degrees">The result is an array of degrees<a class="headerlink" href="#the-result-is-an-array-of-degrees" title="Permanent link">&para;</a></h3>
+<p><strong>An angle is three positions: the joint, and one joint on each side of it.</strong></p>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;key_points&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;angles&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;joint_angles&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;key_points&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;KeyPoints&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;angles&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Sequence&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;JointAngle&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;float64&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../keypoint/angles/#supervision.key_points.angles.joint_angles">sv.joint_angles</a> takes the <code>KeyPoints</code> and a list of <code>JointAngle</code> and returns degrees, one row per skeleton and one column per joint, in the order of the list. The value is the interior angle, between 0 and 180. A joint that bends through straight reads the same on either side, so 45 degrees can be a knee bent forward or backward. A joint number that does not exist in the skeleton raises <code>ValueError</code>, and an empty <code>KeyPoints</code> returns an array with no rows.</p>
-<h3 id="missing-means-nan-never-a-guess">Missing means NaN, never a guess<a class="headerlink" href="#missing-means-nan-never-a-guess" title="Permanent link">&para;</a></h3>
-<p>An angle is <code>NaN</code> when it cannot be measured. This happens when one of its three joints:</p>
-<ul>
-<li>is marked hidden in <code>key_points.visible</code>;</li>
-<li>has a coordinate that is <code>NaN</code> or infinite;</li>
-<li>sits at <code>[0, 0]</code>, which many models write for a joint they could not place;</li>
-<li>coincides with the middle joint when it is an end point, leaving no direction to measure.</li>
-</ul>
-<p>The first three rules are the ones <code>as_detections()</code> uses to ignore joints. The last is specific to angles: <code>as_detections()</code> still keeps a joint that coincides with another. A comparison such as <code>angles &lt; 90</code> is <code>False</code> for <code>NaN</code>, so it silently drops those rows. Check <code>np.isnan(angles)</code> first, and use <code>np.nanmean(angles, axis=0)</code> to average without them.</p>
-<p>Confidence is not a rule. A joint the model is unsure about still gets an angle unless you hide it first through <code>visible</code>. A model places every joint somewhere, so an angle is a number even for a person whose leg is hidden behind another. Hide unsure joints before measuring, and the unreliable angles become <code>NaN</code>.</p>
-<h3 id="the-angle-lives-in-the-image-plane">The angle lives in the image plane<a class="headerlink" href="#the-angle-lives-in-the-image-plane" title="Permanent link">&para;</a></h3>
-<p>Angles use the <code>x</code> and <code>y</code> of each joint. A third coordinate in <code>xy</code>, such as depth, is accepted and ignored. The result is not the angle of the body in 3D: a forearm that points at the camera looks short in the image, and the elbow angle measured from it can differ a lot from the real one. Compare angles only between people seen from a similar viewpoint, and be careful with a camera looking along a limb.</p>
-<h2 id="application">Application<a class="headerlink" href="#application" title="Permanent link">&para;</a></h2>
-<p>A measuring pipeline has four steps: load a <code>KeyPoints</code>, hide the joints you do not trust, measure, and either draw or threshold the result. The first example measures three people whose knees are a right angle, a straight leg and a sharp bend:</p>
+<p>The first example measures three people whose knees are a right angle, a straight leg and a sharp bend:</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -3859,10 +4609,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="p">)</span>
 </span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">key_points</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPoints</span><span class="p">(</span><span class="n">xy</span><span class="o">=</span><span class="n">xy</span><span class="p">)</span>
 </span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="n">knee</span> <span class="o">=</span> <span class="n">JointAngle</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;knee&quot;</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">joint</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">end</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>
-</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="k">assert</span> <span class="n">sv</span><span class="o">.</span><span class="n">joint_angles</span><span class="p">(</span><span class="n">key_points</span><span class="p">,</span> <span class="p">[</span><span class="n">knee</span><span class="p">])</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[[</span><span class="mf">90.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">180.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">45.0</span><span class="p">]]</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="k">assert</span> <span class="n">sv</span><span class="o">.</span><span class="n">joint_angles</span><span class="p">(</span><span class="n">key_points</span><span class="p">,</span> <span class="p">[</span><span class="n">knee</span><span class="p">])</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[[</span><span class="mf">90.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">180.0</span><span class="p">],</span> <span class="p">[</span><span class="mf">45.0</span><span class="p">]]</span>
 </span></code></pre></div>
-<p>Hiding a joint through <code>visible</code> turns its angle into <code>NaN</code>. A confidence rule goes here when the model gives per-joint scores, for example <code>key_points.keypoint_confidence &gt; 0.3</code>; <code>keypoint_confidence</code> is <code>None</code> for a <code>KeyPoints</code> built without it, as in this example, and comparing it raises <code>TypeError</code>:</p>
+<h2 id="the-photo-that-returned-nothing">The photo that returned nothing<a class="headerlink" href="#the-photo-that-returned-nothing" title="Permanent link">&para;</a></h2>
+<p>On her real photo the coach adds the two elbows and the two knees, draws the result and reads it: 134 degrees at the bent front knee, 176 at the straight back leg, and 155 and 172 at the elbows of the arms reaching up and down.</p>
+<p><img align="center" alt="A woman in a side lunge with arcs and numbers drawn at both elbows and both knees" src="../../assets/learn/measure_joint_angles-1.webp" width="500" /></p>
+<p><em><code>sv.JointAngleAnnotator</code> on the skeleton from the previous guide, with the two elbows and the two knees. Photo by Senior Airman Danielle McBride, public domain, via Wikimedia Commons.</em></p>
+<p>Then she runs a photo of a group class. One person has a leg hidden behind another, and the result for that person is <code>NaN</code>. An angle is <code>NaN</code> when it cannot be measured, and that happens when one of its three joints:</p>
+<ul>
+<li>is marked hidden in <code>key_points.visible</code>;</li>
+<li>has a coordinate that is <code>NaN</code> or infinite;</li>
+<li>sits at <code>[0, 0]</code>, which many models write for a joint they could not place;</li>
+<li>coincides with the middle joint when it is an end point, leaving no direction to measure.</li>
+</ul>
+<p>The first three rules are the ones <code>as_detections()</code> uses to ignore joints. The last is specific to angles: <code>as_detections()</code> still keeps a joint that coincides with another. <strong>A missing joint gives <code>NaN</code>, never a guess.</strong> A comparison such as <code>angles &lt; 90</code> is <code>False</code> for <code>NaN</code>, so it silently drops those rows. Check <code>np.isnan(angles)</code> first, and use <code>np.nanmean(angles, axis=0)</code> to average without them.</p>
+<p>Hiding a joint through <code>visible</code> turns its angle into <code>NaN</code>. A confidence rule goes there when the model gives per-joint scores, for example <code>key_points.keypoint_confidence &gt; 0.5</code>, combined with <code>&amp;</code> into any <code>visible</code> mask that already exists; <code>keypoint_confidence</code> is <code>None</code> for a <code>KeyPoints</code> built without it, as in the example above, and comparing it raises <code>TypeError</code>:</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">visible</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
@@ -3871,26 +4632,56 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
 </span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="k">assert</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">sv</span><span class="o">.</span><span class="n">joint_angles</span><span class="p">(</span><span class="n">trusted</span><span class="p">,</span> <span class="p">[</span><span class="n">knee</span><span class="p">])[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
 </span></code></pre></div>
-<p>To draw, <code>sv.JointAngleAnnotator</code> takes the <code>JointAngle</code> list and the same <code>scene</code> and <code>key_points</code> as the other key point annotators. It draws an arc at every measurable joint with the value in whole degrees next to it. A joint whose angle is <code>NaN</code> is skipped, and a joint narrower than one degree gets no arc, only its label. The annotator applies no confidence filter of its own, so hide unreliable joints through <code>visible</code> first. To draw the skeleton under the angles, annotate with the edge and vertex annotators first and pass that image on.</p>
-<p>Options: <code>show_value=False</code> draws the arc without the number; <code>radius</code> and <code>thickness</code> size the arc in pixels and must be positive; <code>text_scale</code>, <code>text_thickness</code> and <code>text_padding</code> size the label. <code>color</code> and <code>text_color</code> take one <code>sv.Color</code> or a <code>sv.ColorPalette</code>, with defaults <code>sv.Color.ROBOFLOW</code> and <code>sv.Color.WHITE</code>. <code>color_lookup</code> picks the palette color by skeleton (<code>sv.ColorLookup.INDEX</code>), class (<code>sv.ColorLookup.CLASS</code>, the default) or joint (<code>sv.ColorLookup.KEYPOINT</code>, which uses the <code>joint</code> point and needs <code>0.32.0</code> or newer). <code>sv.ColorLookup.TRACK</code> raises <code>ValueError</code>.</p>
-<h2 id="case-study-judging-a-group-photo">Case study: judging a group photo<a class="headerlink" href="#case-study-judging-a-group-photo" title="Permanent link">&para;</a></h2>
-<p>The Keypoint Detection cookbook measures angles on a photo of children on a tennis court, with YOLO26 pose and the four elbow and knee angles per person. The first result looks complete: every person has a number for every angle, even the children in the back row whose legs are hidden behind the front row. The numbers are not wrong in the code sense, since <code>joint_angles</code> reads positions and not confidence, but a position the model guessed gives an angle that means nothing.</p>
-<p>The fix is the order of the steps. Marking joints with a confidence of 0.5 or lower as not visible turns 18 of the 48 angles into <code>NaN</code>. That is a missing value instead of a guess, and the remaining numbers can be trusted. The annotator then draws only the measurable joints. In the zoomed view, one boy bends his left elbow to 53 degrees and his right elbow to 126, while a girl has elbows at 158 and 178 degrees, almost straight.</p>
-<p>The last lesson is about the camera. These are image-plane angles, so a limb pointing towards the camera can read as more bent or straighter than it is. The numbers describe how the pose looks in the photo. They are a good measure for people seen from the side, as in a squat filmed from the side, and a weak one for a camera looking along a limb.</p>
-<h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
-<ul>
-<li><code>NaN</code> rows vanish from comparisons. Check <code>np.isnan</code> before thresholding or averaging.</li>
-<li>Confidence is ignored. Hide unsure joints through <code>visible</code> before measuring or drawing.</li>
-<li>Joint positions are zero-based here and one-based in skeleton <code>edges</code>.</li>
-<li>The angle is 2D and unsigned: it cannot tell a forward bend from a backward one.</li>
-<li>A joint at <code>[0, 0]</code> is treated as missing, even if it is a real position.</li>
-<li>With the OpenCV backend the <code>°</code> sign in the label needs OpenCV 5 or newer; below 5 the annotator draws the plain number. Without OpenCV, the fallback backend draws the sign.</li>
-</ul>
+<h2 id="trust-the-number-only-as-far-as-the-joints">Trust the number only as far as the joints<a class="headerlink" href="#trust-the-number-only-as-far-as-the-joints" title="Permanent link">&para;</a></h2>
+<p>Confidence is not a rule. A joint the model is unsure about still gets an angle unless you hide it first. A model places every joint somewhere, so an angle is a number even for a person whose leg is hidden behind another. The cookbook measures angles on a photo of children on a tennis court, with YOLO26 pose and four elbow and knee angles per person. The first result has a number for every angle, even for the children in the back row. Marking joints with a confidence of 0.5 or lower as not visible turns 18 of the 48 angles into <code>NaN</code>: a missing value instead of a guess, and the remaining numbers can be trusted.</p>
+<p>The same step on the group-class photo changes the picture for the two people in front. With joints under 0.5 hidden, only 3 of the 8 requested angles survive for them (two elbows of one person at 170 and 153 degrees, one elbow of the other at 168), and the annotator draws only those.</p>
+<p><img align="center" alt="Two people in profile with elbow angles drawn only where the joints are visible" src="../../assets/learn/measure_joint_angles-2.webp" width="300" /></p>
+<p><em>The two front people of a group class. The four knees and one elbow are <code>NaN</code> and skipped. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons.</em></p>
+<p>The annotator skips a joint whose angle is <code>NaN</code>, and a joint narrower than one degree gets no arc, only its label. It applies no confidence filter of its own. To draw the skeleton under the angles, annotate with the edge and vertex annotators first and pass that image on.</p>
+<p>Options: <code>show_value=False</code> draws the arc without the number; <code>radius</code> and <code>thickness</code> size the arc in pixels and must be positive; <code>text_scale</code>, <code>text_thickness</code> and <code>text_padding</code> size the label. <code>color</code> and <code>text_color</code> take one <code>sv.Color</code> or a <code>sv.ColorPalette</code>, with defaults <code>sv.Color.ROBOFLOW</code> and <code>sv.Color.WHITE</code>. <code>color_lookup</code> picks the palette color by skeleton (<code>sv.ColorLookup.INDEX</code>), class (<code>sv.ColorLookup.CLASS</code>, the default) or joint (<code>sv.ColorLookup.KEYPOINT</code>, which uses the <code>joint</code> point and needs <code>v0.32.0</code> or newer). <code>sv.ColorLookup.TRACK</code> raises <code>ValueError</code>.</p>
+<h2 id="what-the-camera-hides">What the camera hides<a class="headerlink" href="#what-the-camera-hides" title="Permanent link">&para;</a></h2>
+<p>The last lesson is about the viewpoint. Angles use the <code>x</code> and <code>y</code> of each joint. A third coordinate in <code>xy</code>, such as depth, is accepted and ignored. The result is not the angle of the body in 3D: a forearm that points at the camera looks short in the image, and the elbow angle measured from it can differ a lot from the real one. In the tennis-court photo one boy bends his left elbow to 53 degrees and his right elbow to 126, while a girl has elbows at 158 and 178 degrees, almost straight. The numbers describe how the pose looks in the photo. They are a good measure for people seen from the side, as in a squat filmed from the side, and a weak one for a camera looking along a limb. Compare angles only between people seen from a similar viewpoint.</p>
+<h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Trap</th>
+<th>Quick fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NaN</code> rows vanish from comparisons such as <code>angles &lt; 90</code>.</td>
+<td>Test <code>np.isnan(angles)</code> first, and average with <code>np.nanmean(angles, axis=0)</code>.</td>
+</tr>
+<tr>
+<td>Confidence is ignored, so a guessed joint gives a plausible angle.</td>
+<td>Hide unsure joints first, when scores exist: <code>key_points.visible = key_points.keypoint_confidence &gt; 0.5</code>, combined with <code>&amp;</code> into an existing <code>visible</code> (full form in the key points guide).</td>
+</tr>
+<tr>
+<td>Joint positions are zero-based here and one-based in skeleton <code>edges</code>.</td>
+<td>Add one to a <code>JointAngle</code> position to get its <code>edges</code> number.</td>
+</tr>
+<tr>
+<td>The angle is 2D and unsigned: it cannot tell a forward bend from a backward one.</td>
+<td>No code fix. Film at right angles to the plane the limb moves in, so the direction is known from the view.</td>
+</tr>
+<tr>
+<td>A joint at <code>[0, 0]</code> is treated as missing, even if it is a real position.</td>
+<td>No switch exists. The origin is reserved for "not found".</td>
+</tr>
+<tr>
+<td>With the OpenCV backend the <code>°</code> sign needs OpenCV 5 or newer; below 5 the label is plain.</td>
+<td>Nothing to fix: the number is the same. Without OpenCV the fallback backend draws the sign.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Cookbook: <a href="../../notebooks/keypoint-detection/">Keypoint Detection</a>, which includes a section on measuring joint angles</li>
 <li>API reference: <a href="../../keypoint/angles/">Joint angles</a>, <a href="../../keypoint/annotators/">JointAngleAnnotator</a></li>
 <li>Previous guide: <a href="../key_points/">Draw Key Point Skeletons on Images</a></li>
+<li>Other guides: <a href="../count_line_crossings/">Count Line Crossings</a>, <a href="../choose_annotators/">Choose Annotators</a></li>
 </ul>
 
 
@@ -3914,7 +4705,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 20, 2026 22:22:47 UTC">December 20, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
   </span>
 
     
@@ -3963,6 +4754,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
         </a>
       
       
+      
+        
+          <a href="https://github.com/roboflow/supervision/blob/develop/docs/how_to/measure_joint_angles.md" class="md-author md-author--more">
+            +1
+          </a>
+        
       
     </nav>
   </span>

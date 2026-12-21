@@ -15,6 +15,10 @@
         <link rel="canonical" href="https://supervision.roboflow.com/latest/how_to/vlm_output/">
       
       
+        <link rel="prev" href="../classify_images/">
+      
+      
+        <link rel="next" href="../process_datasets/">
       
       
         
@@ -82,6 +86,10 @@
 
 
 
+
+
+
+
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -117,7 +125,7 @@
   "downloadUrl": "https://pypi.org/project/supervision",
   "codeRepository": "https://github.com/roboflow/supervision",
   "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
-  "description": "Open-source Python library for computer vision: load datasets, draw detections, count objects in zones, and track across frames.",
+  "description": "Open-source Python library for computer vision: annotate detections, key points, depth maps and masks, count in zones and lines, filter and merge results, and evaluate models on your datasets.",
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
@@ -196,7 +204,7 @@
   ],
   "mainEntityOfPage": "https://supervision.roboflow.com/latest/how_to/vlm_output/",
   
-  "dateModified": "2026-12-20",
+  "dateModified": "2026-12-21",
   
   
   "articleBody": "Understand how sv.Detections.from_vlm turns the text or dict a vision-language model returns into sv.Detections, how resolution_wh and classes shape the result, and how sv.edit_distance and sv.fuzzy_match_index map model text to class names.",
@@ -568,11 +576,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
+    
+  
   
     
     
-      <li class="md-tabs__item">
-        <a href="../detect_and_annotate/" class="md-tabs__link">
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
           
   
   
@@ -941,24 +951,29 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
   
   
+    
   
   
+  
     
     
     
     
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
             
   
   
@@ -976,12 +991,90 @@ APIs described here may change or may never ship in a release, so use the <a hre
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
           <label class="md-nav__title" for="__nav_2">
             <span class="md-nav__icon md-icon"></span>
             
   
     Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get Started
   
 
           </label>
@@ -1002,34 +1095,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
   
     Detect and Annotate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../save_detections/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Save Detections
   
 
     
@@ -1078,14 +1143,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../fuse_detections/" class="md-nav__link">
+      <a href="../choose_annotators/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fuse Detections
+    Choose Annotators
   
 
     
@@ -1134,6 +1199,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video and Analytics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Video and Analytics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_video/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and Write Frames
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../track_objects/" class="md-nav__link">
         
   
@@ -1141,63 +1320,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <span class="md-ellipsis">
     
   
-    Track Objects on Video
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process_datasets/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process Datasets
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../benchmark_a_model/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Benchmark a Model
+    Track Objects
   
 
     
@@ -1246,6 +1369,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../count_line_crossings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Count Line Crossings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Segmentation and Geometry
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Segmentation and Geometry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../semantic_segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load Per-Pixel Classes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../use_compact_masks/" class="md-nav__link">
         
   
@@ -1274,14 +1511,186 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../semantic_segmentation/" class="md-nav__link">
+      <a href="../oriented_boxes/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Load Semantic Segmentation
+    Use Oriented Boxes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../convert_geometry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Convert Masks and Polygons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fuse_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fuse Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Other Model Outputs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Other Model Outputs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../key_points/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw Key Point Skeletons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../measure_joint_angles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Measure Joint Angles
   
 
     
@@ -1355,6 +1764,392 @@ APIs described here may change or may never ship in a release, so use the <a hre
                 
   
   
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parse VLM Responses
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parse VLM Responses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#every-model-writes-its-own-dialect" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every model writes its own dialect
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-the-boxes-land" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where the boxes land
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-labels-do-not-match-your-classes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The labels do not match your classes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-to-keep" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data and Evaluation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data and Evaluation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmark_a_model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark a Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../metrics_beyond_map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compute More Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize and Migrate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Customize and Migrate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../colors_and_palettes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose Colors and Palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../draw_and_image_utils/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw and Resize Images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
   
   
     <li class="md-nav__item">
@@ -1374,6 +2169,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 
       </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3665,10 +4468,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#why-it-matters" class="md-nav__link">
+  <a href="#every-model-writes-its-own-dialect" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why it matters
+        Every model writes its own dialect
       
     </span>
   </a>
@@ -3676,71 +4479,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#core-principles" class="md-nav__link">
+  <a href="#where-the-boxes-land" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Core principles
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Core principles">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#one-entry-point-one-model-name" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        One entry point, one model name
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#coordinates-resolution_wh-and-input_wh" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Coordinates: resolution_wh and input_wh
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#labels-free-text-in-class-ids-only-on-request" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Labels: free text in, class ids only on request
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#near-misses-need-fuzzy-matching" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Near misses need fuzzy matching
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#application" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Application
+        Where the boxes land
       
     </span>
   </a>
@@ -3748,10 +4490,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#case-study-retail-shelf-free-text-to-class-ids" class="md-nav__link">
+  <a href="#the-labels-do-not-match-your-classes" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Case study: retail shelf, free text to class ids
+        The labels do not match your classes
       
     </span>
   </a>
@@ -3759,10 +4501,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#pitfalls" class="md-nav__link">
+  <a href="#what-to-keep" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Pitfalls
+        What to keep
       
     </span>
   </a>
@@ -3808,22 +4550,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="parse-vision-language-model-responses-into-detections">Parse Vision-Language Model Responses into Detections<a class="headerlink" href="#parse-vision-language-model-responses-into-detections" title="Permanent link">&para;</a></h1>
-<h2 id="why-it-matters">Why it matters<a class="headerlink" href="#why-it-matters" title="Permanent link">&para;</a></h2>
-<p>A vision-language model (VLM) answers an image prompt with text: a JSON list, a string of location tokens or a caption with grounded phrases. Every model has its own format, its own coordinate system (pixels, fractions, a 1000-step grid) and its own box order. Parsing these by hand for each model is repetitive work, and a wrong axis order or scale produces boxes that look plausible but sit in the wrong place.</p>
+<p>A camp organizer photographs a group session on a parking lot and wants a quick inventory: how many people, how many water bottles, how many bags. She asks a vision-language model (VLM) to list what it sees with boxes, and it answers with a block of text. There is no <code>Detections</code> object in it, no pixel box, and the labels are whatever words the model felt like using.</p>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;from_vlm&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;vlm&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;VLM&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;result&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]],&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;**&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;kwargs&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections.from_vlm">sv.Detections.from_vlm</a> parses the answer into <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.core.Detections&lt;/code&gt;
+  &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections.from_vlm">sv.Detections.from_vlm</a> parses that text into <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.core.Detections&lt;/code&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections">sv.Detections</a>, with boxes in pixel coordinates of your image and the label text in <code>detections.data</code>. The <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.inference.vlm.VLM&lt;/code&gt;" href="../../detection/utils/vlms/#supervision.detection.inference.vlm.VLM">sv.VLM</a> enum names the model whose format to read. After that step a VLM is one more detection source: the same annotators, zones, filters and trackers apply.</p>
+  &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections">sv.Detections</a>, with boxes in pixel coordinates of your image and the label text in <code>detections.data</code>. After that step a VLM is one more detection source: the same annotators, zones, filters and trackers apply.</p>
+<p><img align="center" alt="An animated grid from 0 to 1000 on the left and a 640 by 480 photo on the right, with the same box drawn on both" src="../../assets/learn/vlm_output.svg" width="640" /></p>
+<p><em>The model writes a box on a 0 to 1000 grid. <code>from_vlm</code> scales it to the size of your image.</em></p>
 <p><code>supervision</code> only parses the response. Your own code calls the model, with its own library, key or hardware. That keeps the parser testable offline: a response is a string or a dict, and the examples here use hand-written ones.</p>
-<h2 id="core-principles">Core principles<a class="headerlink" href="#core-principles" title="Permanent link">&para;</a></h2>
-<h3 id="one-entry-point-one-model-name">One entry point, one model name<a class="headerlink" href="#one-entry-point-one-model-name" title="Permanent link">&para;</a></h3>
-<p><code>vlm</code> takes a member of <code>sv.VLM</code> or its lowercase string value, so <code>sv.VLM.PALIGEMMA</code> and <code>"paligemma"</code> are the same. <code>sv.VLM.from_value</code> accepts either, and <code>sv.VLM.list()</code> returns every value. Each model has one response type and its own arguments. <code>from_vlm</code> raises <code>ValueError</code> for an unknown model, a response of the wrong type, a missing required argument or an argument the model does not take.</p>
+<h2 id="every-model-writes-its-own-dialect">Every model writes its own dialect<a class="headerlink" href="#every-model-writes-its-own-dialect" title="Permanent link">&para;</a></h2>
+<p>The first surprise is that "the model's answer" is not one format. A VLM returns a JSON list, a string of location tokens or a caption with grounded phrases, each with its own coordinate system (pixels, fractions, a 1000-step grid) and box order. A wrong axis order or scale produces boxes that look plausible but sit in the wrong place.</p>
+<p><code>vlm</code> takes a member of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.inference.vlm.VLM&lt;/code&gt;" href="../../detection/utils/vlms/#supervision.detection.inference.vlm.VLM">sv.VLM</a> or its lowercase string value, so <code>sv.VLM.PALIGEMMA</code> and <code>"paligemma"</code> are the same. <code>sv.VLM.from_value</code> accepts either, and <code>sv.VLM.list()</code> returns every value. Each model has one response type and its own arguments. <code>from_vlm</code> raises <code>ValueError</code> for an unknown model, a response of the wrong type, a missing required argument or an argument the model does not take.</p>
 <table>
 <thead>
 <tr>
@@ -3905,16 +4648,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections.from_vlm">Detections.from_vlm</a> lists the response format of every model and has an example for each model except Florence-2. Prompt hints exist for Qwen2.5-VL, Gemini 2.0 and 2.5, Moondream, DeepSeek-VL2 and Kosmos-2; PaliGemma, Qwen3-VL, Florence-2 and Gemini 3.6 and 3.7 have none, so use the format in the table above.</p>
-<h3 id="coordinates-resolution_wh-and-input_wh">Coordinates: <code>resolution_wh</code> and <code>input_wh</code><a class="headerlink" href="#coordinates-resolution_wh-and-input_wh" title="Permanent link">&para;</a></h3>
-<p><code>resolution_wh</code> is the <code>(width, height)</code> of the image you want boxes for. Most models report boxes on a fixed grid or as fractions of the image: PaliGemma uses 1024 steps, Gemini and Qwen3-VL use 0 to 1000, Moondream and Kosmos-2 use 0 to 1, DeepSeek-VL2 uses 0 to 999. <code>from_vlm</code> rescales them to <code>resolution_wh</code>, so pass the size of the original image and the boxes line up with it. Passing <code>(height, width)</code> or the size the model saw is the usual cause of boxes in the wrong place.</p>
-<p>Two models break the pattern. Qwen2.5-VL reports pixel coordinates of the resized image it saw, so pass that size as <code>input_wh</code> and the size of your image as <code>resolution_wh</code>. Florence-2 reports pixels of the image the model saw, so <code>resolution_wh</code> only matters for its segmentation and region tasks.</p>
-<h3 id="labels-free-text-in-class-ids-only-on-request">Labels: free text in, class ids only on request<a class="headerlink" href="#labels-free-text-in-class-ids-only-on-request" title="Permanent link">&para;</a></h3>
-<p>The label text is stored in <code>detections.data["class_name"]</code>, the key held in <code>CLASS_NAME_DATA_FIELD</code> of <code>supervision.config</code>, aligned with <code>xyxy</code>. A VLM answers in free text, so it may return labels you did not ask for. Pass <code>classes</code> to keep only detections whose label equals a name in the list and to set <code>class_id</code> to that name's position. The match is exact and case-sensitive, and the others are dropped. Florence-2 and Moondream take no <code>classes</code>, and <code>from_vlm</code> raises <code>ValueError</code> when you pass one. Moondream gives no label at all, so its detections carry no <code>data</code>.</p>
-<p>Without <code>classes</code>, the models fall into two groups. Gemini 2.5, 3.5, 3.6 and 3.7, DeepSeek-VL2 and Kosmos-2 number the distinct labels in sorted order, so <code>class_id</code> is set but depends on which labels appeared in this response. PaliGemma, Florence-2, Moondream, Qwen2.5-VL, Qwen3-VL and Gemini 2.0 leave <code>class_id</code> as <code>None</code>, and <code>sv.BoxAnnotator</code> and <code>sv.LabelAnnotator</code> then raise <code>ValueError</code> with their default color lookup. Pass <code>color_lookup=sv.ColorLookup.INDEX</code> or set <code>class_id</code> yourself. In both groups, pass <code>classes</code> when the ids must be stable across responses.</p>
-<h3 id="near-misses-need-fuzzy-matching">Near misses need fuzzy matching<a class="headerlink" href="#near-misses-need-fuzzy-matching" title="Permanent link">&para;</a></h3>
-<p><code>classes</code> needs the exact label, and a model may write <code>cats</code>, <code>Cat</code> or a typo. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;inference&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;vlms&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;edit_distance&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;string_1&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;string_2&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;case_sensitive&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;True&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/vlms/#supervision.detection.inference.vlms.edit_distance">sv.edit_distance</a> counts the single-character edits between two strings, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;inference&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;vlms&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;fuzzy_match_index&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;candidates&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;query&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;threshold&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;case_sensitive&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;True&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/vlms/#supervision.detection.inference.vlms.fuzzy_match_index">sv.fuzzy_match_index</a> returns the index of the first candidate, in list order, within a distance <code>threshold</code>, or <code>None</code>. The result depends on the order: with candidates <code>["cats", "cat"]</code> and threshold 1, the query <code>"cat"</code> selects index 0 although index 1 matches exactly. Pick a small <code>threshold</code>, because a large one maps unrelated words to a class: every string of up to <code>threshold</code> characters matches a candidate of the same length.</p>
-<h2 id="application">Application<a class="headerlink" href="#application" title="Permanent link">&para;</a></h2>
-<p>In a pipeline the parse is one line between the model call and the annotators. The model returns text, <code>from_vlm</code> returns <code>Detections</code>, and from there nothing depends on which model produced them. PaliGemma writes each box as four <code>&lt;loc&gt;</code> tokens on a 1024-step grid, ordered <code>y_min</code>, <code>x_min</code>, <code>y_max</code>, <code>x_max</code>, followed by the label, with boxes separated by <code>;</code>:</p>
+<p><strong>One call, one model name, and the format is the parser's problem.</strong> PaliGemma writes each box as four <code>&lt;loc&gt;</code> tokens on a 1024-step grid, ordered <code>y_min</code>, <code>x_min</code>, <code>y_max</code>, <code>x_max</code>, followed by the label, with boxes separated by <code>;</code>:</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
@@ -3931,31 +4665,81 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>[160. 120. 480. 360.] [&#39;cat&#39; &#39;dog&#39; &#39;bird&#39;] None
 </span></code></pre></div>
-<p>Adding <code>classes</code> keeps the known labels and gives them ids:</p>
+<h2 id="where-the-boxes-land">Where the boxes land<a class="headerlink" href="#where-the-boxes-land" title="Permanent link">&para;</a></h2>
+<p>The organizer's first run puts every box in the right place, because she passed the size of her original photo. <code>resolution_wh</code> is the <code>(width, height)</code> of the image you want boxes for. Most models report boxes on a fixed grid or as fractions of the image: PaliGemma uses 1024 steps, Gemini and Qwen3-VL use 0 to 1000, Moondream and Kosmos-2 use 0 to 1, DeepSeek-VL2 uses 0 to 999. <code>from_vlm</code> rescales them to <code>resolution_wh</code>, so pass the size of the original image and the boxes line up with it.</p>
+<p>Two models break the pattern. Qwen2.5-VL reports pixel coordinates of the resized image it saw, so pass that size as <code>input_wh</code> and the size of your image as <code>resolution_wh</code>. A box <code>[100, 50, 300, 200]</code> in a 500 by 400 resized image becomes <code>[200, 100, 600, 400]</code> in a 1000 by 800 original when you pass <code>input_wh=(500, 400)</code> and <code>resolution_wh=(1000, 800)</code>. Florence-2 reports pixels of the image the model saw, and its box tasks return those boxes unchanged, so <code>resolution_wh</code> only matters for its segmentation and region tasks. If the model saw a resized image, multiply <code>detections.xyxy</code> by the width and height ratios yourself.</p>
+<p><strong>Boxes are scaled by the size you name, so name the original image, as <code>(width, height)</code>.</strong> Passing <code>(height, width)</code> or the size the model saw is the usual cause of boxes in the wrong place. Florence-2 box tasks are the exception, as above.</p>
+<p>For her photo she asks a Gemini 2.5 model for <code>box_2d</code> and <code>label</code> pairs, which come back on a 0 to 1000 grid in <code>y_min, x_min, y_max, x_max</code> order. The model often wraps the JSON in a Markdown code fence, and <code>from_vlm</code> accepts that.</p>
+<p><img align="center" alt="A parking lot with three seated people, a bag, a water bottle and a pair of flip-flops, each in a colored box labelled with illustrative Gemini-format wording such as Person and water bottles" src="../../assets/learn/vlm_output-1.webp" width="600" /></p>
+<p><em>The response was written by hand in the Gemini 2.5 format, as a model might return it, and parsed by <code>from_vlm</code> with <code>resolution_wh=(960, 641)</code>. It is an illustration, not a model result. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons.</em></p>
+<h2 id="the-labels-do-not-match-your-classes">The labels do not match your classes<a class="headerlink" href="#the-labels-do-not-match-your-classes" title="Permanent link">&para;</a></h2>
+<p>Then she asks for per-class counts and passes <code>classes=["person", "water bottle", "bag"]</code>. The run returns nothing: the model wrote <code>Person</code>, <code>water bottles</code> and <code>Bag</code>. The label text is stored in <code>detections.data["class_name"]</code>, the key held in <code>CLASS_NAME_DATA_FIELD</code> of <code>supervision.config</code>, aligned with <code>xyxy</code>. A VLM answers in free text, so it may return labels you did not ask for. Pass <code>classes</code> to keep only detections whose label equals a name in the list and to set <code>class_id</code> to that name's position. The match is exact and case-sensitive, and the others are dropped. Florence-2 and Moondream take no <code>classes</code>, and <code>from_vlm</code> raises <code>ValueError</code> when you pass one. Moondream gives no label at all, so its detections carry no <code>data</code>.</p>
+<p>Adding <code>classes</code> to the PaliGemma example above keeps the known labels and gives them ids:</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">known</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="o">.</span><span class="n">from_vlm</span><span class="p">(</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="n">sv</span><span class="o">.</span><span class="n">VLM</span><span class="o">.</span><span class="n">PALIGEMMA</span><span class="p">,</span> <span class="n">response</span><span class="p">,</span> <span class="n">resolution_wh</span><span class="o">=</span><span class="p">(</span><span class="mi">640</span><span class="p">,</span> <span class="mi">480</span><span class="p">),</span> <span class="n">classes</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;cat&quot;</span><span class="p">,</span> <span class="s2">&quot;dog&quot;</span><span class="p">]</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="p">)</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">known</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">&quot;class_name&quot;</span><span class="p">],</span> <span class="n">known</span><span class="o">.</span><span class="n">class_id</span><span class="p">)</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="k">assert</span> <span class="n">known</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">&quot;class_name&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="s2">&quot;cat&quot;</span><span class="p">,</span> <span class="s2">&quot;dog&quot;</span><span class="p">]</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="k">assert</span> <span class="n">known</span><span class="o">.</span><span class="n">class_id</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
 </span></code></pre></div>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>[&#39;cat&#39; &#39;dog&#39;] [0 1]
+<p>The <code>bird</code> box is dropped. Without <code>classes</code>, the models fall into two groups. Gemini 2.5, 3.5, 3.6 and 3.7, DeepSeek-VL2 and Kosmos-2 number the distinct labels in sorted order, so <code>class_id</code> is set but depends on which labels appeared in this response. In the parking-lot response the sorted, case-sensitive order gave <code>Bag</code> 0, <code>Person</code> 1, <code>flip-flops</code> 2 and <code>water bottles</code> 3. For a non-empty response, PaliGemma, Florence-2, Moondream, Qwen2.5-VL, Qwen3-VL and Gemini 2.0 leave <code>class_id</code> as <code>None</code> (an empty PaliGemma response returns an empty integer array even without <code>classes</code>), and <code>sv.BoxAnnotator</code> and <code>sv.LabelAnnotator</code> then raise <code>ValueError</code> with their default color lookup. In both groups, pass <code>classes</code> when the ids must be stable across responses.</p>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;inference&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;vlms&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;edit_distance&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;string_1&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;string_2&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;case_sensitive&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;True&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/vlms/#supervision.detection.inference.vlms.edit_distance">sv.edit_distance</a> counts the single-character edits between two strings, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;inference&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;vlms&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;fuzzy_match_index&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;candidates&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;query&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;threshold&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;case_sensitive&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;True&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/vlms/#supervision.detection.inference.vlms.fuzzy_match_index">sv.fuzzy_match_index</a> returns the index of the first candidate, in list order, within a distance <code>threshold</code>, or <code>None</code>. <strong>Near misses need fuzzy matching, and the first match wins, not the closest.</strong> With candidates <code>["cats", "cat"]</code> and threshold 1, the query <code>"cat"</code> selects index 0 although index 1 matches exactly. Pick a small <code>threshold</code>, because a large one maps unrelated words to a class: every string of up to <code>threshold</code> characters matches a candidate of the same length.</p>
+<p>The organizer parses without <code>classes</code>, maps each raw label with <code>case_sensitive=False</code> and a threshold of 1, keeps the rows that matched and sets <code>class_id</code> from the result. Here it runs on the PaliGemma response above, with the classes written as capitalised plurals so that every match is a near miss:</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">classes</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;Cats&quot;</span><span class="p">,</span> <span class="s2">&quot;Dogs&quot;</span><span class="p">]</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">names</span> <span class="o">=</span> <span class="n">detections</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="s2">&quot;class_name&quot;</span><span class="p">]</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">ids</span> <span class="o">=</span> <span class="p">[</span><span class="n">sv</span><span class="o">.</span><span class="n">fuzzy_match_index</span><span class="p">(</span><span class="n">classes</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">case_sensitive</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">names</span><span class="p">]</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">keep</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">i</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">ids</span><span class="p">])</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">matched</span> <span class="o">=</span> <span class="n">detections</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">matched</span><span class="o">.</span><span class="n">class_id</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">ids</span> <span class="k">if</span> <span class="n">i</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">])</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="k">assert</span> <span class="n">matched</span><span class="o">.</span><span class="n">class_id</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">matched</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span>
 </span></code></pre></div>
-<p>The <code>bird</code> box is dropped. For Qwen2.5-VL the scale step is explicit. A box <code>[100, 50, 300, 200]</code> in a 500 by 400 resized image becomes <code>[200, 100, 600, 400]</code> in a 1000 by 800 original when you pass <code>input_wh=(500, 400)</code> and <code>resolution_wh=(1000, 800)</code>.</p>
-<p>Nothing in the result is VLM specific, so visualizing is the usual annotator call.</p>
-<h2 id="case-study-retail-shelf-free-text-to-class-ids">Case study: retail shelf, free text to class ids<a class="headerlink" href="#case-study-retail-shelf-free-text-to-class-ids" title="Permanent link">&para;</a></h2>
-<p>Consider a shelf-audit tool that asks a Gemini model for the products on a photographed shelf and needs per-class counts. The prompt asks for a JSON list of <code>box_2d</code> and <code>label</code> pairs, which Gemini 2.5 returns with boxes on a 0 to 1000 grid in <code>y_min, x_min, y_max, x_max</code> order. The model often wraps the JSON in a Markdown code fence, and <code>from_vlm</code> accepts that. <code>resolution_wh</code> is the size of the original photo, so the boxes line up with the shelf and not with the resized copy the model saw.</p>
-<p>The first run with <code>classes=["cola", "juice"]</code> finds fewer products than a person counts. The cause is in the labels: the model wrote <code>Cola</code> and <code>juices</code>, and <code>classes</code> matches exactly, so those boxes were dropped. Parsing without <code>classes</code> shows the raw labels, and <code>sv.fuzzy_match_index</code> with <code>case_sensitive=False</code> and a threshold of 1 maps <code>Cola</code> and <code>juices</code> onto the two classes while a label such as <code>bird</code> still finds no match and is dropped. The parsed detections then go to a <code>sv.BoxAnnotator</code> and a <code>sv.LabelAnnotator</code>, and the class ids give the per-class counts.</p>
-<p>The decisions along the way are the lesson: choose the model, scale to the original size, decide how strict the label match is, and check what the unmatched labels were before trusting a count. The mapping code is a short list comprehension; the matching logic is the part to design.</p>
-<h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
-<ul>
-<li>Boxes in the wrong place: <code>resolution_wh</code> is the size the model saw, or <code>(height, width)</code> was passed. For Qwen2.5-VL, <code>input_wh</code> is the resized size and <code>resolution_wh</code> the original.</li>
-<li>Missing detections: <code>classes</code> drops every detection whose label is not in the list, and the match is exact. Compare with a parse that omits <code>classes</code>.</li>
-<li>Without <code>classes</code>, <code>class_id</code> is <code>None</code> for six models and response-dependent sorted ids for the other six; see Labels above. Where it is <code>None</code>, the default annotators raise <code>ValueError</code>.</li>
-<li><code>from_vlm</code> raises <code>ValueError</code> for an argument a model does not take, such as <code>classes</code> with Florence-2.</li>
-<li><code>sv.fuzzy_match_index</code> returns the first match in list order, not the closest one.</li>
-<li><code>supervision</code> does not call the model. Prompt the model for the format in the table.</li>
-</ul>
+<p><code>bird</code> finds no match and its box is dropped, which is the right call here. The unmatched labels are worth printing before she trusts a count: a label that should have matched shows up as a missing box. On the parking-lot response, with <code>classes = ["person", "water bottle", "bag"]</code>, the same steps keep <code>Person</code>, <code>water bottles</code> and <code>Bag</code>, and drop <code>flip-flops</code>.</p>
+<p><img align="center" alt="The same photo with three person boxes, one water bottle box and one bag box, each labelled with its class name and id" src="../../assets/learn/vlm_output-2.webp" width="600" /></p>
+<p><em>After the fuzzy mapping: 3 persons, 1 water bottle, 1 bag. The flip-flops box is gone. Same hand-written response as above.</em></p>
+<h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Trap</th>
+<th>Quick fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Boxes in the wrong place: <code>resolution_wh</code> is the size the model saw, or <code>(height, width)</code> was passed.</td>
+<td>Pass <code>resolution_wh=(image.width, image.height)</code> of the original. For Qwen2.5-VL, add <code>input_wh</code> as the resized size.</td>
+</tr>
+<tr>
+<td>Missing detections: <code>classes</code> drops every label that is not in the list, and the match is exact.</td>
+<td>Parse once without <code>classes</code> and print <code>detections.data["class_name"]</code>, then map with <code>sv.fuzzy_match_index</code>.</td>
+</tr>
+<tr>
+<td><code>class_id</code> is <code>None</code> for six models, so the default annotators raise <code>ValueError</code>.</td>
+<td>Pass <code>color_lookup=sv.ColorLookup.INDEX</code>, or set <code>detections.class_id</code> yourself.</td>
+</tr>
+<tr>
+<td><code>class_id</code> for the other six models depends on the labels in this response.</td>
+<td>Pass <code>classes</code> when the ids must be stable. Florence-2 and Moondream reject <code>classes</code>, so set <code>detections.class_id</code> yourself.</td>
+</tr>
+<tr>
+<td><code>from_vlm</code> raises <code>ValueError</code> for an argument the model does not take, such as <code>classes</code> with Florence-2.</td>
+<td>Drop the argument. For labelled results map the labels yourself, as above. Florence-2 region proposals and Moondream give no labels, so set <code>detections.class_id</code> from your own list.</td>
+</tr>
+<tr>
+<td><code>sv.fuzzy_match_index</code> returns the first match in list order, not the closest.</td>
+<td>Order the candidates, or test <code>name in classes</code> before the fuzzy call.</td>
+</tr>
+<tr>
+<td><code>supervision</code> does not call the model.</td>
+<td>Prompt the model for the format in the table.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li>API reference: <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;from_vlm&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;vlm&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;VLM&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;result&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]],&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;**&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;kwargs&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;
@@ -3963,7 +4747,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections.from_vlm">Detections.from_vlm</a> and <a href="../../detection/utils/vlms/">VLM Utils</a></li>
-<li>Sibling guide: <a href="../filter_detections/">Filter Detections</a></li>
+<li>Sibling guides: <a href="../filter_detections/">Filter Detections</a>, <a href="../key_points/">Draw Key Point Skeletons on Images</a>, <a href="../choose_annotators/">Choose Annotators</a></li>
 </ul>
 
 
@@ -3987,7 +4771,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 20, 2026 22:22:47 UTC">December 20, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
   </span>
 
     
@@ -4036,6 +4820,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
         </a>
       
       
+      
+        
+          <a href="https://github.com/roboflow/supervision/blob/develop/docs/how_to/vlm_output.md" class="md-author md-author--more">
+            +1
+          </a>
+        
       
     </nav>
   </span>

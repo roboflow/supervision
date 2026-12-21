@@ -15,6 +15,10 @@
         <link rel="canonical" href="https://supervision.roboflow.com/latest/how_to/key_points/">
       
       
+        <link rel="prev" href="../fuse_detections/">
+      
+      
+        <link rel="next" href="../measure_joint_angles/">
       
       
         
@@ -82,6 +86,10 @@
 
 
 
+
+
+
+
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -117,7 +125,7 @@
   "downloadUrl": "https://pypi.org/project/supervision",
   "codeRepository": "https://github.com/roboflow/supervision",
   "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
-  "description": "Open-source Python library for computer vision: load datasets, draw detections, count objects in zones, and track across frames.",
+  "description": "Open-source Python library for computer vision: annotate detections, key points, depth maps and masks, count in zones and lines, filter and merge results, and evaluate models on your datasets.",
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
@@ -196,7 +204,7 @@
   ],
   "mainEntityOfPage": "https://supervision.roboflow.com/latest/how_to/key_points/",
   
-  "dateModified": "2026-12-20",
+  "dateModified": "2026-12-21",
   
   
   "articleBody": "Understand how sv.KeyPoints stores pose estimation results, which rules decide a joint is usable, how to filter skeletons and joints, convert them to boxes with as_detections, and draw them with sv.EdgeAnnotator, sv.VertexAnnotator and sv.VertexLabelAnnotator.",
@@ -568,11 +576,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
+    
+  
   
     
     
-      <li class="md-tabs__item">
-        <a href="../detect_and_annotate/" class="md-tabs__link">
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
           
   
   
@@ -941,24 +951,29 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
   
   
+    
   
   
+  
     
     
     
     
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
             
   
   
@@ -976,12 +991,90 @@ APIs described here may change or may never ship in a release, so use the <a hre
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
           <label class="md-nav__title" for="__nav_2">
             <span class="md-nav__icon md-icon"></span>
             
   
     Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get Started
   
 
           </label>
@@ -1002,34 +1095,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
   
     Detect and Annotate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../save_detections/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Save Detections
   
 
     
@@ -1078,14 +1143,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../fuse_detections/" class="md-nav__link">
+      <a href="../choose_annotators/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fuse Detections
+    Choose Annotators
   
 
     
@@ -1134,6 +1199,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video and Analytics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Video and Analytics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_video/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and Write Frames
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../track_objects/" class="md-nav__link">
         
   
@@ -1141,63 +1320,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <span class="md-ellipsis">
     
   
-    Track Objects on Video
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process_datasets/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process Datasets
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../benchmark_a_model/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Benchmark a Model
+    Track Objects
   
 
     
@@ -1246,6 +1369,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../count_line_crossings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Count Line Crossings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Segmentation and Geometry
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Segmentation and Geometry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../semantic_segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load Per-Pixel Classes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../use_compact_masks/" class="md-nav__link">
         
   
@@ -1274,14 +1511,299 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../semantic_segmentation/" class="md-nav__link">
+      <a href="../oriented_boxes/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Load Semantic Segmentation
+    Use Oriented Boxes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../convert_geometry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Convert Masks and Polygons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fuse_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fuse Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Other Model Outputs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Other Model Outputs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw Key Point Skeletons
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw Key Point Skeletons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#one-array-per-skeleton-set" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One array per skeleton set
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-crowd-and-the-joint-that-is-not-there" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The crowd and the joint that is not there
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-skeleton-to-box-to-drawing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        From skeleton to box, to drawing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#four-models-one-photo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Four models, one photo
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-to-keep" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../measure_joint_angles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Measure Joint Angles
   
 
     
@@ -1358,6 +1880,290 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../vlm_output/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parse VLM Responses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data and Evaluation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data and Evaluation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmark_a_model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark a Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../metrics_beyond_map/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compute More Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize and Migrate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Customize and Migrate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../colors_and_palettes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose Colors and Palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../draw_and_image_utils/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw and Resize Images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../opencv_migration/" class="md-nav__link">
         
   
@@ -1374,6 +2180,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 
       </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3665,29 +4479,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#why-it-matters" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Why it matters
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#core-principles" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Core principles
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Core principles">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
   <a href="#one-array-per-skeleton-set" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3697,72 +4488,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
   </a>
   
 </li>
-        
-          <li class="md-nav__item">
-  <a href="#connectors" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Connectors
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#a-joint-that-was-not-found-is-not-a-joint" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        A joint that was not found is not a joint
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#indexing-follows-two-axes" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Indexing follows two axes
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#skeletons-are-drawn-from-edge-definitions" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Skeletons are drawn from edge definitions
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#choosing-an-annotator" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Choosing an annotator
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
       
         <li class="md-nav__item">
-  <a href="#application" class="md-nav__link">
+  <a href="#the-crowd-and-the-joint-that-is-not-there" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Application
+        The crowd and the joint that is not there
       
     </span>
   </a>
@@ -3770,10 +4501,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#case-study-one-photo-four-models" class="md-nav__link">
+  <a href="#from-skeleton-to-box-to-drawing" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Case study: one photo, four models
+        From skeleton to box, to drawing
       
     </span>
   </a>
@@ -3781,10 +4512,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#pitfalls" class="md-nav__link">
+  <a href="#four-models-one-photo" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Pitfalls
+        Four models, one photo
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-to-keep" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep
       
     </span>
   </a>
@@ -3830,23 +4572,20 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="draw-key-point-skeletons-on-images">Draw Key Point Skeletons on Images<a class="headerlink" href="#draw-key-point-skeletons-on-images" title="Permanent link">&para;</a></h1>
-<h2 id="why-it-matters">Why it matters<a class="headerlink" href="#why-it-matters" title="Permanent link">&para;</a></h2>
-<p>A pose estimation model finds the joints of every person in an image, such as shoulders, knees and ankles. The output is a set of coordinates, and every model packs it differently: its own result class, its own joint order, its own way to say that a joint was not found. Code written against one result class cannot read another.</p>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.core.KeyPoints&lt;/code&gt;
+<p>An analyst at an outdoor fitness studio has a folder of class photos and pose results from three different libraries. She wants one script that draws the skeletons and counts who is in frame. The first library hands back a custom result class, the second a list of dictionaries, the third a bare array, and each one marks a missing joint in its own way. Her drawing code works for exactly one of them.</p>
+<p>The fix is a single container that every library converts into. That container is <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.core.KeyPoints&lt;/code&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints">sv.KeyPoints</a> is the common container. Each framework has a connector that converts its result into a <code>KeyPoints</code>, and everything after that step, whether filtering, box conversion, tracking or drawing, works on one type. This is the same role <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.core.Detections&lt;/code&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections">sv.Detections</a> plays for boxes and masks.</p>
-<p>The page covers what <code>KeyPoints</code> stores, which rules decide whether a joint counts, and how skeletons connect to the rest of the library. To measure the angle at a joint, see <a href="../measure_joint_angles/">Measure Joint Angles from Key Points</a>.</p>
-<h2 id="core-principles">Core principles<a class="headerlink" href="#core-principles" title="Permanent link">&para;</a></h2>
-<h3 id="one-array-per-skeleton-set">One array per skeleton set<a class="headerlink" href="#one-array-per-skeleton-set" title="Permanent link">&para;</a></h3>
-<p><code>xy</code> is the only required field. Its shape is <code>(n, m, 2)</code>: <code>n</code> skeletons, <code>m</code> joints each, one <code>[x, y]</code> pair per joint in pixels. A joint keeps its position along the second axis in every skeleton, so index <code>5</code> is the left shoulder of every person in the 17-joint COCO layout. A third coordinate, such as depth, is allowed and ignored by the annotators and by <code>as_detections()</code>.</p>
+  &lt;/span&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints">sv.KeyPoints</a>.</p>
+<p><img align="center" alt="An animated stick figure: the right wrist is written at the image corner, and the joint and its edge are skipped" src="../../assets/learn/key_points.svg" width="640" /></p>
+<p><em>A pose model that cannot find a joint writes <code>[0, 0]</code>. <code>supervision</code> treats that as "not found" and draws nothing.</em></p>
+<h2 id="one-array-per-skeleton-set">One array per skeleton set<a class="headerlink" href="#one-array-per-skeleton-set" title="Permanent link">&para;</a></h2>
+<p>She starts with the simplest case, one person in a clear photo. After her first connector call she has an object whose only required field is <code>xy</code>, with shape <code>(n, m, 2)</code>: <code>n</code> skeletons, <code>m</code> joints each, one <code>[x, y]</code> pair per joint in pixels. A joint keeps its position along the second axis in every skeleton, so index <code>5</code> is the left shoulder of every person in the 17-joint COCO layout. A third coordinate, such as depth, is allowed and ignored by the annotators and by <code>as_detections()</code>.</p>
+<p><img align="center" alt="A woman in a side lunge with a purple skeleton drawn over her body" src="../../assets/learn/key_points-1.webp" width="500" /></p>
+<p><em>ViTPose-base through <code>sv.KeyPoints.from_transformers</code>, with person boxes from RT-DETR, drawn by <code>sv.EdgeAnnotator</code> and <code>sv.VertexAnnotator</code>. Photo by Senior Airman Danielle McBride, public domain, via Wikimedia Commons.</em></p>
+<p><strong><code>sv.KeyPoints</code> does for poses what <code>sv.Detections</code> does for boxes: every connector fills the same fields, and everything after the connector works on one type.</strong></p>
 <p>The other fields are optional and always aligned with <code>xy</code>:</p>
 <table>
 <thead>
@@ -3884,9 +4623,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p>The old <code>key_points.confidence</code> name was removed in <code>0.32.0</code>, and assigning it raises <code>AttributeError</code>. Use <code>keypoint_confidence</code> or <code>detection_confidence</code>. Iterating over a <code>KeyPoints</code> yields one tuple per skeleton: <code>(xy, keypoint_confidence, class_id, data)</code>.</p>
-<h3 id="connectors">Connectors<a class="headerlink" href="#connectors" title="Permanent link">&para;</a></h3>
-<p>Each connector is a class method that takes the model's own result object. RF-DETR keypoint models return <code>sv.KeyPoints</code> directly from <code>predict()</code>, so they need no connector.</p>
+<p>The old <code>key_points.confidence</code> name was removed in <code>v0.32.0</code>, and assigning it raises <code>AttributeError</code>. Use <code>keypoint_confidence</code> or <code>detection_confidence</code>. Iterating over a <code>KeyPoints</code> yields one tuple per skeleton: <code>(xy, keypoint_confidence, class_id, data)</code>.</p>
+<p>Each framework has one class method that takes the model's own result object. RF-DETR keypoint models return <code>sv.KeyPoints</code> directly from <code>predict()</code>, so they need no connector.</p>
 <table>
 <thead>
 <tr>
@@ -3931,14 +4669,47 @@ APIs described here may change or may never ship in a release, so use the <a hre
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints">API reference</a> has a runnable snippet for each model.</p>
-<h3 id="a-joint-that-was-not-found-is-not-a-joint">A joint that was not found is not a joint<a class="headerlink" href="#a-joint-that-was-not-found-is-not-a-joint" title="Permanent link">&para;</a></h3>
-<p>Models report a position for every joint, so they need a way to say "not found". Most write <code>[0, 0]</code>. <code>supervision</code> treats three situations the same way across the library: a joint at <code>[0, 0]</code>, a joint with a non-finite coordinate, and a joint marked hidden through <code>visible</code>. The annotators skip such joints, an edge is skipped when either end is skipped, <code>as_detections()</code> leaves them out of the box, and the joint angle code returns <code>NaN</code> for them. The zero test is not identical everywhere: box conversion and angle measurement test for exactly zero, while the vertex, edge and ellipse annotators also skip points within floating-point tolerance of the origin, so a point at <code>[1e-9, 0]</code> can be measured but not drawn.</p>
-<p>Confidence is not part of the rule. A joint the model is unsure about still counts unless you mark it hidden first. When the model gives per-joint scores (<code>key_points.keypoint_confidence</code> is not <code>None</code>; it is <code>None</code> for a <code>KeyPoints</code> built without it, and comparing it then raises <code>TypeError</code>), set <code>key_points.visible = key_points.keypoint_confidence &gt; 0.3</code>. That keeps all array shapes, which indexing cannot do.</p>
-<h3 id="indexing-follows-two-axes">Indexing follows two axes<a class="headerlink" href="#indexing-follows-two-axes" title="Permanent link">&para;</a></h3>
+<h2 id="the-crowd-and-the-joint-that-is-not-there">The crowd and the joint that is not there<a class="headerlink" href="#the-crowd-and-the-joint-that-is-not-there" title="Permanent link">&para;</a></h2>
+<p>Then she tries the group photo. People stand in rows, the front row cuts off the legs of the back row, and a person at the left edge is cropped at the shoulder. The model still returns 17 joints for everyone. Every pose model has to say "not found" somehow, and most write <code>[0, 0]</code>.</p>
+<p><code>supervision</code> treats three situations the same way across the library: a joint at <code>[0, 0]</code>, a joint with a non-finite coordinate, and a joint marked hidden through <code>visible</code>. The annotators skip such joints, an edge is skipped when either end is skipped, <code>as_detections()</code> leaves them out of the box, and the joint angle code returns <code>NaN</code> for them. The zero test is not identical everywhere: box conversion and angle measurement test for exactly zero, while the vertex, edge and ellipse annotators also skip points within floating-point tolerance of the origin, so a point at <code>[1e-9, 0]</code> can be measured but not drawn.</p>
+<p><strong>A joint is usable when it is finite, not at the origin and not marked hidden. Confidence plays no part.</strong></p>
+<p>That last clause is what the crowd photo shows. The left panel below keeps every joint the model placed, including guesses for legs that are hidden behind other people. The right panel hides joints under 0.5 confidence first: 10 of the 119 joints in this crop disappear.</p>
+<p><img align="center" alt="Two copies of a crowd of people with skeletons; the right copy has fewer joints on the hidden back-row people" src="../../assets/learn/key_points-2.webp" width="720" /></p>
+<p><em>Left: all joints the model returned. Right: <code>key_points.visible = key_points.keypoint_confidence &gt; 0.5</code>. Same models as above, on a different photo, cropped to the middle. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons.</em></p>
+<p><code>key_points.keypoint_confidence</code> is <code>None</code> for a <code>KeyPoints</code> built without it, and comparing it then raises <code>TypeError</code>. A <code>visible</code> mask that already exists must be kept too, so the safe form combines the two, shown in the example below. Assigning <code>visible</code> keeps all array shapes, which indexing cannot do.</p>
 <p>Indexing with <code>[]</code> returns a new <code>KeyPoints</code>. A single index, a slice, a list or a boolean array of length <code>n</code> selects skeletons, and a string selects a <code>data</code> field. A second index selects joints, the same ones in every skeleton. A 2D boolean mask selects joints per skeleton, but every skeleton must keep the same number of joints, otherwise <code>ValueError</code> is raised, because the result must stay a rectangular array. When skeletons differ, set <code>visible</code> instead of removing joints.</p>
-<h3 id="skeletons-are-drawn-from-edge-definitions">Skeletons are drawn from edge definitions<a class="headerlink" href="#skeletons-are-drawn-from-edge-definitions" title="Permanent link">&para;</a></h3>
+<h2 id="from-skeleton-to-box-to-drawing">From skeleton to box, to drawing<a class="headerlink" href="#from-skeleton-to-box-to-drawing" title="Permanent link">&para;</a></h2>
+<p>Once the joints are clean, the same container feeds the rest of the library. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;as_detections&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;selected_keypoint_indices&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Iterable&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints.as_detections">as_detections</a> turns every skeleton into the box that fits its usable joints, with the confidence from <code>detection_confidence</code> or the mean joint confidence when that is absent. A skeleton with no usable joint is dropped, so rows may not line up with the source. Because unusable joints stay out, a person cut off at the image edge gets a tight box instead of one stretched to the corner. <code>selected_keypoint_indices</code> fits the box to some joints only, such as the shoulders and hips for a torso box. The result is a normal <code>sv.Detections</code>, so zones, filters and trackers run on it, as in <a href="../track_objects/">the tracking guide</a>.</p>
+<p>The example builds two skeletons of three joints by hand, so it runs without a model. The second person's last joint is missing, and filtering keeps the container type:</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">xy</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="p">[[[</span><span class="mi">100</span><span class="p">,</span> <span class="mi">40</span><span class="p">],</span> <span class="p">[</span><span class="mi">120</span><span class="p">,</span> <span class="mi">70</span><span class="p">],</span> <span class="p">[</span><span class="mi">135</span><span class="p">,</span> <span class="mi">100</span><span class="p">]],</span> <span class="p">[[</span><span class="mi">250</span><span class="p">,</span> <span class="mi">50</span><span class="p">],</span> <span class="p">[</span><span class="mi">270</span><span class="p">,</span> <span class="mi">80</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]]],</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">key_points</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPoints</span><span class="p">(</span><span class="n">xy</span><span class="o">=</span><span class="n">xy</span><span class="p">,</span> <span class="n">detection_confidence</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">]))</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">confident</span> <span class="o">=</span> <span class="n">key_points</span><span class="p">[</span><span class="n">key_points</span><span class="o">.</span><span class="n">detection_confidence</span> <span class="o">&gt;</span> <span class="mf">0.8</span><span class="p">]</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">boxes</span> <span class="o">=</span> <span class="n">key_points</span><span class="o">.</span><span class="n">as_detections</span><span class="p">()</span><span class="o">.</span><span class="n">xyxy</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">confident</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">key_points</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">xy</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="k">assert</span> <span class="n">boxes</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[[</span><span class="mi">100</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">135</span><span class="p">,</span> <span class="mi">100</span><span class="p">],</span> <span class="p">[</span><span class="mi">250</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">270</span><span class="p">,</span> <span class="mi">80</span><span class="p">]]</span>
+</span></code></pre></div>
+<p>The confidence rule from the crowd photo, in its safe form: it skips a <code>KeyPoints</code> without scores and keeps any <code>visible</code> mask that is already set.</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">score</span> <span class="o">=</span> <span class="n">key_points</span><span class="o">.</span><span class="n">keypoint_confidence</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="k">if</span> <span class="n">score</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    <span class="n">trusted</span> <span class="o">=</span> <span class="n">score</span> <span class="o">&gt;</span> <span class="mf">0.5</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="n">key_points</span><span class="o">.</span><span class="n">visible</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>        <span class="n">trusted</span> <span class="k">if</span> <span class="n">key_points</span><span class="o">.</span><span class="n">visible</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">key_points</span><span class="o">.</span><span class="n">visible</span> <span class="o">&amp;</span> <span class="n">trusted</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="p">)</span>
+</span></code></pre></div>
+<p>Drawing is the last step. Every annotator takes the image and the <code>KeyPoints</code>, draws on the NumPy image you pass in and returns it, so the original changes too. Skeleton layers stack, so the usual order is edges first, then vertices, then labels.</p>
 <p><code>EdgeAnnotator</code> needs to know which joints connect. With <code>edges=None</code> it looks up a built-in skeleton by the number of joints: 17 joints draw the COCO skeleton, and a hand with 21 joints also resolves to a built-in one. A layout without a built-in skeleton draws no lines until you pass <code>edges</code> as pairs of <strong>one-based</strong> joint numbers. A zero or a number above the joint count raises <code>ValueError</code>. Joint angles use zero-based positions, so the two conventions differ. The built-in definitions live in <code>supervision.key_points.skeletons.Skeleton</code> (<code>COCO</code>, <code>HAND</code>, <code>GHUM</code>, <code>FACEMESH_TESSELATION</code> and <code>FACEMESH_TESSELATION_NO_IRIS</code>). To mix skeleton types in one <code>KeyPoints</code>, pass <code>edges</code> as a dictionary from <code>class_id</code> to edges.</p>
-<h3 id="choosing-an-annotator">Choosing an annotator<a class="headerlink" href="#choosing-an-annotator" title="Permanent link">&para;</a></h3>
+<p>For the edge, vertex and label annotators, <code>color</code> takes one <code>sv.Color</code> or a <code>sv.ColorPalette</code>. <code>color_lookup</code> chooses what picks the palette color: the skeleton (<code>sv.ColorLookup.INDEX</code>), its class (<code>sv.ColorLookup.CLASS</code>, the default) or the joint (<code>sv.ColorLookup.KEYPOINT</code>, which needs <code>v0.32.0</code> or newer). <code>sv.ColorLookup.TRACK</code> raises <code>ValueError</code>, because <code>KeyPoints</code> has no <code>tracker_id</code>. Without <code>labels</code>, <code>VertexLabelAnnotator</code> writes each joint's index; pass a list of strings, one per joint, or a dictionary from <code>class_id</code> to such a list.</p>
 <table>
 <thead>
 <tr>
@@ -3970,50 +4741,51 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <p>The ellipse annotators read a 2 by 2 covariance matrix per joint from <code>data["covariance"]</code>, shape <code>(n, m, 2, 2)</code>. For a non-empty <code>KeyPoints</code> without it they raise <code>ValueError</code>; for an empty <code>KeyPoints</code> they return the scene unchanged. Unlike the other annotators they take per-ring colors: <code>sigma</code> is one value or a sequence, <code>color</code> is one <code>sv.Color</code> or a sequence, and the two must have the same length, so a single <code>color</code> with the default three-value <code>sigma</code> raises <code>ValueError</code>. They have no <code>color_lookup</code>. <code>sv.VertexEllipseAnnotator</code> is an alias of the area annotator.</p>
-<h2 id="application">Application<a class="headerlink" href="#application" title="Permanent link">&para;</a></h2>
-<p>Every annotator takes the image and the <code>KeyPoints</code>, draws on the NumPy image you pass in and returns it, so the original changes too. Pass <code>image.copy()</code> to keep it untouched. Skeleton layers stack, so the usual order is edges first, then vertices, then labels.</p>
-<p>For the edge, vertex and label annotators, <code>color</code> takes one <code>sv.Color</code> or a <code>sv.ColorPalette</code>. <code>color_lookup</code> chooses what picks the palette color: the skeleton (<code>sv.ColorLookup.INDEX</code>), its class (<code>sv.ColorLookup.CLASS</code>, the default) or the joint (<code>sv.ColorLookup.KEYPOINT</code>, which needs <code>0.32.0</code> or newer). <code>sv.ColorLookup.TRACK</code> raises <code>ValueError</code>, because <code>KeyPoints</code> has no <code>tracker_id</code>. Without <code>labels</code>, <code>VertexLabelAnnotator</code> writes each joint's index; pass a list of strings, one per joint, or a dictionary from <code>class_id</code> to such a list.</p>
-<p>Poses also feed box tools. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;as_detections&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;selected_keypoint_indices&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Iterable&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints.as_detections">as_detections</a> turns every skeleton into the box that fits its usable joints, with the confidence from <code>detection_confidence</code> or the mean joint confidence when that is absent. A skeleton with no usable joint is dropped, so rows may not line up with the source. Because unusable joints stay out, a person cut off at the image edge gets a tight box instead of one stretched to the corner. <code>selected_keypoint_indices</code> fits the box to some joints only, such as the shoulders and hips for a torso box. The result is a normal <code>sv.Detections</code>, so zones, filters and trackers run on it, as in <a href="../track_objects/">the tracking guide</a>.</p>
-<p>The example builds two skeletons of three joints by hand, so it runs without a model. The second person's last joint is missing:</p>
-<!--phmdoctest-share-names-->
-
-<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">xy</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="p">[[[</span><span class="mi">100</span><span class="p">,</span> <span class="mi">40</span><span class="p">],</span> <span class="p">[</span><span class="mi">120</span><span class="p">,</span> <span class="mi">70</span><span class="p">],</span> <span class="p">[</span><span class="mi">135</span><span class="p">,</span> <span class="mi">100</span><span class="p">]],</span> <span class="p">[[</span><span class="mi">250</span><span class="p">,</span> <span class="mi">50</span><span class="p">],</span> <span class="p">[</span><span class="mi">270</span><span class="p">,</span> <span class="mi">80</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]]],</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="p">)</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">key_points</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">KeyPoints</span><span class="p">(</span><span class="n">xy</span><span class="o">=</span><span class="n">xy</span><span class="p">,</span> <span class="n">detection_confidence</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">]))</span>
-</span></code></pre></div>
-<p>Filtering by skeleton confidence and by joint keeps the container type, and the missing joint stays out of the box:</p>
-<!--phmdoctest-share-names-->
-
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">confident</span> <span class="o">=</span> <span class="n">key_points</span><span class="p">[</span><span class="n">key_points</span><span class="o">.</span><span class="n">detection_confidence</span> <span class="o">&gt;</span> <span class="mf">0.8</span><span class="p">]</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">first_two_joints</span> <span class="o">=</span> <span class="n">key_points</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">boxes</span> <span class="o">=</span> <span class="n">key_points</span><span class="o">.</span><span class="n">as_detections</span><span class="p">()</span><span class="o">.</span><span class="n">xyxy</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">confident</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">first_two_joints</span><span class="o">.</span><span class="n">xy</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="k">assert</span> <span class="n">boxes</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[[</span><span class="mi">100</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">135</span><span class="p">,</span> <span class="mi">100</span><span class="p">],</span> <span class="p">[</span><span class="mi">250</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">270</span><span class="p">,</span> <span class="mi">80</span><span class="p">]]</span>
-</span></code></pre></div>
-<h2 id="case-study-one-photo-four-models">Case study: one photo, four models<a class="headerlink" href="#case-study-one-photo-four-models" title="Permanent link">&para;</a></h2>
-<p>The Keypoint Detection cookbook runs four pose models on one crowded photo of children on a tennis court: RF-DETR, ViTPose, ViTPose++ and YOLO26. The photo is hard on purpose, because the back row hides behind the front row. All four connectors return the same <code>KeyPoints</code>, so one <code>EdgeAnnotator</code> and one <code>VertexAnnotator</code> draw every result and a list comprehension builds the side-by-side view.</p>
-<p>The comparison shows where a shared type pays off. The models agree on the front row and differ in the crowded middle, and they do not even find the same number of people: 11, 13, 13 and 12. The count comes from each pipeline, a one-stage model against a detector plus a pose model with its own threshold, not from the type. Comparing the models joint by joint needs the people matched first, since they come back in different orders.</p>
-<p>Two surprises follow from the rules above. A model places every joint somewhere, however unsure it is, so a hidden child still gets a full skeleton. RF-DETR also returns a covariance per joint, and the ellipse annotators make the difference visible: the most certain person has small, tight ellipses and the least certain person, hidden behind others, has wide ones. The covariance tells a measured joint from a guessed one. Colouring by <code>sv.ColorLookup.KEYPOINT</code> helps in the same crowd, because a swapped left and right limb or a joint pulled onto the wrong body stands out at once.</p>
-<h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
-<ul>
-<li>A joint at <code>[0, 0]</code> is skipped, not drawn at the corner. A real joint exactly at the origin is lost too.</li>
-<li>A layout without a built-in skeleton draws dots but no lines until you pass one-based <code>edges</code>.</li>
-<li>A 2D mask with different counts per skeleton raises <code>ValueError</code>. Set <code>visible</code> instead.</li>
-<li>Annotators draw on the array you pass. Copy it first if you need the original.</li>
-<li><code>as_detections()</code> can return fewer rows than there are skeletons.</li>
-<li>The <code>[0, 0]</code>, non-finite and <code>visible</code> rules ignore confidence. Hide unsure joints yourself.</li>
-</ul>
+<h2 id="four-models-one-photo">Four models, one photo<a class="headerlink" href="#four-models-one-photo" title="Permanent link">&para;</a></h2>
+<p>The Keypoint Detection cookbook runs four pose models on one crowded photo of children on a tennis court: RF-DETR, ViTPose, ViTPose++ and YOLO26. All four connectors return the same <code>KeyPoints</code>, so one <code>EdgeAnnotator</code> and one <code>VertexAnnotator</code> draw every result and a list comprehension builds the side-by-side view.</p>
+<p>The models agree on the front row and differ in the crowded middle, and they do not even find the same number of people: 11, 13, 13 and 12. The count comes from each pipeline, a one-stage model against a detector plus a pose model with its own threshold, not from the type. Comparing the models joint by joint needs the people matched first, since they come back in different orders.</p>
+<p>Two surprises follow from the rules above. A model places every joint somewhere, however unsure it is, so a hidden child still gets a full skeleton. RF-DETR also returns a covariance per joint, and the ellipse annotators make the difference visible: the most certain person has small, tight ellipses and the least certain person, hidden behind others, has wide ones. Colouring by <code>sv.ColorLookup.KEYPOINT</code> helps in the same crowd, because a swapped left and right limb or a joint pulled onto the wrong body stands out at once.</p>
+<h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Trap</th>
+<th>Quick fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An unsure joint still counts, because the <code>[0, 0]</code>, non-finite and <code>visible</code> rules ignore confidence.</td>
+<td>Hide it first, when scores exist: <code>if key_points.keypoint_confidence is not None:</code> set <code>key_points.visible</code> to <code>key_points.keypoint_confidence &gt; 0.5</code>, combined with <code>&amp;</code> when <code>visible</code> is already set (block above).</td>
+</tr>
+<tr>
+<td>A layout without a built-in skeleton draws dots but no lines.</td>
+<td>Pass one-based pairs: <code>sv.EdgeAnnotator(edges=[(1, 2), (2, 3)])</code>.</td>
+</tr>
+<tr>
+<td>A 2D mask with different joint counts per skeleton raises <code>ValueError</code>.</td>
+<td>Set <code>visible</code> instead of removing joints.</td>
+</tr>
+<tr>
+<td>Annotators draw on the array you pass, so the original changes.</td>
+<td>Pass <code>image.copy()</code>.</td>
+</tr>
+<tr>
+<td><code>as_detections()</code> can return fewer rows than there are skeletons, and gives no row mapping.</td>
+<td>Compare <code>len(key_points.as_detections())</code> with <code>len(key_points)</code> before you pair rows by position.</td>
+</tr>
+<tr>
+<td>A real joint exactly at <code>[0, 0]</code> is skipped, not drawn at the corner.</td>
+<td>No switch exists. The origin is reserved for "not found".</td>
+</tr>
+</tbody>
+</table>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Cookbook: <a href="../../notebooks/keypoint-detection/">Keypoint Detection</a>, <a href="../../notebooks/evaluate-pose-estimation/">Evaluate Pose Estimation</a></li>
 <li>API reference: <a href="../../keypoint/core/">KeyPoints</a>, <a href="../../keypoint/annotators/">Key point annotators</a>, <a href="../../keypoint/angles/">Joint angles</a></li>
 <li>Next guide: <a href="../measure_joint_angles/">Measure Joint Angles from Key Points</a></li>
+<li>Other guides: <a href="../vlm_output/">Parse Vision-Language Model Responses into Detections</a>, <a href="../track_objects/">Track Objects</a></li>
 </ul>
 
 
@@ -4037,7 +4809,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 20, 2026 22:22:47 UTC">December 20, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
   </span>
 
     
@@ -4086,6 +4858,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
         </a>
       
       
+      
+        
+          <a href="https://github.com/roboflow/supervision/blob/develop/docs/how_to/key_points.md" class="md-author md-author--more">
+            +1
+          </a>
+        
       
     </nav>
   </span>

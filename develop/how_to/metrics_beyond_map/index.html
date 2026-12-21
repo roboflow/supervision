@@ -15,6 +15,10 @@
         <link rel="canonical" href="https://supervision.roboflow.com/latest/how_to/metrics_beyond_map/">
       
       
+        <link rel="prev" href="../benchmark_a_model/">
+      
+      
+        <link rel="next" href="../colors_and_palettes/">
       
       
         
@@ -82,6 +86,10 @@
 
 
 
+
+
+
+
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -117,7 +125,7 @@
   "downloadUrl": "https://pypi.org/project/supervision",
   "codeRepository": "https://github.com/roboflow/supervision",
   "license": "https://github.com/roboflow/supervision/blob/develop/LICENSE.md",
-  "description": "Open-source Python library for computer vision: load datasets, draw detections, count objects in zones, and track across frames.",
+  "description": "Open-source Python library for computer vision: annotate detections, key points, depth maps and masks, count in zones and lines, filter and merge results, and evaluate models on your datasets.",
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
@@ -196,7 +204,7 @@
   ],
   "mainEntityOfPage": "https://supervision.roboflow.com/latest/how_to/metrics_beyond_map/",
   
-  "dateModified": "2026-12-18",
+  "dateModified": "2026-12-21",
   
   
   "articleBody": "Score object detections with sv.metrics.Precision, Recall, F1Score and MeanAverageRecall, compare averaging methods, read the per-class result fields and count errors with sv.ConfusionMatrix.",
@@ -568,11 +576,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
   
+    
+  
   
     
     
-      <li class="md-tabs__item">
-        <a href="../detect_and_annotate/" class="md-tabs__link">
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
           
   
   
@@ -941,24 +951,29 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
   
   
+    
   
   
+  
     
     
     
     
-      
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
             
   
   
@@ -976,12 +991,90 @@ APIs described here may change or may never ship in a release, so use the <a hre
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
           <label class="md-nav__title" for="__nav_2">
             <span class="md-nav__icon md-icon"></span>
             
   
     Learn
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get Started
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get Started
   
 
           </label>
@@ -1002,34 +1095,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
   
     Detect and Annotate
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../save_detections/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Save Detections
   
 
     
@@ -1078,14 +1143,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../fuse_detections/" class="md-nav__link">
+      <a href="../choose_annotators/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Fuse Detections
+    Choose Annotators
   
 
     
@@ -1134,6 +1199,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../save_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Save Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Video and Analytics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Video and Analytics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_video/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read and Write Frames
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../track_objects/" class="md-nav__link">
         
   
@@ -1141,63 +1320,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
   <span class="md-ellipsis">
     
   
-    Track Objects on Video
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../process_datasets/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Process Datasets
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../benchmark_a_model/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Benchmark a Model
+    Track Objects
   
 
     
@@ -1246,6 +1369,120 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../count_line_crossings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Count Line Crossings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Segmentation and Geometry
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Segmentation and Geometry
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../semantic_segmentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Load Per-Pixel Classes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../use_compact_masks/" class="md-nav__link">
         
   
@@ -1274,14 +1511,184 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
-      <a href="../semantic_segmentation/" class="md-nav__link">
+      <a href="../oriented_boxes/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Load Semantic Segmentation
+    Use Oriented Boxes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../convert_geometry/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Convert Masks and Polygons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fuse_detections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fuse Detections
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Other Model Outputs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Other Model Outputs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../key_points/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw Key Point Skeletons
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../measure_joint_angles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Measure Joint Angles
   
 
     
@@ -1358,6 +1765,427 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
   
     <li class="md-nav__item">
+      <a href="../vlm_output/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Parse VLM Responses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data and Evaluation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data and Evaluation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../process_datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Process Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../benchmark_a_model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmark a Model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compute More Metrics
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compute More Metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-report-that-hides-the-threshold" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The report that hides the threshold
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#counting-before-scoring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Counting before scoring
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#one-number-from-many-classes" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One number from many classes
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#counting-instead-of-scoring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Counting instead of scoring
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-the-box-budget-is-the-question" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the box budget is the question
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reading-the-result-and-choosing-what-to-match" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading the result and choosing what to match
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-to-keep" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Customize and Migrate
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Customize and Migrate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../colors_and_palettes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choose Colors and Palettes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../draw_and_image_utils/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Draw and Resize Images
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../opencv_migration/" class="md-nav__link">
         
   
@@ -1374,6 +2202,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
   
 
       </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -3665,10 +4501,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#why-it-matters" class="md-nav__link">
+  <a href="#the-report-that-hides-the-threshold" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why It Matters
+        The report that hides the threshold
       
     </span>
   </a>
@@ -3676,10 +4512,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#core-principles" class="md-nav__link">
+  <a href="#counting-before-scoring" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Core Principles
+        Counting before scoring
       
     </span>
   </a>
@@ -3687,10 +4523,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#application" class="md-nav__link">
+  <a href="#one-number-from-many-classes" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Application
+        One number from many classes
       
     </span>
   </a>
@@ -3698,10 +4534,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#case-study-a-good-map-and-an-annoyed-operator" class="md-nav__link">
+  <a href="#counting-instead-of-scoring" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Case Study: A Good mAP and an Annoyed Operator
+        Counting instead of scoring
       
     </span>
   </a>
@@ -3709,10 +4545,32 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
       
         <li class="md-nav__item">
-  <a href="#pitfalls" class="md-nav__link">
+  <a href="#when-the-box-budget-is-the-question" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Pitfalls
+        When the box budget is the question
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reading-the-result-and-choosing-what-to-match" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading the result and choosing what to match
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-to-keep" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to keep
       
     </span>
   </a>
@@ -3758,25 +4616,48 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="compute-detection-metrics-beyond-map">Compute Detection Metrics Beyond mAP<a class="headerlink" href="#compute-detection-metrics-beyond-map" title="Permanent link">&para;</a></h1>
-<h2 id="why-it-matters">Why It Matters<a class="headerlink" href="#why-it-matters" title="Permanent link">&para;</a></h2>
-<p>Mean average precision summarizes a whole precision-recall curve in one number. That is the right tool to rank models, but it hides the question a deployment asks: at the confidence threshold I ship, how many alarms are false and how many objects do I miss? A model with a good mAP can still flood an operator with stray boxes, or quietly skip a rare class.</p>
-<p>Four metrics answer the narrower questions. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.precision.Precision&lt;/code&gt;" href="../../metrics/precision/#supervision.metrics.precision.Precision">Precision</a> asks how many of the drawn boxes were right. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.recall.Recall&lt;/code&gt;" href="../../metrics/recall/#supervision.metrics.recall.Recall">Recall</a> asks how many of the real objects were found. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.f1_score.F1Score&lt;/code&gt;" href="../../metrics/f1_score/#supervision.metrics.f1_score.F1Score">F1Score</a> balances the two. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.mean_average_recall.MeanAverageRecall&lt;/code&gt;" href="../../metrics/mean_average_recall/#supervision.metrics.mean_average_recall.MeanAverageRecall">MeanAverageRecall</a> asks how many objects the model finds when you keep only its top few boxes. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.detection.ConfusionMatrix&lt;/code&gt;
+<p>An analyst ships a car and bike detector on a street camera. The benchmark mAP looks fine. A week later the operator writes back: the screen keeps flagging empty pavement, and she suspects bikes are slipping past. The analyst opens the benchmark report and finds nothing to answer either complaint, because one number cannot say which kind of mistake the model makes.</p>
+<p><img align="center" alt="Animation of a confidence threshold line rising across three predictions: at 0.5 the counts are 2 true positives, 1 false positive and 1 false negative, at 0.7 the false positive is gone and precision is 1.00, at 0.85 a true positive is dropped and recall falls to 0.33" src="../../assets/learn/metrics_beyond_map.svg" width="720" /></p>
+<p><em>Illustration on the toy data used below: raising the threshold removes false alarms and then starts to cost real detections.</em></p>
+<h2 id="the-report-that-hides-the-threshold">The report that hides the threshold<a class="headerlink" href="#the-report-that-hides-the-threshold" title="Permanent link">&para;</a></h2>
+<p>Mean average precision summarizes a whole precision-recall curve in one number, which is the right tool to rank models. A deployment does not run the whole curve. It runs at one confidence threshold, and its questions are narrower: how many alarms are false, and how many objects are missed?</p>
+<p>Here is how the filter looks on a real frame. The detections come from DETR (<code>facebook/detr-resnet-50</code>) run through <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;from_transformers&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;transformers_results&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;id2label&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections.from_transformers">sv.Detections.from_transformers</a>, person class only.</p>
+<p><img align="center" alt="Two copies of the same overhead photo of people crossing a plaza, boxes drawn at confidence above 0.3 (32 people) and above 0.9 (14 people)" src="../../assets/learn/metrics_beyond_map-1.webp" width="560" /></p>
+<p><em>The same frame filtered at two thresholds, drawn with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.BoxAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.BoxAnnotator">sv.BoxAnnotator</a>. The photo is the supervision sample asset <code>people-walking.jpg</code>. There is no ground truth here, so the image shows the filter, not a score.</em></p>
+<p><strong>Metrics at a threshold answer what mAP cannot.</strong> <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.precision.Precision&lt;/code&gt;" href="../../metrics/precision/#supervision.metrics.precision.Precision">Precision</a> asks how many drawn boxes were right. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.recall.Recall&lt;/code&gt;" href="../../metrics/recall/#supervision.metrics.recall.Recall">Recall</a> asks how many real objects were found. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.f1_score.F1Score&lt;/code&gt;" href="../../metrics/f1_score/#supervision.metrics.f1_score.F1Score">F1Score</a> balances the two. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.mean_average_recall.MeanAverageRecall&lt;/code&gt;" href="../../metrics/mean_average_recall/#supervision.metrics.mean_average_recall.MeanAverageRecall">MeanAverageRecall</a> asks how many objects the model finds when you keep only its top few boxes. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.detection.ConfusionMatrix&lt;/code&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> counts instead of scoring, and shows which classes get mixed up.</p>
-<p><a href="../benchmark_a_model/">Benchmark a Model</a> shows how to run a model over a dataset, compute mAP and F1 and save per-image grids. This page explains what the other metrics mean and when to trust each one.</p>
-<h2 id="core-principles">Core Principles<a class="headerlink" href="#core-principles" title="Permanent link">&para;</a></h2>
+  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> counts instead of scoring, and shows which classes get mixed up. <a href="../benchmark_a_model/">Benchmark a Model</a> runs a model over a dataset, computes mAP and F1 and saves per-image grids; this page explains what the other metrics mean and when to trust each one.</p>
+<p><strong>None of the metrics applies a confidence threshold.</strong> The analyst has to fix the deployed threshold first and filter the predictions, for example with <code>detections[detections.confidence &gt; 0.5]</code>, before calling <code>update()</code>. <code>ConfusionMatrix.from_detections()</code> is the exception: it applies its <code>conf_threshold</code> (default <code>0.3</code>). So the order of work is: pick the threshold you will deploy, filter, then read the metrics at that operating point. Mind the ties: <code>confidence &gt; 0.5</code> drops a prediction at exactly 0.5, while <code>ConfusionMatrix</code> keeps it (it keeps <code>confidence &gt;= conf_threshold</code>), so filter with <code>&gt;=</code> when you compare the two.</p>
+<h2 id="counting-before-scoring">Counting before scoring<a class="headerlink" href="#counting-before-scoring" title="Permanent link">&para;</a></h2>
+<p>The analyst builds a small case by hand to see the arithmetic: one image with three targets (two cars and a bike). The model finds one car and the bike, misses the other car and adds a stray car box where there is no object.</p>
 <p><strong>Every score starts from matching.</strong> A prediction is a true positive when it overlaps a target of the same class by at least the IoU threshold. Matching is one-to-one: each target is claimed by at most one prediction, so two predictions that overlap the same target above the threshold cannot both be true positives, and the extra one is a false positive. A prediction with no such target is a false positive; a target with no such prediction is a false negative. Precision is <code>TP / (TP + FP)</code>, recall is <code>TP / (TP + FN)</code>, and F1 is their harmonic mean. The three metrics report the whole <code>0.50:0.95</code> IoU range in steps of <code>0.05</code>, so the IoU threshold is not a setting; <code>precision_at_50</code> and <code>precision_at_75</code> are shortcuts into that range.</p>
-<p><strong>What the metrics need as input.</strong> All of them take <code>sv.Detections</code>, one pair of predictions and targets per image, and call <code>update()</code> any number of times (for example once per batch) before <code>compute()</code>; <code>reset()</code> clears what was stored. <code>Precision</code>, <code>Recall</code>, <code>F1Score</code> and <code>MeanAverageRecall</code> need <code>class_id</code> on non-empty targets, and on the predictions when there are any (an image with no targets to score is not checked); non-empty predictions also need <code>confidence</code>, and a missing one raises <code>ValueError</code>. An empty prediction can omit both, because it simply misses every target. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.detection.ConfusionMatrix&lt;/code&gt;
+<p>Confidence does not decide which prediction claims a target. <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap; only ignored and crowd targets are matched last, from the predictions left over, in order of confidence. <code>MeanAverageRecall</code> matches in order of confidence, because the cap on boxes per image is the point of the metric.</p>
+<p>At an IoU of 0.5 the toy case is 2 true positives, 1 false positive and 1 false negative. This is the setup:</p>
+<!--phmdoctest-share-names-->
 
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> is stricter: <code>from_detections()</code> needs <code>class_id</code> on predictions and targets and <code>confidence</code> on predictions, even when they are empty.</p>
-<p><strong>Confidence is not a threshold.</strong> None of the metrics applies a confidence threshold, so filter low-scoring predictions yourself, for example with <code>detections[detections.confidence &gt; 0.5]</code>, before calling <code>update()</code>. <code>ConfusionMatrix.from_detections()</code> is the exception: it applies its <code>conf_threshold</code> (default <code>0.3</code>). Confidence also does not decide which prediction claims a target. <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap; only ignored and crowd targets are matched last, from the predictions left over, in order of confidence. <code>MeanAverageRecall</code> matches in order of confidence, because the cap on boxes per image is the point of the metric.</p>
-<p><strong>Averaging decides what the single number means.</strong> Per-class scores become one number through an <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.core.AveragingMethod&lt;/code&gt;" href="../../metrics/common_values/#supervision.metrics.core.AveragingMethod">AveragingMethod</a> choice, and the table compares the three values.</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">boxes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">50</span><span class="p">],</span> <span class="p">[</span><span class="mi">60</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">100</span><span class="p">],</span> <span class="p">[</span><span class="mi">120</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">160</span><span class="p">,</span> <span class="mi">60</span><span class="p">]])</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">stray</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">200</span><span class="p">,</span> <span class="mi">200</span><span class="p">,</span> <span class="mi">240</span><span class="p">,</span> <span class="mi">240</span><span class="p">]])</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">targets</span> <span class="o">=</span> <span class="p">[</span><span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span><span class="n">xyxy</span><span class="o">=</span><span class="n">boxes</span><span class="p">,</span> <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]))]</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">found</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">([</span><span class="n">boxes</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">]],</span> <span class="n">stray</span><span class="p">])</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">predictions</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>        <span class="n">xyxy</span><span class="o">=</span><span class="n">found</span><span class="p">,</span> <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span> <span class="n">confidence</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.8</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">])</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="p">)</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="p">]</span>
+</span></code></pre></div>
+<p>Per-class precision comes next, together with the choice of one headline number.</p>
+<h2 id="one-number-from-many-classes">One number from many classes<a class="headerlink" href="#one-number-from-many-classes" title="Permanent link">&para;</a></h2>
+<p>Per-class rows are the useful part, yet a report wants a single headline. The choice of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.core.AveragingMethod&lt;/code&gt;" href="../../metrics/common_values/#supervision.metrics.core.AveragingMethod">AveragingMethod</a> changes what that number means.</p>
 <table>
 <thead>
 <tr>
@@ -3803,84 +4684,85 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p><strong>What a result holds.</strong> Each result is a dataclass. The averaged score at each IoU threshold has shape <code>(10,)</code> (<code>precision_scores</code>, <code>recall_scores</code>, <code>f1_scores</code>); the per-class scores have shape <code>(num_classes, 10)</code> (<code>precision_per_class</code> and the like), with <code>matched_classes</code> naming the class ids that make up the rows. <code>small_objects</code>, <code>medium_objects</code> and <code>large_objects</code> hold the same result for one object size, or <code>None</code>; the buckets split on object area, below <code>32²</code> pixels small, from <code>32²</code> up to below <code>96²</code> medium, <code>96²</code> or more large. <code>metric_target</code> and <code>averaging_method</code> record the settings. A result prints a summary with <code>print(result)</code>, plots with <code>result.plot()</code> and converts to a one-row table with <code>result.to_pandas()</code>; only <code>to_pandas()</code> needs <code>pip install "supervision[metrics]"</code>.</p>
+<p>On the toy case the three methods disagree, while the per-class precision shows which class is to blame:</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">supervision.metrics</span><span class="w"> </span><span class="kn">import</span> <span class="n">AveragingMethod</span><span class="p">,</span> <span class="n">F1Score</span><span class="p">,</span> <span class="n">Precision</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">precision</span> <span class="o">=</span> <span class="n">Precision</span><span class="p">()</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">predictions</span><span class="p">,</span> <span class="n">targets</span><span class="p">)</span><span class="o">.</span><span class="n">compute</span><span class="p">()</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">precision</span><span class="o">.</span><span class="n">precision_per_class</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="k">for</span> <span class="n">method</span> <span class="ow">in</span> <span class="n">AveragingMethod</span><span class="p">:</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="n">f1</span> <span class="o">=</span> <span class="n">F1Score</span><span class="p">(</span><span class="n">averaging_method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">predictions</span><span class="p">,</span> <span class="n">targets</span><span class="p">)</span><span class="o">.</span><span class="n">compute</span><span class="p">()</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">method</span><span class="o">.</span><span class="n">value</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">f1</span><span class="o">.</span><span class="n">f1_50</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>[0.5, 1.0]
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>macro 0.75
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>micro 0.667
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>weighted 0.667
+</span></code></pre></div>
+<p>In the first printed list, row 0 is <code>car</code> (<code>matched_classes</code> is <code>[0, 1]</code>) and row 1 is <code>bike</code>. Cars have a precision of 0.5 (of two car predictions, one matches) and a recall of 0.5; bikes score 1.0 on both. The analyst now knows where the problem sits: the rare class is clean, and the common class carries both the false alarm and the miss.</p>
+<p><strong>The averaging method decides what the single number means.</strong> Macro is the mean of 0.5 and 1.0. Micro pools 2 true positives against 3 predictions and 3 targets, so <code>2 / 3</code>. Weighted gives the two car targets and the one bike target their share, and lands on <code>2 / 3</code> as well. <code>Recall</code> is built the same way. The <code>MACRO</code> value of 0.75 would have looked acceptable, and <code>MICRO</code> at 0.667 sobering, so a report should name the method; <code>result.averaging_method</code> records it, and a <code>WEIGHTED</code> score is not comparable to a <code>MACRO</code> one from another report.</p>
+<h2 id="counting-instead-of-scoring">Counting instead of scoring<a class="headerlink" href="#counting-instead-of-scoring" title="Permanent link">&para;</a></h2>
+<p>The analyst still has to tell the operator which mistake is which. A confusion matrix does that with counts. At <code>conf_threshold=0.5</code> the toy case gives the 3 by 3 matrix with rows <code>[1 0 1]</code>, <code>[0 1 0]</code> and <code>[1 0 0]</code>.</p>
+<p><strong>The confusion matrix counts.</strong> It has <code>len(classes) + 1</code> rows and columns. Rows are the true class and columns the predicted class, in the order of <code>classes</code>. The extra last column counts targets that no prediction matched (false negatives), and the extra last row counts predictions that matched no target (false positives). Here the car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing. <code>from_detections()</code> takes a <code>conf_threshold</code> and an <code>iou_threshold</code> (default <code>0.5</code>); a box matches only when its IoU is strictly above <code>iou_threshold</code>, whereas <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> accept an IoU equal to the threshold, and <code>plot(normalize=True)</code> draws a heatmap. The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep; see <a href="../benchmark_a_model/#visual-benchmarking">Benchmark a Model</a> for <code>ConfusionMatrix.benchmark()</code>, which also saves per-image grids.</p>
+<p>Raising the threshold to <code>0.7</code> drops the stray box, so the false-positive count falls to zero, but the missed car stays missed, because it was never predicted at all. Micro precision goes from 0.67 to 1.00 and recall stays at 0.67. Raise it to <code>0.85</code> and the bike (confidence 0.8) goes too: precision stays at 1.00 and recall falls to 0.33. That is the trade-off in miniature, as the animation shows: precision and recall tend to move in opposite directions, though not in lockstep (dropping a false positive raises precision and leaves recall unchanged). A stricter threshold removes false alarms and cannot recover misses. The fix for the misses lies in the model or the data; the threshold only moves the balance. Report precision when false alarms cost more, recall when misses cost more, F1 when one number must serve, a confusion matrix when you need to know which classes get mixed up, and mAP, as in <a href="../benchmark_a_model/">Benchmark a Model</a>, when you compare models over all thresholds.</p>
+<h2 id="when-the-box-budget-is-the-question">When the box budget is the question<a class="headerlink" href="#when-the-box-budget-is-the-question" title="Permanent link">&para;</a></h2>
+<p>Some detectors return a fixed number of boxes per image, and the analyst wonders what a lower cap would cost. <strong>Mean average recall is a different question.</strong> It is recall averaged over the IoU thresholds, with the cap <code>k</code> on boxes per class in each image set to 1, 10 and 100 (the COCO convention). It has no <code>averaging_method</code>; it averages over classes by itself, and its <code>matched_classes</code> lists only classes that have targets. Its <code>recall_per_class</code> has shape <code>(len(max_detections), num_classes, num_iou_thresholds)</code>, and a score of <code>-1</code> means there were no targets to measure against. <code>mAR_at_1</code> can be lower than <code>mAR_at_10</code> when an image holds several objects of one class, because one box per class can find only one of them; it is equal when the extra boxes would not have matched anything.</p>
+<h2 id="reading-the-result-and-choosing-what-to-match">Reading the result and choosing what to match<a class="headerlink" href="#reading-the-result-and-choosing-what-to-match" title="Permanent link">&para;</a></h2>
+<p><strong>What a result holds.</strong> Each result is a dataclass. For <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>, the averaged score at each IoU threshold has shape <code>(10,)</code> (<code>precision_scores</code>, <code>recall_scores</code>, <code>f1_scores</code>); the per-class scores have shape <code>(num_classes, 10)</code> (<code>precision_per_class</code> and the like), with <code>matched_classes</code> naming the class ids that make up the rows. <code>small_objects</code>, <code>medium_objects</code> and <code>large_objects</code> hold the same result for one object size, or <code>None</code>; for those three metrics the buckets split on object area, below <code>32²</code> pixels small, from <code>32²</code> up to below <code>96²</code> medium, <code>96²</code> or more large. <code>MeanAverageRecall</code> has its own layout: its <code>recall_scores</code> is indexed by the detection cap (<code>max_detections</code>), not by IoU threshold, and its size buckets are inclusive at both ends, so a target whose area is exactly <code>32²</code> or <code>96²</code> counts in both neighbouring buckets. <code>metric_target</code> and, where it exists, <code>averaging_method</code> record the settings. A result prints a summary with <code>print(result)</code>, plots with <code>result.plot()</code> and converts to a one-row table with <code>result.to_pandas()</code>; only <code>to_pandas()</code> needs <code>pip install "supervision[metrics]"</code>.</p>
 <p><strong>What to match.</strong> <code>metric_target</code> selects the geometry used for IoU, the same switch as in <a href="../benchmark_a_model/">Benchmark a Model</a>: <code>MetricTarget.BOXES</code> (default), <code>MetricTarget.MASKS</code> or <code>MetricTarget.ORIENTED_BOUNDING_BOXES</code>. Predictions and targets must both carry that geometry; this works for all four metrics and for <code>ConfusionMatrix.from_detections()</code>. Matching uses IoU, with one exception in <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>: a crowd target divides the intersection by the prediction's own area, so a small prediction inside a large crowd region counts as matched however low its IoU. <code>MeanAverageRecall</code> removes crowd and ignored targets before matching, and <code>ConfusionMatrix</code> uses ordinary IoU. The Intersection over Smaller option, <code>sv.OverlapMetric.IOS</code>, belongs to the overlap filters such as <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;with_nms&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;threshold&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;float&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mf&quot;&gt;0.5&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;class_agnostic&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;False&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_metric&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;IOU&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_on&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapOn&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.with_nms">sv.Detections.with_nms</a>, not to evaluation.</p>
-<p><strong>Mean average recall is a different question.</strong> It is recall averaged over the IoU thresholds, with the cap <code>k</code> on boxes per class in each image set to 1, 10 and 100 (the COCO convention). It has no <code>averaging_method</code>; it averages over classes by itself, and its <code>matched_classes</code> lists only classes that have targets. Its <code>recall_per_class</code> has shape <code>(len(max_detections), num_classes, num_iou_thresholds)</code>, and a score of <code>-1</code> means there were no targets to measure against. Use it when a detector returns a fixed number of boxes per image and you want to see how much a lower cap costs. <code>mAR_at_1</code> can be lower than <code>mAR_at_10</code> when an image holds several objects of one class, because one box per class can find only one of them; it is equal when the extra boxes would not have matched anything.</p>
-<p><strong>The confusion matrix counts.</strong> It has <code>len(classes) + 1</code> rows and columns. Rows are the true class and columns the predicted class, in the order of <code>classes</code>. The extra last column counts targets that no prediction matched (false negatives), and the extra last row counts predictions that matched no target (false positives). <code>from_detections()</code> takes a <code>conf_threshold</code> and an <code>iou_threshold</code> (default <code>0.5</code>), and <code>plot(normalize=True)</code> draws a heatmap. The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep; see <a href="../benchmark_a_model/#visual-benchmarking">Benchmark a Model</a> for <code>ConfusionMatrix.benchmark()</code>, which also saves per-image grids.</p>
-<h2 id="application">Application<a class="headerlink" href="#application" title="Permanent link">&para;</a></h2>
-<p>A common order of work is: pick the confidence threshold you will deploy, filter the predictions with it, and then read the metrics at that operating point. Precision and recall tend to trade off as the threshold changes, though not always in lockstep (dropping a false positive raises precision and leaves recall unchanged), so report both, or F1 when one number must serve. Report precision when false alarms cost more, recall when misses cost more, and a confusion matrix when you need to know which classes get mixed up. Report mAP, as in <a href="../benchmark_a_model/">Benchmark a Model</a>, when you compare models over all thresholds.</p>
-<p>The code below builds one image with three targets (two cars and a bike). The model finds one car and the bike, misses the other car and adds a stray car box where there is no object.</p>
-<!--phmdoctest-share-names-->
+<p><strong>What the metrics need as input.</strong> All of them take <code>sv.Detections</code>, one pair of predictions and targets per image, and call <code>update()</code> any number of times (for example once per batch) before <code>compute()</code>; <code>reset()</code> clears what was stored. <code>Precision</code>, <code>Recall</code>, <code>F1Score</code> and <code>MeanAverageRecall</code> need <code>class_id</code> on non-empty targets. <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> also need <code>class_id</code> and <code>confidence</code> on every non-empty prediction, including on a background image with no targets, where each prediction counts as a false positive; a missing one raises <code>ValueError</code>. <code>MeanAverageRecall</code> needs the same two fields on non-empty predictions whenever the image has targets to score, and skips those checks on an image with no targets. An empty prediction can omit both, because it simply misses every target. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.detection.ConfusionMatrix&lt;/code&gt;
 
-<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">supervision.metrics</span><span class="w"> </span><span class="kn">import</span> <span class="n">F1Score</span><span class="p">,</span> <span class="n">Precision</span><span class="p">,</span> <span class="n">Recall</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">boxes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">50</span><span class="p">],</span> <span class="p">[</span><span class="mi">60</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">100</span><span class="p">],</span> <span class="p">[</span><span class="mi">120</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">160</span><span class="p">,</span> <span class="mi">60</span><span class="p">]])</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">stray</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">200</span><span class="p">,</span> <span class="mi">200</span><span class="p">,</span> <span class="mi">240</span><span class="p">,</span> <span class="mi">240</span><span class="p">]])</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">targets</span> <span class="o">=</span> <span class="p">[</span><span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span><span class="n">xyxy</span><span class="o">=</span><span class="n">boxes</span><span class="p">,</span> <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]))]</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">predictions</span> <span class="o">=</span> <span class="p">[</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>        <span class="n">xyxy</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">vstack</span><span class="p">([</span><span class="n">boxes</span><span class="p">[[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">]],</span> <span class="n">stray</span><span class="p">]),</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>        <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]),</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>        <span class="n">confidence</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.8</span><span class="p">,</span> <span class="mf">0.6</span><span class="p">]),</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="p">)</span>
-</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="p">]</span>
-</span></code></pre></div>
-<p>At an IoU of 0.5 that is 2 true positives, 1 false positive and 1 false negative. The per-class scores show where the problem sits:</p>
-<!--phmdoctest-share-names-->
 
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">precision</span> <span class="o">=</span> <span class="n">Precision</span><span class="p">()</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">predictions</span><span class="p">,</span> <span class="n">targets</span><span class="p">)</span><span class="o">.</span><span class="n">compute</span><span class="p">()</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">precision</span><span class="o">.</span><span class="n">matched_classes</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">precision</span><span class="o">.</span><span class="n">precision_per_class</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
-</span></code></pre></div>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>[0, 1]
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>[0.5, 1.0]
-</span></code></pre></div>
-<p>Row 0 is <code>car</code>, row 1 is <code>bike</code>. Cars have a precision of 0.5 (of two car predictions, one matches) and a recall of 0.5; bikes score 1.0 on both. The averaging method then decides the headline number:</p>
-<!--phmdoctest-share-names-->
-
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">supervision.metrics</span><span class="w"> </span><span class="kn">import</span> <span class="n">AveragingMethod</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="k">for</span> <span class="n">method</span> <span class="ow">in</span> <span class="n">AveragingMethod</span><span class="p">:</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">f1</span> <span class="o">=</span> <span class="n">F1Score</span><span class="p">(</span><span class="n">averaging_method</span><span class="o">=</span><span class="n">method</span><span class="p">)</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">predictions</span><span class="p">,</span> <span class="n">targets</span><span class="p">)</span><span class="o">.</span><span class="n">compute</span><span class="p">()</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">method</span><span class="o">.</span><span class="n">value</span><span class="p">,</span> <span class="nb">round</span><span class="p">(</span><span class="n">f1</span><span class="o">.</span><span class="n">f1_50</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
-</span></code></pre></div>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>macro 0.75
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>micro 0.667
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>weighted 0.667
-</span></code></pre></div>
-<p>Macro is the mean of 0.5 and 1.0. Micro pools 2 true positives against 3 predictions and 3 targets, so <code>2 / 3</code>. Weighted gives the two car targets and the one bike target their share, and lands on <code>2 / 3</code> as well. <code>Recall</code> is built the same way.</p>
-<h2 id="case-study-a-good-map-and-an-annoyed-operator">Case Study: A Good mAP and an Annoyed Operator<a class="headerlink" href="#case-study-a-good-map-and-an-annoyed-operator" title="Permanent link">&para;</a></h2>
-<p>A team ships a car and bike detector on a street camera. The benchmark mAP looks fine, yet the operator complains about alarms with nothing in them, and the team suspects bikes are missed. The mAP cannot say which, because it integrates over every confidence threshold while the deployment uses one.</p>
-<p>The team fixes the deployed threshold, filters the predictions with it and computes <code>Precision</code> and <code>Recall</code> per class. In the toy data above, the per-class rows show the pattern: the rare class (bike) is clean, and the common class (car) carries both the false alarm and the miss. The <code>MACRO</code> average of 0.75 would have looked acceptable and <code>MICRO</code> of 0.667 sobering; the per-class rows are what point at cars.</p>
-<p>A confusion matrix at <code>conf_threshold=0.5</code> confirms it with counts: the car row has one car found and one car target unmatched, and the last row has one prediction that matched nothing. Raising the threshold to <code>0.7</code> drops the stray box, so the false-positive count falls to zero, but the missed car stays missed, because it was never predicted at all. That is the trade-off in miniature: a stricter threshold removes false alarms and cannot recover misses. The fix for the misses lies in the model or the data, and the threshold only moves the balance.</p>
-<!--phmdoctest-share-names-->
-
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">matrix</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ConfusionMatrix</span><span class="o">.</span><span class="n">from_detections</span><span class="p">(</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">predictions</span><span class="o">=</span><span class="n">predictions</span><span class="p">,</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">targets</span><span class="o">=</span><span class="n">targets</span><span class="p">,</span>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">classes</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;car&quot;</span><span class="p">,</span> <span class="s2">&quot;bike&quot;</span><span class="p">],</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">conf_threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="p">)</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="nb">print</span><span class="p">(</span><span class="n">matrix</span><span class="o">.</span><span class="n">matrix</span><span class="p">)</span>
-</span></code></pre></div>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>[[1 0 1]
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a> [0 1 0]
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a> [1 0 0]]
-</span></code></pre></div>
-<h2 id="pitfalls">Pitfalls<a class="headerlink" href="#pitfalls" title="Permanent link">&para;</a></h2>
-<ul>
-<li>Passing unfiltered predictions and expecting the metric to apply your deployment threshold. Only <code>ConfusionMatrix.from_detections()</code> does.</li>
-<li>Comparing a <code>WEIGHTED</code> score to a <code>MACRO</code> one from another report. The averaging method changes the number; <code>result.averaging_method</code> records it.</li>
-<li>Reading <code>matched_classes</code> as "classes with targets". For <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> it holds the class ids that appear in either the predictions or the targets, so a class seen only in predictions has a score of <code>0.0</code>. A class that appears only in ignored entries, such as a crowd target and the prediction that matches it, is excluded from scoring and can be missing. <code>MeanAverageRecall</code> lists only classes that have targets.</li>
-<li>Expecting the confusion matrix to sweep IoU or to share the result interface of the other four metrics.</li>
-<li>Calling <code>ConfusionMatrix.from_detections()</code> with predictions that lack <code>class_id</code> or <code>confidence</code>; unlike the other metrics, it needs both even for empty predictions.</li>
-<li>Using <code>metric_target=MASKS</code> or <code>ORIENTED_BOUNDING_BOXES</code> with detections that do not carry that geometry.</li>
-</ul>
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> is stricter: <code>from_detections()</code> needs <code>class_id</code> on predictions and targets and <code>confidence</code> on predictions, even when they are empty.</p>
+<h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
+<p>Each trap below comes with the shortest fix that works today.</p>
+<table>
+<thead>
+<tr>
+<th>Trap</th>
+<th>Quick fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unfiltered predictions go to <code>update()</code>, and the metric does not apply your deployment threshold (only <code>ConfusionMatrix.from_detections()</code> does).</td>
+<td>Filter first: <code>detections[detections.confidence &gt; 0.5]</code>.</td>
+</tr>
+<tr>
+<td>A <code>WEIGHTED</code> score is compared with a <code>MACRO</code> one from another report.</td>
+<td>Set <code>averaging_method=</code> explicitly and print <code>result.averaging_method</code> next to the number.</td>
+</tr>
+<tr>
+<td><code>matched_classes</code> is read as "classes with targets". For <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> it holds the class ids that appear in either the predictions or the targets, so a class seen only in predictions scores <code>0.0</code>.</td>
+<td>Keep the rows of classes that have targets: <code>np.isin(result.matched_classes, np.unique(target_class_ids))</code>. <code>MeanAverageRecall</code> already lists only those.</td>
+</tr>
+<tr>
+<td>A class that appears only in ignored entries, such as a crowd target and the prediction that matches it, is excluded from scoring and can be missing.</td>
+<td>No workaround; this is how ignored entries are treated.</td>
+</tr>
+<tr>
+<td>The confusion matrix has no IoU sweep and does not share the result interface of the other four metrics.</td>
+<td>Call <code>from_detections(..., iou_threshold=t)</code> once per threshold and compare the <code>.matrix</code> arrays.</td>
+</tr>
+<tr>
+<td><code>ConfusionMatrix.from_detections()</code> needs <code>class_id</code> and <code>confidence</code> even for empty predictions.</td>
+<td>Pass <code>sv.Detections.empty()</code> for an image with no predictions.</td>
+</tr>
+<tr>
+<td><code>metric_target=MASKS</code> or <code>ORIENTED_BOUNDING_BOXES</code> is used with detections that do not carry that geometry.</td>
+<td>No workaround: have the model produce that geometry, or score with the default <code>MetricTarget.BOXES</code>.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../benchmark_a_model/">Benchmark a Model</a>: run a model over a dataset, compute mAP and F1 and save per-image grids.</li>
+<li><a href="../filter_detections/">Filter Detections</a>: drop low-confidence boxes before scoring.</li>
+<li><a href="../process_datasets/">Process Datasets</a>: load, split and convert the datasets you evaluate on.</li>
+<li><a href="../../cookbooks/">Cookbooks</a>: notebook walk-throughs, including <a href="../../notebooks/evaluate-pose-estimation/">evaluating pose estimation</a>.</li>
 <li>API reference: <a href="../../metrics/precision/">Precision</a>, <a href="../../metrics/recall/">Recall</a>, <a href="../../metrics/f1_score/">F1 Score</a>, <a href="../../metrics/mean_average_recall/">Mean Average Recall</a>, <a href="../../metrics/mean_average_precision/">Mean Average Precision</a>, <a href="../../metrics/common_values/">Common Values</a> and <a href="../../detection/metrics/">ConfusionMatrix</a>.</li>
 </ul>
 
@@ -3905,7 +4787,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 20, 2026 22:45:37 UTC">December 20, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
   </span>
 
     
