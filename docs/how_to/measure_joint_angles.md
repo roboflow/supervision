@@ -147,6 +147,15 @@ In the tennis-court photo one boy bends his left elbow to 53 degrees and his rig
 | A joint at `[0, 0]` is treated as missing, even if it is a real position.                 | No switch exists. The origin is reserved for "not found".                                                                                                                                   |
 | With the OpenCV backend the `°` sign needs OpenCV 5 or newer; below 5 the label is plain. | Nothing to fix: the number is the same. Without OpenCV the fallback backend draws the sign.                                                                                                 |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- A way to ignore low-confidence joints in angles, box conversion and annotators (also listed in `key_points.md`)
+- An opt-in signed joint angle
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).

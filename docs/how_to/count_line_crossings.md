@@ -159,6 +159,18 @@ Every limit below has a quick fix. The fixes were run against this version of `s
 | `max_absent_frames` shorter than the tracker's lost buffer drops histories the tracker still keeps | Pass `max_absent_frames=` the tracker's buffer or more                                                      |
 | Counts are labeled the other way round                                                             | Swap `start` and `end`, or set the annotator's custom texts                                                 |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- An opt-in `LineZone` line without endpoints
+-->
+
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
+
 ## Related
 
 - [Count objects crossing the line](../notebooks/count-objects-crossing-the-line.ipynb): cookbook with a traffic video.

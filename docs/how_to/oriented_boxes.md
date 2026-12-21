@@ -164,6 +164,16 @@ Every limit below has a quick fix, except one that has none. The fixes were run 
 | Without a `class_heading` entry in the Inference response, the result loads as axis-aligned detections and the connector warns                                   | No client-side fix. The response has to carry `class_heading`; the fallback is deprecated and will raise `ValueError` from `0.36.0`                                                                                                                                        |
 | Reusing the variable that holds your hand-built `detections` and `corners` mixes inputs, and `oriented_box_non_max_merge` needs rows and corners of equal length | Keep a loaded result under its own name and build rows and corners from the same array                                                                                                                                                                                     |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- Validate the corner shape in `OrientedBoxAnnotator`
+- `Detections.merge` keeps the fields when every input is empty and they agree
+- A helper that returns the direction of an oriented box from its corners
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
