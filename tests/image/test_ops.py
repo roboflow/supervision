@@ -1247,6 +1247,7 @@ def test_crop_image(
         assert cropped_image.size == expected_size
 
 
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
 @pytest.mark.parametrize(
     ("xyxy", "expected_yx"),
     [
@@ -1258,6 +1259,22 @@ def test_crop_image(
         ),
         pytest.param(
             np.array([[[1, 1, 3, 2]]]), (slice(1, 2), slice(1, 3)), id="rank-three"
+        ),
+        pytest.param(
+            (2, 1, np.inf, 3), (slice(1, 3), slice(2, 6)), id="positive-infinity"
+        ),
+        pytest.param(
+            (-np.inf, 1, 4, 3), (slice(1, 3), slice(0, 4)), id="negative-infinity"
+        ),
+        pytest.param(
+            np.array([1, -np.inf, 4, np.inf], dtype=np.longdouble),
+            (slice(0, 4), slice(1, 4)),
+            id="longdouble-infinity",
+        ),
+        pytest.param(
+            (np.inf, 1, -np.inf, 3),
+            (slice(1, 3), slice(6, 0)),
+            id="inverted-infinite-bounds",
         ),
         pytest.param(
             np.array(
@@ -1288,7 +1305,7 @@ def test_crop_image_clips_coordinates(
     make_image: Callable[[npt.NDArray[np.uint8]], Image.Image | npt.NDArray[np.uint8]],
     crop: Callable[..., Image.Image | npt.NDArray[np.uint8]],
 ) -> None:
-    """Match the pixels and shape of the clipped coordinate slice."""
+    """Clip finite and infinite bounds to the same pixels and shape as a slice."""
     # given
     image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
     image = make_image(image_np)
@@ -1436,20 +1453,8 @@ def test_clips_before_converting_to_integer(
         ),
         pytest.param([0, 0, "bad", 10], "exactly four finite", id="non-numeric"),
         pytest.param([0, 0, 10**400, 10], "exactly four finite", id="float64-overflow"),
-        pytest.param(
-            np.array([0, 0, np.inf, 10], dtype=np.longdouble),
-            "only finite numeric values",
-            id="longdouble-infinity",
-        ),
-        pytest.param(
-            [float("nan"), 0, 10, 10], "only finite numeric values", id="nan-coord"
-        ),
-        pytest.param(
-            [0, 0, float("inf"), 10], "only finite numeric values", id="pos-inf-coord"
-        ),
-        pytest.param(
-            [float("-inf"), 0, 10, 10], "only finite numeric values", id="neg-inf-coord"
-        ),
+        pytest.param([np.nan, 0, 10, 10], "NaN", id="nan-coord"),
+        pytest.param([np.nan, 0, np.inf, 10], "NaN", id="nan-with-infinity"),
     ],
 )
 def test_crop_image_rejects_invalid_xyxy(
@@ -1457,7 +1462,7 @@ def test_crop_image_rejects_invalid_xyxy(
     match: str,
     recwarn: pytest.WarningsRecorder,
 ) -> None:
-    """Reject invalid boxes in :func:`~supervision.image.ops.crop_image`."""
+    """Reject malformed boxes and NaN coordinates even when infinity is present."""
     image = np.zeros((10, 10, 3), dtype=np.uint8)
 
     with pytest.raises(ValueError, match=match):

@@ -31,6 +31,7 @@ from supervision.image.conversion import (
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
+from supervision.utils.internal import warn_deprecated
 
 
 def _color_for_canvas(
@@ -531,8 +532,8 @@ def crop_image(
 
     Raises:
         TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
-        ValueError: If ``xyxy`` cannot be interpreted as exactly four finite real
-            coordinates.
+        ValueError: If ``xyxy`` cannot be interpreted as exactly four real numeric
+            coordinates or contains NaN.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -540,6 +541,10 @@ def crop_image(
         negative-index wrap-around on NumPy arrays.
         A box with no pixels inside the image (outside it, or with no area)
         returns an empty image of the input type.
+
+        Infinite coordinates clip to the image edges. Passing them is deprecated
+        in `0.34.2` and will raise `ValueError` from `0.37.0`. Pass finite
+        coordinates instead.
 
     Examples:
         ```pycon
@@ -593,9 +598,13 @@ def crop_image(
     # Check floating inputs in their source dtype so a finite value that
     # overflows during narrowing still clips to the image edge.
     coordinates = raw_xyxy if np.issubdtype(raw_xyxy.dtype, np.floating) else xyxy_arr
-    if not np.isfinite(coordinates).all():
-        raise ValueError(
-            "xyxy must contain only finite numeric values (no NaN or inf)."
+    if np.isnan(coordinates).any():
+        raise ValueError("xyxy must not contain NaN.")
+    if np.isinf(coordinates).any():
+        warn_deprecated(
+            "Passing infinite coordinates to `crop_image` is deprecated in `0.34.2` "
+            "and will raise `ValueError` from `0.37.0`. "
+            "Pass finite coordinates instead."
         )
     x_min, y_min, x_max, y_max = xyxy_arr.round().flatten()
     rounded_xyxy = (x_min, y_min, x_max, y_max)
