@@ -118,8 +118,9 @@ class LineZone:
         because an anchor exactly on the line is on neither side: that detection is
         skipped, like one that straddles the line. A track seen wholly past an
         endpoint on one side of the line and then on the other went around the
-        segment, and takes the new side without counting. If the tracker assigns
-        a new ID above the line, the two observations no longer form a crossing.
+        segment, and takes the new side without counting, unless a crossing was
+        already under way within the limits. If the tracker assigns a new ID above
+        the line, the two observations no longer form a crossing.
 
         ```pycon
         >>> import numpy as np
@@ -184,7 +185,8 @@ class LineZone:
                 the line is skipped, and neither extends the run nor resets it.
                 A detection wholly past an endpoint is skipped too, but one seen
                 there on both sides of the line, with no observation within the
-                limits in between, takes the new side without counting.
+                limits in between, takes the new side without counting. A crossing
+                already under way within the limits still counts.
                 This is useful when dealing with unstable bounding boxes or when
                 detections may linger on the line. Excursions shorter than this
                 are treated as noise: they neither count as a crossing nor as a
@@ -421,21 +423,23 @@ class LineZone:
         segment. Needing both observations keeps a single stray detection past an
         endpoint from changing the reference side.
         """
-        history = self.crossing_state_history.get(key)
+        confirmed_side = self._confirmed_crossing_side.get(key)
         # A track never seen within the limits has no reference side to replace.
-        if history is None:
+        if confirmed_side is None:
             return
         previous = self._seen_past_endpoint.get(key)
         self._seen_past_endpoint[key] = (endpoint, side)
         if previous != (endpoint, not side):
             return
-        confirmed_side = self._confirmed_crossing_side[key]
+        history = self.crossing_state_history[key]
         # Nothing to take over, or a crossing already under way within the limits
         # that still has to count.
         if side == confirmed_side or history[-1] != confirmed_side:
             return
         self._confirmed_crossing_side[key] = side
-        history.extend([side] * self.crossing_history_length)
+        # One entry on the new side: the next crossing then needs the usual run.
+        history.clear()
+        history.append(side)
 
     def _evict_stale_crossing_history(self, current_keys: set[int]) -> None:
         """Drop crossing state of trackers absent for `max_absent_frames` frames."""
@@ -568,11 +572,13 @@ class LineZone:
         has_any_left_trigger = np.any(sides <= 0, axis=0)
         has_any_right_trigger = np.any(sides >= 0, axis=0)
 
+        # `float64`, so the squared length of a huge integer line cannot overflow.
         direction = np.array(
             [
                 self.vector.end.x - self.vector.start.x,
                 self.vector.end.y - self.vector.start.y,
-            ]
+            ],
+            dtype=np.float64,
         )
         start = np.array([self.vector.start.x, self.vector.start.y])
         # Position of each anchor along the line: 0 at `start`, `length` at `end`.

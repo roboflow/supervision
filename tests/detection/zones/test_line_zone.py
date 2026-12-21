@@ -1,3 +1,4 @@
+import sys
 import warnings
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
@@ -2479,6 +2480,41 @@ class TestLineZoneAroundEndpoint:
         positions = [(100, 150), (300, 50), (100, 50)]
 
         assert _count_boxes_at(positions) == (1, 0)
+
+    def test_history_read_after_eviction_does_not_raise(self) -> None:
+        """Reading the public history of an evicted track leaves counting usable."""
+        zone = LineZone(Point(0, 100), Point(200, 100), max_absent_frames=1)
+        seen = Detections(
+            xyxy=np.array([[95.0, 145, 105, 155]]), tracker_id=np.array([1])
+        )
+        zone.trigger(seen)
+        zone.trigger(Detections.empty())
+        assert not zone.crossing_state_history[1]
+
+        for y in (150, 50):
+            box = np.array([[295, y - 5, 305, y + 5]], dtype=float)
+            zone.trigger(Detections(xyxy=box, tracker_id=np.array([1])))
+
+        assert (zone.in_count, zone.out_count) == (0, 0)
+
+    def test_walk_around_with_huge_threshold_stays_small(self) -> None:
+        """Taking over a side does not allocate memory for the whole threshold."""
+        positions = [(100, 150), (300, 150), (300, 50)]
+
+        # A list this long cannot be built at all, so a regression fails at once.
+        counts = _count_boxes_at(positions, minimum_crossing_threshold=sys.maxsize - 1)
+
+        assert counts == (0, 0)
+
+    def test_walk_around_very_long_line_is_not_counted(self) -> None:
+        """A line whose squared length overflows int64 still has two endpoints."""
+        zone = LineZone(Point(0, 100), Point(4_000_000_000, 100))
+
+        for x, y in [(100, 150), (-100, 150), (-100, 50), (100, 50)]:
+            box = np.array([[x - 5, y - 5, x + 5, y + 5]], dtype=float)
+            zone.trigger(Detections(xyxy=box, tracker_id=np.array([1])))
+
+        assert (zone.in_count, zone.out_count) == (0, 0)
 
     def test_crossing_started_within_limits_still_counts(self) -> None:
         """Going round an endpoint does not discard a crossing under way."""

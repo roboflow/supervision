@@ -130,8 +130,8 @@ A tracker that loses people briefly behind a bus or a pillar keeps its lost trac
 
 ### Two limits remain
 
-- A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints; observations beside the segment are skipped, not compared.
-- `LineZone` compares the side of each eligible observation with the last one it kept for that ID, not the whole trajectory. An object seen wholly past an endpoint first on one side of the line and then on the other takes the new side without counting. One that goes around the end without being detected on both sides there still counts.
+- A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints; observations beside the segment never add to a count.
+- `LineZone` compares the side of each eligible observation with the last one it kept for that ID, not the whole trajectory. An object seen wholly past an endpoint first on one side of the line and then on the other, with no detection within the limits in between, takes the new side without counting, unless a crossing was already under way. One that goes around the end without being detected on both sides there still counts.
 
 ### Drawing the line and running it on video
 
@@ -155,13 +155,9 @@ Every limit below has a quick fix. The fixes were run against this version of `s
 | Re-labeled IDs split one object into two histories, so a crossing is lost                          | No quick fix on the zone side: tune the tracker, for example its lost-track buffer                          |
 | Straddling boxes count late with the default corner anchors                                        | `triggering_anchors=[sv.Position.BOTTOM_CENTER]`                                                            |
 | A box flickering across the line counts in and out                                                 | `minimum_crossing_threshold=3`                                                                              |
-| Objects beside the line segment are never compared                                                 | Extend the endpoints past the frame, for example `sv.Point(-1000, 100)` to `sv.Point(1000, 100)`            |
+| Objects beside the line segment are never counted                                                  | Extend the endpoints past the frame, for example `sv.Point(-1000, 100)` to `sv.Point(1000, 100)`            |
 | `max_absent_frames` shorter than the tracker's lost buffer drops histories the tracker still keeps | Pass `max_absent_frames=` the tracker's buffer or more                                                      |
 | Counts are labeled the other way round                                                             | Swap `start` and `end`, or set the annotator's custom texts                                                 |
-
-!!! note "We are on it"
-
-    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
 
 ## Related
 
