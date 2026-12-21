@@ -37,6 +37,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Fixed `sv.ConfusionMatrix` disagreeing with `Precision`, `Recall` and `F1Score`: an overlapping pair with IoU equal to `iou_threshold` now matches, and empty detections no longer need `class_id` or `confidence`. The old counts were wrong, so they change without a deprecation period. ([#3404](https://github.com/roboflow/supervision/pull/3404))
 
+- **Datasets and metrics**: Fixed `sv.ConfusionMatrix.from_detections()`, `benchmark()` and the validation panels counting crowd and ignored targets as misses. They are now skipped, along with the predictions they absorb, as in `Precision` and `Recall`. The old counts were wrong, so they change without a deprecation period. ([#3408](https://github.com/roboflow/supervision/pull/3408))
+
 ## Releases
 
 Each release links to its GitHub release page.
