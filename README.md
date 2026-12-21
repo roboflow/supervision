@@ -76,7 +76,7 @@ annotated_image = sv.LabelAnnotator().annotate(
 <details>
 <summary>👉 using another framework</summary>
 
-Supervision is model agnostic. [Connectors](https://supervision.roboflow.com/latest/detection/core/) turn the output of Roboflow Inference, Ultralytics, Transformers, SAM, Detectron2, MMDetection, YOLO-NAS, PaddleDet, NCNN, Azure AI Vision, and VLMs into the same `sv.Detections` object.
+Supervision is model agnostic. [Connectors](https://supervision.roboflow.com/latest/detection/core/) turn the output of Roboflow Inference, Ultralytics, Transformers, SAM, Detectron2, MMDetection, YOLO-NAS, PaddleDet, NCNN, Azure AI Vision, and VLMs into the same `sv.Detections` object. Key point, depth, and classification models fit alongside detection and segmentation, as `sv.KeyPoints`, `sv.DepthMap`, and `sv.Classifications`.
 
 <!--phmdoctest-skip-->
 

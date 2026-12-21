@@ -41,6 +41,7 @@ from supervision.annotators.utils import (
     PENDING_TRACK_COLOR,
     PENDING_TRACK_ID,
     ColorLookup,
+    Trace,
 )
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
@@ -1134,6 +1135,38 @@ class TestTraceAnnotatorReset:
             fresh_scene = fresh.annotate(scene=fresh_scene, detections=detections)
 
         assert np.array_equal(reused_scene, fresh_scene)
+
+
+def test_trace_annotator_joins_no_points_of_one_frame(
+    test_image: np.ndarray,
+) -> None:
+    """Two boxes sharing a `tracker_id` draw no line on their first frame."""
+    detections = _create_detections(
+        xyxy=[[10, 10, 20, 20], [60, 60, 80, 80]],
+        class_id=[1, 1],
+        tracker_id=[7, 7],
+    )
+
+    scene = TraceAnnotator().annotate(scene=test_image.copy(), detections=detections)
+
+    np.testing.assert_array_equal(scene, test_image)
+
+
+def test_trace_get_returns_first_position_of_each_frame() -> None:
+    """Trace lookup returns the first anchor per frame for a repeated tracker ID."""
+    trace = Trace()
+    for offset in (0, 10):
+        trace.put(
+            _create_detections(
+                xyxy=[
+                    [offset, 0, offset + 2, 2],
+                    [50, 50, 60, 60],
+                ],
+                tracker_id=[7, 7],
+            )
+        )
+
+    np.testing.assert_array_equal(trace.get(tracker_id=7), [[1, 1], [11, 1]])
 
 
 class TestTraceAnnotatorSmoothStationary:

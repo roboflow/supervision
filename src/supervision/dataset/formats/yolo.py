@@ -20,6 +20,7 @@ from supervision.dataset.utils import (
     approximate_mask_with_polygons,
     check_no_basename_collisions,
 )
+from supervision.detection._data import get_data_item
 from supervision.detection.core import Detections
 from supervision.detection.shapes._typing import _DetectionDataType
 from supervision.detection.shapes.boxes import _sort_box_corners
@@ -43,6 +44,91 @@ from supervision.io.file import (
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
+
+
+#: Error raised for detections without ``class_id`` on YOLO export; shared by the
+#: pre-export check in :meth:`~supervision.dataset.core.DetectionDataset.as_yolo`
+#: and the label writer.
+_YOLO_MISSING_CLASS_ID = "Class ID is required for YOLO annotations."
+
+
+def _is_yolo_crowd_row(data: _DetectionDataType | None) -> bool:
+    """Check whether row metadata marks a YOLO annotation as crowd.
+
+    Args:
+        data: Metadata selected for one detection row.
+
+    Returns:
+        Whether the row has a truthy crowd flag.
+
+    Examples:
+        ```pycon
+        >>> from supervision.config import ISCROWD_DATA_FIELD
+        >>> from supervision.dataset.formats.yolo import _is_yolo_crowd_row
+        >>> _is_yolo_crowd_row({ISCROWD_DATA_FIELD: [1]})
+        True
+        >>> _is_yolo_crowd_row({ISCROWD_DATA_FIELD: [0]})
+        False
+
+        ```
+    """
+    if data is None:
+        return False
+    iscrowd = data.get(ISCROWD_DATA_FIELD)
+    if iscrowd is None:
+        return False
+    return bool(np.asarray(iscrowd))
+
+
+def _annotations_requiring_class_id(
+    annotations: dict[str, Detections], ignore_crowd: bool
+) -> dict[str, Detections]:
+    """Select annotation sets for YOLO class-ID validation.
+
+    Args:
+        annotations: Detection sets keyed by image path.
+        ignore_crowd: Whether the label writer skips crowd rows.
+
+    Returns:
+        Annotation sets to validate. When crowd rows are skipped, sets with
+        class IDs and sets with only crowd rows are excluded.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.config import ISCROWD_DATA_FIELD
+        >>> from supervision.detection.core import Detections
+        >>> from supervision.dataset.formats.yolo import _annotations_requiring_class_id
+        >>> crowd = Detections(
+        ...     xyxy=np.array([[0, 0, 2, 2]]),
+        ...     data={ISCROWD_DATA_FIELD: np.array([1])},
+        ... )
+        >>> annotations = {"crowd.jpg": crowd}
+        >>> _annotations_requiring_class_id(annotations, ignore_crowd=True)
+        {}
+        >>> list(_annotations_requiring_class_id(annotations, ignore_crowd=False))
+        ['crowd.jpg']
+
+        ```
+    """
+    if not ignore_crowd:
+        return annotations
+    requiring_class_id = {}
+    for path, detections in annotations.items():
+        if detections.class_id is not None:
+            continue
+        crowd_flags = detections.data.get(ISCROWD_DATA_FIELD)
+        if crowd_flags is not None:
+            crowd_data = {ISCROWD_DATA_FIELD: crowd_flags}
+            # Index before converting to bool, as the writer does for subclass
+            # arrays and list-valued metadata.
+            if all(
+                _is_yolo_crowd_row(get_data_item(crowd_data, index))
+                for index in range(len(detections))
+            ):
+                continue
+        requiring_class_id[path] = detections
+    return requiring_class_id
 
 
 #: Image file extensions the YOLO detection and pose loaders list from the images
@@ -530,19 +616,31 @@ def _extract_pose_value_count_from_data(data: dict[str, Any], file_path: str) ->
     return int(kpt_shape[0]) * int(kpt_shape[1])
 
 
-def _drop_keypoints(lines: list[str], pose_value_count: int) -> list[str]:
-    """Keep the box of each pose label line and drop its keypoint values.
+def _drop_keypoints(
+    lines: list[str], pose_value_count: int, *, pose_predictions: bool = False
+) -> list[str]:
+    """Keep the box of each pose row and leave other label formats alone by default.
 
-    Only lines of exactly ``5 + pose_value_count`` tokens are pose labels; other lines
-    are returned unchanged. Ultralytics reads pose labels the same way for box tasks.
+    In prediction mode every row must match the declared skeleton followed by zero, one
+    or two numeric fields (confidence, track id or both). A single extra field is
+    ambiguous, so neither is stored.
     """
     kept: list[str] = []
+    expected = 5 + pose_value_count
     for line in lines:
         values = line.split()
-        if len(values) == 5 + pose_value_count:
-            kept.append(" ".join(values[:5]))
-        else:
+        if pose_predictions:
+            if not expected <= len(values) <= expected + 2:
+                raise ValueError(
+                    f"Expected {expected} pose values and up to two extra fields, "
+                    f"got {len(values)}."
+                )
+            if not all(math.isfinite(float(value)) for value in values[5:]):
+                raise ValueError("Expected finite keypoints and prediction fields.")
+        elif len(values) != expected:
             kept.append(line)
+            continue
+        kept.append(" ".join(values[:5]))
     return kept
 
 
@@ -858,9 +956,15 @@ def load_yolo_annotations(
     show_progress: bool = False,
     *,
     compact_masks: bool = False,
+    pose_predictions: bool = False,
 ) -> tuple[list[str], list[str], dict[str, Detections]]:
     """Loads YOLO annotations and returns class names, images, and their corresponding
     detections.
+
+    After listing images and before reading labels, checks both directories
+    once and warns for each missing path. This check does not change the
+    image list or determine whether a label is read. Individual missing
+    labels still mean background and do not trigger this warning.
 
     Warns when two images load the same nonempty label file, identified by its
     device and inode number. A label file whose status cannot be read, or whose
@@ -872,9 +976,9 @@ def load_yolo_annotations(
             containing the YOLO annotation files.
         data_yaml_path: The path to the data
             YAML file containing class information and, for pose datasets,
-            `kpt_shape`. With a `kpt_shape` of `[K, D]`, every row of exactly
-            `5 + K * D` values, a polygon row of that length included, is read
-            as a box, as Ultralytics does.
+            `kpt_shape`. By default, `[K, D]` makes rows of exactly
+            `5 + K * D` values count as pose boxes, even for polygons of
+            that length. This rule does not apply in OBB mode.
         force_masks: If True, forces masks to be loaded
             for all annotations, regardless of whether they are present.
             This parameter has no effect when `is_obb=True`; mask generation
@@ -887,6 +991,10 @@ def load_yolo_annotations(
             :class:`~supervision.detection.shapes.compact_mask.CompactMask` instead of
             dense NumPy arrays. Does not enable mask generation for box-only or
             OBB annotations. Each mask is rasterized full-frame before encoding.
+        pose_predictions: Read every row as a pose box with the declared
+            keypoints and optional trailing confidence and/or track id from
+            Ultralytics `save_txt`. Only the class and box are retained. Discarded
+            values must be finite numbers. Their meaning is not validated.
 
     Returns:
         A tuple containing class names, image file paths in sorted order, and a
@@ -896,6 +1004,9 @@ def load_yolo_annotations(
             `{1: cat, 2: dog}` loads label id `1` as class `0`.
 
     Raises:
+        ValueError: If `pose_predictions=True` without `kpt_shape`, with
+            `is_obb=True`, or if a prediction row has the wrong field count or a
+            discarded field is nonnumeric or nonfinite.
         ValueError: If `data.yaml` is not a mapping.
         ValueError: If `data.yaml` `names` is missing, not a list or dict, or a
             dict mixing numeric and non-numeric keys.
@@ -937,11 +1048,36 @@ def load_yolo_annotations(
     classes = _extract_class_names_from_data(data=data, file_path=data_yaml_path)
     class_ids = _extract_class_ids_from_data(data=data)
     pose_value_count = _extract_pose_value_count(file_path=data_yaml_path)
+    if pose_predictions and is_obb:
+        raise ValueError("pose_predictions and is_obb cannot both be True.")
+    if pose_predictions and not pose_value_count:
+        raise ValueError("pose_predictions requires kpt_shape in data.yaml.")
     if is_obb:
         # OBB rows are never pose labels, yet a nine-token OBB row would match
         # the pose length when 5 + K * D == 9 and lose its corners; kpt_shape
         # is still validated by the call above.
         pose_value_count = 0
+
+    for argument, directory, effect in (
+        ("images_directory_path", images_directory_path, "Check the image path."),
+        (
+            "annotations_directory_path",
+            annotations_directory_path,
+            "Images without label files are treated as background.",
+        ),
+    ):
+        try:
+            Path(directory).stat()
+        except (FileNotFoundError, NotADirectoryError):
+            warnings.warn(
+                f"YOLO {argument} '{directory}' was missing when checked. {effect}",
+                UserWarning,
+                stacklevel=2,
+            )
+        except OSError:
+            # An inconclusive probe must not change how the loader handles I/O errors.
+            continue
+
     annotations = {}
     label_images: dict[tuple[int, int], list[tuple[str, str]]] = {}
 
@@ -962,13 +1098,16 @@ def load_yolo_annotations(
             continue
 
         w, h = _image_file_resolution_wh(image_path)
-        if pose_value_count:
-            lines = _drop_keypoints(lines=lines, pose_value_count=pose_value_count)
         resolution_wh = (w, h)
-
-        # No masks for OBB (nine tokens mimic a polygon); else if forced or a polygon.
-        with_masks = not is_obb and (force_masks or _with_seg_mask(lines=lines))
         try:
+            if pose_value_count:
+                lines = _drop_keypoints(
+                    lines=lines,
+                    pose_value_count=pose_value_count,
+                    pose_predictions=pose_predictions,
+                )
+            # Remove pose fields before checking for polygon masks.
+            with_masks = not is_obb and (force_masks or _with_seg_mask(lines=lines))
             annotation = yolo_annotations_to_detections(
                 lines=lines,
                 resolution_wh=resolution_wh,
@@ -1146,13 +1285,11 @@ def detections_to_yolo_annotations(
 
     annotation: list[str] = []
     for xyxy, mask, _, class_id, _, data in detections:
-        if ignore_crowd and data is not None:
-            iscrowd = data.get(ISCROWD_DATA_FIELD)
-            if iscrowd is not None and bool(np.asarray(iscrowd)):
-                continue
+        if ignore_crowd and _is_yolo_crowd_row(data):
+            continue
 
         if class_id is None:
-            raise ValueError("Class ID is required for YOLO annotations.")
+            raise ValueError(_YOLO_MISSING_CLASS_ID)
         if not isinstance(class_id, (int, np.integer)):
             raise ValueError(
                 f"Detections class_id must be an integer for YOLO export, "

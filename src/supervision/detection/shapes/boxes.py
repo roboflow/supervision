@@ -928,8 +928,9 @@ def spread_out_boxes(
         )
         delta_centers *= overlap_mask[:, :, np.newaxis]
 
-        # Nx2
-        delta_sum = np.sum(delta_centers, axis=1)
+        # The norm squares each component, so even a 256 px gap overflows float16.
+        sum_dtype = np.result_type(delta_centers.dtype, np.float32)
+        delta_sum = np.sum(delta_centers, axis=1, dtype=sum_dtype)
         delta_magnitude = np.linalg.norm(delta_sum, axis=1, keepdims=True)
         direction_vectors = np.divide(
             delta_sum,
