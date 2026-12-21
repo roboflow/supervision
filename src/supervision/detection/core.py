@@ -3438,8 +3438,11 @@ class Detections:
         """Compute the aspect ratio (width divided by height) for each bounding box.
 
         Returns:
-            Array of shape `(N,)` containing aspect ratios, where `N` is the
-                number of boxes (width / height for each box).
+            Array containing one aspect ratio (width / height) per box.
+                The shape is `(N,)` for a plain NumPy array with `N` boxes.
+                Zero-height boxes with real coordinates return NaN. For float16
+                and float32 coordinates, only boxes whose width, height or ratio
+                overflows are recomputed in float64.
 
         Examples:
             ```pycon
@@ -3471,13 +3474,30 @@ class Detections:
             heights: npt.NDArray[np.generic] = np.asarray(
                 integer_coordinates[:, 3] - integer_coordinates[:, 1], dtype=np.float64
             )
-        else:
+            return _divide_box_extents(widths, heights)
+
+        if not np.issubdtype(xyxy.dtype, np.floating) or xyxy.dtype.itemsize >= 8:
+            return _divide_box_extents(xyxy[:, 2] - xyxy[:, 0], xyxy[:, 3] - xyxy[:, 1])
+
+        # Keep native rounding for ordinary boxes, even in a batch with overflow.
+        with np.errstate(over="ignore"):
             widths = xyxy[:, 2] - xyxy[:, 0]
             heights = xyxy[:, 3] - xyxy[:, 1]
+            # An infinite height can hide overflow behind a finite zero ratio.
+            overflow = np.isinf(np.asarray(widths)) | np.isinf(np.asarray(heights))
+            # Skip these rows until both spans are finite to avoid inf / inf.
+            np.asarray(heights)[overflow] = 0
+            ratios = _divide_box_extents(widths, heights)
 
-        aspect_ratios = np.full_like(widths, np.nan, dtype=np.float64)
-        np.divide(widths, heights, out=aspect_ratios, where=heights != 0)
-        return aspect_ratios
+        ratio_values = np.asarray(ratios)
+        overflow |= np.isinf(ratio_values)
+        if overflow.any():
+            # Column-preserving subclasses need one flag per box for row selection.
+            boxes = np.asarray(xyxy)[overflow.ravel()].astype(np.float64)
+            ratio_values[overflow] = _divide_box_extents(
+                boxes[:, 2] - boxes[:, 0], boxes[:, 3] - boxes[:, 1]
+            )
+        return ratios
 
     def to_compact_masks(self) -> Detections:
         """Return a copy of this Detections with masks converted to CompactMask.
@@ -4753,6 +4773,23 @@ class Detections:
         result.class_id = class_id[keep]
         result.data[CLASS_NAME_DATA_FIELD] = unique_names[inverse][keep]
         return result
+
+
+def _divide_box_extents(
+    widths: npt.NDArray[np.generic], heights: npt.NDArray[np.generic]
+) -> npt.NDArray[np.float64]:
+    """Divide box widths by heights, leaving zero-height ratios undefined.
+
+    Examples:
+        ```pycon
+        >>> _divide_box_extents(np.array([3.0, 1.0]), np.array([2.0, 0.0]))
+        array([1.5, nan])
+
+        ```
+    """
+    ratios = np.full_like(widths, np.nan, dtype=np.float64)
+    np.divide(widths, heights, out=ratios, where=heights != 0)
+    return ratios
 
 
 def _union_cluster_masks(

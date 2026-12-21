@@ -8,7 +8,7 @@ authors:
 date_modified: 2026-04-22
 ---
 
-![Corgi Example](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/corgi-sorted-2.png)
+![Corgi Example](../assets/learn/examples/corgi-sorted-2.avif)
 
 # Benchmark a Model
 
@@ -401,7 +401,7 @@ sv.plot_images_grid(images=annotated_images, grid_size=GRID_SIZE)
 
 Here, predictions in purple are targets (ground truth), and predictions in teal are model predictions.
 
-![Basic Model Comparison](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/basic-model-comparison-corgi.png)
+![Basic Model Comparison](../assets/learn/examples/basic-model-comparison-corgi.avif)
 
 !!! tip
 
@@ -506,7 +506,7 @@ You can also plot the results:
 map_result.plot()
 ```
 
-![mAP Plot](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/mAP-plot-corgi.png)
+![mAP Plot](../assets/learn/examples/mAP-plot-corgi.avif)
 
 The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits, so an object exactly on a limit counts in both neighbouring buckets.
 
@@ -565,7 +565,7 @@ Similarly, you can plot the results:
 f1_result.plot()
 ```
 
-![F1 Plot](https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/f1-score-corgi.png)
+![F1 Plot](../assets/learn/examples/f1-score-corgi.avif)
 
 F1 reports the same three sizes with different limits: small is area < 32², medium is 32² ≤ area < 96², and large is area ≥ 96² pixels. For targets and predictions alike, `detections.data["area"]` takes precedence when present. Otherwise the area is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
@@ -575,7 +575,7 @@ Here to compare the basic models? We've got you covered. Check out our [Model Le
 
 Even better, the repository is open source! You can see how the models were benchmarked, run the evaluation yourself, and even add your own models to the leaderboard. Check it out on [GitHub](https://github.com/roboflow/model-leaderboard)!
 
-![Model Leaderboard Example](https://media.roboflow.com/model-leaderboard/model-leaderboard-example.png)
+![Model Leaderboard Example](../assets/learn/examples/model-leaderboard-example.avif)
 
 ## Conclusion
 

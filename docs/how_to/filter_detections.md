@@ -33,7 +33,7 @@ Allows you to select detections that belong only to one selected class.
 
     <div class="result" markdown>
 
-    ![by-specific-class](https://media.roboflow.com/open-source/supervision/supervision-detection-by-specific-class.png){ align=center width="800" }
+    ![by-specific-class](../assets/learn/examples/supervision-detection-by-specific-class.webp){ align=center width="800" }
 
     </div>
 
@@ -48,7 +48,7 @@ Allows you to select detections that belong only to one selected class.
 
     <div class="result" markdown>
 
-    ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
+    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
 
     </div>
 
@@ -69,7 +69,7 @@ Allows you to select detections that belong only to selected set of classes.
 
     <div class="result" markdown>
 
-    ![by-set-of-classes](https://media.roboflow.com/open-source/supervision/supervision-detection-by-set-of-classes.png){ align=center width="800" }
+    ![by-set-of-classes](../assets/learn/examples/supervision-detection-by-set-of-classes.webp){ align=center width="800" }
 
     </div>
 
@@ -86,7 +86,7 @@ Allows you to select detections that belong only to selected set of classes.
 
     <div class="result" markdown>
 
-    ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
+    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
 
     </div>
 
@@ -105,7 +105,7 @@ Allows you to select detections with specific confidence value, for example high
 
     <div class="result" markdown>
 
-    ![by-set-of-classes](https://media.roboflow.com/open-source/supervision/supervision-detection-by-confidence.png){ align=center width="800" }
+    ![by-set-of-classes](../assets/learn/examples/supervision-detection-by-confidence.avif){ align=center width="800" }
 
     </div>
 
@@ -120,7 +120,7 @@ Allows you to select detections with specific confidence value, for example high
 
     <div class="result" markdown>
 
-    ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
+    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
 
     </div>
 
@@ -139,7 +139,7 @@ Allows you to select detections based on their size. We define the area as the n
 
     <div class="result" markdown>
 
-    ![by-area](https://media.roboflow.com/open-source/supervision/supervision-detection-by-area.png){ align=center width="800" }
+    ![by-area](../assets/learn/examples/supervision-detection-by-area.avif){ align=center width="800" }
 
     </div>
 
@@ -154,7 +154,7 @@ Allows you to select detections based on their size. We define the area as the n
 
     <div class="result" markdown>
 
-    ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
+    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
 
     </div>
 
@@ -179,7 +179,7 @@ In such cases, we can filter out detections based on the percentage of the image
 
     <div class="result" markdown>
 
-    ![by-relative-area](https://media.roboflow.com/open-source/supervision/supervision-detection-by-relative-area.png?updatedAt=1683207183434){ align=center width="800" }
+    ![by-relative-area](../assets/learn/examples/supervision-detection-by-relative-area.avif){ align=center width="800" }
 
     </div>
 
@@ -198,7 +198,7 @@ In such cases, we can filter out detections based on the percentage of the image
 
     <div class="result" markdown>
 
-    ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
+    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
 
     </div>
 
@@ -219,7 +219,7 @@ Allows you to select detections based on their dimensions. The size of the bound
 
     <div class="result" markdown>
 
-    ![by-box-dimensions](https://media.roboflow.com/open-source/supervision/supervision-detection-by-box-dimensions.png){ align=center width="800" }
+    ![by-box-dimensions](../assets/learn/examples/supervision-detection-by-box-dimensions.avif){ align=center width="800" }
 
     </div>
 
@@ -236,7 +236,7 @@ Allows you to select detections based on their dimensions. The size of the bound
 
     <div class="result" markdown>
 
-    ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
+    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
 
     </div>
 
@@ -257,7 +257,7 @@ Allows you to use `Detections` in combination with `PolygonZone` to weed out bou
 
     <div class="result" markdown>
 
-    ![by-polygon-zone](https://media.roboflow.com/open-source/supervision/supervision-detection-by-polygon-zone.png?updatedAt=1683211380445){ align=center width="800" }
+    ![by-polygon-zone](../assets/learn/examples/supervision-detection-by-polygon-zone.webp){ align=center width="800" }
 
     </div>
 
@@ -274,7 +274,7 @@ Allows you to use `Detections` in combination with `PolygonZone` to weed out bou
 
     <div class="result" markdown>
 
-    ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
+    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
 
     </div>
 
@@ -295,7 +295,7 @@ Allows you to use `Detections` in combination with `PolygonZone` to weed out bou
 
     <div class="result" markdown>
 
-    ![by-mixed-conditions](https://media.roboflow.com/open-source/supervision/supervision-detection-by-mixed-conditions.png){ align=center width="800" }
+    ![by-mixed-conditions](../assets/learn/examples/supervision-detection-by-mixed-conditions.webp){ align=center width="800" }
 
     </div>
 
@@ -312,7 +312,7 @@ Allows you to use `Detections` in combination with `PolygonZone` to weed out bou
 
     <div class="result" markdown>
 
-    ![original](https://media.roboflow.com/open-source/supervision/supervision-detection-original.png){ align=center width="800" }
+    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
 
     </div>
 
