@@ -1991,20 +1991,20 @@ class TestPaliGemmaPunctuatedLabels:
 
 
 class TestPaliGemmaScalingOverflow:
-    """`from_paligemma` drops boxes that overflow during scaling without warning."""
+    """Drop overflowing PaliGemma boxes without a NumPy scaling warning."""
 
     def test_keeps_valid_sibling_when_box_overflows(
         self, recwarn: pytest.WarningsRecorder
     ) -> None:
         """An overflowing `<locXXXX>` box is skipped while keeping its valid sibling."""
         response = (
-            "<loc0000><loc0000><loc0512><loc0512> cat; "
-            "<loc9999><loc9999><loc9999><loc9999> dog"
+            "<loc0256><loc0000><loc0768><loc9999> dog; "
+            "<loc0128><loc0256><loc0512><loc0768> cat"
         )
 
-        boxes, class_ids, names = from_paligemma(response, (10**308, 10**308))
+        boxes, class_ids, names = from_paligemma(response, (10**308, 1024))
 
-        np.testing.assert_allclose(boxes, [[0.0, 0.0, 5e307, 5e307]])
+        np.testing.assert_allclose(boxes, [[2.5e307, 128.0, 7.5e307, 512.0]])
         assert class_ids is None
         np.testing.assert_array_equal(names, ["cat"])
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
