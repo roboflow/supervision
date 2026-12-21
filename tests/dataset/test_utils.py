@@ -273,7 +273,7 @@ class TestApproximateMaskWithPolygons:
         import scipy
 
         builds: list[int] = []
-        build_tree = scipy.spatial.cKDTree  # type: ignore[attr-defined]
+        build_tree = scipy.spatial.cKDTree
 
         def counting_tree(points: np.ndarray) -> object:
             """Record the size of every spatial index built, then build it."""
