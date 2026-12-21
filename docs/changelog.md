@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: `sv.scale_image` now raises a descriptive `ValueError` for boolean, complex, non-numeric, non-finite (`NaN`, `inf`, `-inf`), and non-positive `scale_factor` values instead of silently accepting booleans or raising raw `OverflowError` / ratio-conversion errors.
+- **Video and utilities**: `sv.scale_image` now raises a descriptive `ValueError` for boolean, complex, non-numeric, non-finite (`NaN`, `inf`, `-inf`), and non-positive `scale_factor` values instead of silently accepting booleans or raising raw `OverflowError` / ratio-conversion errors. ([#3417](https://github.com/roboflow/supervision/pull/3417))
 
 - **Video and utilities**: `sv.crop_image` now raises a descriptive `ValueError` for boxes with the wrong number of coordinates, complex or non-finite bounds, and values that cannot be converted to real coordinates. Four-value arrays are still flattened, and finite floating-point bounds outside the image still clip to its edges. ([#3412](https://github.com/roboflow/supervision/pull/3412))
 
