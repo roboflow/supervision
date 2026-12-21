@@ -879,6 +879,7 @@ class TestFromFlorence2Segmentation:
             pytest.param("not-a-polygon", id="string-part"),
             pytest.param(np.array(0.5), id="zero-dim-array-part"),
             pytest.param([[[1, 1], [3, 1], [3, 3]]], id="three-dim-part"),
+            pytest.param(np.zeros((3, 2, 2)), id="multiple-points-per-row"),
             pytest.param(["a", "b", "c", "d", "e", "f"], id="non-numeric-part"),
         ],
     )
@@ -887,7 +888,7 @@ class TestFromFlorence2Segmentation:
         bad_part: Any,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Invalid segmentation parts are skipped without warning or wrapping."""
+        """Invalid polygon shapes and coordinates are skipped without warnings."""
         florence_result = {
             "<REFERRING_EXPRESSION_SEGMENTATION>": {
                 "polygons": [[bad_part], [[1, 1, 3, 1, 3, 3, 1, 3]]],
@@ -927,11 +928,22 @@ class TestFromFlorence2Segmentation:
         assert masks is not None
         assert masks.shape == (1, 10, 10)
 
-    def test_accepts_2d_polygon_part_shape(self) -> None:
-        """A polygon already shaped `(k, 2)` is rasterized identically."""
+    @pytest.mark.parametrize(
+        "part",
+        [
+            pytest.param([1, 1, 3, 1, 3, 3, 1, 3], id="flat-coordinates"),
+            pytest.param([[1, 1], [3, 1], [3, 3], [1, 3]], id="point-pairs"),
+            pytest.param(
+                np.array([[[1, 1]], [[3, 1]], [[3, 3]], [[1, 3]]], dtype=np.int32),
+                id="opencv-contour",
+            ),
+        ],
+    )
+    def test_accepts_polygon_part_shapes(self, part: Any) -> None:
+        """All supported polygon layouts yield the same box and mask."""
         florence_result = {
             "<REFERRING_EXPRESSION_SEGMENTATION>": {
-                "polygons": [[[[1, 1], [3, 1], [3, 3], [1, 3]]]],
+                "polygons": [[part]],
                 "labels": [""],
             }
         }
