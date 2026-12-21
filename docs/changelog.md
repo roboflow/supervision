@@ -19,11 +19,19 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed incorrect `Detections.box_aspect_ratio` results for finite `float16` and `float32` boxes when a width, height or ratio overflowed. Only affected rows are recomputed in `float64`. ([#3394](https://github.com/roboflow/supervision/pull/3394))
 
+- **Datasets and metrics**: Use `sv.DetectionDataset.from_yolo(..., pose_predictions=True)` for Ultralytics pose predictions with confidence or track IDs when `data.yaml` declares `kpt_shape`. Previously the extra fields turned boxes into polygons. The default still accepts mixed label formats. ([#3391](https://github.com/roboflow/supervision/pull/3391))
+
 - **Detections**: `supervision.detection.inference.vlm.from_florence_2` now returns `(0, 4)` (and `(0, 4, 2)` for OCR quads) on empty payloads, skips malformed, complex-valued, non-finite, and overflowing boxes, OCR quads, and segmentation polygon parts without warnings, and raises `ValueError` when required labels are null or box and label counts differ. `sv.Detections.from_vlm` with `sv.VLM.FLORENCE_2` inherits the malformed/overflow filtering, while `sv.VLM.GOOGLE_GEMINI_3_6` and `sv.VLM.GOOGLE_GEMINI_3_7` now degrade polygon masks that overflow during conversion or scaling to all-false masks without warnings. ([#3389](https://github.com/roboflow/supervision/pull/3389))
 
 - **Detections**: Fixed `float16` overflow in the norm of summed center differences when `spread_out_boxes` runs without frame bounds. ([#3388](https://github.com/roboflow/supervision/pull/3388))
 
 - **Detections**: Fixed false `sv.DetectionsSmoother` metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. ([#3387](https://github.com/roboflow/supervision/pull/3387))
+
+- **Datasets and metrics**: In `sv.DetectionDataset.from_yolo`, warn for each image or annotation directory missing at the time of the check, including paths whose parent is a regular file. Individual missing label files still load as background without a warning. ([#3393](https://github.com/roboflow/supervision/pull/3393))
+
+- **Video and utilities**: Fixed `Vector.magnitude` returning incorrect lengths or raising an overflow error for extreme distances and NumPy scalar coordinates. ([#3390](https://github.com/roboflow/supervision/pull/3390))
+
+- **Detections**: Fixed `LineZone` missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. `cross_product` promotes narrow integer origins to `int64` in the regular integer path. For integer inputs with `uint32` or `uint64` anchors or endpoints, it computes exact determinants and returns `int64` or `uint64` when the entire result fits, falling back to `float64` otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. ([#3390](https://github.com/roboflow/supervision/pull/3390))
 
 ## Releases
 
