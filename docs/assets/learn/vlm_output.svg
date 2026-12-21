@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" role="img" aria-labelledby="t d">
+<title id="t">A 0 to 1000 box becomes pixels</title>
+<desc id="d">A vision-language model answers on a 0 to 1000 grid. sv.Detections.from_vlm scales the box by the width and height of your image, so the same box lands on the object in a 640 by 480 photo.</desc>
+<style>
+text{font-family:system-ui,sans-serif;fill:#f1f3f8;font-size:14px}
+.b{font-weight:700}
+#gbox{animation:pulse 10s infinite}
+#flow{animation:flow 10s linear infinite;stroke-dasharray:8 8}
+#pbox{transform-origin:410px 171px;transform-box:view-box;animation:grow 10s infinite}
+#pnum{animation:num 10s infinite}
+@keyframes pulse{0%,10%{opacity:.55}20%,45%{opacity:1}55%,100%{opacity:.55}}
+@keyframes flow{0%,25%{stroke-dashoffset:0;opacity:0}30%{opacity:1}55%{stroke-dashoffset:-64;opacity:1}60%,100%{opacity:0;stroke-dashoffset:-64}}
+@keyframes grow{0%,50%{opacity:0;transform:scale(.4)}65%,92%{opacity:1;transform:scale(1)}98%,100%{opacity:0;transform:scale(.4)}}
+@keyframes num{0%,60%{opacity:0}70%,92%{opacity:1}98%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){#gbox,#flow,#pbox,#pnum{animation:none}}
+#flow{opacity:0}#pbox{opacity:1}#pnum{opacity:1}#gbox{opacity:1}
+</style>
+<rect width="640" height="320" rx="12" fill="#1f2430"/>
+<text class="b" x="30" y="32">What the model writes</text>
+<text x="30" y="52">grid 0 to 1000 on both axes</text>
+<rect x="30" y="70" width="200" height="200" fill="#2b3242" stroke="#6b7694" stroke-width="2"/>
+<g stroke="#46506a" stroke-width="1"><path d="M80 70V270M130 70V270M180 70V270M30 120H230M30 170H230M30 220H230"/></g>
+<rect id="gbox" x="50" y="110" width="80" height="100" fill="#a97bff" fill-opacity=".25" stroke="#a97bff" stroke-width="3"/>
+<text x="30" y="292">[y_min, x_min, y_max, x_max]</text>
+<text x="30" y="311" style="fill:#ffb978;font-weight:700">[200, 100, 700, 500]</text>
+<path id="flow" d="M240 160H300" stroke="#ffb978" stroke-width="3" fill="none"/>
+<text class="b" x="320" y="32">What you get</text>
+<text x="320" y="52">pixels of your 640 by 480 photo</text>
+<rect x="320" y="70" width="300" height="225" fill="#2b3242" stroke="#6b7694" stroke-width="2"/>
+<rect id="pbox" x="350" y="115" width="120" height="112.5" fill="#a97bff" fill-opacity=".25" stroke="#a97bff" stroke-width="3" transform="translate(0 0)"/>
+<text id="pnum" x="330" y="313" style="fill:#ffb978;font-weight:700">xyxy = [64, 96, 320, 336]</text>
+</svg>

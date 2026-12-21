@@ -1,6 +1,6 @@
 ---
 comments: true
-description: Load image classification results from Ultralytics, timm, CLIP, or a raw score array into sv.Classifications, read the top classes with their names, draw the label on the image, load, split, and save classification datasets.
+description: Load image classification results from timm, CLIP, Ultralytics, or a raw score array into sv.Classifications, read the top classes with their names, draw the label on the image, load, split, and save classification datasets.
 authors:
   - name: jmurel
     role: Community Contributor
@@ -29,7 +29,7 @@ image = sv.pillow_to_cv2(pil_image)
 
 ### Ultralytics
 
-Ultralytics classification models return class probabilities and class names respectively in the forms `Results.probs` and and `Results.names`. Use `sv.Classifications.from_ultralytics` to read the probabilities.
+Ultralytics classification models return class probabilities and class names respectively in the forms `Results.probs` and `Results.names`. Use `sv.Classifications.from_ultralytics` to read the probabilities.
 
 <!--phmdoctest-skip-->
 
@@ -104,7 +104,7 @@ classifications = sv.Classifications(class_id=np.arange(len(scores)), confidence
 
 ## Read Top Classes
 
-The get `Classifications.get_top_k` method returns the `k` most confident class ids alongside their corresponding confidence scores, highest first. You may use a for loop to look up each name by its id.
+The `Classifications.get_top_k` method returns the `k` most confident class ids alongside their corresponding confidence scores, highest first. You may use a for loop to look up each name by its id.
 
 <!--phmdoctest-share-names-->
 
@@ -171,7 +171,12 @@ with TemporaryDirectory() as split_directory:
 
 ## Sort Images by Predicted Class
 
-`as_folder_structure` files an image under its most confident class when the annotation has confidences. Build a dataset from predictions to sort unlabeled images into class folders. A folder is created for every class, including classes to which no image was assigned. The function raises `ValueError` unless every class name is a single nonempty path component on both POSIX and Windows other than `.` or `..`. This example uses `model` from the **Ultralytics** tab.
+`as_folder_structure` files an image under its most confident class when the annotation has confidences. Build a dataset from predictions to sort unlabeled images into class folders.
+
+- A folder is created for every class, including classes to which no image was assigned.
+- The function raises `ValueError` unless every class name is a single nonempty path component on both POSIX and Windows other than `.` or `..`.
+
+This example uses `model` from the **Ultralytics** tab.
 
 <!--phmdoctest-skip-->
 
@@ -192,3 +197,8 @@ ds = sv.ClassificationDataset(
 )
 ds.as_folder_structure(root_directory_path="<SORTED_DIR_PATH>")
 ```
+
+## Related
+
+- Guides: [Process Datasets](process_datasets.md), [Benchmark a Model](benchmark_a_model.md), [Visualize Depth Maps](visualize_depth.md)
+- API reference: [Classifications](../classification/core.md)

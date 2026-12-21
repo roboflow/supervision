@@ -17,6 +17,12 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `supervision.detection.inference.vlm.from_florence_2` now returns `(0, 4)` (and `(0, 4, 2)` for OCR quads) on empty payloads, skips malformed, complex-valued, non-finite, and overflowing boxes, OCR quads, and segmentation polygon parts without warnings, and raises `ValueError` when required labels are null or box and label counts differ. `sv.Detections.from_vlm` with `sv.VLM.FLORENCE_2` inherits the malformed/overflow filtering, while `sv.VLM.GOOGLE_GEMINI_3_6` and `sv.VLM.GOOGLE_GEMINI_3_7` now degrade polygon masks that overflow during conversion or scaling to all-false masks without warnings. ([#3389](https://github.com/roboflow/supervision/pull/3389))
+
+- **Detections**: Fixed `float16` overflow in the norm of summed center differences when `spread_out_boxes` runs without frame bounds. ([#3388](https://github.com/roboflow/supervision/pull/3388))
+
+- **Detections**: Fixed false `sv.DetectionsSmoother` metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. ([#3387](https://github.com/roboflow/supervision/pull/3387))
+
 - **Datasets and metrics**: `sv.DetectionDataset.as_yolo` now rejects non-empty detections missing `class_id` before saving images and labels, sharing the `Class ID is required for YOLO annotations.` error raised by the label writer — including for path-like `str` subclasses whose truth value changes when a directory is created. An export rejected for a missing `class_id` no longer leaves orphaned images and partial label files behind. All-crowd sets still export without `class_id` while `ignore_crowd` is on, and image-only exports keep working without class IDs. ([#3396](https://github.com/roboflow/supervision/pull/3396))
 
 ## Releases
