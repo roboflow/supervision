@@ -51,7 +51,10 @@ def cross_product(
     Returns:
         Array of signed cross-product values, shape (number of anchors,
         detections). Positive = anchor is to the left of the vector direction;
-        negative = to the right; zero = on the line.
+        negative = to the right; zero = on the line. For `uint64` anchors
+        and integer endpoints, NumPy's `float64` promotion is preserved when
+        all determinant magnitudes are at most `2**53`. Larger determinants
+        keep an integer dtype when they fit to avoid rounding.
 
     Examples:
         ```pycon
@@ -88,7 +91,8 @@ def _cross_product_from_origin(
         dy: Vertical component of the determinant direction.
 
     Returns:
-        Signed determinant for each anchor.
+        Signed determinant for each anchor. Integer inputs are evaluated
+        exactly before choosing whether to return promoted `float64` values.
 
     Example:
         ```pycon
@@ -134,13 +138,20 @@ def _cross_product_from_origin(
             determinant = np.asarray(dx * offsets[..., 1] - dy * offsets[..., 0])
             minimum = determinant.min(initial=0)
             maximum = determinant.max(initial=0)
+            magnitude = max(abs(minimum), maximum)
+            uint64_anchors = wide_anchors and anchors.dtype.itemsize == 8
+            # Cast only the final result so large offsets can cancel exactly.
+            if uint64_anchors and magnitude <= 2**53:
+                # Unsigned origins can keep the arithmetic integral.
+                if _uint64_cross_product_promotes_to_float(origin, other_endpoint):
+                    return np.asarray(determinant, dtype=np.float64)
             signed = np.iinfo(np.int64)
             if signed.min <= minimum and maximum <= signed.max:
                 return np.asarray(determinant, dtype=np.int64)
             if 0 <= minimum and maximum <= np.iinfo(np.uint64).max:
                 return np.asarray(determinant, dtype=np.uint64)
             # Preserve the exact Python integer when even float64 would overflow.
-            if max(abs(minimum), maximum) > int(np.finfo(np.float64).max):
+            if magnitude > int(np.finfo(np.float64).max):
                 return cast(npt.NDArray[np.number], determinant)
             return np.asarray(determinant, dtype=np.float64)
 
@@ -157,6 +168,37 @@ def _cross_product_from_origin(
         npt.NDArray[np.number],
         vector_at_zero[0] * diff[..., 1] - vector_at_zero[1] * diff[..., 0],
     )
+
+
+def _uint64_cross_product_promotes_to_float(origin: Point, end: Point) -> bool:
+    """Check NumPy's promotion of uint64 offsets and direction scalars.
+
+    NumPy 1.x considers scalar values during promotion, so the array
+    subtraction and the scalar products must be checked separately.
+
+    Example:
+        ```pycon
+        >>> start = Point(np.uint64(0), np.uint64(0))
+        >>> _uint64_cross_product_promotes_to_float(start, start)
+        False
+        >>> end = Point(np.int64(1), np.int64(0))
+        >>> _uint64_cross_product_promotes_to_float(start, end)
+        True
+
+        ```
+    """
+    offset_dtype = np.result_type(np.uint64, np.asarray([origin.x, origin.y]).dtype)
+    if offset_dtype != np.uint64:
+        return bool(offset_dtype == np.float64)
+
+    # Only the promotion matters here. Wrapped deltas never enter the determinant.
+    try:
+        with np.errstate(over="ignore"):
+            direction = np.asarray([end.x - origin.x, end.y - origin.y])
+    except OverflowError:
+        # A Python integer outside the unsigned dtype had no promoted result.
+        return False
+    return bool(np.result_type(offset_dtype, *direction) == np.float64)
 
 
 class LineZone:
