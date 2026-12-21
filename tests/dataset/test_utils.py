@@ -270,15 +270,17 @@ class TestApproximateMaskWithPolygons:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Seams are found against one index, not one rebuilt index per hole."""
+        import scipy
+
         builds: list[int] = []
-        build_tree = dataset_utils.cKDTree  # type: ignore[attr-defined]
+        build_tree = scipy.spatial.cKDTree  # type: ignore[attr-defined]
 
         def counting_tree(points: np.ndarray) -> object:
             """Record the size of every spatial index built, then build it."""
             builds.append(len(points))
             return build_tree(points)
 
-        monkeypatch.setattr(dataset_utils, "cKDTree", counting_tree)
+        monkeypatch.setattr("scipy.spatial.cKDTree", counting_tree)
         mask = _grid_of_holes_mask(rows=10, columns=10)
 
         approximate_mask_with_polygons(mask, bridge_holes=True)
