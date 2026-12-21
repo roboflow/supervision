@@ -1261,6 +1261,16 @@ def test_crop_image(
             np.array([[[1, 1, 3, 2]]]), (slice(1, 2), slice(1, 3)), id="rank-three"
         ),
         pytest.param(
+            np.array([0, 0, 2 + 0j, 3]),
+            (slice(0, 3), slice(0, 2)),
+            id="zero-imaginary-part",
+        ),
+        pytest.param(
+            np.array([0, 0, np.complex64(2), 3], dtype=object),
+            (slice(0, 3), slice(0, 2)),
+            id="object-zero-imaginary-part",
+        ),
+        pytest.param(
             (2, 1, np.inf, 3), (slice(1, 3), slice(2, 6)), id="positive-infinity"
         ),
         pytest.param(
@@ -1408,6 +1418,7 @@ class TestCropImageEmptyResult:
         assert cropped.size == expected_size
 
 
+@pytest.mark.filterwarnings("error::supervision.utils.internal.SupervisionWarnings")
 @pytest.mark.parametrize("as_pillow", [False, True])
 @pytest.mark.parametrize(
     "xyxy",
@@ -1415,12 +1426,15 @@ class TestCropImageEmptyResult:
         pytest.param((-(2**31) - 1, 0, 2**31 + 1, 3), id="past-int32"),
         pytest.param((-(2**32), 0, 2**32, 3), id="int32-wraparound"),
         pytest.param((-1e100, 0, 1e100, 3), id="large-float"),
+        pytest.param(
+            (Decimal("-1e400"), 0, Decimal("1e400"), 3), id="finite-decimal-overflow"
+        ),
     ],
 )
 def test_clips_before_converting_to_integer(
-    as_pillow: bool, xyxy: tuple[int | float, ...]
+    as_pillow: bool, xyxy: tuple[int | float | Decimal, ...]
 ) -> None:
-    """Finite crop bounds outside int32 retain the image pixels."""
+    """Finite crop bounds outside int32 retain the image pixels without warnings."""
     pixels = np.arange(12, dtype=np.uint8).reshape(3, 4)
     box = np.array(xyxy)
 
@@ -1430,6 +1444,13 @@ def test_clips_before_converting_to_integer(
         cropped = crop_image(image=pixels, xyxy=box)
 
     np.testing.assert_array_equal(cropped, pixels)
+
+
+def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
+    """Keep an array inside a scalar object wrapper at the right crop edge."""
+    wrapper = np.empty((), dtype=object)
+    wrapper[()] = value
+    return np.array([0, 0, wrapper, 3], dtype=object)
 
 
 @pytest.mark.parametrize(
@@ -1442,14 +1463,39 @@ def test_clips_before_converting_to_integer(
             [0, 0, 10 + 2j, 10], "finite real numeric values", id="complex-array"
         ),
         pytest.param(
-            np.array([0, 0, 10 + 0j, 10], dtype=object),
+            np.array([0, 0, 10 + 1j, 10], dtype=object),
             "finite real numeric values",
             id="object-array-complex-scalar",
         ),
         pytest.param(
-            np.array([0, 0, np.complex64(10), 10], dtype=object),
+            np.array([0, 0, np.complex64(10 + 1j), 10], dtype=object),
             "finite real numeric values",
             id="object-array-numpy-complex-scalar",
+        ),
+        pytest.param(
+            np.array([0, 0, np.array(2 + 3j), 3], dtype=object),
+            "finite real numeric values",
+            id="object-array-complex-coordinate",
+        ),
+        pytest.param(
+            _wrapped_crop_box(np.array(2 + 3j)),
+            "finite real numeric values",
+            id="nested-complex-coordinate",
+        ),
+        pytest.param(
+            _wrapped_crop_box(np.array("NaT", dtype="timedelta64[s]")),
+            "NaT",
+            id="nested-timedelta-nat",
+        ),
+        pytest.param(
+            np.array(["NaT", 0, 2, 3], dtype="timedelta64[s]"),
+            "NaT",
+            id="timedelta-nat",
+        ),
+        pytest.param(
+            np.array([np.datetime64("NaT"), 0, 2, 3], dtype=object),
+            "NaT",
+            id="object-array-datetime-nat",
         ),
         pytest.param([0, 0, "bad", 10], "exactly four finite", id="non-numeric"),
         pytest.param([0, 0, 10**400, 10], "exactly four finite", id="float64-overflow"),
@@ -1462,7 +1508,7 @@ def test_crop_image_rejects_invalid_xyxy(
     match: str,
     recwarn: pytest.WarningsRecorder,
 ) -> None:
-    """Reject malformed boxes and NaN coordinates even when infinity is present."""
+    """Reject malformed, non-real, NaN and NaT bounds before they can become pixels."""
     image = np.zeros((10, 10, 3), dtype=np.uint8)
 
     with pytest.raises(ValueError, match=match):

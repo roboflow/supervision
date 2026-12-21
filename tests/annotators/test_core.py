@@ -1532,11 +1532,12 @@ class TestTraceAnnotatorPendingTracks:
 
         np.testing.assert_array_equal(annotator.trace.tracker_id, [7, 7])
 
+    @pytest.mark.parametrize("last_tracker_id", [8, 7])
     def test_index_color_lookup_keeps_input_row_of_confirmed_track(
-        self, test_image: np.ndarray
+        self, test_image: np.ndarray, last_tracker_id: int
     ) -> None:
-        """A confirmed track keeps the palette entry of its row in the input."""
-        palette = ColorPalette.from_hex(["#ff0000", "#00ff00"])
+        """A confirmed track keeps the color of its first input row."""
+        palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
         annotator = TraceAnnotator(
             color=palette, color_lookup=ColorLookup.INDEX, thickness=1
         )
@@ -1552,13 +1553,14 @@ class TestTraceAnnotatorPendingTracks:
         scene = annotator.annotate(
             scene=test_image.copy(),
             detections=_create_detections(
-                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60]],
-                class_id=[0, 0],
-                tracker_id=[-2, 7],
+                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60], [80, 40, 90, 60]],
+                class_id=[0, 0, 0],
+                tracker_id=[-2, 7, last_tracker_id],
             ),
         )
 
         assert tuple(scene[50, 60]) == palette.by_idx(1).as_bgr()
+        np.testing.assert_array_equal(scene[50, 80], test_image[50, 80])
 
 
 class TestAnnotatorRoiAndStripOptimizations:

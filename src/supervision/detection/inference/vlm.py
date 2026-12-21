@@ -5,7 +5,7 @@ import base64
 import io
 import json
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from enum import Enum
 from typing import Any, cast
 
@@ -736,18 +736,19 @@ def from_deepseek_vl_2(
     return xyxy, class_id, class_name
 
 
-def _florence_2_sequence(value: Any, name: str) -> list[Any]:
-    """Convert a non-string Florence-2 sequence field into a list.
+def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
+    """Read Florence-2 sequence fields and check that labels are one-dimensional.
 
     Args:
         value: Raw field value from a Florence-2 task payload.
         name: Field name included in error messages.
 
     Returns:
-        List of entries from `value`.
+        The original label array or a list of entries from `value`.
 
     Raises:
-        ValueError: If `value` is a string, bytes, or not iterable.
+        ValueError: If `value` is a string, bytes, a mapping, or not iterable,
+            or if a label contains a nested sequence or mapping.
 
     Example:
         ```pycon
@@ -756,16 +757,31 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any]:
 
         ```
     """
-    if isinstance(value, (str, bytes)):
+    # Iterating a mapping would substitute its keys for the field values.
+    if isinstance(value, (str, bytes, Mapping)):
         raise ValueError(
             f"Expected {name} to be a sequence of items, got {type(value)}."
         )
-    try:
-        return list(value)
-    except TypeError as exc:
-        raise ValueError(
-            f"Expected {name} to be a sequence of items, got {type(value)}."
-        ) from exc
+    is_label_field = name in ("labels", "bboxes_labels")
+    items: list[Any] | npt.NDArray[Any]
+    if is_label_field and isinstance(value, np.ndarray):
+        # Rebuilding an array from its elements can stringify numbers or narrow text.
+        if value.ndim != 1:
+            raise ValueError(f"Expected {name} to be a sequence of scalar labels.")
+        items = value
+    else:
+        try:
+            items = list(value)
+        except TypeError as exc:
+            raise ValueError(
+                f"Expected {name} to be a sequence of items, got {type(value)}."
+            ) from exc
+    if is_label_field:
+        for label in items:
+            # NumPy treats mappings as zero-dimensional objects.
+            if isinstance(label, Mapping) or np.ndim(label) != 0:
+                raise ValueError(f"Expected {name} to be a sequence of scalar labels.")
+    return items
 
 
 def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
@@ -794,21 +810,45 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
                 return None
             if coordinates.dtype.kind in "OSU":
                 # Object and text inference can conceal complex scalar types.
-                original_scalars = np.asarray(value, dtype=object)
-                if any(
-                    isinstance(coordinate, (complex, np.complexfloating))
-                    for coordinate in original_scalars.flat
-                ):
-                    return None
+                for coordinate in np.asarray(value, dtype=object).flat:
+                    # Singleton arrays can wrap another object or even themselves.
+                    seen: set[int] = set()
+                    while isinstance(coordinate, np.ndarray) and coordinate.size == 1:
+                        # A cycle cannot resolve to a real scalar.
+                        if id(coordinate) in seen:
+                            return None
+                        seen.add(id(coordinate))
+                        coordinate = coordinate.flat[0]
+                    # NumPy complex scalars can silently lose their imaginary part.
+                    if isinstance(coordinate, (complex, np.complexfloating)):
+                        return None
             # Cast the original values to preserve conversion of mixed real inputs.
             return np.asarray(value, dtype=np.float64)
     except (TypeError, ValueError, OverflowError):
         return None
 
 
+def _florence_2_valid_labels(
+    labels: list[Any] | npt.NDArray[Any], indices: list[int]
+) -> npt.NDArray[Any]:
+    """Keep the supplied array dtype or infer it from surviving list entries.
+
+    Example:
+        ```pycon
+        >>> labels = np.array(["cat", 7], dtype=object)
+        >>> _florence_2_valid_labels(labels, [1]).tolist()
+        [7]
+
+        ```
+    """
+    if isinstance(labels, np.ndarray):
+        return labels[indices]
+    return np.asarray([labels[index] for index in indices])
+
+
 def _florence_2_boxes_and_labels(
     raw_boxes: Any,
-    labels: list[Any] | None = None,
+    labels: list[Any] | npt.NDArray[Any] | None = None,
 ) -> tuple[npt.NDArray[np.float32], npt.NDArray[Any] | None]:
     """Validate Florence-2 bounding boxes and keep any paired labels aligned.
 
@@ -836,19 +876,15 @@ def _florence_2_boxes_and_labels(
         ```
     """
     box_list = _florence_2_sequence(raw_boxes, "bboxes")
-    if labels is None:
-        pairs: list[tuple[Any, Any]] = [(box, None) for box in box_list]
-    else:
-        if len(box_list) != len(labels):
-            raise ValueError(
-                f"Expected equal numbers of boxes ({len(box_list)}) and "
-                f"labels ({len(labels)})."
-            )
-        pairs = list(zip(box_list, labels))
+    if labels is not None and len(box_list) != len(labels):
+        raise ValueError(
+            f"Expected equal numbers of boxes ({len(box_list)}) and "
+            f"labels ({len(labels)})."
+        )
 
     valid_boxes: list[npt.NDArray[np.float32]] = []
-    valid_labels: list[Any] = []
-    for raw_box, label in pairs:
+    valid_indices: list[int] = []
+    for index, raw_box in enumerate(box_list):
         parsed = _as_florence_2_coordinates(raw_box)
         if parsed is None or parsed.shape != (4,) or not np.isfinite(parsed).all():
             continue
@@ -858,10 +894,12 @@ def _florence_2_boxes_and_labels(
             continue
         valid_boxes.append(box_f32)
         if labels is not None:
-            valid_labels.append(label)
+            valid_indices.append(index)
 
     xyxy = np.stack(valid_boxes) if valid_boxes else np.empty((0, 4), dtype=np.float32)
-    label_array = None if labels is None else np.array(valid_labels)
+    label_array = None
+    if labels is not None:
+        label_array = _florence_2_valid_labels(labels, valid_indices)
     return xyxy, label_array
 
 
@@ -906,8 +944,8 @@ def _florence_2_ocr_quads_and_labels(
 
     valid_xyxy: list[npt.NDArray[np.float32]] = []
     valid_quads: list[npt.NDArray[np.float32]] = []
-    valid_labels: list[Any] = []
-    for raw_quad, label in zip(quad_list, label_list):
+    valid_indices: list[int] = []
+    for index, raw_quad in enumerate(quad_list):
         quad = _as_florence_2_coordinates(raw_quad)
         if quad is None:
             continue
@@ -920,15 +958,16 @@ def _florence_2_ocr_quads_and_labels(
             continue
         valid_quads.append(quad_f32)
         valid_xyxy.append(np.asarray(polygon_to_xyxy(quad_f32), dtype=np.float32))
-        valid_labels.append(label)
+        valid_indices.append(index)
 
+    labels = _florence_2_valid_labels(label_list, valid_indices)
     if not valid_quads:
         return (
             np.empty((0, 4), dtype=np.float32),
-            np.array([]),
+            labels,
             np.empty((0, 4, 2), dtype=np.float32),
         )
-    return np.stack(valid_xyxy), np.array(valid_labels), np.stack(valid_quads)
+    return np.stack(valid_xyxy), labels, np.stack(valid_quads)
 
 
 def _florence_2_segmentation_parts(
@@ -942,7 +981,7 @@ def _florence_2_segmentation_parts(
 
     Args:
         polygons_of_instance: Polygon parts as flat coordinates, `(k, 2)`
-            point pairs, or `(k, 1, 2)` OpenCV contours.
+            point pairs, or `(k, 1, 2)` or `(1, k, 2)` OpenCV contours.
 
     Returns:
         List of `(k, 2)` `int32` vertex arrays ready for mask rasterization.
@@ -975,9 +1014,10 @@ def _florence_2_segmentation_parts(
             if coords.size % 2 != 0:
                 continue
             coords = coords.reshape(-1, 2)
-        elif coords.shape[1:] == (1, 2):
-            coords = coords.squeeze(axis=1)
-        elif coords.ndim != 2 or coords.shape[1] != 2:
+        elif coords.ndim == 3 and coords.shape[2] == 2:
+            # OpenCV contours may store the points in a single row or column.
+            coords = coords.squeeze()
+        if coords.ndim != 2 or coords.shape[1] != 2:
             continue
         # Reject too-short or non-finite parts before rounding/casting to int32 so
         # malformed coordinates never emit RuntimeWarning or wrap to INT32_MIN.
@@ -1011,6 +1051,9 @@ def from_florence_2(
     Malformed, non-finite, or `float32`-overflowing boxes and OCR quadrilaterals are
     skipped together with their paired labels. Empty box and OCR results preserve
     the documented `(0, 4)` and `(0, 4, 2)` shapes.
+
+    Required labels must form a one-dimensional sequence, not a mapping. A
+    `None` entry keeps its position, but the sequence itself cannot be `None`.
 
     Args:
         result: dict containing the model output

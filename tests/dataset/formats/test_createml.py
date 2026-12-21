@@ -18,6 +18,13 @@ from supervision.dataset.formats.createml import (
 from supervision.detection.core import Detections
 
 
+def _object_scalar(value: Any) -> np.ndarray:
+    """Wrap a value without NumPy expanding a nested array into its elements."""
+    wrapper = np.empty((), dtype=object)
+    wrapper[()] = value
+    return wrapper
+
+
 class TestCreatemlAnnotationsToDetections:
     @pytest.mark.parametrize(
         ("image_annotations", "class_to_index", "expected_result"),
@@ -551,6 +558,21 @@ class TestCreatemlBoxExtent:
                 id="object-scalar-bool-array",
             ),
             pytest.param(
+                {"x": np.array([True]), "y": 10, "width": 5, "height": 10},
+                "must be a real number",
+                id="single-element-bool-array",
+            ),
+            pytest.param(
+                {
+                    "x": _object_scalar(np.array(True)),
+                    "y": 10,
+                    "width": 5,
+                    "height": 10,
+                },
+                "must be a real number",
+                id="nested-scalar-bool-array",
+            ),
+            pytest.param(
                 {
                     "x": np.complex128(complex(10, float("inf"))),
                     "y": 10,
@@ -603,7 +625,7 @@ class TestCreatemlBoxExtent:
         match: str,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Reject invalid coordinates without emitting conversion warnings."""
+        """Reject invalid coordinates and wrapped Booleans without warnings."""
         annotations = [{"label": "thing", "coordinates": coordinates}]
 
         with pytest.raises(ValueError, match=match):
@@ -613,13 +635,20 @@ class TestCreatemlBoxExtent:
 
         assert list(recwarn) == []
 
-    def test_accepts_wide_extent_with_finite_corners(self) -> None:
-        """Accept numeric strings and real scalar arrays when the corners fit."""
+    @pytest.mark.parametrize(
+        "x",
+        [
+            pytest.param(np.array(0.0), id="scalar"),
+            pytest.param(_object_scalar(np.array(0.0)), id="nested-scalar"),
+        ],
+    )
+    def test_accepts_wide_extent_with_finite_corners(self, x: np.ndarray) -> None:
+        """Accept numeric strings and wrapped real scalars when the corners fit."""
         annotations = [
             {
                 "label": "thing",
                 "coordinates": {
-                    "x": np.array(0.0),
+                    "x": x,
                     "y": 10,
                     "width": "4e38",
                     "height": 0,

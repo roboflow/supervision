@@ -75,8 +75,8 @@ def _as_finite_createml_coord(value: Any, name: str) -> float:
         Finite Python float coordinate value.
 
     Raises:
-        ValueError: If the coordinate is Boolean, complex, non-finite, or
-            cannot be converted to float.
+        ValueError: If the coordinate is Boolean or complex, even inside
+            nested single-element arrays, non-finite, or not convertible to float.
 
     Example:
         ```pycon
@@ -85,9 +85,18 @@ def _as_finite_createml_coord(value: Any, name: str) -> float:
 
         ```
     """
-    is_scalar_array = isinstance(value, np.ndarray) and value.ndim == 0
-    # Inspect the contained type even when a scalar array uses object dtype.
-    scalar = np.ndarray.item(value) if is_scalar_array else value
+    scalar = value
+    if isinstance(value, np.ndarray):
+        # Object arrays can wrap other arrays, including themselves.
+        seen: set[int] = set()
+        while isinstance(scalar, np.ndarray) and scalar.size == 1:
+            # A cycle has no underlying scalar to convert.
+            if id(scalar) in seen:
+                raise ValueError(
+                    f"Malformed CreateML annotation: cyclic coordinate {name!r}."
+                )
+            seen.add(id(scalar))
+            scalar = np.ndarray.item(scalar)
     if isinstance(scalar, (bool, np.bool_, complex, np.complexfloating)):
         raise ValueError(
             f"Malformed CreateML annotation: coordinate {name!r} must be a real number."

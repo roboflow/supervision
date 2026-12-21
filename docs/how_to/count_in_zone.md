@@ -8,7 +8,7 @@ authors:
 date_modified: 2026-11-12
 ---
 
-With supervision, you can count the number of objects in a zone in an image or video. In this guide, we will show how to count the number of cars in a traffic video. [View the notebook that accompanies this tutorial](https://github.com/roboflow/notebooks/blob/main/notebooks/how-to-use-polygonzone-annotate-and-supervision.ipynb).
+This guide counts objects inside each zone on every frame of a traffic video. The count includes all classes detected by the model. [View the notebook that accompanies this tutorial](https://github.com/roboflow/notebooks/blob/main/notebooks/how-to-use-polygonzone-annotate-and-supervision.ipynb).
 
 To make it easier for you to follow our tutorial download the video we will use as an example. You can do this using the `supervision.assets` module:
 
@@ -119,7 +119,7 @@ box_annotators = [
 
 We can run inference on a video using the [sv.process_video](../utils/video.md#supervision.video.process.process_video) function. This function accepts a callback that runs inference on each frame and compiles the results into a video.
 
-Below, we can call our RF-DETR model, annotate predictions and zones, then save the results to a file called `result.mp4`.
+The callback passes all RF-DETR predictions to each zone. By default, a detection counts when the bottom center of its box is inside the zone. To count only cars, filter `detections` by the model's car class ID before the loop over zones.
 
 <!--phmdoctest-skip-->
 
