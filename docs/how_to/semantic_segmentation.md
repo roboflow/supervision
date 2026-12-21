@@ -11,7 +11,13 @@ date_modified: 2026-11-26
 
 # Load Semantic Segmentation Results
 
-A semantic segmentation model labels every pixel with a class, such as *road*, *building* or *sky*, and does not separate two people standing side by side. Models return this as one dense map of shape `(H, W)` that holds a class id per pixel. supervision turns that map into [sv.Detections][supervision.detection.core.Detections] with **one detection per retained class present in the image by default**. Some loaders leave out the background class; see [Choose What Counts as Background](#choose-what-counts-as-background). Each detection has a mask over every pixel of its class, the tight box around that mask and the class name in `detections.data["class_name"]`.
+A semantic segmentation model labels every pixel with a class, such as *road*, *building* or *sky*, and does not separate two people standing side by side. Models return this as one dense map of shape `(H, W)` that holds a class id per pixel.
+
+supervision turns that map into [sv.Detections][supervision.detection.core.Detections] with **one detection per retained class present in the image by default**. Some loaders leave out the background class; see [Choose What Counts as Background](#choose-what-counts-as-background). Each detection has:
+
+- a mask over every pixel of its class,
+- the tight box around that mask,
+- the class name in `detections.data["class_name"]`.
 
 For a side-by-side comparison of several models on one image, see the [semantic segmentation cookbook](../notebooks/semantic-segmentation.ipynb).
 
@@ -211,7 +217,13 @@ coverage = detections.area / (image.shape[0] * image.shape[1])
 
 ### Paint the Raw Class Map
 
-When you only need the colours, skip `Detections` and paint the `(H, W)` class map directly with [LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator]. It builds no mask per class and uses only a few temporary arrays the size of the image, however many classes there are. It colours class `i` with palette colour `i`, as `MaskAnnotator` does. Class id `0` stays unpainted by default, so the scene shows through the background. This example uses `label_map` from the **Class map** tab above, which must have the scene's height and width.
+When you only need the colours, skip `Detections` and paint the `(H, W)` class map directly with [LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator].
+
+- It builds no mask per class and uses only a few temporary arrays the size of the image, however many classes there are.
+- It colours class `i` with palette colour `i`, as `MaskAnnotator` does.
+- Class id `0` stays unpainted by default, so the scene shows through the background.
+
+This example uses `label_map` from the **Class map** tab above, which must have the scene's height and width.
 
 <!--phmdoctest-skip-->
 

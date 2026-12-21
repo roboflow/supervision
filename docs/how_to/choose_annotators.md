@@ -9,7 +9,9 @@ date_modified: 2026-12-21
 
 ## An analyst, a concourse camera and a screen full of numbers
 
-Picture an analyst auditing footfall in a station concourse. The detector returns arrays, and nobody can read arrays, so the analyst needs marks on the picture: a box around each person, a label, maybe a path. The first attempt looks fine on one frame and goes wrong on the next. Labels vanish, two people share a colour, one call draws nothing at all. This story walks through those surprises in turn. This is an illustration, not a measured result; the pictures are real output.
+Picture an analyst auditing footfall in a station concourse. The detector returns arrays, and nobody can read arrays, so the analyst needs marks on the picture: a box around each person, a label, maybe a path.
+
+The first attempt looks fine on one frame and goes wrong on the next. Labels vanish, two people share a colour, one call draws nothing at all. This story walks through those surprises in turn. This is an illustration, not a measured result; the pictures are real output.
 
 ![Animated: a fill, a box and a label are drawn over one person in that order, and the later ones cover the earlier ones](../assets/learn/choose_annotators.svg){ align=center width="640" }
 
@@ -17,7 +19,11 @@ Picture an analyst auditing footfall in a station concourse. The detector return
 
 ## First, choose by what the detections hold
 
-The analyst's model returns boxes and no masks, so the choice is already narrowed. supervision splits drawing into small annotator classes, and the choice of annotator is really a choice about data. A box annotator needs only `xyxy`, a mask annotator needs `mask`, a trace needs `tracker_id` and a history of earlier frames. **Pick the annotator by what your `Detections` holds and by what the viewer should learn, and the rest of the pipeline survives a model swap.**
+The analyst's model returns boxes and no masks, so the choice is already narrowed. supervision splits drawing into small annotator classes, and the choice of annotator is really a choice about data. A box annotator needs only `xyxy`, a mask annotator needs `mask`, a trace needs `tracker_id` and a history of earlier frames.
+
+**Pick the annotator by what your `Detections` holds and by what the viewer should learn, and the rest of the pipeline survives a model swap.**
+
+### The annotator table
 
 Most annotators are classes with an `annotate(scene, detections)` method. Two differ: `sv.ComparisonAnnotator` takes two `Detections` objects, and `sv.LabelMapAnnotator` takes a class-id map instead of `Detections`. Rows list the options that change the look the most; each class has more, see the [annotators reference](../detection/annotators.md).
 
@@ -56,19 +62,24 @@ The analyst stacks three annotators and the labels turn into smudges. A fill, a 
 
 *A real run: DETR ResNet-50 person detections (score above 0.5) on a crop of the `people-walking.jpg` sample asset, drawn with `sv.ColorAnnotator` (`opacity=0.8`), `sv.BoxAnnotator` and `sv.LabelAnnotator`.*
 
-**Order decides what you see: later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last.** Swapping two annotators that touch the same pixels can give a different image, and the exact pixels of rendered label text depend on the OpenCV build and on the pure NumPy fallback backend, so compare shapes or booleans rather than pixel counts in tests. Compose by passing each annotator the image the previous one returned.
+**Order decides what you see: later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last.** Compose by passing each annotator the image the previous one returned.
+
+Swapping two annotators that touch the same pixels can give a different image. The exact pixels of rendered label text depend on the OpenCV build and on the pure NumPy fallback backend, so compare shapes or booleans rather than pixel counts in tests.
 
 ## Then one call drew nothing
 
 A second model returns no masks, and `sv.MaskAnnotator` returns the scene as it came, with no error. The same analyst then wonders why the first frame of the trace is empty. Three rules explain both:
 
-- **Annotators draw in place and return the same object.** `annotate` draws on the `scene` you pass and returns that same object, not a copy, whatever the type: a NumPy array in gives a NumPy array out, a `PIL.Image.Image` in gives a `PIL.Image.Image` out. Some annotators copy part of the image while they draw, and a PIL image is converted and copied internally, but the object you get back is the one you passed in. Pass `scene.copy()` when you need the original.
+- **Annotators draw in place and return the same object.** `annotate` draws on the `scene` you pass and returns that same object, not a copy, whatever the type: a NumPy array in gives a NumPy array out, a `PIL.Image.Image` in gives a `PIL.Image.Image` out. Pass `scene.copy()` when you need the original.
+    - Some annotators copy part of the image while they draw, and a PIL image is converted and copied internally, but the object you get back is the one you passed in.
 - **Annotators that need `mask` fail silently.** With `Detections.mask` set to `None` they return the scene unchanged and raise nothing. Most annotators also leave the image as it was for empty `Detections`, but not all: `sv.BackgroundOverlayAnnotator` still paints the whole background and `sv.HeatMapAnnotator` redraws the heat it has accumulated.
 - **Some annotators carry state.** `sv.TraceAnnotator` keeps the recent positions of each `tracker_id` between calls, so use one instance for the whole video and call it once per frame. The first call has one point per track and draws nothing. Detections with a negative `tracker_id` (pending tracks) are left out of the history.
 
 ## Then two people shared a colour
 
-Boxes keyed by class paint every person the same, so the analyst cannot follow anyone from frame to frame. Most annotators with a `color` option take a `sv.ColorPalette`, and `color_lookup` decides which palette entry each detection gets. **The colour source is a separate decision from the annotator: switch it to the tracker id and each confirmed person keeps an entry.** The exceptions are `sv.BackgroundOverlayAnnotator`, which takes one `sv.Color`, and `sv.LabelMapAnnotator`, which takes a palette and has no `color_lookup`. `sv.CropAnnotator` names the option `border_color_lookup`.
+Boxes keyed by class paint every person the same, so the analyst cannot follow anyone from frame to frame. Most annotators with a `color` option take a `sv.ColorPalette`, and `color_lookup` decides which palette entry each detection gets. **The colour source is a separate decision from the annotator: switch it to the tracker id and each confirmed person keeps an entry.**
+
+The exceptions are `sv.BackgroundOverlayAnnotator`, which takes one `sv.Color`, and `sv.LabelMapAnnotator`, which takes a palette and has no `color_lookup`. `sv.CropAnnotator` names the option `border_color_lookup`.
 
 | Lookup                 | Palette entry comes from            | Choose it when                                                  |
 | ---------------------- | ----------------------------------- | --------------------------------------------------------------- |
@@ -102,7 +113,9 @@ A pending track with `tracker_id` `-1` is drawn grey under `TRACK`, even when `c
 
 ## Last, hide the surroundings instead
 
-For a public report the analyst must hide the surroundings and keep the people sharp. [Detections.complement][supervision.detection.core.Detections.complement] returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space. **Acting on the complement turns "mark the objects" into "protect everything else".** `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` for that, and with it an explicit `kernel_size` or `pixel_size`, otherwise they raise `ValueError`. The objects themselves stay untouched.
+For a public report the analyst must hide the surroundings and keep the people sharp. [Detections.complement][supervision.detection.core.Detections.complement] returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space.
+
+**Acting on the complement turns "mark the objects" into "protect everything else".** `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` for that, and with it an explicit `kernel_size` or `pixel_size`, otherwise they raise `ValueError`. The objects themselves stay untouched.
 
 ## What to keep
 
@@ -118,6 +131,10 @@ Each trap comes with the shortest fix that works today.
 | Pending tracks (`tracker_id` of `-1`) show up grey under `TRACK`; other negative ids get a palette colour. | Keep the confirmed ones: `detections[detections.tracker_id >= 0]`.                                                                    |
 | `sv.BlurAnnotator(use_mask=True)` raises `ValueError` without a size.                                      | Give one: `sv.BlurAnnotator(use_mask=True, kernel_size=25)`.                                                                          |
 | Ids beyond the palette size repeat colours, so two people can share one.                                   | Use a longer palette, see [Choose Colors and Palettes](colors_and_palettes.md).                                                       |
+
+!!! note "We are on it"
+
+    We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
 
 ## Related
 

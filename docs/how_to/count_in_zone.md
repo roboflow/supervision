@@ -8,9 +8,7 @@ authors:
 date_modified: 2026-11-12
 ---
 
-With supervision, you can count the number of objects in a zone in an image or video. In this guide, we will show how to count the number of cars in a traffic video.
-
-[View the notebook that accompanies this tutorial](https://github.com/roboflow/notebooks/blob/main/notebooks/how-to-use-polygonzone-annotate-and-supervision.ipynb).
+With supervision, you can count the number of objects in a zone in an image or video. In this guide, we will show how to count the number of cars in a traffic video. [View the notebook that accompanies this tutorial](https://github.com/roboflow/notebooks/blob/main/notebooks/how-to-use-polygonzone-annotate-and-supervision.ipynb).
 
 To make it easier for you to follow our tutorial download the video we will use as an example. You can do this using the `supervision.assets` module:
 
@@ -54,9 +52,7 @@ colors = sv.ColorPalette.DEFAULT
 
 ## Calculate Coordinates
 
-To count objects in a zone, you need to know the coordinates where you want to draw the zone.
-
-You can calculate coordinates using the [PolygonZone web utility](https://roboflow.github.io/polygonzone/).
+To count objects in a zone, you need to know the coordinates where you want to draw the zone. You can calculate coordinates using the [PolygonZone web utility](https://roboflow.github.io/polygonzone/).
 
 To use the PolygonZone website, you will need to upload an image or frame from a video. You can retrieve a frame using this code:
 
@@ -153,7 +149,9 @@ Here is an example of inference run on the video:
 
 ## Follow a Moving Camera
 
-`PolygonZone` and `LineZone` assume a static camera: a zone drawn on one frame slides off its target when the camera pans or tilts. Pass a per-frame `coord_transform` to `trigger` to test detections in the coordinates of the frame the zone was drawn on. It can be any object with `abs_to_rel` and `rel_to_abs` (see [`sv.CoordinatesTransformation`](../utils/geometry.md#supervision.geometry.core.CoordinatesTransformation)), such as the transformations returned by the [`trackers`](https://trackers.roboflow.com/latest/) motion estimator, which are relative to the first frame it sees:
+`PolygonZone` and `LineZone` assume a static camera: a zone drawn on one frame slides off its target when the camera pans or tilts. Pass a per-frame `coord_transform` to `trigger` to test detections in the coordinates of the frame the zone was drawn on.
+
+The transform can be any object with `abs_to_rel` and `rel_to_abs` (see [`sv.CoordinatesTransformation`](../utils/geometry.md#supervision.geometry.core.CoordinatesTransformation)), such as the transformations returned by the [`trackers`](https://trackers.roboflow.com/latest/) motion estimator, which are relative to the first frame it sees:
 
 <!--phmdoctest-skip-->
 
@@ -187,13 +185,45 @@ Yes. Use `sv.LineZone` — define a start and end point. `zone.trigger(detection
 
 ### Why do my line counts differ from the example video?
 
-If the totals are swapped, check the order of the endpoints. For a horizontal line drawn from left to right, a confirmed upward crossing increments `in_count`. Reversing the endpoints swaps the directions when no anchor lies exactly on the line in either observation. An anchor on the line counts as being on one fixed side, so a crossing can count in only one orientation. The [LineZone example](../detection/tools/line_zone.md#supervision.detection.zones.line_zone.LineZone) shows both orientations with the same detections.
+If the totals are swapped, check the order of the endpoints:
 
-If the total number of crossings differs, compare the tracker IDs on both sides of the line. A new ID starts a new history. With the default anchors, a box that straddles the line does not yet count as a crossing. To see which tracks counted on a frame, use the masks returned by `trigger` to index `detections.tracker_id`, for example `detections.tracker_id[crossed_in]`.
+- For a horizontal line drawn from left to right, a confirmed upward crossing increments `in_count`.
+- Reversing the endpoints swaps the directions when no anchor lies exactly on the line in either observation.
+- An anchor on the line counts as being on one fixed side, so a crossing can count in only one orientation.
+- The [LineZone example](../detection/tools/line_zone.md#supervision.detection.zones.line_zone.LineZone) shows both orientations with the same detections.
+
+If the total number of crossings differs, compare the tracker IDs on both sides of the line:
+
+- A new ID starts a new history.
+- With the default anchors, a box that straddles the line does not yet count as a crossing.
+- To see which tracks counted on a frame, use the masks returned by `trigger` to index `detections.tracker_id`, for example `detections.tracker_id[crossed_in]`.
 
 ### Can I combine zone counting with tracking?
 
-Yes. You can pass tracker IDs from `ByteTrackTracker` (external `trackers` package; `sv.ByteTrack` was removed as of `supervision-0.31.0`) alongside your detections, but `sv.PolygonZone` still evaluates the zone on each frame and reports which objects are currently inside it. To count entries into the zone, read `zone.in_count` (`supervision>=0.32.0`) after calling `zone.trigger(detections)` on every frame; `zone.out_count` counts exits. Both need `detections.tracker_id`, and an object first seen inside has not entered. If you instead want every distinct object that was ever inside, including those first seen there, discard unconfirmed detections, which carry a negative ID such as `-1`, with `detections = detections[detections.tracker_id >= 0]`, then call `mask = zone.trigger(detections)` and update a set from `detections.tracker_id[mask]`. The filter assumes `tracker_id` is the plain integer array a tracker returns; an object array holding `None` or a masked array must have its missing IDs removed or replaced first.
+Yes. You can pass tracker IDs from `ByteTrackTracker` (external `trackers` package; `sv.ByteTrack` was removed as of `supervision-0.31.0`) alongside your detections, but `sv.PolygonZone` still evaluates the zone on each frame and reports which objects are currently inside it.
+
+To count entries into the zone:
+
+- Read `zone.in_count` (`supervision>=0.32.0`) after calling `zone.trigger(detections)` on every frame. `zone.out_count` counts exits.
+- Both need `detections.tracker_id`, and an object first seen inside has not entered.
+
+If you instead want every distinct object that was ever inside, including those first seen there, discard unconfirmed detections, which carry a negative ID such as `-1`, then collect the IDs in a set:
+
+```python
+import numpy as np
+import supervision as sv
+
+zone = sv.PolygonZone(polygon=np.array([[0, 0], [99, 0], [99, 99], [0, 99]]))
+xyxy = np.array([[10, 10, 20, 20], [30, 30, 40, 40]])
+detections = sv.Detections(xyxy=xyxy, tracker_id=np.array([7, -1]))
+seen_ids = set()  # keep this across frames
+detections = detections[detections.tracker_id >= 0]
+mask = zone.trigger(detections)
+seen_ids.update(detections.tracker_id[mask].tolist())
+assert seen_ids == {7}
+```
+
+The filter assumes `tracker_id` is the plain integer array a tracker returns. An object array holding `None` or a masked array must have its missing IDs removed or replaced first.
 
 ## Related
 

@@ -10,7 +10,13 @@ date_modified: 2026-12-21
 
 # Filter Detections
 
-The advanced filtering capabilities of the `Detections` class offer users a versatile and efficient way to narrow down and refine object detections. This section outlines various filtering methods, including filtering by specific class or a set of classes, confidence, object area, bounding box area, relative area, box dimensions, and designated zones. Each method is demonstrated with concise code examples to provide users with a clear understanding of how to implement the filters in their applications.
+The advanced filtering capabilities of the `Detections` class offer users a versatile and efficient way to narrow down and refine object detections. This section outlines these filtering methods, each with a concise code example:
+
+- a specific class or a set of classes;
+- confidence;
+- object area, bounding box area and relative area;
+- box dimensions;
+- designated zones.
 
 ### by specific class
 
@@ -154,7 +160,9 @@ Allows you to select detections based on their size. We define the area as the n
 
 ### by relative area
 
-Allows you to select detections based on their size in relation to the size of whole image. Sometimes the concept of detection size changes depending on the image. Detection occupying 10000 square px can be large on a 1280x720 image but small on a 3840x2160 image. In such cases, we can filter out detections based on the percentage of the image area occupied by them. In the example below, we remove too large detections.
+Allows you to select detections based on their size in relation to the size of whole image. Sometimes the concept of detection size changes depending on the image. A detection occupying 10000 square px can be large on a 1280x720 image but small on a 3840x2160 image.
+
+In such cases, we can filter out detections based on the percentage of the image area occupied by them. In the example below, we remove too large detections.
 
 === "After"
 
@@ -322,7 +330,13 @@ A comparison on a `Detections` property gives one `True` or `False` per detectio
 
 ### Two conditions at once
 
-The reviewer wants high confidence and a large box. **Combine masks with `&`, `|` and `~`, and put each comparison in parentheses**, because `&` binds tighter than `>` and `==`. Write `(x > 0) & (y > 0)`, never `x > 0 & y > 0`, which parses as a chained comparison: it raises `ValueError` on arrays of several detections and silently returns a wrong one-element result for a single detection. Optional fields can be `None`: `detections.class_id == 0` is then a single `False`, not an array, and indexing with it selects the first detection with a deprecation warning, so check `detections.class_id is not None` first. A filter on box width needs no helper: widen the coordinates, `xyxy = detections.xyxy.astype(float)`, and the mask `(xyxy[:, 2] - xyxy[:, 0]) > 30` keeps the wide boxes; narrow integer types such as `int8` would overflow in the subtraction. To filter by the share of the image a box covers, divide `detections.box_area` by the image area. `detections.area` is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.
+The reviewer wants high confidence and a large box. **Combine masks with `&`, `|` and `~`, and put each comparison in parentheses**, because `&` binds tighter than `>` and `==`.
+
+Write `(x > 0) & (y > 0)`, never `x > 0 & y > 0`. The second form parses as a chained comparison: it raises `ValueError` on arrays of several detections and silently returns a wrong one-element result for a single detection.
+
+!!! warning
+
+    Optional fields can be `None`. `detections.class_id == 0` is then a single `False`, not an array, and indexing with it selects the first detection with a deprecation warning, so check `detections.class_id is not None` first.
 
 The code runs on three hand-made detections, so every number can be checked without a model:
 
@@ -349,13 +363,41 @@ print(detections[detections.class_id == 9].is_empty())
 True
 ```
 
+### Box width and area
+
+A filter on box width needs no helper: widen the coordinates and compare the difference. Narrow integer types such as `int8` would overflow in the subtraction without the widening. To filter by the share of the image a box covers, divide `detections.box_area` by the image area.
+
+<!--phmdoctest-share-names-->
+
+```python
+xyxy = detections.xyxy.astype(float)
+wide = detections[(xyxy[:, 2] - xyxy[:, 0]) > 30]
+image_area = 240 * 320  # height * width of the frame
+small = detections[detections.box_area / image_area < 0.1]
+assert len(wide) == 2 and len(small) == 2
+```
+
+`detections.area` is not the box area when masks or oriented boxes are present. It uses the first of these that exists:
+
+1. masks;
+2. oriented boxes;
+3. the axis-aligned box.
+
 ### Nothing matched
 
 A threshold that is too strict leaves nothing, and the reviewer's loop must not crash. **Empty is a result, not an error**: a filter that matches nothing returns an empty `Detections`, and `is_empty()` tells you whether it holds any detection.
 
 ### Positions and keys
 
-An integer, a slice or a list of integers returns a `Detections` object that keeps every field. An integer gives a `Detections` with one detection, not a bare row; on an empty `Detections` it returns an empty object instead of raising. A Python `True` or `False` scalar as a row index is deprecated; use an integer. A string key reads `data`: `detections["class_name"]` returns the stored value, usually an array, and a key that is not in `data` returns `None`. It is a read, not a filter.
+An integer, a slice or a list of integers returns a `Detections` object that keeps every field.
+
+| Index                                              | Returns                                                                                                         |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| An integer                                         | A `Detections` with one detection, not a bare row; on an empty `Detections`, an empty object instead of raising |
+| A slice or a list of integers                      | A `Detections` object that keeps every field                                                                    |
+| `detections["class_name"]`, a key read from `data` | The stored value, usually an array, or `None` for a key that is not in `data`. It is a read, not a filter       |
+
+A Python `True` or `False` scalar as a row index is deprecated; use an integer.
 
 ### Overlaps and zones are other tools
 

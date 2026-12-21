@@ -19,6 +19,10 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: `supervision.detection.inference.vlm.from_florence_2` now returns `(0, 4)` (and `(0, 4, 2)` for OCR quads) on empty payloads, skips malformed, complex-valued, non-finite, and overflowing boxes, OCR quads, and segmentation polygon parts without warnings, and raises `ValueError` when required labels are null or box and label counts differ. `sv.Detections.from_vlm` with `sv.VLM.FLORENCE_2` inherits the malformed/overflow filtering, while `sv.VLM.GOOGLE_GEMINI_3_6` and `sv.VLM.GOOGLE_GEMINI_3_7` now degrade polygon masks that overflow during conversion or scaling to all-false masks without warnings. ([#3389](https://github.com/roboflow/supervision/pull/3389))
 
+- **Detections**: Fixed `float16` overflow in the norm of summed center differences when `spread_out_boxes` runs without frame bounds. ([#3388](https://github.com/roboflow/supervision/pull/3388))
+
+- **Detections**: Fixed false `sv.DetectionsSmoother` metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. ([#3387](https://github.com/roboflow/supervision/pull/3387))
+
 ## Releases
 
 Each release links to its GitHub release page.
