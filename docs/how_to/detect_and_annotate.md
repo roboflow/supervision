@@ -550,6 +550,12 @@ Use `sv.LabelAnnotator` and pass custom text with the `labels` parameter. If a c
 
 Yes. `sv.Detections.from_transformers()` accepts supported Hugging Face object detection and segmentation outputs. Vision-language model outputs are handled through `sv.Detections.from_vlm(...)`, for example with `sv.VLM.FLORENCE_2` or `sv.VLM.PALIGEMMA`.
 
+## Related
+
+- Guides: [Choose Annotators](choose_annotators.md), [Filter Detections](filter_detections.md), [Save Detections](save_detections.md)
+- Cookbook: [Quickstart](../notebooks/quickstart.ipynb)
+- API reference: [Detections](../detection/core.md), [Annotators](../detection/annotators.md)
+
 ## Authors
 
 - [Piotr Skalski](https://github.com/SkalskiP) — Computer Vision Engineer, Roboflow

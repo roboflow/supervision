@@ -1,6 +1,7 @@
 ---
 comments: true
-description: Track objects across video frames with ByteTrack in supervision — assign persistent IDs and analyze motion from any object detection model.
+title: Track Objects on Video
+description: Follow objects across video frames by pairing supervision detections with the external trackers package, then trace paths, label track IDs and analyze motion from any detection model.
 authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
@@ -1094,6 +1095,12 @@ Yes. ByteTrack tracks bounding boxes. For instance masks, use `sv.MaskAnnotator`
 ### Does ByteTrack work with any detection model?
 
 Yes. ByteTrack is model-agnostic - it accepts any `Detections` object with bounding boxes, regardless of the supported converter or model output that produced it.
+
+## Related
+
+- Guides: [Read and Write Frames](process_video.md), [Count in Zone](count_in_zone.md), [Count Line Crossings](count_line_crossings.md), [Draw Key Point Skeletons](key_points.md)
+- Cookbook: [Object Tracking](../notebooks/object-tracking.ipynb)
+- API reference: [Detection Smoother](../detection/tools/smoother.md)
 
 ## Authors
 

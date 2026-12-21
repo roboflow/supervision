@@ -1,5 +1,6 @@
 ---
 comments: true
+title: Load Semantic Segmentation
 description: Load semantic segmentation results from Roboflow Inference, Ultralytics, Hugging Face Transformers or a raw class map into sv.Detections, handle the background class, read per-class confidence, split a class into separate patches, annotate the masks and keep memory low with compact masks.
 authors:
   - name: Borda
@@ -234,3 +235,9 @@ detections = sv.Detections.from_semantic_segmentation(
 ## Workflows Output
 
 A Roboflow Workflows semantic segmentation step does not return a raw result. At the time of writing, its output is already `sv.Detections` with `mask` set to `None` and each class's mask stored as COCO RLE in `detections.data["rle_mask"]`, so it does not go through `from_semantic_segmentation`. Calling the Inference HTTP API directly returns the raw result described above.
+
+## Related
+
+- Guides: [Use Compact Masks](use_compact_masks.md), [Convert Between Masks, Boxes and Polygons](convert_geometry.md)
+- Cookbook: [Semantic Segmentation](../notebooks/semantic-segmentation.ipynb)
+- API reference: [Detections](../detection/core.md)

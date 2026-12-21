@@ -423,11 +423,17 @@ Use `sv.InferenceSlicer` to split a high-resolution image into overlapping tiles
 
 ### Can I use InferenceSlicer with any detection model?
 
-Wrap your model in a callback that accepts a tile and returns `sv.Detections`. Pass it to `sv.InferenceSlicer(callback=...)` and call the slicer with your image. Pillow inputs still produce Pillow tiles, but this behavior is deprecated in `0.34.0`. From `0.37.0`, callbacks will receive NumPy tiles instead (BGR for color images, two-dimensional for grayscale). To use NumPy tiles now, call `slicer(sv.pillow_to_cv2(image))`.
+Wrap your model in a callback that accepts a tile and returns `sv.Detections`. Pass it to `sv.InferenceSlicer(callback=...)` and call the slicer with your image. Pillow inputs still produce Pillow tiles, but this behavior is deprecated in `v0.34.0`. From `v0.37.0`, callbacks will receive NumPy tiles instead (BGR for color images, two-dimensional for grayscale). To use NumPy tiles now, call `slicer(sv.pillow_to_cv2(image))`.
 
 Non-maximum suppression (the default) and non-maximum merging require a confidence score for every detection. If your model returns boxes without scores, omit scores for every non-empty tile and use `sv.InferenceSlicer(callback=callback, overlap_filter=sv.OverlapFilter.KEEP_ALL)`. This keeps all detections, including duplicates from overlapping tiles. Mixing scored and unscored non-empty tiles raises a `ValueError` even with `KEEP_ALL`. Empty tiles do not need scores.
 
 For native oriented-box results, every tile, including empty ones, must report the same `class_heading` map, so use one model for all tiles.
+
+## Related
+
+- Guides: [Fuse Detections](fuse_detections.md), [Filter Detections](filter_detections.md)
+- Cookbook: [Small Object Detection with SAHI](../notebooks/small-object-detection-with-sahi.ipynb)
+- API reference: [InferenceSlicer](../detection/tools/inference_slicer.md)
 
 ## Author
 

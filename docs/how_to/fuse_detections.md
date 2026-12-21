@@ -237,6 +237,11 @@ With `fuse`, or `with_fusion` given `sources`, it is the mean over all sources, 
 
 Unpack it: `sv.Detections.fuse(*detections_list)`. Passing the list itself raises a `TypeError`.
 
+## Related
+
+- Guides: [Use Oriented Bounding Boxes](oriented_boxes.md), [Filter Detections](filter_detections.md), [Detect Small Objects](detect_small_objects.md)
+- API reference: [IoU and NMS](../detection/utils/iou_and_nms.md), [Detections](../detection/core.md)
+
 ## Author
 
 - [Borda](https://github.com/borda) — Open Source Engineer, Roboflow

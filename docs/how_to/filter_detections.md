@@ -5,7 +5,7 @@ authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
     github: https://github.com/SkalskiP
-date_modified: 2026-12-18
+date_modified: 2026-12-21
 ---
 
 # Filter Detections
@@ -310,20 +310,21 @@ Allows you to use `Detections` in combination with `PolygonZone` to weed out bou
 
 ## Filter in Code
 
-Each filter above is one case of the same operation: build a boolean array with one entry per detection, then index `Detections` with it. The idea matters more than any single filter, because every property a `Detections` object exposes (class, confidence, area, box width, a zone trigger) becomes a filter the same way.
+A reviewer opens the detections from a busy hall and finds 15 people in one crop, some of them half-cut at the edge or scored 0.4. The reviewer wants only the confident, fully visible ones. Each filter above is one case of the same operation, and the story below is about that operation rather than any single filter. The scenario is an illustration; the picture is a real run.
 
-### Principles
+![Two crops of the same detections: all 15 people with confidence labels, and the 7 left after keeping confidence above 0.8 and box area above 6000](../assets/learn/filter_detections-1.webp){ align=center width="900" }
 
-- **One mask, every field.** A comparison on a `Detections` property gives one `True` or `False` per detection. Indexing with it keeps the `True` rows of every field at once, including `data` entries such as `class_name`, so fields never fall out of step.
-- **Combine with `&`, `|` and `~`.** Put each comparison in parentheses, because `&` binds tighter than `>` and `==`. Write `(a) & (b)`, never `a & b`.
-- **Positions work too.** An integer, a slice or a list of integers returns a `Detections` object that keeps every field. An integer gives a `Detections` with one detection, not a bare row; on an empty `Detections` it returns an empty object instead of raising. A Python `True` or `False` scalar as a row index is deprecated; use an integer.
-- **A string key reads `data`.** `detections["class_name"]` returns the stored value, usually an array, and a key that is not in `data` returns `None`. It is a read, not a filter.
-- **Empty is a result, not an error.** A filter that matches nothing returns an empty `Detections`. `is_empty()` tells you whether it holds any detection.
-- **Overlaps and zones have their own tools.** `detections.with_nms(threshold=0.5)` drops duplicate boxes and `detections.with_nmm(threshold=0.5)` merges them; to choose between NMS, NMM and fusing the outputs of several models, see [Fuse Detections from Several Models](fuse_detections.md). To keep detections inside a region, build a `sv.PolygonZone`, as in the sections above, and index with the array its `trigger` method returns; see [Count Objects in a Zone](count_in_zone.md).
+*A real run: DETR ResNet-50 person detections (score above 0.3) on a crop of the `people-walking.jpg` sample asset, filtered with `(detections.confidence > 0.8) & (detections.box_area > 6000)`.*
 
-### Example
+### One mask, every field
 
-The code runs on four hand-made detections, so every number can be checked without a model. The image is 240 pixels wide and 135 high.
+A comparison on a `Detections` property gives one `True` or `False` per detection. **Build a boolean array with one entry per detection, then index `Detections` with it.** Indexing keeps the `True` rows of every field at once, including `data` entries such as `class_name`, so fields never fall out of step. Every property a `Detections` object exposes (class, confidence, area, box width, a zone trigger) becomes a filter the same way.
+
+### Two conditions at once
+
+The reviewer wants high confidence and a large box. **Combine masks with `&`, `|` and `~`, and put each comparison in parentheses**, because `&` binds tighter than `>` and `==`. Write `(x > 0) & (y > 0)`, never `x > 0 & y > 0`, which parses as a chained comparison: it raises `ValueError` on arrays of several detections and silently returns a wrong one-element result for a single detection. Optional fields can be `None`: `detections.class_id == 0` is then a single `False`, not an array, and indexing with it selects the first detection with a deprecation warning, so check `detections.class_id is not None` first. A filter on box width needs no helper: widen the coordinates, `xyxy = detections.xyxy.astype(float)`, and the mask `(xyxy[:, 2] - xyxy[:, 0]) > 30` keeps the wide boxes; narrow integer types such as `int8` would overflow in the subtraction. To filter by the share of the image a box covers, divide `detections.box_area` by the image area. `detections.area` is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.
+
+The code runs on three hand-made detections, so every number can be checked without a model:
 
 <!--phmdoctest-share-names-->
 
@@ -331,28 +332,52 @@ The code runs on four hand-made detections, so every number can be checked witho
 import numpy as np
 import supervision as sv
 
+xyxy = np.array([[10, 10, 60, 50], [70, 20, 90, 40], [100, 30, 220, 130]], dtype=float)
 detections = sv.Detections(
-    xyxy=np.array(
-        [[10, 10, 60, 50], [70, 20, 90, 40], [100, 30, 220, 130], [5, 100, 25, 118]],
-        dtype=float,
-    ),
-    confidence=np.array([0.9, 0.4, 0.8, 0.65]),
-    class_id=np.array([0, 2, 0, 3]),
-    data={"class_name": np.array(["car", "bus", "car", "truck"])},
+    xyxy,
+    confidence=np.array([0.9, 0.4, 0.8]),
+    class_id=np.array([0, 2, 0]),
+    data={"class_name": np.array(["car", "bus", "car"])},
 )
-sure_cars = detections[(detections.class_id == 0) & (detections.confidence > 0.85)]
-print(sure_cars.confidence, sure_cars["class_name"])
-print(detections[detections.area > 1000].area, detections[[0, 3]].class_id)
+sure = detections[(detections.class_id == 0) & (detections.confidence > 0.85)]
+print(sure.confidence, sure["class_name"], detections[detections.area > 1000].area)
 print(detections[detections.class_id == 9].is_empty())
 ```
 
 ```
-[0.9] ['car']
-[ 2000. 12000.] [0 3]
+[0.9] ['car'] [ 2000. 12000.]
 True
 ```
 
-A filter on box width needs no helper either: with `xyxy = detections.xyxy`, the mask `(xyxy[:, 2] - xyxy[:, 0]) > 30` keeps the wide boxes. To filter by the share of the image a box covers, divide `detections.box_area` by the image area. `detections.area` is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.
+### Nothing matched
+
+A threshold that is too strict leaves nothing, and the reviewer's loop must not crash. **Empty is a result, not an error**: a filter that matches nothing returns an empty `Detections`, and `is_empty()` tells you whether it holds any detection.
+
+### Positions and keys
+
+An integer, a slice or a list of integers returns a `Detections` object that keeps every field. An integer gives a `Detections` with one detection, not a bare row; on an empty `Detections` it returns an empty object instead of raising. A Python `True` or `False` scalar as a row index is deprecated; use an integer. A string key reads `data`: `detections["class_name"]` returns the stored value, usually an array, and a key that is not in `data` returns `None`. It is a read, not a filter.
+
+### Overlaps and zones are other tools
+
+`detections.with_nms(threshold=0.5)` drops duplicate boxes and `detections.with_nmm(threshold=0.5)` merges them; to choose between NMS, NMM and fusing the outputs of several models, see [Fuse Detections from Several Models](fuse_detections.md). To keep detections inside a region, build a `sv.PolygonZone`, as in the sections above, and index with the array its `trigger` method returns; see [Count Objects in a Zone](count_in_zone.md).
+
+### What to keep
+
+Each trap comes with the shortest fix that works today.
+
+| Trap                                                                                                                 | Quick fix                                                       |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `x > 0 & y > 0` is wrong, since `&` binds first: `ValueError` for several detections, a silent wrong answer for one. | Write `(x > 0) & (y > 0)`.                                      |
+| A Python `True` or `False` as a row index is deprecated.                                                             | Use an integer, or a boolean array from a comparison.           |
+| A missing `data` key returns `None`, not an error.                                                                   | Test first: `"class_name" in detections.data`.                  |
+| `detections.area` is not the box area when masks are present.                                                        | Use `detections.box_area` for the box.                          |
+| An optional field such as `class_id` can be `None`, so the comparison is a scalar.                                   | Check `detections.class_id is not None` before filtering on it. |
+| A filter that matches nothing leaves an empty `Detections`.                                                          | Branch on `detections.is_empty()` before indexing a row.        |
+
+### Related
+
+- Sibling guides: [Choose the Right Annotator](choose_annotators.md), [Fuse Detections from Several Models](fuse_detections.md) and [Count Objects in a Zone](count_in_zone.md)
+- API reference: [sv.Detections][supervision.detection.core.Detections]
 
 ## Frequently Asked Questions
 
