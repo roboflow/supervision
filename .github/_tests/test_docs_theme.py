@@ -25,8 +25,16 @@ def _render_docs_theme(
     github_stars: int | None = 49848,
     is_latest_release: bool = False,
     template_name: str = "main.html",
+    page_url: str = "test/",
+    page_title: str = "Test",
+    page_meta: dict[str, Any] | None = None,
 ) -> str:
-    """Render a theme template with the same config transformation Mike deploys."""
+    """Render a theme template with the same config transformation Mike deploys.
+
+    `page_title` is the nav label mkdocs sets as `page.title`, and `page_meta` the
+    page's front matter. Static templates such as `404.html` get `page=None`, as mkdocs
+    builds them.
+    """
     if version:
         monkeypatch.setenv("MIKE_DOCS_VERSION", version)
     else:
@@ -39,16 +47,19 @@ def _render_docs_theme(
     config = mike_mkdocs_utils.load_config()
     config.extra["github_stars"] = github_stars
     template = config.theme.get_env().get_template(template_name)
-    page = SimpleNamespace(
-        abs_url=f"{config.site_url}/test/",
-        content="",
-        file=SimpleNamespace(),
-        is_homepage=False,
-        meta={},
-        nb_url=None,
-        title="Test",
-        url="test/",
-    )
+    page = None
+    if template_name not in config.theme.static_templates:
+        page = SimpleNamespace(
+            abs_url=f"{config.site_url}/{page_url}",
+            canonical_url=f"{config.site_url}/{page_url}",
+            content="",
+            file=SimpleNamespace(),
+            is_homepage=False,
+            meta={} if page_meta is None else page_meta,
+            nb_url=None,
+            title=page_title,
+            url=page_url,
+        )
     nav = SimpleNamespace(homepage=SimpleNamespace(url=""))
     return str(
         template.render(
@@ -276,6 +287,66 @@ def test_software_application_star_metadata(
         interaction = software["interactionStatistic"]
         assert interaction["userInteractionCount"] == expected_count
         assert isinstance(interaction["userInteractionCount"], int)
+
+
+@pytest.mark.parametrize(
+    ("page_meta", "expected_title"),
+    [
+        pytest.param(
+            {"title": "Track Objects on Video"},
+            "Track Objects on Video",
+            id="title-key-wins",
+        ),
+        pytest.param({}, "Track Objects", id="nav-label-fallback"),
+    ],
+)
+def test_how_to_page_publishes_front_matter_title(
+    monkeypatch: pytest.MonkeyPatch,
+    page_meta: dict[str, Any],
+    expected_title: str,
+) -> None:
+    """Publish the front matter `title:` over the nav label at every title site."""
+    html = _render_docs_theme(
+        monkeypatch,
+        "latest",
+        page_url="how_to/track_objects/",
+        page_title="Track Objects",
+        page_meta=page_meta,
+    )
+
+    documents = _json_ld_by_type(html)
+    social_titles = re.findall(
+        r'<meta (?:property="og|name="twitter):title" content="([^"]*)"', html
+    )
+    assert social_titles == [expected_title, expected_title]
+    assert documents["TechArticle"]["name"] == expected_title
+    assert documents["BreadcrumbList"]["itemListElement"][1]["name"] == expected_title
+    question = documents["FAQPage"]["mainEntity"][0]["name"]
+    assert question == f"How do I {expected_title.lower()} with supervision?"
+
+
+def test_how_to_hub_skips_guide_schemas(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the Learn hub out of the how-to TechArticle and FAQ schemas."""
+    html = _render_docs_theme(
+        monkeypatch,
+        "latest",
+        page_url="how_to/",
+        page_title="Overview",
+        page_meta={"title": "Learn"},
+    )
+
+    documents = _json_ld_by_type(html)
+    assert "TechArticle" not in documents
+    assert "FAQPage" not in documents
+    assert documents["BreadcrumbList"]["itemListElement"][1]["name"] == "Learn"
+
+
+def test_static_404_renders_without_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Render `404.html`, which mkdocs builds with `page=None`, with fallback titles."""
+    html = _render_docs_theme(monkeypatch, "latest", template_name="404.html")
+
+    breadcrumb = _json_ld_by_type(html)["BreadcrumbList"]
+    assert breadcrumb["itemListElement"][1]["name"] == "Supervision"
 
 
 def test_cookbooks_page_loads_the_vendored_dompurify(
