@@ -1,26 +1,19 @@
-# Record the stars, the Used by count and the PyPI downloads of supervision in one SVG.
+# Record the stars, the Used by count and the PyPI downloads of supervision.
 #
-# The SVG holds its own history and lives on the `repo-stats` branch, apart from
-# `develop`, which needs reviewed pull requests. ci-docs-stats.yml reads the star count
-# back from it, so the monthly docs refresh makes no GitHub API call of its own.
-#
-# Create the branch once, before the first run:
+# The record is one SVG with its own history, on the `repo-stats` branch, apart from
+# `develop`, which needs reviewed pull requests. Create the branch once before the first run:
 #   git switch --orphan repo-stats
 #   git commit --allow-empty -m "docs: start repo stats"
 #   git push origin repo-stats
+# Embed it from https://raw.githubusercontent.com/roboflow/supervision/repo-stats/repo-stats.svg
 
-name: Record Repo Stats
+name: Repo Stats
 
 on:
   schedule:
     # 06:17 UTC Monday to Thursday: Monday records the week, the later runs retry it
     - cron: "17 6 * * 1-4"
   workflow_dispatch:
-    inputs:
-      render-only:
-        description: "Draw the SVG again from its stored history; fetches no metrics"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -37,20 +30,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: 📥 Check out the stats branch
+      - name: 📥 Checkout the stats branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: repo-stats
 
-      # Pinned to a commit of the action: no version tag of it is published yet.
       - name: 📈 Record the stats
         id: stats
-        uses: Borda/pyRepoStats@328d9266963766630275e6689ba30cb0a9961e07 # main, 2026-12-20
+        uses: Borda/pyRepoStats@97aa829e55760f685d83d92550059c5154772164 # main, 2026-12-21
         with:
           package: supervision
-          frequency: week
           output: repo-stats.svg
-          render-only: ${{ inputs.render-only || 'false' }} # `inputs` is empty on schedule runs
 
       - name: 💾 Commit the SVG
         if: steps.stats.outputs.changed == 'true'
