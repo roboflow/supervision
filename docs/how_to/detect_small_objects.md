@@ -131,7 +131,7 @@ Running a standard detection model on the full image establishes a baseline for 
     )
     ```
 
-![basic-detection](https://media.roboflow.com/supervision_detect_small_objects_example_1.png)
+![basic-detection](../assets/learn/examples/supervision_detect_small_objects_example_1.avif)
 
 ## Input Resolution
 
@@ -182,7 +182,7 @@ Modifying the input resolution of images before detection can enhance small obje
         scene=annotated_image, detections=detections)
     ```
 
-![detection-with-high-input-resolution](https://media.roboflow.com/supervision_detect_small_objects_example_2.png)
+![detection-with-high-input-resolution](../assets/learn/examples/supervision_detect_small_objects_example_2.avif)
 
 ## Inference Slicer
 
@@ -319,7 +319,7 @@ Modifying the input resolution of images before detection can enhance small obje
         scene=annotated_image, detections=detections, labels=labels)
     ```
 
-![detection-with-inference-slicer](https://media.roboflow.com/supervision_detect_small_objects_example_3.png)
+![detection-with-inference-slicer](../assets/learn/examples/supervision_detect_small_objects_example_3.avif)
 
 ## Small Object Segmentation
 
@@ -409,7 +409,7 @@ Modifying the input resolution of images before detection can enhance small obje
         scene=annotated_image, detections=detections)
     ```
 
-![detection-with-inference-slicer](https://media.roboflow.com/supervision-docs/inference-slicer-segmentation-example.png)
+![detection-with-inference-slicer](../assets/learn/examples/inference-slicer-segmentation-example.avif)
 
 ## Frequently Asked Questions
 
