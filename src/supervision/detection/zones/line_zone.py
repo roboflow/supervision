@@ -67,8 +67,39 @@ def cross_product(
     """
     dx = _coordinate_delta(vector.end.x, vector.start.x)
     dy = _coordinate_delta(vector.end.y, vector.start.y)
-    start = (vector.start.x, vector.start.y)
-    endpoints = (*start, vector.end.x, vector.end.y)
+    return _cross_product_from_origin(anchors, vector.start, vector.end, dx, dy)
+
+
+def _cross_product_from_origin(
+    anchors: npt.NDArray[np.number],
+    origin: Point,
+    other_endpoint: Point,
+    dx: float,
+    dy: float,
+) -> npt.NDArray[np.number]:
+    """Evaluate the determinant with a direction that has not been translated.
+
+    Args:
+        anchors: Anchor coordinates with x and y along the final axis.
+        origin: Point to subtract from the anchors.
+        other_endpoint: Opposite endpoint of the original segment, retained
+            for coordinate dtype checks.
+        dx: Horizontal component of the determinant direction.
+        dy: Vertical component of the determinant direction.
+
+    Returns:
+        Signed determinant for each anchor.
+
+    Example:
+        ```pycon
+        >>> anchors = np.array([[[3, 5]]])
+        >>> _cross_product_from_origin(anchors, Point(1, 1), Point(4, 1), 0, 3)
+        array([[-6]])
+
+        ```
+    """
+    start = (origin.x, origin.y)
+    endpoints = (*start, other_endpoint.x, other_endpoint.y)
     integer_anchors = anchors.dtype.kind in "iu"
     integer_line = all(isinstance(value, (int, np.integer)) for value in endpoints)
     wide_anchors = anchors.dtype.kind == "u" and anchors.dtype.itemsize >= 4
@@ -77,13 +108,27 @@ def cross_product(
         for value in endpoints
     )
     wide_unsigned = wide_anchors or wide_line
+    requires_exact_integer = wide_unsigned
+    if integer_anchors and integer_line and not wide_unsigned:
+        # Bound offsets, products and their difference before doing fixed-width
+        # arithmetic. An overflow can otherwise turn a nonzero side into a touch.
+        anchor_bound = max(
+            abs(int(anchors.min(initial=0))), int(anchors.max(initial=0))
+        )
+        offset_bound = anchor_bound + max(abs(int(start[0])), abs(int(start[1])))
+        direction_bound = abs(int(dx)) + abs(int(dy))
+        requires_exact_integer = (
+            offset_bound * max(1, direction_bound) > np.iinfo(np.int64).max
+        )
 
-    if wide_unsigned and integer_anchors:
+    if requires_exact_integer and integer_anchors:
         # Subtract integer origins exactly even for a floating endpoint.
-        origin = [
+        exact_origin = [
             int(value) if isinstance(value, np.integer) else value for value in start
         ]
-        offsets = np.subtract(anchors, np.array(origin, dtype=object), dtype=object)
+        offsets = np.subtract(
+            anchors, np.array(exact_origin, dtype=object), dtype=object
+        )
         if integer_line:
             # Choose a numeric dtype after computing exact determinants.
             determinant = np.asarray(dx * offsets[..., 1] - dy * offsets[..., 0])
@@ -94,6 +139,9 @@ def cross_product(
                 return np.asarray(determinant, dtype=np.int64)
             if 0 <= minimum and maximum <= np.iinfo(np.uint64).max:
                 return np.asarray(determinant, dtype=np.uint64)
+            # Preserve the exact Python integer when even float64 would overflow.
+            if max(abs(minimum), maximum) > int(np.finfo(np.float64).max):
+                return cast(npt.NDArray[np.number], determinant)
             return np.asarray(determinant, dtype=np.float64)
 
         dtype = np.result_type(anchors.dtype, type(dx), type(dy), np.float64)
@@ -148,12 +196,14 @@ class LineZone:
     Example:
         For a horizontal line drawn from left to right, a confirmed upward
         crossing counts as "in". Reversing the endpoints swaps the directions
-        because an anchor exactly on the line is on neither side: that detection is
-        skipped, like one that straddles the line. A track seen wholly past an
-        endpoint on one side of the line and then on the other went around the
-        segment, and takes the new side without counting, unless a crossing was
-        already under way within the limits. If the tracker assigns a new ID above
-        the line, the two observations no longer form a crossing.
+        when floating-point rounding does not change the side tests. An anchor
+        classified as on the line is on neither side, so that detection adds no
+        count. For a track with a reference side, observations wholly past the
+        same endpoint on opposite sides adopt the new side without counting if
+        no in-limit observation intervenes and no crossing is already under way.
+        An in-limit touch clears the pending endpoint observations. If the tracker
+        assigns a new ID above the line, the two observations no longer form a
+        crossing.
 
         ```pycon
         >>> import numpy as np
@@ -456,6 +506,23 @@ class LineZone:
         other, with no observation within the limits in between, went around the
         segment. Needing both observations keeps a single stray detection past an
         endpoint from changing the reference side.
+
+        Example:
+            A tracked box goes around the end of a horizontal segment, then
+            crosses back through the segment.
+
+            ```pycon
+            >>> zone = LineZone(Point(0, 100), Point(200, 100))
+            >>> for x, y in [(100, 150), (300, 150), (300, 50), (100, 50), (100, 150)]:
+            ...     detections = Detections(
+            ...         xyxy=np.array([[x, y, x + 5, y + 5]]),
+            ...         tracker_id=np.array([1]),
+            ...     )
+            ...     _ = zone.trigger(detections)
+            >>> zone.in_count, zone.out_count
+            (0, 1)
+
+            ```
         """
         confirmed_side = self._confirmed_crossing_side.get(key)
         # A track never seen within the limits has no reference side to replace.
@@ -594,35 +661,42 @@ class LineZone:
             is_mapped_finite = np.all(np.isfinite(all_anchors), axis=(0, 2))
             all_anchors = np.nan_to_num(all_anchors, nan=0.0, posinf=0.0, neginf=0.0)
 
-        cross_products_1 = cross_product(all_anchors, self.limits[0])
-        cross_products_2 = cross_product(all_anchors, self.limits[1])
+        start, end = self.vector.start, self.vector.end
+        dx = _coordinate_delta(end.x, start.x)
+        dy = _coordinate_delta(end.y, start.y)
+        limit_dx, limit_dy = dx, dy
+        if all_anchors.dtype.kind == "f" or not all(
+            isinstance(value, (int, np.integer)) for value in (dx, dy)
+        ):
+            # Scale the direction by a power of two to avoid multiplying by the
+            # full segment length while preserving its slope.
+            _, exponent = math.frexp(max(abs(dx), abs(dy)))
+            scale = math.ldexp(1.0, exponent - 1)
+            limit_dx, limit_dy = dx / scale, dy / scale
 
-        # Works because limit vectors are pointing in opposite directions
-        in_limits = (cross_products_1 > 0) == (cross_products_2 > 0)
-        in_limits = np.all(in_limits, axis=0)
+        # Use the original perpendicular direction. Adding it to a large
+        # endpoint can round away its components before the determinant runs.
+        before_start = (
+            _cross_product_from_origin(all_anchors, start, end, -limit_dy, limit_dx) > 0
+        )
+        after_end = (
+            _cross_product_from_origin(all_anchors, end, start, limit_dy, -limit_dx) > 0
+        )
+
+        # An eligible detection has no anchor beyond either perpendicular limit.
+        in_limits = ~np.any(before_start | after_end, axis=0)
         if is_mapped_finite is not None:
             in_limits &= is_mapped_finite
 
         # An anchor on the line belongs to neither side, so it counts on both and
         # the detection is skipped like a straddling one.
-        sides = cross_product(all_anchors, self.vector)
+        sides = _cross_product_from_origin(all_anchors, start, end, dx, dy)
         has_any_left_trigger = np.any(sides <= 0, axis=0)
         has_any_right_trigger = np.any(sides >= 0, axis=0)
 
-        # `float64`, so the squared length of a huge integer line cannot overflow.
-        direction = np.array(
-            [
-                self.vector.end.x - self.vector.start.x,
-                self.vector.end.y - self.vector.start.y,
-            ],
-            dtype=np.float64,
-        )
-        start = np.array([self.vector.start.x, self.vector.start.y])
-        # Position of each anchor along the line: 0 at `start`, `length` at `end`.
-        along = (all_anchors - start) @ direction
-        length = direction @ direction
-        past_end = np.all(along > length, axis=0).astype(np.int8)
-        past_start = np.all(along < 0, axis=0).astype(np.int8)
+        # Reuse the limit tests so rounding cannot disagree about the same endpoint.
+        past_start = np.all(before_start, axis=0).astype(np.int8)
+        past_end = np.all(after_end, axis=0).astype(np.int8)
         past_endpoint = past_end - past_start
         if is_mapped_finite is not None:
             past_endpoint[~is_mapped_finite] = 0

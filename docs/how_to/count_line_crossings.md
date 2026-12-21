@@ -60,11 +60,11 @@ It prints `1 1 [ True False] [False  True]`.
 
 The report wants "going up" to be the first number, and the first run says the opposite.
 
-**Direction follows the order of `start` and `end`.** For a horizontal line drawn from left to right, a confirmed upward crossing counts as "in". Swapping the endpoints swaps the directions, and the annotator's `custom_in_text` and `custom_out_text` label the two sides so the overlay matches the report, as the "up" and "down" labels in the photo do.
+**Direction follows the order of `start` and `end`.** For a horizontal line drawn from left to right, a confirmed upward crossing counts as "in". The annotator's `custom_in_text` and `custom_out_text` label the two sides so the overlay matches the report, as the "up" and "down" labels in the photo do.
 
 !!! note "An anchor exactly on the line"
 
-    An anchor exactly on the line is on neither side. That frame is skipped, as for a box that straddles the line, so touching the line counts nothing and reversing the endpoints swaps the directions.
+    An anchor classified as on the line is on neither side, so touching the line adds no count. Reversing the endpoints swaps the directions when the side tests agree. Floating-point rounding can change the classification for an anchor very close to the line.
 
 ## The person who straddles the line
 
@@ -130,8 +130,8 @@ A tracker that loses people briefly behind a bus or a pillar keeps its lost trac
 
 ### Two limits remain
 
-- A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints; observations beside the segment never add to a count.
-- `LineZone` compares the side of each eligible observation with the last one it kept for that ID, not the whole trajectory. An object seen wholly past an endpoint first on one side of the line and then on the other, with no detection within the limits in between, takes the new side without counting, unless a crossing was already under way. One that goes around the end without being detected on both sides there still counts.
+- Only detections within the line's limits can add to a count. The limits are the perpendicular boundaries at the two endpoints. Observations past an endpoint can still update the track's reference side.
+- Once a tracker has a reference side from a detection within the limits, observations wholly past the same endpoint on opposite sides can move the reference to the new side without a count. This requires no intervening detection within the limits and no crossing already under way there. An in-limit touch clears the pending endpoint observations. A track seen past the endpoint on only one side still follows the ordinary crossing rules.
 
 ### Drawing the line and running it on video
 

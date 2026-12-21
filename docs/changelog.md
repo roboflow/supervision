@@ -35,7 +35,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed `LineZone` missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. `cross_product` promotes narrow integer origins to `int64` in the regular integer path. For integer inputs with `uint32` or `uint64` anchors or endpoints, it computes exact determinants and returns `int64` or `uint64` when the entire result fits, falling back to `float64` otherwise. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. ([#3390](https://github.com/roboflow/supervision/pull/3390))
 
-- **Detections**: Fixed `sv.LineZone` counting objects that never crossed the line: an anchor exactly on the line now skips the frame, and a track seen past an endpoint on both sides of the line, with no detection within the limits in between, takes the new side without counting unless a crossing was already under way. The old counts were wrong, so they change without a deprecation period. ([#3406](https://github.com/roboflow/supervision/pull/3406))
+- **Detections**: Fixed `sv.LineZone` counting objects that never crossed the line: an anchor on the line adds no count. A track with a reference side can adopt the opposite side without counting after detections wholly past the same endpoint on both sides, provided no in-limit detection intervened and no crossing was already under way. Endpoint checks use the same geometry as the segment limits, and large integer determinants preserve their sign when they would otherwise overflow. The old counts were wrong, so they change without a deprecation period. ([#3406](https://github.com/roboflow/supervision/pull/3406))
 
 ## Releases
 
