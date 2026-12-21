@@ -24,6 +24,7 @@ from supervision.metrics.detection import (
 from tests.helpers import (
     _create_detections,
     create_predictions_with_class_iou_tests,
+    peak_traced_bytes,
 )
 
 
@@ -1935,21 +1936,35 @@ class TestConfusionMatrixPlot:
 class TestConfusionMatrixMatching:
     """Which pairs ``ConfusionMatrix`` matches, and which empty inputs it takes."""
 
-    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
-    def test_iou_equal_to_threshold_matches(self, metric_target: MetricTarget) -> None:
-        """An IoU of exactly the threshold matches, as in the other metrics."""
-        predictions = _mask_detections([[0, 0, 10, 5]], [0], [0.9])
-        targets = _mask_detections([[0, 0, 10, 10]], [0])
+    @pytest.mark.parametrize(
+        ("metric_target", "size", "height", "threshold"),
+        [
+            pytest.param(MetricTarget.BOXES, 32, 10, 0.5, id="box"),
+            pytest.param(MetricTarget.MASKS, 32, 10, 0.5, id="mask"),
+            pytest.param(MetricTarget.MASKS, 32, 13, 0.65, id="mask-rounds-down"),
+            pytest.param(
+                MetricTarget.MASKS, 512, 13, 0.65, id="large-mask-rounds-down"
+            ),
+        ],
+    )
+    def test_iou_equal_to_threshold_matches(
+        self, metric_target: MetricTarget, size: int, height: int, threshold: float
+    ) -> None:
+        """Exact IoU ties match even when float32 division rounds down."""
+        predictions = _mask_detections([[0, 0, 5, height]], [0], [0.9], (size, size))
+        targets = _mask_detections([[0, 0, 5, 20]], [0], resolution=(size, size))
+        # A looser target box puts box IoU below the mask threshold.
+        targets.xyxy[0, 3] = 25 if metric_target == MetricTarget.MASKS else 20
 
         cm = ConfusionMatrix.from_detections(
             predictions=[predictions],
             targets=[targets],
             classes=["box"],
-            iou_threshold=0.5,
+            iou_threshold=threshold,
             metric_target=metric_target,
         )
         tp, fp, fn = _split_detections_by_outcome(
-            predictions, targets, 0.3, 0.5, metric_target
+            predictions, targets, 0.3, threshold, metric_target
         )
 
         np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
@@ -1973,6 +1988,8 @@ class TestConfusionMatrixMatching:
         target_height = 10 if metric_target == MetricTarget.BOXES else 8
         predictions = _mask_detections([[0, 0, 10, prediction_height]], [0], [0.9])
         targets = _mask_detections([[0, 0, 10, target_height]], [0])
+        # The mask case ties at 6/8 but its boxes overlap by only 6/10.
+        targets.xyxy[0, 3] = 10
 
         cm = ConfusionMatrix.from_detections(
             predictions=[predictions],
@@ -2270,6 +2287,19 @@ class TestConfusionMatrixIgnoredTargets:
 
         np.testing.assert_array_equal(result.matrix, [[0, 0], [0, 0]])
 
+    def test_ignored_oriented_target_requires_eight_coordinates(self) -> None:
+        """A malformed ignored target raises even when predictions are empty."""
+        targets = _mask_detections([[0, 0, 10, 10]], [0])
+        targets.data = {"ignore": np.array([True]), "xyxyxyxy": targets.xyxy}
+
+        with pytest.raises(ValueError, match="xyxyxyxy to contain 8 elements"):
+            ConfusionMatrix.from_detections(
+                predictions=[Detections.empty()],
+                targets=[targets],
+                classes=["a"],
+                metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES,
+            )
+
     def test_mask_resolution_is_checked_before_rows_are_dropped(self) -> None:
         """A mismatch raises even when no prediction passes the threshold."""
         predictions = _mask_detections(
@@ -2418,20 +2448,34 @@ class TestConfusionMatrixIgnoredTargets:
 
         np.testing.assert_array_equal(result.matrix, [[0, 0], [0, 0]])
 
-    def test_masked_pixels_do_not_absorb_predictions(self) -> None:
-        """Masked-out foreground in a crowd region counts as background."""
+    @pytest.mark.parametrize(
+        ("prediction", "threshold", "expected_fp"),
+        [
+            pytest.param([[False, False], [False, True]], 0.5, 1, id="masked-out"),
+            pytest.param([[True, False], [False, False]], 1.0, 0, id="fully-covered"),
+            pytest.param([[False, False], [False, False]], 1.0, 1, id="empty"),
+        ],
+    )
+    def test_crowd_mask_counts_visible_pixels(
+        self, prediction: list[list[bool]], threshold: float, expected_fp: int
+    ) -> None:
+        """Only a nonempty prediction covered by visible crowd pixels reaches 1.0."""
         predictions, targets = _crowd_scene([[0, 0, 1, 1]], [0])
         targets = targets.select([1])
         targets.mask = np.ma.array(
-            np.ones((1, 2, 2), dtype=bool), mask=[[[False, True], [True, True]]]
+            np.ones((1, 2, 2), dtype=bool), mask=[[[False, False], [True, True]]]
         )
-        predictions.mask = np.array([[[False, False], [False, True]]])
+        predictions.mask = np.array([prediction])
 
         result = ConfusionMatrix.from_detections(
-            [predictions], [targets], ["a"], metric_target=MetricTarget.MASKS
+            [predictions],
+            [targets],
+            ["a"],
+            iou_threshold=threshold,
+            metric_target=MetricTarget.MASKS,
         )
 
-        np.testing.assert_array_equal(result.matrix, [[0, 0], [1, 0]])
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [expected_fp, 0]])
 
     def test_crowd_keeps_ordinary_cross_class_match(self) -> None:
         """An ordinary target claims a misclassification before crowd absorption."""
@@ -2545,8 +2589,11 @@ class TestConfusionMatrixIgnoredTargets:
         expected_fp = int(iou_threshold > 0.6)
         np.testing.assert_array_equal(result.matrix, [[0, 0], [expected_fp, 0]])
 
-    def test_compact_ignored_mask_matches_cutoff_tie(self) -> None:
-        """Compact mask eligibility uses the same cutoff for plain and ignored rows."""
+    @pytest.mark.parametrize("iou_threshold", [0.6, 0.60000001])
+    def test_compact_ignored_mask_respects_precise_cutoff(
+        self, iou_threshold: float
+    ) -> None:
+        """An ignored compact mask absorbs a 3/5 overlap only up to the exact tie."""
         predictions, targets = _crowd_scene([[0, 0, 3, 1]], [0])
         targets = targets.select([1])
         origin = np.array([[0, 0]])
@@ -2562,11 +2609,35 @@ class TestConfusionMatrixIgnoredTargets:
             [predictions],
             [targets],
             ["a"],
-            iou_threshold=0.6,
+            iou_threshold=iou_threshold,
             metric_target=MetricTarget.MASKS,
         )
 
-        np.testing.assert_array_equal(result.matrix, [[0, 0], [0, 0]])
+        expected_fp = int(iou_threshold > 0.6)
+        np.testing.assert_array_equal(result.matrix, [[0, 0], [expected_fp, 0]])
+
+    def test_selected_masks_are_released_between_images(self) -> None:
+        """Scoring repeated images keeps counts without retaining every mask copy."""
+        resolution = (256, 256)
+        predictions = _mask_detections([[0, 0, 10, 10]], [0], [0.9], resolution)
+        targets = _mask_detections(
+            [[0, 0, 10, 10], [16, 16, 20, 20]], [0, 0], resolution=resolution
+        )
+        targets.data["ignore"] = np.array([False, True])
+        count = 48
+
+        result, peak = peak_traced_bytes(
+            lambda: ConfusionMatrix.from_detections(
+                predictions=[predictions] * count,
+                targets=[targets] * count,
+                classes=["a"],
+                metric_target=MetricTarget.MASKS,
+            )
+        )
+
+        np.testing.assert_array_equal(result.matrix, [[count, 0], [0, 0]])
+        # Retaining even one selected mask per image would exceed this bound.
+        assert peak < count * resolution[0] * resolution[1]
 
 
 class TestConfusionMatrixMasks:

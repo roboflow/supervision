@@ -45,7 +45,7 @@ A result reaches `Detections` through a connector or by hand.
 
 === "Inference"
 
-    Roboflow Inference returns a rotated box as `[cx, cy, width, height, theta]` per prediction when the model's task type is `oriented-object-detection`. `sv.Detections.from_inference(result)` turns it into corners in `data["xyxyxyxy"]`, with `data["heading"]` and `data["detection_id"]` beside them. The response needs a `class_heading` entry; without it the result loads as ordinary axis-aligned detections and the connector warns.
+    Roboflow Inference returns a rotated box as `[cx, cy, width, height, theta]` per prediction when the model's task type is `oriented-object-detection`. `sv.Detections.from_inference(result)` turns it into corners in `data["xyxyxyxy"]`, with `data["heading"]` and `data["detection_id"]` beside them. Include `class_heading` in the response. Without it, the connector warns and uses the ordinary parser, which requires `x`, `y`, `width` and `height` for each box. An `obb` alone raises `KeyError` for `x`.
 
 === "Ultralytics"
 
@@ -54,6 +54,8 @@ A result reaches `Detections` through a connector or by hand.
 === "By hand"
 
     Any model that returns four corner points per box can fill the key itself, as in the example below. `sv.Detections.from_easyocr` does the same for EasyOCR text boxes that come back as quadrilaterals, so call EasyOCR with `detail=1`.
+
+    EasyOCR supplies text and confidence but no `class_id`. Pass `class_agnostic=True` to `with_nms`, `with_nmm` or `with_soft_nms`, and `color_lookup=sv.ColorLookup.INDEX` to `sv.OrientedBoxAnnotator`.
 
 The examples below build three diamonds by hand, two of them overlapping detections of one object, so they run with no model:
 
@@ -152,8 +154,6 @@ The same steps apply to boats moored side by side in a harbor or aircraft parked
 
 ## What to keep
 
-Every limit below has a quick fix, except one that has none. The fixes were run against this version of `supervision`.
-
 | Trap                                                                                                                                                             | Quick fix                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rotated boxes on people or cars seen by a grounded camera add nothing                                                                                            | Use an axis-aligned box with the `sv.Position.BOTTOM_CENTER` anchor                                                                                                                                                                                                        |
@@ -161,7 +161,7 @@ Every limit below has a quick fix, except one that has none. The fixes were run 
 | `data["heading"]` is a flag, not an angle                                                                                                                        | Read the direction from the first edge: `corners[:, 1] - corners[:, 0]`                                                                                                                                                                                                    |
 | `with_fusion` raises `ValueError` when non-empty detections carry both masks and oriented boxes                                                                  | `dataclasses.replace(detections, mask=None).with_fusion()`, which drops the masks                                                                                                                                                                                          |
 | `merge` of all-empty inputs returns plain empty detections without the corners                                                                                   | Merge only the non-empty parts: `sv.Detections.merge([d for d in parts if len(d)])`. When every part is empty, no corners survive: check `len(merged)` before reading them, or build the empty result yourself with `data={ORIENTED_BOX_COORDINATES: np.empty((0, 4, 2))}` |
-| Without a `class_heading` entry in the Inference response, the result loads as axis-aligned detections and the connector warns                                   | No client-side fix. The response has to carry `class_heading`; the fallback is deprecated and will raise `ValueError` from `0.36.0`                                                                                                                                        |
+| Inference warns about missing `class_heading` and may raise `KeyError` for `x`                                                                                   | Include `class_heading` for rotated boxes. The deprecated fallback needs ordinary box fields, loses the rotation and will raise `ValueError` from `0.36.0`.                                                                                                                |
 | Reusing the variable that holds your hand-built `detections` and `corners` mixes inputs, and `oriented_box_non_max_merge` needs rows and corners of equal length | Keep a loaded result under its own name and build rows and corners from the same array                                                                                                                                                                                     |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.

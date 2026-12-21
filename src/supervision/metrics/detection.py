@@ -13,7 +13,11 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.dataset.core import DetectionDataset
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import (
+    OverlapMetric,
     _box_overlap_float64,
+    _mask_iou_batch_packed,
+    _try_compact_masks,
+    _use_packed,
     mask_iou_batch,
     oriented_box_iou_batch,
 )
@@ -22,9 +26,11 @@ from supervision.metrics._confusion_matrix import (
     _ConfusionMatrixMetric,
     _detections_content_for_target,
     _ignore_region_masks,
+    _mask_rows,
     _match_unscored_targets,
 )
 from supervision.metrics.core import MetricTarget
+from supervision.metrics.mean_average_precision import _mask_iou_with_jaccard
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
@@ -80,14 +86,38 @@ def _validate_masks(predictions: Detections, targets: Detections) -> None:
 
 
 def _mask_iou_batch_for_matching(
-    targets: Detections, predictions: Detections
+    target_masks: npt.NDArray[Any] | CompactMask,
+    prediction_masks: npt.NDArray[Any] | CompactMask,
 ) -> npt.NDArray[np.floating]:
-    """Pairwise mask IoU between non-empty `targets` (rows) and `predictions` (columns)
-    that :func:`~supervision.metrics.detection._validate_masks` has already accepted."""
-    return mask_iou_batch(
-        _detections_masks(targets, "targets"),
-        _detections_masks(predictions, "predictions"),
+    """Return target-by-prediction IoU with binary counts divided in float64."""
+    # Preserve the numeric weights of deprecated non-boolean inputs.
+    if target_masks.dtype != bool or prediction_masks.dtype != bool:
+        return mask_iou_batch(target_masks, prediction_masks)
+
+    # Keep large images out of float buffers. Masked arrays need filling below.
+    if type(target_masks) is np.ndarray and type(prediction_masks) is np.ndarray:
+        pixels = target_masks.shape[1] * target_masks.shape[2]
+        if pixels >= 256**2 and _use_packed(target_masks, prediction_masks):
+            return _mask_iou_batch_packed(
+                masks_true=target_masks,
+                masks_detection=prediction_masks,
+                overlap_metric=OverlapMetric.IOU,
+                memory_limit=5 * 1024,
+                float64_overlap=True,
+            )
+        # Without popcount, use tight crops for small batches as in mask_iou_batch.
+        if pixels >= 512**2 and max(len(target_masks), len(prediction_masks)) <= 32:
+            compact = _try_compact_masks(target_masks, prediction_masks)
+            # A large crop on either side keeps both stacks dense.
+            if compact is not None:
+                target_masks, prediction_masks = compact
+
+    overlaps = _mask_iou_with_jaccard(
+        masks_true=_mask_rows(target_masks, np.arange(len(target_masks))),
+        masks_detection=_mask_rows(prediction_masks, np.arange(len(prediction_masks))),
+        is_crowd=[False] * len(target_masks),
     )
+    return np.transpose(overlaps)
 
 
 def _validated_class_ids(
@@ -195,7 +225,10 @@ def _iou_for_matching(
         ```
     """
     if metric_target == MetricTarget.MASKS:
-        return _mask_iou_batch_for_matching(targets, predictions)
+        return _mask_iou_batch_for_matching(
+            _detections_masks(targets, "targets"),
+            _detections_masks(predictions, "predictions"),
+        )
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         return oriented_box_iou_batch(
             boxes_true=np.asarray(
@@ -240,6 +273,28 @@ def _region_geometry(
     return geometry
 
 
+def _oriented_box_rows(detections: Detections) -> npt.NDArray[np.float32]:
+    """Validate and flatten the eight corner coordinates of each oriented box."""
+    obb = detections.data.get(ORIENTED_BOX_COORDINATES)
+    if obb is None:
+        if len(detections) == 0:
+            return np.empty((0, 8), dtype=np.float32)
+        raise ValueError(
+            "ORIENTED_BOUNDING_BOXES requested, but "
+            f"{ORIENTED_BOX_COORDINATES} is missing from detections.data"
+        )
+    corners = np.asarray(obb, dtype=np.float32)
+    if corners.size != len(detections) * 8:
+        raise ValueError(
+            f"Expected {ORIENTED_BOX_COORDINATES} to contain "
+            f"{len(detections) * 8} elements "
+            f"(N={len(detections)} detections x 8 coordinates), "
+            f"but got {corners.size}. "
+            "Each OBB must be stored as [x1, y1, x2, y2, x3, y3, x4, y4]."
+        )
+    return corners.reshape(-1, 8)
+
+
 def _apply_ignore_regions(
     predictions: Detections,
     targets: Detections,
@@ -253,6 +308,7 @@ def _apply_ignore_regions(
     Preserve ordinary matrix assignments, including misclassifications. A left-over
     prediction can then match an ignored target of its own class in confidence order.
     A crowd target takes any number of predictions, another ignored target one.
+    Validate masks and oriented corners before filtering either side.
 
     Examples:
         ```pycon
@@ -274,11 +330,9 @@ def _apply_ignore_regions(
     # Check what the caller passed before any row is dropped.
     if metric_target == MetricTarget.MASKS:
         _validate_masks(predictions, targets)
-    elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES and any(
-        len(rows) > 0 and ORIENTED_BOX_COORDINATES not in rows.data
-        for rows in (predictions, targets)
-    ):
-        return predictions, targets
+    elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        _oriented_box_rows(predictions)
+        _oriented_box_rows(targets)
     scored_targets = targets.select(~ignored)
     confidence = predictions.confidence
     if confidence is not None:
@@ -322,7 +376,7 @@ def _apply_ignore_regions(
             np.asarray(target_geometry), np.asarray(prediction_geometry)
         )
     else:
-        iou = mask_iou_batch(target_geometry, prediction_geometry)
+        iou = _mask_iou_batch_for_matching(target_geometry, prediction_geometry)
     if crowd.any():
         iou[crowd] = _ConfusionMatrixMetric._crowd_overlaps(
             metric_target, target_geometry, prediction_geometry, crowd
@@ -517,7 +571,7 @@ def _evaluate_mask_batch(
             result_matrix[num_classes, det_class] += 1
         return result_matrix
 
-    iou_batch = _mask_iou_batch_for_matching(targets, filtered_predictions)
+    iou_batch = _iou_for_matching(targets, filtered_predictions, MetricTarget.MASKS)
     return _confusion_matrix_from_iou(
         iou_batch=iou_batch,
         true_classes=true_classes,
@@ -533,7 +587,7 @@ def detections_to_tensor(
     metric_target: MetricTarget = MetricTarget.BOXES,
 ) -> npt.NDArray[np.floating[Any]]:
     """Convert :class:`~supervision.detection.core.Detections` to a NumPy tensor for
-    metric computation.
+    metric computation. Oriented boxes are flattened to eight coordinates per row.
 
     Args:
         detections: Detections or targets in the format of
@@ -611,32 +665,8 @@ def detections_to_tensor(
             "ConfusionMatrix can only be calculated for Detections with class_id"
         )
 
-    box_data: npt.NDArray[np.float32]
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        obb = detections.data.get(ORIENTED_BOX_COORDINATES)
-        if obb is None:
-            # Rows without corners cannot be scored; an empty input has none to miss.
-            if len(detections) > 0:
-                raise ValueError(
-                    "ORIENTED_BOUNDING_BOXES requested, but "
-                    f"{ORIENTED_BOX_COORDINATES} is missing from detections.data"
-                )
-            box_data = np.empty((0, 8), dtype=np.float32)
-        else:
-            obb_arr = np.asarray(obb, dtype=np.float32)
-            # Normalize (N, 4, 2) → (N, 8) as produced by from_ultralytics.
-            if obb_arr.ndim == 3 and obb_arr.shape[1:] == (4, 2):
-                obb_arr = obb_arr.reshape(-1, 8)
-            # Not eight coordinates per detection, so rows cannot match the detections.
-            if obb_arr.size != len(detections) * 8:
-                raise ValueError(
-                    f"Expected {ORIENTED_BOX_COORDINATES} to contain "
-                    f"{len(detections) * 8} elements "
-                    f"(N={len(detections)} detections x 8 coordinates), "
-                    f"but got {obb_arr.size}. "
-                    "Each OBB must be stored as [x1, y1, x2, y2, x3, y3, x4, y4]."
-                )
-            box_data = obb_arr.reshape(-1, 8)
+        box_data = _oriented_box_rows(detections)
     else:
         box_data = np.asarray(detections.xyxy, dtype=np.float32)
 
@@ -1107,7 +1137,9 @@ class ConfusionMatrix:
         conf_threshold: Detection confidence threshold between `0` and `1`.
             Detections with lower confidence will be excluded from the matrix.
         iou_threshold: Detection IoU threshold between `0` and `1`.
-            Detections with lower IoU will be classified as `FP`.
+            Unmatched predictions count as false positives unless a same-class
+            ignored target absorbs them. Crowd regions use intersection over
+            prediction area, so a prediction can qualify even with low IoU.
         metric_target: The type of detection data used for IoU computation:
             `MetricTarget.BOXES`, `MetricTarget.ORIENTED_BOUNDING_BOXES` or
             `MetricTarget.MASKS`. Informational metadata set by
@@ -1152,7 +1184,10 @@ class ConfusionMatrix:
         iou_threshold: float = 0.5,
         metric_target: MetricTarget = MetricTarget.BOXES,
     ) -> ConfusionMatrix:
-        """Calculate confusion matrix based on predicted and ground-truth detections.
+        """Calculate the confusion matrix from predicted and ground-truth detections.
+
+        Filter ignored regions one image at a time so selected masks can be
+        released as each image is scored.
 
         Args:
             targets: Detections objects from ground-truth.
@@ -1270,7 +1305,7 @@ class ConfusionMatrix:
                 f"targets ({len(targets)}) must be equal."
             )
 
-        pairs = [
+        pairs = (
             _apply_ignore_regions(
                 _fill_empty_fields(prediction),
                 _fill_empty_fields(target),
@@ -1280,16 +1315,14 @@ class ConfusionMatrix:
                 num_classes=len(classes),
             )
             for prediction, target in zip(predictions, targets)
-        ]
-        predictions = [prediction for prediction, _ in pairs]
-        targets = [target for _, target in pairs]
+        )
 
         if metric_target == MetricTarget.MASKS:
             num_classes = len(classes)
             matrix: npt.NDArray[np.int32] = np.zeros(
                 (num_classes + 1, num_classes + 1), dtype=np.int32
             )
-            for prediction, target in zip(predictions, targets):
+            for prediction, target in pairs:
                 matrix += _evaluate_mask_batch(
                     predictions=prediction,
                     targets=target,
@@ -1307,7 +1340,7 @@ class ConfusionMatrix:
 
         prediction_tensors = []
         target_tensors = []
-        for prediction, target in zip(predictions, targets):
+        for prediction, target in pairs:
             prediction_tensors.append(
                 detections_to_tensor(
                     prediction, with_confidence=True, metric_target=metric_target
@@ -1456,18 +1489,14 @@ class ConfusionMatrix:
             num_classes: Number of classes.
             conf_threshold: Detection confidence threshold between `0` and `1`.
                 Detections with lower confidence will be excluded.
-            iou_threshold: Detection iou threshold between `0` and `1`.
-                Disjoint pairs and pairs below the cutoff do not match.
-            metric_target: The type of detection data to use.
-                Determines IoU function
-                (:func:`~supervision.detection.overlap.iou.box_iou_batch`
-                vs
-                :func:`~supervision.detection.overlap.iou.oriented_box_iou_batch`)
-                and coordinate column count. Masks
-                have no tensor row layout, so `MetricTarget.MASKS` is rejected
-                here; use
-                :meth:`~supervision.metrics.detection.ConfusionMatrix.from_detections`
-                for masks.
+            iou_threshold: Minimum IoU between `0` and `1`. Positive overlaps
+                at the cutoff are eligible. The comparison preserves the
+                precision of the supplied cutoff, even beyond float32.
+            metric_target: Axis-aligned boxes use four coordinates and float64
+                IoU. Oriented boxes use eight coordinates and
+                :func:`~supervision.detection.overlap.iou.oriented_box_iou_batch`.
+                Masks have no tensor row layout. For `MetricTarget.MASKS`, use
+                :meth:`~supervision.metrics.detection.ConfusionMatrix.from_detections`.
 
         Returns:
             Confusion matrix based on a single image.

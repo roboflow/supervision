@@ -9,7 +9,7 @@ date_modified: 2026-12-21
 
 A camp organizer photographs a group session on a parking lot and wants a quick inventory: how many people, how many water bottles, how many bags. She asks a vision-language model (VLM) to list what it sees with boxes, and it answers with a block of text. There is no `Detections` object in it, no pixel box, and the labels are whatever words the model felt like using.
 
-[sv.Detections.from_vlm][supervision.detection.core.Detections.from_vlm] parses that text into [sv.Detections][supervision.detection.core.Detections], with boxes in pixel coordinates of your image and the label text in `detections.data`. After that step a VLM is one more detection source: the same annotators, zones, filters and trackers apply.
+[sv.Detections.from_vlm][supervision.detection.core.Detections.from_vlm] parses that text into [sv.Detections][supervision.detection.core.Detections], with boxes in pixel coordinates of your image and, when available, label text in `detections.data`. After that step a VLM is one more detection source: the same annotators, zones, filters and trackers apply.
 
 ![An animated grid from 0 to 1000 on the left and a 640 by 480 photo on the right, with the same box drawn on both](../assets/learn/vlm_output.svg){ align=center width="640" }
 
@@ -35,7 +35,7 @@ The first surprise is that "the model's answer" is not one format. A VLM returns
 | Kosmos-2                       | `KOSMOS_2`                                                    | `(caption, entities)` `tuple` | `resolution_wh`             | `classes` |
 | Moondream                      | `MOONDREAM`                                                   | `dict` with `objects`         | `resolution_wh`             |           |
 
-Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. The API page of [Detections.from_vlm][supervision.detection.core.Detections.from_vlm] lists the response format of every model and has an example for each model except Florence-2. Prompt hints exist for Qwen2.5-VL, Gemini 2.0 and 2.5, Moondream, DeepSeek-VL2 and Kosmos-2; PaliGemma, Qwen3-VL, Florence-2 and Gemini 3.6 and 3.7 have none, so use the format in the table above.
+Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. See the [Detections.from_vlm reference][supervision.detection.core.Detections.from_vlm] for response formats, examples and prompt hints. For Gemini 3.5, use the Gemini 2.5 example with `sv.VLM.GOOGLE_GEMINI_3_5`. The two models share a parser.
 
 **One call, one model name, and the format is the parser's problem.** PaliGemma writes each box as four `<loc>` tokens on a 1024-step grid, ordered `y_min`, `x_min`, `y_max`, `x_max`, followed by the label, with boxes separated by `;`:
 
@@ -84,11 +84,14 @@ boxes = sv.Detections.from_vlm(
 assert boxes.xyxy.tolist() == [[200, 100, 600, 400]]
 ```
 
-**Florence-2** reports pixels of the image the model saw, and its box tasks return those boxes unchanged, so `resolution_wh` only matters for its segmentation and region tasks. If the model saw a resized image, multiply `detections.xyxy` by the width and height ratios yourself.
+**Florence-2** uses two coordinate systems:
+
+- Pixel boxes, OCR corners and segmentation polygons keep the coordinates in the response. For segmentation, `resolution_wh` sets the mask canvas size only. If those pixels refer to a resized image, scale the coordinates to the original image before parsing. Scale polygon vertices too, since changing `detections.xyxy` alone leaves the masks in the wrong place.
+- Region-to-category and region-to-description tasks use location tokens that `from_vlm` scales to `resolution_wh`.
 
 !!! warning
 
-    **Boxes are scaled by the size you name, so name the original image, as `(width, height)`.** Passing `(height, width)` or the size the model saw is the usual cause of boxes in the wrong place. Florence-2 box tasks are the exception, as above.
+    Always pass `resolution_wh` as `(width, height)`. Swapping the two dimensions distorts scaled boxes and changes the shape of the mask canvas.
 
 For her photo she asks a Gemini 2.5 model for `box_2d` and `label` pairs, which come back on a 0 to 1000 grid in `y_min, x_min, y_max, x_max` order. The model often wraps the JSON in a Markdown code fence, and `from_vlm` accepts that.
 
@@ -100,13 +103,9 @@ _The response was written by hand in the Gemini 2.5 format, as a model might ret
 
 Then she asks for per-class counts and passes `classes=["person", "water bottle", "bag"]`. The run returns nothing: the model wrote `Person`, `water bottles` and `Bag`.
 
-The label text is stored in `detections.data["class_name"]`, the key held in `CLASS_NAME_DATA_FIELD` of `supervision.config`, aligned with `xyxy`. A VLM answers in free text, so it may return labels you did not ask for. Passing `classes` does this:
+For labelled results, `detections.data["class_name"]` holds one label per box, aligned with `xyxy`. The key is `CLASS_NAME_DATA_FIELD` in `supervision.config`. On models that accept `classes`, the parser keeps only exact, case-sensitive matches and sets each `class_id` to the label's position in the list.
 
-- keeps only detections whose label equals a name in the list;
-- sets `class_id` to that name's position;
-- drops the others, since the match is exact and case-sensitive.
-
-Florence-2 and Moondream take no `classes`, and `from_vlm` raises `ValueError` when you pass one. Moondream gives no label at all, so its detections carry no `data`.
+Florence-2 and Moondream raise `ValueError` if you pass `classes`. For labelled Florence-2 results, map `detections.data["class_name"]` to your own ids. Moondream, Florence-2 region proposals and Florence-2 segmentation return boxes without labels. Supply your own ids if needed.
 
 Adding `classes` to the PaliGemma example above keeps the known labels and gives them ids:
 
@@ -125,7 +124,7 @@ The `bird` box is dropped. Without `classes`, the models fall into two groups:
 - **`class_id` numbered from the labels:** Gemini 2.5, 3.5, 3.6 and 3.7, DeepSeek-VL2 and Kosmos-2 number the distinct labels in sorted order, so `class_id` is set but depends on which labels appeared in this response. In the parking-lot response the sorted, case-sensitive order gave `Bag` 0, `Person` 1, `flip-flops` 2 and `water bottles` 3.
 - **`class_id` left as `None`:** for a non-empty response, PaliGemma, Florence-2, Moondream, Qwen2.5-VL, Qwen3-VL and Gemini 2.0 do this (an empty PaliGemma response returns an empty integer array even without `classes`). `sv.BoxAnnotator` and `sv.LabelAnnotator` then raise `ValueError` with their default color lookup.
 
-In both groups, pass `classes` when the ids must be stable across responses.
+For stable ids across responses, pass the same ordered `classes` list to models that accept it.
 
 ### Near misses need fuzzy matching
 
@@ -152,9 +151,9 @@ import numpy as np
 classes = ["Cats", "Dogs"]
 names = detections.data["class_name"]
 ids = [sv.fuzzy_match_index(classes, n, 1, case_sensitive=False) for n in names]
-keep = np.array([i is not None for i in ids])
+keep = np.array([i is not None for i in ids], dtype=bool)
 matched = detections[keep]
-matched.class_id = np.array([i for i in ids if i is not None])
+matched.class_id = np.array([i for i in ids if i is not None], dtype=int)
 assert matched.class_id.tolist() == [0, 1] and len(matched) == 2
 ```
 
@@ -166,15 +165,15 @@ _After the fuzzy mapping: 3 persons, 1 water bottle, 1 bag. The flip-flops box i
 
 ## What to keep
 
-| Trap                                                                                                       | Quick fix                                                                                                                                                                             |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Boxes in the wrong place: `resolution_wh` is the size the model saw, or `(height, width)` was passed.      | Pass `resolution_wh=(image.width, image.height)` of the original. For Qwen2.5-VL, add `input_wh` as the resized size.                                                                 |
-| Missing detections: `classes` drops every label that is not in the list, and the match is exact.           | Parse once without `classes` and print `detections.data["class_name"]`, then map with `sv.fuzzy_match_index`.                                                                         |
-| `class_id` is `None` for six models, so the default annotators raise `ValueError`.                         | Pass `color_lookup=sv.ColorLookup.INDEX`, or set `detections.class_id` yourself.                                                                                                      |
-| `class_id` for the other six models depends on the labels in this response.                                | Pass `classes` when the ids must be stable. Florence-2 and Moondream reject `classes`, so set `detections.class_id` yourself.                                                         |
-| `from_vlm` raises `ValueError` for an argument the model does not take, such as `classes` with Florence-2. | Drop the argument. For labelled results map the labels yourself, as above. Florence-2 region proposals and Moondream give no labels, so set `detections.class_id` from your own list. |
-| `sv.fuzzy_match_index` returns the first match in list order, not the closest.                             | Order the candidates, or test `name in classes` before the fuzzy call.                                                                                                                |
-| `supervision` does not call the model.                                                                     | Prompt the model for the format in the model table.                                                                                                                                   |
+| Trap                                                                               | Quick fix                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Boxes or masks land in the wrong place.                                            | Use the original `(width, height)` for `resolution_wh`. Add the resized `input_wh` for Qwen2.5-VL. Scale Florence-2 pixel coordinates, including polygon vertices, before parsing resized inputs. |
+| Exact matching with `classes` drops detections.                                    | Parse without `classes` and inspect `detections.data.get("class_name")`. If labels are present, try `sv.fuzzy_match_index`.                                                                       |
+| `class_id` is `None` for six models, so the default annotators raise `ValueError`. | Pass `color_lookup=sv.ColorLookup.INDEX`, or set `detections.class_id` yourself.                                                                                                                  |
+| `class_id` depends on the labels in this response.                                 | Use a fixed `classes` list for models that accept it.                                                                                                                                             |
+| Florence-2 and Moondream reject `classes`.                                         | Map Florence-2 labels yourself when present. For region proposals, segmentation and Moondream boxes, supply your own ids without looking up `class_name`.                                         |
+| `sv.fuzzy_match_index` returns the first match in list order, not the closest.     | Order the candidates, or test `name in classes` before the fuzzy call.                                                                                                                            |
+| `supervision` does not call the model.                                             | Prompt the model for the format in the model table.                                                                                                                                               |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
 A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.

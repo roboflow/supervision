@@ -513,6 +513,31 @@ def _clip_xyxy_to_size(
     )
 
 
+def _has_infinite_crop_bound(bounds: npt.NDArray[Any]) -> bool:
+    """Distinguish source infinities from finite values that overflow float64.
+
+    Example:
+        ```pycon
+        >>> from decimal import Decimal
+        >>> _has_infinite_crop_bound(np.array([0, 0, Decimal("1e400"), 3]))
+        False
+        >>> _has_infinite_crop_bound(np.array([0, 0, np.inf, 3]))
+        True
+
+        ```
+    """
+    for bound in bounds.flat:
+        if isinstance(bound, bytes):
+            bound = bound.decode("ascii")
+        if isinstance(bound, str):
+            # Finite numeric strings can also overflow when cast to float64.
+            if bound.strip().lower().lstrip("+-") in ("inf", "infinity"):
+                return True
+        elif bound in (math.inf, -math.inf):
+            return True
+    return False
+
+
 @ensure_cv2_image_for_standalone_function
 def crop_image(
     image: ImageType,
@@ -533,7 +558,7 @@ def crop_image(
     Raises:
         TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
         ValueError: If ``xyxy`` cannot be interpreted as exactly four real numeric
-            coordinates or contains NaN.
+            coordinates or contains NaN or NaT.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -542,9 +567,10 @@ def crop_image(
         A box with no pixels inside the image (outside it, or with no area)
         returns an empty image of the input type.
 
-        Infinite coordinates clip to the image edges. Passing them is deprecated
+        Infinite coordinates clip to the image edges. Complex coordinates with
+        zero imaginary part use their real part. Passing either is deprecated
         in `0.34.2` and will raise `ValueError` from `0.37.0`. Pass finite
-        coordinates instead.
+        real coordinates instead.
 
     Examples:
         ```pycon
@@ -583,11 +609,32 @@ def crop_image(
         raise ValueError(
             f"xyxy must contain exactly four values; got shape {raw_xyxy.shape}."
         )
-    if np.iscomplexobj(raw_xyxy) or (
-        raw_xyxy.dtype == object
-        and any(isinstance(v, (complex, np.complexfloating)) for v in raw_xyxy.flat)
-    ):
-        raise ValueError("xyxy must contain only finite real numeric values.")
+    has_complex = False
+    # A float cast can discard an imaginary part or turn NaT into a finite integer.
+    if raw_xyxy.dtype.kind in "cOmM":
+        # Keep the original precision and leave the caller's array untouched.
+        real_xyxy = np.empty(4, dtype=object)
+        for index, bound in enumerate(raw_xyxy.flat):
+            # Unwrap object entries without converting NumPy NaT scalars to None.
+            seen: set[int] = set()
+            while isinstance(bound, np.ndarray) and bound.size == 1:
+                # A self-referential object array has no scalar coordinate.
+                if id(bound) in seen:
+                    raise ValueError("xyxy contains a cyclic coordinate.")
+                seen.add(id(bound))
+                bound = bound.flat[0]
+            if isinstance(bound, (complex, np.complexfloating)):
+                # Only a zero imaginary part preserves the coordinate exactly.
+                if bound.imag != 0:
+                    raise ValueError(
+                        "xyxy must contain only finite real numeric values."
+                    )
+                has_complex = True
+                bound = bound.real
+            if isinstance(bound, (np.datetime64, np.timedelta64)) and np.isnat(bound):
+                raise ValueError("xyxy must not contain NaT.")
+            real_xyxy[index] = bound
+        raw_xyxy = real_xyxy
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             xyxy_arr = np.asarray(raw_xyxy, dtype=np.float64)
@@ -595,12 +642,15 @@ def crop_image(
         raise ValueError(
             "xyxy must contain exactly four finite numeric values."
         ) from exc
-    # Check floating inputs in their source dtype so a finite value that
-    # overflows during narrowing still clips to the image edge.
-    coordinates = raw_xyxy if np.issubdtype(raw_xyxy.dtype, np.floating) else xyxy_arr
-    if np.isnan(coordinates).any():
+    if np.isnan(xyxy_arr).any():
         raise ValueError("xyxy must not contain NaN.")
-    if np.isinf(coordinates).any():
+    if has_complex:
+        warn_deprecated(
+            "Passing complex coordinates to `crop_image` is deprecated in `0.34.2` "
+            "and will raise `ValueError` from `0.37.0`. "
+            "Pass real coordinates instead."
+        )
+    if np.isinf(xyxy_arr).any() and _has_infinite_crop_bound(raw_xyxy):
         warn_deprecated(
             "Passing infinite coordinates to `crop_image` is deprecated in `0.34.2` "
             "and will raise `ValueError` from `0.37.0`. "
