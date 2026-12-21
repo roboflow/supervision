@@ -63,13 +63,13 @@ print(detections.xyxy[0], detections.data["class_name"], detections.class_id)
 
 The organizer's first run puts every box in the right place, because she passed the size of her original photo. `resolution_wh` is the `(width, height)` of the image you want boxes for. Most models report boxes on a fixed grid or as fractions of the image: PaliGemma uses 1024 steps, Gemini and Qwen3-VL use 0 to 1000, Moondream and Kosmos-2 use 0 to 1, DeepSeek-VL2 uses 0 to 999. `from_vlm` rescales them to `resolution_wh`, so pass the size of the original image and the boxes line up with it.
 
-Two models break the pattern. Qwen2.5-VL reports pixel coordinates of the resized image it saw, so pass that size as `input_wh` and the size of your image as `resolution_wh`. A box `[100, 50, 300, 200]` in a 500 by 400 resized image becomes `[200, 100, 600, 400]` in a 1000 by 800 original when you pass `input_wh=(500, 400)` and `resolution_wh=(1000, 800)`. Florence-2 reports pixels of the image the model saw, so `resolution_wh` only matters for its segmentation and region tasks.
+Two models break the pattern. Qwen2.5-VL reports pixel coordinates of the resized image it saw, so pass that size as `input_wh` and the size of your image as `resolution_wh`. A box `[100, 50, 300, 200]` in a 500 by 400 resized image becomes `[200, 100, 600, 400]` in a 1000 by 800 original when you pass `input_wh=(500, 400)` and `resolution_wh=(1000, 800)`. Florence-2 reports pixels of the image the model saw, and its box tasks return those boxes unchanged, so `resolution_wh` only matters for its segmentation and region tasks. If the model saw a resized image, multiply `detections.xyxy` by the width and height ratios yourself.
 
-**Boxes are scaled by the size you name, so name the original image, as `(width, height)`.** Passing `(height, width)` or the size the model saw is the usual cause of boxes in the wrong place.
+**Boxes are scaled by the size you name, so name the original image, as `(width, height)`.** Passing `(height, width)` or the size the model saw is the usual cause of boxes in the wrong place. Florence-2 box tasks are the exception, as above.
 
 For her photo she asks a Gemini 2.5 model for `box_2d` and `label` pairs, which come back on a 0 to 1000 grid in `y_min, x_min, y_max, x_max` order. The model often wraps the JSON in a Markdown code fence, and `from_vlm` accepts that.
 
-![A parking lot with three seated people, a bag, a water bottle and a pair of flip-flops, each in a colored box with the model's own wording as the label](../assets/learn/vlm_output-1.webp){ align=center width="600" }
+![A parking lot with three seated people, a bag, a water bottle and a pair of flip-flops, each in a colored box labelled with illustrative Gemini-format wording such as Person and water bottles](../assets/learn/vlm_output-1.webp){ align=center width="600" }
 
 _The response was written by hand in the Gemini 2.5 format, as a model might return it, and parsed by `from_vlm` with `resolution_wh=(960, 641)`. It is an illustration, not a model result. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons._
 
@@ -89,22 +89,27 @@ assert known.data["class_name"].tolist() == ["cat", "dog"]
 assert known.class_id.tolist() == [0, 1]
 ```
 
-The `bird` box is dropped. Without `classes`, the models fall into two groups. Gemini 2.5, 3.5, 3.6 and 3.7, DeepSeek-VL2 and Kosmos-2 number the distinct labels in sorted order, so `class_id` is set but depends on which labels appeared in this response. In the parking-lot response the sorted, case-sensitive order gave `Bag` 0, `Person` 1, `flip-flops` 2 and `water bottles` 3. PaliGemma, Florence-2, Moondream, Qwen2.5-VL, Qwen3-VL and Gemini 2.0 leave `class_id` as `None`, and `sv.BoxAnnotator` and `sv.LabelAnnotator` then raise `ValueError` with their default color lookup. In both groups, pass `classes` when the ids must be stable across responses.
+The `bird` box is dropped. Without `classes`, the models fall into two groups. Gemini 2.5, 3.5, 3.6 and 3.7, DeepSeek-VL2 and Kosmos-2 number the distinct labels in sorted order, so `class_id` is set but depends on which labels appeared in this response. In the parking-lot response the sorted, case-sensitive order gave `Bag` 0, `Person` 1, `flip-flops` 2 and `water bottles` 3. For a non-empty response, PaliGemma, Florence-2, Moondream, Qwen2.5-VL, Qwen3-VL and Gemini 2.0 leave `class_id` as `None` (an empty PaliGemma response returns an empty integer array even without `classes`), and `sv.BoxAnnotator` and `sv.LabelAnnotator` then raise `ValueError` with their default color lookup. In both groups, pass `classes` when the ids must be stable across responses.
 
 [sv.edit_distance][supervision.detection.inference.vlms.edit_distance] counts the single-character edits between two strings, and [sv.fuzzy_match_index][supervision.detection.inference.vlms.fuzzy_match_index] returns the index of the first candidate, in list order, within a distance `threshold`, or `None`. **Near misses need fuzzy matching, and the first match wins, not the closest.** With candidates `["cats", "cat"]` and threshold 1, the query `"cat"` selects index 0 although index 1 matches exactly. Pick a small `threshold`, because a large one maps unrelated words to a class: every string of up to `threshold` characters matches a candidate of the same length.
 
-The organizer parses without `classes`, maps each raw label with `case_sensitive=False` and a threshold of 1, and sets `class_id` from the result:
+The organizer parses without `classes`, maps each raw label with `case_sensitive=False` and a threshold of 1, keeps the rows that matched and sets `class_id` from the result. Here it runs on the PaliGemma response above, with the classes written in capitals so that every match is a near miss:
 
 <!--phmdoctest-share-names-->
 
 ```python
-classes = ["person", "water bottle", "bag"]
-names = ["Person", "water bottles", "Bag", "flip-flops"]
+import numpy as np
+
+classes = ["Cat", "Dog"]
+names = detections.data["class_name"]
 ids = [sv.fuzzy_match_index(classes, n, 1, case_sensitive=False) for n in names]
-assert ids == [0, 1, 2, None]
+keep = np.array([i is not None for i in ids])
+matched = detections[keep]
+matched.class_id = np.array([i for i in ids if i is not None])
+assert matched.class_id.tolist() == [0, 1] and len(matched) == 2
 ```
 
-`flip-flops` finds no match and is dropped, which is the right call here. The unmatched labels are worth printing before she trusts a count: a label that should have matched shows up as a missing box.
+`bird` finds no match and its box is dropped, which is the right call here. The unmatched labels are worth printing before she trusts a count: a label that should have matched shows up as a missing box. On the parking-lot response the same steps keep `Person`, `water bottles` and `Bag`, and drop `flip-flops`.
 
 ![The same photo with three person boxes, one water bottle box and one bag box, each labelled with its class name and id](../assets/learn/vlm_output-2.webp){ align=center width="600" }
 
@@ -112,15 +117,15 @@ _After the fuzzy mapping: 3 persons, 1 water bottle, 1 bag. The flip-flops box i
 
 ## What to keep
 
-| Trap                                                                                                       | Quick fix                                                                                                             |
-| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Boxes in the wrong place: `resolution_wh` is the size the model saw, or `(height, width)` was passed.      | Pass `resolution_wh=(image.width, image.height)` of the original. For Qwen2.5-VL, add `input_wh` as the resized size. |
-| Missing detections: `classes` drops every label that is not in the list, and the match is exact.           | Parse once without `classes` and print `detections.data["class_name"]`, then map with `sv.fuzzy_match_index`.         |
-| `class_id` is `None` for six models, so the default annotators raise `ValueError`.                         | Pass `color_lookup=sv.ColorLookup.INDEX`, or set `detections.class_id` yourself.                                      |
-| `class_id` for the other six models depends on the labels in this response.                                | Pass `classes` when the ids must be stable.                                                                           |
-| `from_vlm` raises `ValueError` for an argument the model does not take, such as `classes` with Florence-2. | Drop the argument and map labels yourself, as above.                                                                  |
-| `sv.fuzzy_match_index` returns the first match in list order, not the closest.                             | Order the candidates, or test `name in classes` before the fuzzy call.                                                |
-| `supervision` does not call the model.                                                                     | Prompt the model for the format in the table.                                                                         |
+| Trap                                                                                                       | Quick fix                                                                                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Boxes in the wrong place: `resolution_wh` is the size the model saw, or `(height, width)` was passed.      | Pass `resolution_wh=(image.width, image.height)` of the original. For Qwen2.5-VL, add `input_wh` as the resized size.                                                                 |
+| Missing detections: `classes` drops every label that is not in the list, and the match is exact.           | Parse once without `classes` and print `detections.data["class_name"]`, then map with `sv.fuzzy_match_index`.                                                                         |
+| `class_id` is `None` for six models, so the default annotators raise `ValueError`.                         | Pass `color_lookup=sv.ColorLookup.INDEX`, or set `detections.class_id` yourself.                                                                                                      |
+| `class_id` for the other six models depends on the labels in this response.                                | Pass `classes` when the ids must be stable. Florence-2 and Moondream reject `classes`, so set `detections.class_id` yourself.                                                         |
+| `from_vlm` raises `ValueError` for an argument the model does not take, such as `classes` with Florence-2. | Drop the argument. For labelled results map the labels yourself, as above. Florence-2 region proposals and Moondream give no labels, so set `detections.class_id` from your own list. |
+| `sv.fuzzy_match_index` returns the first match in list order, not the closest.                             | Order the candidates, or test `name in classes` before the fuzzy call.                                                                                                                |
+| `supervision` does not call the model.                                                                     | Prompt the model for the format in the table.                                                                                                                                         |
 
 ## Related
 

@@ -66,7 +66,7 @@ Then she runs a photo of a group class. One person has a leg hidden behind anoth
 
 The first three rules are the ones `as_detections()` uses to ignore joints. The last is specific to angles: `as_detections()` still keeps a joint that coincides with another. **A missing joint gives `NaN`, never a guess.** A comparison such as `angles < 90` is `False` for `NaN`, so it silently drops those rows. Check `np.isnan(angles)` first, and use `np.nanmean(angles, axis=0)` to average without them.
 
-Hiding a joint through `visible` turns its angle into `NaN`. A confidence rule goes there when the model gives per-joint scores, for example `key_points.keypoint_confidence > 0.5`; `keypoint_confidence` is `None` for a `KeyPoints` built without it, as in the example above, and comparing it raises `TypeError`:
+Hiding a joint through `visible` turns its angle into `NaN`. A confidence rule goes there when the model gives per-joint scores, for example `key_points.keypoint_confidence > 0.5`, combined with `&` into any `visible` mask that already exists; `keypoint_confidence` is `None` for a `KeyPoints` built without it, as in the example above, and comparing it raises `TypeError`:
 
 <!--phmdoctest-share-names-->
 
@@ -86,7 +86,7 @@ The same step on the group-class photo changes the picture for the two people in
 
 ![Two people in profile with elbow angles drawn only where the joints are visible](../assets/learn/measure_joint_angles-2.webp){ align=center width="300" }
 
-_The two front people of a group class. Knees and the far arms are `NaN` and skipped. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons._
+_The two front people of a group class. The four knees and one elbow are `NaN` and skipped. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons._
 
 The annotator skips a joint whose angle is `NaN`, and a joint narrower than one degree gets no arc, only its label. It applies no confidence filter of its own. To draw the skeleton under the angles, annotate with the edge and vertex annotators first and pass that image on.
 
@@ -98,14 +98,14 @@ The last lesson is about the viewpoint. Angles use the `x` and `y` of each joint
 
 ## What to keep
 
-| Trap                                                                                      | Quick fix                                                                                                  |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `NaN` rows vanish from comparisons such as `angles < 90`.                                 | Test `np.isnan(angles)` first, and average with `np.nanmean(angles, axis=0)`.                              |
-| Confidence is ignored, so a guessed joint gives a plausible angle.                        | Hide unsure joints first: `key_points.visible = key_points.keypoint_confidence > 0.5`.                     |
-| Joint positions are zero-based here and one-based in skeleton `edges`.                    | Add one to a `JointAngle` position to get its `edges` number.                                              |
-| The angle is 2D and unsigned: it cannot tell a forward bend from a backward one.          | No code fix. Film at right angles to the plane the limb moves in, so the direction is known from the view. |
-| A joint at `[0, 0]` is treated as missing, even if it is a real position.                 | No switch exists. The origin is reserved for "not found".                                                  |
-| With the OpenCV backend the `°` sign needs OpenCV 5 or newer; below 5 the label is plain. | Nothing to fix: the number is the same. Without OpenCV the fallback backend draws the sign.                |
+| Trap                                                                                      | Quick fix                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NaN` rows vanish from comparisons such as `angles < 90`.                                 | Test `np.isnan(angles)` first, and average with `np.nanmean(angles, axis=0)`.                                                                                                               |
+| Confidence is ignored, so a guessed joint gives a plausible angle.                        | Hide unsure joints first, when scores exist: `key_points.visible = key_points.keypoint_confidence > 0.5`, combined with `&` into an existing `visible` (full form in the key points guide). |
+| Joint positions are zero-based here and one-based in skeleton `edges`.                    | Add one to a `JointAngle` position to get its `edges` number.                                                                                                                               |
+| The angle is 2D and unsigned: it cannot tell a forward bend from a backward one.          | No code fix. Film at right angles to the plane the limb moves in, so the direction is known from the view.                                                                                  |
+| A joint at `[0, 0]` is treated as missing, even if it is a real position.                 | No switch exists. The origin is reserved for "not found".                                                                                                                                   |
+| With the OpenCV backend the `°` sign needs OpenCV 5 or newer; below 5 the label is plain. | Nothing to fix: the number is the same. Without OpenCV the fallback backend draws the sign.                                                                                                 |
 
 ## Related
 

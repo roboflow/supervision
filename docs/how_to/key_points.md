@@ -63,9 +63,9 @@ That last clause is what the crowd photo shows. The left panel below keeps every
 
 ![Two copies of a crowd of people with skeletons; the right copy has fewer joints on the hidden back-row people](../assets/learn/key_points-2.webp){ align=center width="720" }
 
-_Left: all joints the model returned. Right: `key_points.visible = key_points.keypoint_confidence > 0.5`. Same model and photo as above, crop of the middle of the photo. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons._
+_Left: all joints the model returned. Right: `key_points.visible = key_points.keypoint_confidence > 0.5`. Same models as above, on a different photo, cropped to the middle. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons._
 
-`key_points.keypoint_confidence` is `None` for a `KeyPoints` built without it, and comparing it then raises `TypeError`. Assigning `visible` keeps all array shapes, which indexing cannot do.
+`key_points.keypoint_confidence` is `None` for a `KeyPoints` built without it, and comparing it then raises `TypeError`. A `visible` mask that already exists must be kept too, so the safe form combines the two, shown in the example below. Assigning `visible` keeps all array shapes, which indexing cannot do.
 
 Indexing with `[]` returns a new `KeyPoints`. A single index, a slice, a list or a boolean array of length `n` selects skeletons, and a string selects a `data` field. A second index selects joints, the same ones in every skeleton. A 2D boolean mask selects joints per skeleton, but every skeleton must keep the same number of joints, otherwise `ValueError` is raised, because the result must stay a rectangular array. When skeletons differ, set `visible` instead of removing joints.
 
@@ -91,6 +91,19 @@ boxes = key_points.as_detections().xyxy
 
 assert len(confident) == 1 and key_points[:, :2].xy.shape == (2, 2, 2)
 assert boxes.tolist() == [[100, 40, 135, 100], [250, 50, 270, 80]]
+```
+
+The confidence rule from the crowd photo, in its safe form: it skips a `KeyPoints` without scores and keeps any `visible` mask that is already set.
+
+<!--phmdoctest-share-names-->
+
+```python
+score = key_points.keypoint_confidence
+if score is not None:
+    trusted = score > 0.5
+    key_points.visible = (
+        trusted if key_points.visible is None else key_points.visible & trusted
+    )
 ```
 
 Drawing is the last step. Every annotator takes the image and the `KeyPoints`, draws on the NumPy image you pass in and returns it, so the original changes too. Skeleton layers stack, so the usual order is edges first, then vertices, then labels.
@@ -119,14 +132,14 @@ Two surprises follow from the rules above. A model places every joint somewhere,
 
 ## What to keep
 
-| Trap                                                                                                  | Quick fix                                                                                          |
-| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| An unsure joint still counts, because the `[0, 0]`, non-finite and `visible` rules ignore confidence. | Hide it first: `key_points.visible = key_points.keypoint_confidence > 0.5`.                        |
-| A layout without a built-in skeleton draws dots but no lines.                                         | Pass one-based pairs: `sv.EdgeAnnotator(edges=[(1, 2), (2, 3)])`.                                  |
-| A 2D mask with different joint counts per skeleton raises `ValueError`.                               | Set `visible` instead of removing joints.                                                          |
-| Annotators draw on the array you pass, so the original changes.                                       | Pass `image.copy()`.                                                                               |
-| `as_detections()` can return fewer rows than there are skeletons, and gives no row mapping.           | Compare `len(key_points.as_detections())` with `len(key_points)` before you pair rows by position. |
-| A real joint exactly at `[0, 0]` is skipped, not drawn at the corner.                                 | No switch exists. The origin is reserved for "not found".                                          |
+| Trap                                                                                                  | Quick fix                                                                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An unsure joint still counts, because the `[0, 0]`, non-finite and `visible` rules ignore confidence. | Hide it first, when scores exist: `if key_points.keypoint_confidence is not None:` set `key_points.visible` to `key_points.keypoint_confidence > 0.5`, combined with `&` when `visible` is already set (block above). |
+| A layout without a built-in skeleton draws dots but no lines.                                         | Pass one-based pairs: `sv.EdgeAnnotator(edges=[(1, 2), (2, 3)])`.                                                                                                                                                     |
+| A 2D mask with different joint counts per skeleton raises `ValueError`.                               | Set `visible` instead of removing joints.                                                                                                                                                                             |
+| Annotators draw on the array you pass, so the original changes.                                       | Pass `image.copy()`.                                                                                                                                                                                                  |
+| `as_detections()` can return fewer rows than there are skeletons, and gives no row mapping.           | Compare `len(key_points.as_detections())` with `len(key_points)` before you pair rows by position.                                                                                                                    |
+| A real joint exactly at `[0, 0]` is skipped, not drawn at the corner.                                 | No switch exists. The origin is reserved for "not found".                                                                                                                                                             |
 
 ## Related
 
