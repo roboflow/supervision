@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from math import sqrt
+from math import hypot
 from typing import Protocol
 
 import numpy as np
@@ -70,6 +70,24 @@ class Point:
         return self.x, self.y
 
 
+def _coordinate_delta(end: float, start: float) -> float:
+    """Unbox NumPy scalars before subtraction to keep integer pairs exact.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _coordinate_delta(np.uint16(100), np.uint16(400))
+        -300
+
+        ```
+    """
+    if isinstance(end, np.generic):
+        end = end.item()
+    if isinstance(start, np.generic):
+        start = start.item()
+    return end - start
+
+
 @dataclass
 class Vector:
     """Represents a vector in 2D space, defined by a start and an end point.
@@ -102,9 +120,9 @@ class Vector:
         Returns:
             The magnitude of the vector.
         """
-        dx = self.end.x - self.start.x
-        dy = self.end.y - self.start.y
-        return sqrt(dx**2 + dy**2)
+        dx = _coordinate_delta(self.end.x, self.start.x)
+        dy = _coordinate_delta(self.end.y, self.start.y)
+        return hypot(dx, dy)
 
     @property
     def center(self) -> Point:
