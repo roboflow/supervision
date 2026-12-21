@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -114,7 +114,15 @@ def _fill_empty_fields(detections: Detections) -> Detections:
     A bare `Detections(xyxy=np.empty((0, 4)))` has nothing to label or score, and the
     other metrics accept it.
     """
-    return detections if len(detections) > 0 else Detections.empty()
+    if len(detections) > 0:
+        return detections
+    class_id = detections.class_id
+    confidence = detections.confidence
+    return replace(
+        detections,
+        class_id=np.empty(0, dtype=int) if class_id is None else class_id,
+        confidence=np.empty(0, dtype=np.float32) if confidence is None else confidence,
+    )
 
 
 def _matchable_pairs(
@@ -122,13 +130,13 @@ def _matchable_pairs(
 ) -> npt.NDArray[np.bool_]:
     """Mark the target and detection pairs whose IoU allows a match.
 
-    An IoU equal to the threshold matches, as in the other metrics. The threshold is
-    compared at the precision of the IoU values, so a NumPy `float64` threshold finds
-    the same ties as a Python float. Boxes or masks that do not overlap never match, so
-    a threshold of `0` does not pair them.
+    An IoU equal to the threshold matches, as in the other metrics. Both sides are
+    compared as `float32`, so the threshold type and the array the IoU values arrive in
+    do not change a tie. Boxes or masks that do not overlap never match, so a threshold
+    of `0` does not pair them.
     """
-    threshold = iou_batch.dtype.type(iou_threshold)
-    matchable: npt.NDArray[np.bool_] = (iou_batch >= threshold) & (iou_batch > 0)
+    ious = iou_batch.astype(np.float32, copy=False)
+    matchable: npt.NDArray[np.bool_] = (ious >= np.float32(iou_threshold)) & (ious > 0)
     return matchable
 
 

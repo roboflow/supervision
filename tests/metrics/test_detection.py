@@ -1961,7 +1961,10 @@ class TestConfusionMatrixMatching:
             pytest.param(np.float64(0.7), id="numpy-float64"),
         ],
     )
-    def test_threshold_type_does_not_change_tie(self, iou_threshold: float) -> None:
+    @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
+    def test_threshold_type_does_not_change_tie(
+        self, iou_threshold: float, metric_target: MetricTarget
+    ) -> None:
         """A NumPy threshold matches the same tie as a Python float."""
         predictions = _mask_detections([[0, 0, 10, 7]], [0], [0.9])
         targets = _mask_detections([[0, 0, 10, 10]], [0])
@@ -1971,9 +1974,22 @@ class TestConfusionMatrixMatching:
             targets=[targets],
             classes=["box"],
             iou_threshold=iou_threshold,
+            metric_target=metric_target,
         )
 
         np.testing.assert_array_equal(cm.matrix, [[1, 0], [0, 0]])
+
+    def test_empty_input_keeps_fields_in_panels(self) -> None:
+        """An empty prediction keeps its mask in the validation panel selections."""
+        predictions = Detections(
+            xyxy=np.empty((0, 4)), mask=np.empty((0, 10, 10), dtype=bool)
+        )
+        targets = _mask_detections([[0, 0, 10, 10]], [0])
+
+        tp, fp, _ = _split_detections_by_outcome(predictions, targets, 0.3, 0.5)
+
+        assert tp.mask is not None
+        assert fp.mask is not None
 
     def test_panels_round_boxes_like_matrix(self) -> None:
         """Validation panels and matrix agree on a box a hair below the threshold."""

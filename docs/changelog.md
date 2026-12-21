@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: Fixed `sv.ConfusionMatrix` disagreeing with `Precision`, `Recall` and `F1Score`: a pair with IoU equal to `iou_threshold` now matches, and empty detections no longer need `class_id` or `confidence`. The old counts were wrong, so they change without a deprecation period. ([#3404](https://github.com/roboflow/supervision/pull/3404))
+- **Datasets and metrics**: Fixed `sv.ConfusionMatrix` disagreeing with `Precision`, `Recall` and `F1Score`: an overlapping pair with IoU equal to `iou_threshold` now matches, and empty detections no longer need `class_id` or `confidence`. The old counts were wrong, so they change without a deprecation period. ([#3404](https://github.com/roboflow/supervision/pull/3404))
 
 ## Releases
 
