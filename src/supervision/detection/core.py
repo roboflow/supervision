@@ -3437,11 +3437,11 @@ class Detections:
         """Compute the aspect ratio (width divided by height) for each bounding box.
 
         Returns:
-            Array of shape `(N,)` containing aspect ratios, where `N` is the
-                number of boxes (width / height for each box). Zero-height
-                boxes return NaN. For float16 and float32 coordinates, only
-                boxes whose width, height or ratio overflows are recomputed
-                in float64.
+            Array containing one aspect ratio (width / height) per box.
+                The shape is `(N,)` for a plain NumPy array with `N` boxes.
+                Zero-height boxes with real coordinates return NaN. For float16
+                and float32 coordinates, only boxes whose width, height or ratio
+                overflows are recomputed in float64.
 
         Examples:
             ```pycon
@@ -3478,24 +3478,22 @@ class Detections:
         if not np.issubdtype(xyxy.dtype, np.floating) or xyxy.dtype.itemsize >= 8:
             return _divide_box_extents(xyxy[:, 2] - xyxy[:, 0], xyxy[:, 3] - xyxy[:, 1])
 
-        # Matrix columns would produce a two-dimensional row mask.
-        if isinstance(xyxy, np.matrix):
-            xyxy = np.asarray(xyxy)
-
         # Keep native rounding for ordinary boxes, even in a batch with overflow.
         with np.errstate(over="ignore"):
             widths = xyxy[:, 2] - xyxy[:, 0]
             heights = xyxy[:, 3] - xyxy[:, 1]
             # An infinite height can hide overflow behind a finite zero ratio.
-            overflow = np.isinf(widths) | np.isinf(heights)
+            overflow = np.isinf(np.asarray(widths)) | np.isinf(np.asarray(heights))
             # Skip these rows until both spans are finite to avoid inf / inf.
-            heights[overflow] = 0
+            np.asarray(heights)[overflow] = 0
             ratios = _divide_box_extents(widths, heights)
 
-        overflow |= np.isinf(ratios)
+        ratio_values = np.asarray(ratios)
+        overflow |= np.isinf(ratio_values)
         if overflow.any():
-            boxes = xyxy[overflow].astype(np.float64)
-            ratios[overflow] = _divide_box_extents(
+            # Column-preserving subclasses need one flag per box for row selection.
+            boxes = np.asarray(xyxy)[overflow.ravel()].astype(np.float64)
+            ratio_values[overflow] = _divide_box_extents(
                 boxes[:, 2] - boxes[:, 0], boxes[:, 3] - boxes[:, 1]
             )
         return ratios

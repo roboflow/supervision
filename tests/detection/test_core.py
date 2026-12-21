@@ -1851,15 +1851,39 @@ class TestDetectionsArea:
         np.testing.assert_array_equal(detections.area, [expected])
 
 
+class _ColumnPreservingArray(np.ndarray):
+    """Keep a length-one column axis when a coordinate column is selected."""
+
+    def __getitem__(self, key: Any) -> Any:
+        """Treat an integer column index as a one-column slice."""
+        if isinstance(key, tuple) and len(key) == 2 and isinstance(key[1], int):
+            key = (key[0], slice(key[1], key[1] + 1))
+        return super().__getitem__(key)
+
+
 class TestDetectionsBoxAspectRatio:
-    def test_matrix_columns_use_one_overflow_flag_per_box(self) -> None:
-        """A matrix keeps its column axis when indexed by a single coordinate."""
-        xyxy = np.array([[-40000, 0, 40000, 40000], [0, 0, 3, 2]], dtype=np.float16)
-        detections = Detections(xyxy=xyxy.view(np.matrix))
+    @pytest.mark.parametrize(
+        ("array_type", "dtype", "extent"),
+        [
+            pytest.param(np.matrix, np.float16, 40000.0, id="float16-matrix"),
+            pytest.param(np.matrix, np.float32, 2.0**127, id="float32-matrix"),
+            pytest.param(
+                _ColumnPreservingArray, np.float16, 40000.0, id="array-subclass"
+            ),
+        ],
+    )
+    def test_overflow_preserves_column_result(
+        self, array_type: type[np.ndarray], dtype: type[np.floating], extent: float
+    ) -> None:
+        """Preserve subclass column results when a span overflows."""
+        xyxy = np.array([[-extent, 0, extent, extent], [0, 0, 3, 2]], dtype=dtype)
+        detections = Detections(xyxy=xyxy.view(array_type))
 
-        ratios = detections.box_aspect_ratio
+        with np.errstate(over="raise", invalid="raise"):
+            ratios = detections.box_aspect_ratio
 
-        np.testing.assert_array_equal(ratios, [2.0, 1.5])
+        assert type(ratios) is array_type
+        np.testing.assert_array_equal(np.asarray(ratios), [[2.0], [1.5]])
 
     def test_divide_box_extents_skips_zero_heights(self) -> None:
         """Zero heights remain undefined even when division errors are enabled."""
