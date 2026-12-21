@@ -1116,7 +1116,7 @@ class TestJSONSinkDates:
                 id="numpy-big-endian",
             ),
             pytest.param(
-                {"seen": np.ma.array(["2026-01-02"] * 2, "M8[D]", mask=[0, 1])},
+                {"seen": np.ma.array(["2026-01-02"] * 2, "M8[D]", mask=[False, True])},
                 {"seen": ["2026-01-02", None]},
                 id="numpy-masked",
             ),
