@@ -1,5 +1,6 @@
 """Tests for writing detection data to JSON."""
 
+import datetime
 import json
 import os
 import sys
@@ -1046,6 +1047,116 @@ class TestJSONSinkListSubclasses:
             _buffer_row(sink, shared)
 
         assert [row["v"] for row in _load_strict(file_name)] == [[1, 2, 3]] * 2
+
+
+class TestJSONSinkDates:
+    """Dates and times are written as ISO 8601 strings."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(datetime.date(2026, 1, 2), "2026-01-02", id="date"),
+            pytest.param(datetime.time(3, 4, 5), "03:04:05", id="time"),
+            pytest.param(
+                datetime.datetime(2026, 1, 2, 3, 4, 5),
+                "2026-01-02T03:04:05",
+                id="datetime",
+            ),
+            pytest.param(
+                datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc),
+                "2026-01-02T03:04:05+00:00",
+                id="aware-datetime",
+            ),
+            pytest.param(
+                np.datetime64("2026-01-02", "D"), "2026-01-02", id="numpy-days"
+            ),
+            pytest.param(
+                np.datetime64("2026-01-02T03:04:05", "s"),
+                "2026-01-02T03:04:05",
+                id="numpy-seconds",
+            ),
+            pytest.param(
+                np.datetime64("2026-01-02T03:04:05", "ns"),
+                "2026-01-02T03:04:05.000000000",
+                id="numpy-nanoseconds",
+            ),
+            pytest.param(np.datetime64("NaT", "D"), None, id="numpy-nat"),
+            pytest.param(np.datetime64("NaT", "ns"), None, id="numpy-nanosecond-nat"),
+            pytest.param(
+                np.array("2026-01-02", dtype="datetime64[D]"),
+                "2026-01-02",
+                id="numpy-zero-dimensional",
+            ),
+            pytest.param(
+                {"seen": [datetime.date(2026, 1, 2)]},
+                {"seen": ["2026-01-02"]},
+                id="nested",
+            ),
+            pytest.param(
+                {datetime.date(2026, 1, 2): 5}, {"2026-01-02": 5}, id="date-key"
+            ),
+            pytest.param(
+                {np.datetime64("2026-01-02T03", "ns"): 5},
+                {"2026-01-02T03:00:00.000000000": 5},
+                id="numpy-nanosecond-key",
+            ),
+        ],
+    )
+    def test_custom_data_is_written_as_iso_text(
+        self, tmp_path: Path, value: Any, expected: Any
+    ) -> None:
+        """A date broadcast through custom_data is written as ISO 8601 text."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"captured": value})
+
+        assert _load_strict(file_name)[0]["captured"] == expected
+
+    @pytest.mark.parametrize("unit", ["D", "ns"])
+    def test_array_rows_are_written_as_iso_text(
+        self, tmp_path: Path, unit: str
+    ) -> None:
+        """Per-detection and nested date arrays keep each date, with NaT as null."""
+        file_name = str(tmp_path / "output.json")
+        dates = np.array(["2026-01-02", "NaT"], dtype=f"datetime64[{unit}]")
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10], [0, 0, 20, 20]], dtype=np.float32),
+            data={"captured": dates, "span": np.stack([dates, dates])},
+        )
+        first = str(dates[0])
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections)
+
+        rows = _load_strict(file_name)
+        assert [row["captured"] for row in rows] == [first, None]
+        assert [row["span"] for row in rows] == [[first, None], [first, None]]
+
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            pytest.param(
+                {datetime.date(2026, 1, 2): 1, "2026-01-02": 2}, id="date-key-first"
+            ),
+            pytest.param(
+                {"2026-01-02": 2, np.datetime64("2026-01-02"): 1},
+                id="string-key-first",
+            ),
+        ],
+    )
+    def test_colliding_date_keys_raise(
+        self, tmp_path: Path, counts: dict[Any, int]
+    ) -> None:
+        """A date key that equals a string key once written raises ValueError."""
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        sink = sv.JSONSink(str(tmp_path / "output.json"))
+        sink.open()
+        sink.append(detections, custom_data={"counts": counts})
+
+        with pytest.raises(ValueError, match="collision"):
+            sink.write_and_close()
 
 
 class TestJSONSinkNonFiniteValues:

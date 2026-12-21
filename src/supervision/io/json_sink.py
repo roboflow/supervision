@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import io
 import itertools
 import json
@@ -137,6 +138,9 @@ class JSONSink:
         NumPy arrays are serialized as JSON arrays. A zero-dimensional array such
         as ``np.array(7)`` has no length, so it is broadcast to every row and
         written as its single value.
+        Dates and times from ``datetime`` or NumPy, such as a capture timestamp, are
+        written as ISO 8601 strings like ``"2026-01-02T03:04:05"``, also when used
+        as dictionary keys, and a NumPy ``NaT`` as ``null``.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
         If key normalization makes distinct dictionary keys equal or gives a NumPy
@@ -202,21 +206,32 @@ class JSONSink:
 
     @staticmethod
     def _json_default(value: Any) -> Any:
-        """Return a JSON-serializable equivalent of a NumPy scalar or array.
+        """Return a JSON-serializable equivalent of a NumPy value, date or time.
 
         Used as the ``default`` hook of :func:`json.dump`. Converts
         :class:`numpy.generic` scalars via ``.item()`` and
-        :class:`numpy.ndarray` instances via ``.tolist()``.
+        :class:`numpy.ndarray` instances via ``.tolist()``. Dates and times become
+        ISO 8601 strings, whether they are Python or NumPy values, and a NumPy
+        ``NaT`` becomes ``None``.
 
         Args:
-            value: NumPy scalar or array to convert.
+            value: NumPy scalar, NumPy array, date or time to convert.
 
         Returns:
-            A Python scalar or nested list equivalent of ``value``.
+            A Python scalar, ISO 8601 string or nested list equivalent of ``value``.
 
         Raises:
-            TypeError: If ``value`` is neither a NumPy scalar nor an ndarray.
+            TypeError: If ``value`` has none of these types.
         """
+        if isinstance(value, (datetime.date, datetime.time)):
+            return value.isoformat()
+        # `.item()` and `.tolist()` return a date, a datetime or, for nanoseconds, a
+        # bare integer, depending on the unit. Format every unit as text instead.
+        if isinstance(value, (np.datetime64, np.ndarray)) and value.dtype.kind == "M":
+            dates = np.asarray(value)
+            return np.where(
+                np.isnat(dates), np.array(None), np.datetime_as_string(dates)
+            ).tolist()
         # `.item()` returns the NumPy scalar itself for types with no Python
         # equivalent, such as `np.longdouble`, which would loop in the hook.
         # Use a NumPy scalar's Python value unless it has none; the result is reused.
@@ -445,9 +460,11 @@ class JSONSink:
 
         Returns:
             ``"NaN"``, ``"Infinity"`` or ``"-Infinity"`` for a non-finite float key,
-            the Python value of any other NumPy scalar key that has one, otherwise
-            ``key`` unchanged.
+            an ISO 8601 string for a date or time key, the Python value of any other
+            NumPy scalar key that has one, otherwise ``key`` unchanged.
         """
+        if isinstance(key, (np.datetime64, datetime.date, datetime.time)):
+            return JSONSink._json_default(key)
         # `.item()` returns the NumPy scalar itself for types with no Python
         # equivalent, such as `np.longdouble`, which `json.dump` still rejects.
         # Swap a NumPy scalar key for its Python value unless it has none.

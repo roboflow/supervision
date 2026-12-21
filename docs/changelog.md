@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `sv.JSONSink` now writes `datetime` dates and times and NumPy `datetime64` values of any unit as ISO 8601 strings, also inside arrays and as dictionary keys, and `NaT` as `null`. Previously, a capture timestamp in `custom_data` or `detections.data` raised `TypeError` when the sink closed and left a truncated file, except for `datetime64[ns]`, which was written as an integer such as `1767323045000000000`.
+
 ## Releases
 
 Each release links to its GitHub release page.
