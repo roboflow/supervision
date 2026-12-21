@@ -5059,7 +5059,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>InferenceSlicer</code> takes overlap in pixels via <code>overlap_wh</code>, not as a percentage. The default is <code>100</code> pixels in both directions. Increase <code>overlap_wh</code> when objects are close to the tile size or often appear on tile boundaries, and decrease it when speed is more important.</p>
 <h3 id="can-i-use-inferenceslicer-with-any-detection-model">Can I use InferenceSlicer with any detection model?<a class="headerlink" href="#can-i-use-inferenceslicer-with-any-detection-model" title="Permanent link">&para;</a></h3>
 <p>Wrap your model in a callback that accepts a tile and returns <code>sv.Detections</code>. Pass it to <code>sv.InferenceSlicer(callback=...)</code> and call the slicer with your image. Pillow inputs still produce Pillow tiles, but this behavior is deprecated in <code>v0.34.0</code>. From <code>v0.37.0</code>, callbacks will receive NumPy tiles instead (BGR for color images, two-dimensional for grayscale). To use NumPy tiles now, call <code>slicer(sv.pillow_to_cv2(image))</code>.</p>
-<p>Non-maximum suppression (the default) and non-maximum merging require a confidence score for every detection. If your model returns boxes without scores, omit scores for every non-empty tile and use <code>sv.InferenceSlicer(callback=callback, overlap_filter=sv.OverlapFilter.KEEP_ALL)</code>. This keeps all detections, including duplicates from overlapping tiles. Mixing scored and unscored non-empty tiles raises a <code>ValueError</code> even with <code>KEEP_ALL</code>. Empty tiles do not need scores.</p>
+<p>Non-maximum suppression (the default) and non-maximum merging require a confidence score for every detection. For a model that returns boxes without scores:</p>
+<ul>
+<li>Omit scores for every non-empty tile and use <code>sv.InferenceSlicer(callback=callback, overlap_filter=sv.OverlapFilter.KEEP_ALL)</code>. This keeps all detections, including duplicates from overlapping tiles.</li>
+<li>Mixing scored and unscored non-empty tiles raises a <code>ValueError</code> even with <code>KEEP_ALL</code>.</li>
+<li>Empty tiles do not need scores.</li>
+</ul>
 <p>For native oriented-box results, every tile, including empty ones, must report the same <code>class_heading</code> map, so use one model for all tiles.</p>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
@@ -5093,7 +5098,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

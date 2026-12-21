@@ -1592,6 +1592,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Where the corners live">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#flat-layouts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flat layouts
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1613,6 +1630,56 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Duplicates: keep one, merge them or soften them">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-geometry-is-compared" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which geometry is compared
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#area-and-anchors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Area and anchors
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#carrying-the-corners-along" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Carrying the corners along
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#drawing-and-array-functions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drawing and array functions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -4498,6 +4565,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Where the corners live">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#flat-layouts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Flat layouts
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4519,6 +4603,56 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Duplicates: keep one, merge them or soften them">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#which-geometry-is-compared" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which geometry is compared
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#area-and-anchors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Area and anchors
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#carrying-the-corners-along" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Carrying the corners along
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#drawing-and-array-functions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drawing and array functions
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -4583,8 +4717,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>supervision</code> keeps the four corners of each box in <code>detections.data["xyxyxyxy"]</code>, next to the usual axis-aligned <code>xyxy</code>. Everything that reads <code>xyxy</code> keeps working, and the parts that know about corners use them: <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.OrientedBoxAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.OrientedBoxAnnotator">sv.OrientedBoxAnnotator</a> draws the rotated outline, and NMS, merging, area and anchors measure the rotated body instead of its axis-aligned envelope.</p>
 <h2 id="where-the-corners-live">Where the corners live<a class="headerlink" href="#where-the-corners-live" title="Permanent link">&para;</a></h2>
 <p><strong>Storage.</strong> The corners live in <code>detections.data</code> under the key <code>ORIENTED_BOX_COORDINATES</code> from <code>supervision.config</code>, whose value is <code>"xyxyxyxy"</code>. The array has shape <code>(N, 4, 2)</code>: for each of the <code>N</code> detections, four <code>(x, y)</code> corners in winding order. <code>xyxy</code> stays required and holds the axis-aligned bounds of those corners, because most of the library, from <code>BoxAnnotator</code> to tracking, reads it. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;shapes&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;boxes&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;xyxyxyxy_to_xyxy&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;xyxyxyxy&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;number&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;number&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/boxes/#supervision.detection.shapes.boxes.xyxyxyxy_to_xyxy">sv.xyxyxyxy_to_xyxy</a> computes the bounds from the corners.</p>
+<h3 id="flat-layouts">Flat layouts<a class="headerlink" href="#flat-layouts" title="Permanent link">&para;</a></h3>
 <p><strong>Layouts.</strong> A few functions also accept the flat <code>(N, 8)</code> layout that YOLO label files use, one row of <code>x1 y1 x2 y2 x3 y3 x4 y4</code> per box: <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;overlap&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;iou&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;oriented_box_iou_batch&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;boxes_true&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;number&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;boxes_detection&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;number&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_metric&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;IOU&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/iou_and_nms/#supervision.detection.overlap.iou.oriented_box_iou_batch">sv.oriented_box_iou_batch</a>, <code>with_nms</code>, <code>with_nmm</code> and the array functions. <code>detections.area</code> and <code>sv.OrientedBoxAnnotator</code> need <code>(N, 4, 2)</code> and raise an error on the flat layout, so reshape first with <code>flat.reshape(-1, 4, 2)</code>.</p>
-<p><strong>Corner order.</strong> Corners are stored in winding order and the order is kept unchanged. Native Inference boxes keep their ordered corners, and for a class that has a front the first edge points toward it. <code>data["heading"]</code> is a boolean per box, not an angle: it says whether the box's class has a meaningful front. Boxes of two different rotations can both have <code>heading=True</code>, and a class with <code>heading=False</code> has no front, so read the direction from the ordered first edge, never from the flag. Boxes you build by hand can start at any corner.</p>
+<p><strong>Corner order.</strong> Corners are stored in winding order and the order is kept unchanged. Boxes you build by hand can start at any corner.</p>
+<ul>
+<li>Native Inference boxes keep their ordered corners, and for a class that has a front the first edge points toward it.</li>
+<li><code>data["heading"]</code> is a boolean per box, not an angle: it says whether the box's class has a meaningful front.</li>
+<li>Boxes of two different rotations can both have <code>heading=True</code>, and a class with <code>heading=False</code> has no front, so read the direction from the ordered first edge, never from the flag.</li>
+</ul>
 <h2 id="getting-rotated-boxes-in">Getting rotated boxes in<a class="headerlink" href="#getting-rotated-boxes-in" title="Permanent link">&para;</a></h2>
 <p>A result reaches <code>Detections</code> through a connector or by hand.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:3"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Inference</label><label for="__tabbed_1_2">Ultralytics</label><label for="__tabbed_1_3">By hand</label></div>
@@ -4642,8 +4782,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p>Suppression is the safe default. Merging fits a tighter rectangle around all predictions of one object, which helps when the model splits a long ship into two overlapping pieces, but it replaces the model's own geometry, so choose it when you see split predictions, not by default. Both <code>with_nms</code> and <code>with_nmm</code> compare boxes within a class by default, so overlapping boxes of different classes are kept apart; pass <code>class_agnostic=True</code> to compare across classes. Overlap alone is not the whole rule: the class and the threshold comparison decide too.</p>
-<p><strong>Overlap geometry is chosen for you.</strong> <code>with_nms</code>, <code>with_nmm</code> and <code>with_soft_nms</code> use masks first when present, then oriented boxes, then axis-aligned boxes. Pass <code>overlap_on="box"</code> to measure the boxes even when masks are present; the masks are carried through. The overlap is computed on the rotated rectangles, so neighbors whose axis-aligned envelopes overlap but whose bodies do not are kept. The first two boxes below overlap with an IoU of 0.82 and the third overlaps nothing:</p>
+<p>Suppression is the safe default. Merging fits a tighter rectangle around all predictions of one object, which helps when the model splits a long ship into two overlapping pieces, but it replaces the model's own geometry, so choose it when you see split predictions, not by default.</p>
+<p>Both <code>with_nms</code> and <code>with_nmm</code> compare boxes within a class by default, so overlapping boxes of different classes are kept apart; pass <code>class_agnostic=True</code> to compare across classes. Overlap alone is not the whole rule: the class and the threshold comparison decide too.</p>
+<h3 id="which-geometry-is-compared">Which geometry is compared<a class="headerlink" href="#which-geometry-is-compared" title="Permanent link">&para;</a></h3>
+<p><strong>Overlap geometry is chosen for you.</strong> <code>with_nms</code>, <code>with_nmm</code> and <code>with_soft_nms</code> use masks first when present, then oriented boxes, then axis-aligned boxes. Pass <code>overlap_on="box"</code> to measure the boxes even when masks are present; the masks are carried through.</p>
+<p>The overlap is computed on the rotated rectangles, so neighbors whose axis-aligned envelopes overlap but whose bodies do not are kept. The first two boxes below overlap with an IoU of 0.82 and the third overlaps nothing:</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">print</span><span class="p">(</span><span class="n">sv</span><span class="o">.</span><span class="n">oriented_box_iou_batch</span><span class="p">(</span><span class="n">corners</span><span class="p">,</span> <span class="n">corners</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
@@ -4651,7 +4794,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">detections</span><span class="o">.</span><span class="n">with_nmm</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span><span class="o">.</span><span class="n">confidence</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
 </span></code></pre></div>
 <p>The three lines print <code>[[1.0, 0.82, 0.0], [0.82, 1.0, 0.0], [0.0, 0.0, 1.0]]</code>, then <code>[0.9, 0.7]</code> for suppression and <code>[0.85, 0.7]</code> for merging.</p>
-<p><strong>Area and anchors follow the rotation.</strong> <code>detections.area</code> is the area of the rotated rectangle, not of its axis-aligned bounds, and <code>get_anchors_coordinates</code> places anchors on the rotated body when the corners are present. Both change when masks are also present: <code>area</code> then counts mask pixels, so an empty mask has area 0, and <code>Position.CENTER_OF_MASS</code> uses the mask rather than the corners, falling back to the center of <code>xyxy</code> for an empty mask. Selection keeps the corners aligned too:</p>
+<h3 id="area-and-anchors">Area and anchors<a class="headerlink" href="#area-and-anchors" title="Permanent link">&para;</a></h3>
+<p><strong>Area and anchors follow the rotation.</strong> <code>detections.area</code> is the area of the rotated rectangle, not of its axis-aligned bounds, and <code>get_anchors_coordinates</code> places anchors on the rotated body when the corners are present.</p>
+<p>Both change when masks are also present:</p>
+<ul>
+<li><code>area</code> then counts mask pixels, so an empty mask has area 0.</li>
+<li><code>Position.CENTER_OF_MASS</code> uses the mask rather than the corners, falling back to the center of <code>xyxy</code> for an empty mask.</li>
+</ul>
+<p>Selection keeps the corners aligned too:</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">confident</span> <span class="o">=</span> <span class="n">detections</span><span class="p">[</span><span class="n">detections</span><span class="o">.</span><span class="n">confidence</span> <span class="o">&gt;</span> <span class="mf">0.75</span><span class="p">]</span>
@@ -4659,8 +4809,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">detections</span><span class="o">.</span><span class="n">get_anchors_coordinates</span><span class="p">(</span><span class="n">sv</span><span class="o">.</span><span class="n">Position</span><span class="o">.</span><span class="n">TOP_CENTER</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
 </span></code></pre></div>
 <p>It prints <code>(2, 4, 2) [800.0, 800.0, 800.0]</code> and <code>[40.0, 20.0]</code>. The area of 800 is the diamond itself, where its axis-aligned bounds <code>[10, 10, 50, 50]</code> would give 1600. The top-center anchor sits on the rotated first edge, at <code>(40, 20)</code>, and not at the top of the bounds, <code>(30, 10)</code>.</p>
-<p>Boolean masks, index lists and <code>sv.Detections.merge</code> carry the corners along. <code>merge</code> drops them when every input is empty, because it then returns a plain empty <code>Detections</code>, so check <code>len(merged)</code> before reading <code>data["xyxyxyxy"]</code>. <code>with_fusion</code> is the exception to the rule that <code>Detections</code> methods keep working: it raises <code>ValueError</code> for non-empty detections that carry both masks and oriented boxes (empty input is returned unchanged first).</p>
-<p>To draw, <code>sv.OrientedBoxAnnotator(thickness=2).annotate(scene=image.copy(), detections=detections)</code> outlines each box, colored by class by default. It truncates the corners to integers and returns the scene unchanged when <code>detections.data</code> has no <code>"xyxyxyxy"</code> key. On plain NumPy arrays, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;overlap&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;iou&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;oriented_box_iou_batch&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;boxes_true&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;number&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;boxes_detection&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;number&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_metric&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;IOU&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/iou_and_nms/#supervision.detection.overlap.iou.oriented_box_iou_batch">sv.oriented_box_iou_batch</a> returns the <code>(N, M)</code> overlap between two sets of <code>(N, 4, 2)</code> boxes with <code>overlap_metric="iou"</code> or <code>"ios"</code>, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;overlap&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;nms&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;oriented_box_non_max_merge&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;predictions&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;oriented_boxes&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;iou_threshold&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;float&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mf&quot;&gt;0.5&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_metric&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;IOU&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]]&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/iou_and_nms/#supervision.detection.overlap.nms.oriented_box_non_max_merge">sv.oriented_box_non_max_merge</a> takes rows of <code>[x1, y1, x2, y2, score, class]</code> plus the corners and returns groups of row indices to merge.</p>
+<h3 id="carrying-the-corners-along">Carrying the corners along<a class="headerlink" href="#carrying-the-corners-along" title="Permanent link">&para;</a></h3>
+<p>Boolean masks, index lists and <code>sv.Detections.merge</code> carry the corners along. <code>merge</code> drops them when every input is empty, because it then returns a plain empty <code>Detections</code>, so check <code>len(merged)</code> before reading <code>data["xyxyxyxy"]</code>.</p>
+<p><code>with_fusion</code> is the exception to the rule that <code>Detections</code> methods keep working: it raises <code>ValueError</code> for non-empty detections that carry both masks and oriented boxes (empty input is returned unchanged first).</p>
+<h3 id="drawing-and-array-functions">Drawing and array functions<a class="headerlink" href="#drawing-and-array-functions" title="Permanent link">&para;</a></h3>
+<p>To draw, <code>sv.OrientedBoxAnnotator(thickness=2).annotate(scene=image.copy(), detections=detections)</code> outlines each box, colored by class by default. It truncates the corners to integers and returns the scene unchanged when <code>detections.data</code> has no <code>"xyxyxyxy"</code> key.</p>
+<p>On plain NumPy arrays:</p>
+<ul>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;overlap&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;iou&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;oriented_box_iou_batch&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;boxes_true&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;number&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;boxes_detection&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;number&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_metric&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;IOU&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/iou_and_nms/#supervision.detection.overlap.iou.oriented_box_iou_batch">sv.oriented_box_iou_batch</a> returns the <code>(N, M)</code> overlap between two sets of <code>(N, 4, 2)</code> boxes with <code>overlap_metric="iou"</code> or <code>"ios"</code>.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detection&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;overlap&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;nms&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;oriented_box_non_max_merge&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;predictions&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;oriented_boxes&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;iou_threshold&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;float&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mf&quot;&gt;0.5&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_metric&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;IOU&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]]&lt;/span&gt;&lt;/code&gt;" href="../../detection/utils/iou_and_nms/#supervision.detection.overlap.nms.oriented_box_non_max_merge">sv.oriented_box_non_max_merge</a> takes rows of <code>[x1, y1, x2, y2, score, class]</code> plus the corners and returns groups of row indices to merge.</li>
+</ul>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p><code>sv.oriented_box_non_max_suppression</code> and <code>sv.oriented_box_soft_non_max_suppression</code> are deprecated in <code>v0.33.0</code> and will be removed in <code>v0.36.0</code>. Call <code>with_nms</code> and <code>with_soft_nms</code> on a <code>Detections</code> that carries <code>data["xyxyxyxy"]</code> instead.</p>
@@ -4706,6 +4864,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<div class="admonition note">
+<p class="admonition-title">We are on it</p>
+<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
+</div>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Cookbook: <a href="../../notebooks/oriented-bounding-boxes/">Oriented Bounding Boxes for Densely Packed Objects</a></li>
@@ -4735,7 +4897,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

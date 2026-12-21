@@ -2010,6 +2010,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Counting instead of scoring">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-raising-the-threshold-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What raising the threshold does
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2031,6 +2048,45 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Reading the result and choosing what to match">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-a-result-holds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a result holds
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-match" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to match
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-metrics-need-as-input" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the metrics need as input
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -4542,6 +4598,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Counting instead of scoring">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-raising-the-threshold-does" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What raising the threshold does
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4563,6 +4636,45 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Reading the result and choosing what to match">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-a-result-holds" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a result holds
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-to-match" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What to match
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-metrics-need-as-input" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the metrics need as input
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -4628,17 +4740,64 @@ APIs described here may change or may never ship in a release, so use the <a hre
   &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections.from_transformers">sv.Detections.from_transformers</a>, person class only.</p>
 <p><img align="center" alt="Two copies of the same overhead photo of people crossing a plaza, boxes drawn at confidence above 0.3 (32 people) and above 0.9 (14 people)" src="../../assets/learn/metrics_beyond_map-1.webp" width="560" /></p>
 <p><em>The same frame filtered at two thresholds, drawn with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.BoxAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.BoxAnnotator">sv.BoxAnnotator</a>. The photo is the supervision sample asset <code>people-walking.jpg</code>. There is no ground truth here, so the image shows the filter, not a score.</em></p>
-<p><strong>Metrics at a threshold answer what mAP cannot.</strong> <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.precision.Precision&lt;/code&gt;" href="../../metrics/precision/#supervision.metrics.precision.Precision">Precision</a> asks how many drawn boxes were right. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.recall.Recall&lt;/code&gt;" href="../../metrics/recall/#supervision.metrics.recall.Recall">Recall</a> asks how many real objects were found. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.f1_score.F1Score&lt;/code&gt;" href="../../metrics/f1_score/#supervision.metrics.f1_score.F1Score">F1Score</a> balances the two. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.mean_average_recall.MeanAverageRecall&lt;/code&gt;" href="../../metrics/mean_average_recall/#supervision.metrics.mean_average_recall.MeanAverageRecall">MeanAverageRecall</a> asks how many objects the model finds when you keep only its top few boxes. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.detection.ConfusionMatrix&lt;/code&gt;
+<p><strong>Metrics at a threshold answer what mAP cannot.</strong> Each asks its own question:</p>
+<ul>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.precision.Precision&lt;/code&gt;" href="../../metrics/precision/#supervision.metrics.precision.Precision">Precision</a> asks how many drawn boxes were right.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.recall.Recall&lt;/code&gt;" href="../../metrics/recall/#supervision.metrics.recall.Recall">Recall</a> asks how many real objects were found.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.f1_score.F1Score&lt;/code&gt;" href="../../metrics/f1_score/#supervision.metrics.f1_score.F1Score">F1Score</a> balances the two.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.mean_average_recall.MeanAverageRecall&lt;/code&gt;" href="../../metrics/mean_average_recall/#supervision.metrics.mean_average_recall.MeanAverageRecall">MeanAverageRecall</a> asks how many objects the model finds when you keep only its top few boxes.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.detection.ConfusionMatrix&lt;/code&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> counts instead of scoring, and shows which classes get mixed up. <a href="../benchmark_a_model/">Benchmark a Model</a> runs a model over a dataset, computes mAP and F1 and saves per-image grids; this page explains what the other metrics mean and when to trust each one.</p>
-<p><strong>None of the metrics applies a confidence threshold.</strong> The analyst has to fix the deployed threshold first and filter the predictions, for example with <code>detections[detections.confidence &gt; 0.5]</code>, before calling <code>update()</code>. <code>ConfusionMatrix.from_detections()</code> is the exception: it applies its <code>conf_threshold</code> (default <code>0.3</code>). So the order of work is: pick the threshold you will deploy, filter, then read the metrics at that operating point. Mind the ties: <code>confidence &gt; 0.5</code> drops a prediction at exactly 0.5, while <code>ConfusionMatrix</code> keeps it (it keeps <code>confidence &gt;= conf_threshold</code>), so filter with <code>&gt;=</code> when you compare the two.</p>
+  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> counts instead of scoring, and shows which classes get mixed up.</li>
+</ul>
+<p><a href="../benchmark_a_model/">Benchmark a Model</a> runs a model over a dataset, computes mAP and F1 and saves per-image grids; this page explains what the other metrics mean and when to trust each one.</p>
+<p><strong>None of the metrics applies a confidence threshold.</strong> <code>ConfusionMatrix.from_detections()</code> is the exception: it applies its <code>conf_threshold</code> (default <code>0.3</code>). So the order of work is:</p>
+<ol>
+<li>Pick the threshold you will deploy.</li>
+<li>Filter the predictions before calling <code>update()</code>, for example with <code>detections[detections.confidence &gt; 0.5]</code>.</li>
+<li>Read the metrics at that operating point.</li>
+</ol>
+<p>Mind the ties: <code>confidence &gt; 0.5</code> drops a prediction at exactly 0.5, while <code>ConfusionMatrix</code> keeps it (it keeps <code>confidence &gt;= conf_threshold</code>), so filter with <code>&gt;=</code> when you compare the two.</p>
 <h2 id="counting-before-scoring">Counting before scoring<a class="headerlink" href="#counting-before-scoring" title="Permanent link">&para;</a></h2>
 <p>The analyst builds a small case by hand to see the arithmetic: one image with three targets (two cars and a bike). The model finds one car and the bike, misses the other car and adds a stray car box where there is no object.</p>
-<p><strong>Every score starts from matching.</strong> A prediction is a true positive when it overlaps a target of the same class by at least the IoU threshold. Matching is one-to-one: each target is claimed by at most one prediction, so two predictions that overlap the same target above the threshold cannot both be true positives, and the extra one is a false positive. A prediction with no such target is a false positive; a target with no such prediction is a false negative. Precision is <code>TP / (TP + FP)</code>, recall is <code>TP / (TP + FN)</code>, and F1 is their harmonic mean. The three metrics report the whole <code>0.50:0.95</code> IoU range in steps of <code>0.05</code>, so the IoU threshold is not a setting; <code>precision_at_50</code> and <code>precision_at_75</code> are shortcuts into that range.</p>
-<p>Confidence does not decide which prediction claims a target. <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap; only ignored and crowd targets are matched last, from the predictions left over, in order of confidence. <code>MeanAverageRecall</code> matches in order of confidence, because the cap on boxes per image is the point of the metric.</p>
+<p><strong>Every score starts from matching.</strong></p>
+<ul>
+<li>A prediction is a true positive when it overlaps a target of the same class by at least the IoU threshold.</li>
+<li>Matching is one-to-one: each target is claimed by at most one prediction. Two predictions that overlap the same target above the threshold cannot both be true positives, and the extra one is a false positive.</li>
+<li>A prediction with no such target is a false positive; a target with no such prediction is a false negative.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Score</th>
+<th>Formula</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Precision</td>
+<td><code>TP / (TP + FP)</code></td>
+</tr>
+<tr>
+<td>Recall</td>
+<td><code>TP / (TP + FN)</code></td>
+</tr>
+<tr>
+<td>F1</td>
+<td>Harmonic mean of the two</td>
+</tr>
+</tbody>
+</table>
+<p>The three metrics report the whole <code>0.50:0.95</code> IoU range in steps of <code>0.05</code>, so the IoU threshold is not a setting; <code>precision_at_50</code> and <code>precision_at_75</code> are shortcuts into that range.</p>
+<p>For <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>, confidence does not decide which prediction claims a target; <code>MeanAverageRecall</code> differs:</p>
+<ul>
+<li><code>Precision</code>, <code>Recall</code> and <code>F1Score</code> pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap.</li>
+<li>Those three match ignored and crowd targets last, from the predictions left over, in order of confidence.</li>
+<li><code>MeanAverageRecall</code> matches in order of confidence, because the cap on boxes per image is the point of the metric.</li>
+</ul>
 <p>At an IoU of 0.5 the toy case is 2 true positives, 1 false positive and 1 false negative. This is the setup:</p>
 <!--phmdoctest-share-names-->
 
@@ -4701,22 +4860,234 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>weighted 0.667
 </span></code></pre></div>
 <p>In the first printed list, row 0 is <code>car</code> (<code>matched_classes</code> is <code>[0, 1]</code>) and row 1 is <code>bike</code>. Cars have a precision of 0.5 (of two car predictions, one matches) and a recall of 0.5; bikes score 1.0 on both. The analyst now knows where the problem sits: the rare class is clean, and the common class carries both the false alarm and the miss.</p>
-<p><strong>The averaging method decides what the single number means.</strong> Macro is the mean of 0.5 and 1.0. Micro pools 2 true positives against 3 predictions and 3 targets, so <code>2 / 3</code>. Weighted gives the two car targets and the one bike target their share, and lands on <code>2 / 3</code> as well. <code>Recall</code> is built the same way. The <code>MACRO</code> value of 0.75 would have looked acceptable, and <code>MICRO</code> at 0.667 sobering, so a report should name the method; <code>result.averaging_method</code> records it, and a <code>WEIGHTED</code> score is not comparable to a <code>MACRO</code> one from another report.</p>
+<p><strong>The averaging method decides what the single number means.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Value on the toy case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MACRO</code></td>
+<td>0.75, the mean of 0.5 and 1.0</td>
+</tr>
+<tr>
+<td><code>MICRO</code></td>
+<td><code>2 / 3</code>: 2 true positives pooled against 3 predictions and 3 targets</td>
+</tr>
+<tr>
+<td><code>WEIGHTED</code></td>
+<td><code>2 / 3</code> as well: the two car targets and the one bike target get their share</td>
+</tr>
+</tbody>
+</table>
+<p><code>Recall</code> is built the same way. The <code>MACRO</code> value of 0.75 would have looked acceptable, and <code>MICRO</code> at 0.667 sobering, so a report should name the method. <code>result.averaging_method</code> records it, and a <code>WEIGHTED</code> score is not comparable to a <code>MACRO</code> one from another report.</p>
 <h2 id="counting-instead-of-scoring">Counting instead of scoring<a class="headerlink" href="#counting-instead-of-scoring" title="Permanent link">&para;</a></h2>
-<p>The analyst still has to tell the operator which mistake is which. A confusion matrix does that with counts. At <code>conf_threshold=0.5</code> the toy case gives the 3 by 3 matrix with rows <code>[1 0 1]</code>, <code>[0 1 0]</code> and <code>[1 0 0]</code>.</p>
-<p><strong>The confusion matrix counts.</strong> It has <code>len(classes) + 1</code> rows and columns. Rows are the true class and columns the predicted class, in the order of <code>classes</code>. The extra last column counts targets that no prediction matched (false negatives), and the extra last row counts predictions that matched no target (false positives). Here the car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing. <code>from_detections()</code> takes a <code>conf_threshold</code> and an <code>iou_threshold</code> (default <code>0.5</code>); a box matches only when its IoU is strictly above <code>iou_threshold</code>, whereas <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> accept an IoU equal to the threshold, and <code>plot(normalize=True)</code> draws a heatmap. The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep; see <a href="../benchmark_a_model/#visual-benchmarking">Benchmark a Model</a> for <code>ConfusionMatrix.benchmark()</code>, which also saves per-image grids.</p>
-<p>Raising the threshold to <code>0.7</code> drops the stray box, so the false-positive count falls to zero, but the missed car stays missed, because it was never predicted at all. Micro precision goes from 0.67 to 1.00 and recall stays at 0.67. Raise it to <code>0.85</code> and the bike (confidence 0.8) goes too: precision stays at 1.00 and recall falls to 0.33. That is the trade-off in miniature, as the animation shows: precision and recall tend to move in opposite directions, though not in lockstep (dropping a false positive raises precision and leaves recall unchanged). A stricter threshold removes false alarms and cannot recover misses. The fix for the misses lies in the model or the data; the threshold only moves the balance. Report precision when false alarms cost more, recall when misses cost more, F1 when one number must serve, a confusion matrix when you need to know which classes get mixed up, and mAP, as in <a href="../benchmark_a_model/">Benchmark a Model</a>, when you compare models over all thresholds.</p>
+<p>The analyst still has to tell the operator which mistake is which. A confusion matrix does that with counts. At <code>conf_threshold=0.5</code> the toy case gives a 3 by 3 matrix:</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">cm</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ConfusionMatrix</span><span class="o">.</span><span class="n">from_detections</span><span class="p">(</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="n">predictions</span><span class="p">,</span> <span class="n">targets</span><span class="p">,</span> <span class="n">classes</span><span class="o">=</span><span class="p">[</span><span class="s2">&quot;car&quot;</span><span class="p">,</span> <span class="s2">&quot;bike&quot;</span><span class="p">],</span> <span class="n">conf_threshold</span><span class="o">=</span><span class="mf">0.5</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="p">)</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">cm</span><span class="o">.</span><span class="n">matrix</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>[[1, 0, 1], [0, 1, 0], [1, 0, 0]]
+</span></code></pre></div>
+<p><strong>The confusion matrix counts.</strong> It has <code>len(classes) + 1</code> rows and columns. Rows are the true class and columns the predicted class, in the order of <code>classes</code>. On the toy case it reads:</p>
+<table>
+<thead>
+<tr>
+<th>True class</th>
+<th>car</th>
+<th>bike</th>
+<th>unmatched (false negatives)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>car</td>
+<td>1</td>
+<td>0</td>
+<td>1</td>
+</tr>
+<tr>
+<td>bike</td>
+<td>0</td>
+<td>1</td>
+<td>0</td>
+</tr>
+<tr>
+<td>no target (false positives)</td>
+<td>1</td>
+<td>0</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>The car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing.</p>
+<ul>
+<li><code>from_detections()</code> takes a <code>conf_threshold</code> and an <code>iou_threshold</code> (default <code>0.5</code>).</li>
+<li>A box matches only when its IoU is strictly above <code>iou_threshold</code>, whereas <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> accept an IoU equal to the threshold.</li>
+<li><code>plot(normalize=True)</code> draws a heatmap.</li>
+<li>The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep.</li>
+<li>See <a href="../benchmark_a_model/#visual-benchmarking">Benchmark a Model</a> for <code>ConfusionMatrix.benchmark()</code>, which also saves per-image grids.</li>
+</ul>
+<h3 id="what-raising-the-threshold-does">What raising the threshold does<a class="headerlink" href="#what-raising-the-threshold-does" title="Permanent link">&para;</a></h3>
+<p>The animation at the top shows the trade-off in miniature:</p>
+<table>
+<thead>
+<tr>
+<th>Threshold</th>
+<th>What goes</th>
+<th>Micro precision</th>
+<th>Recall</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>0.5</code></td>
+<td>nothing</td>
+<td>0.67</td>
+<td>0.67</td>
+</tr>
+<tr>
+<td><code>0.7</code></td>
+<td>the stray box</td>
+<td>1.00</td>
+<td>stays at 0.67</td>
+</tr>
+<tr>
+<td><code>0.85</code></td>
+<td>the bike too (confidence 0.8)</td>
+<td>stays at 1.00</td>
+<td>falls to 0.33</td>
+</tr>
+</tbody>
+</table>
+<p>At <code>0.7</code> the false-positive count falls to zero, but the missed car stays missed, because it was never predicted at all.</p>
+<p>Precision and recall tend to move in opposite directions, though not in lockstep (dropping a false positive raises precision and leaves recall unchanged). A stricter threshold removes false alarms and cannot recover misses. The fix for the misses lies in the model or the data; the threshold only moves the balance.</p>
+<table>
+<thead>
+<tr>
+<th>Report</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Precision</td>
+<td>False alarms cost more</td>
+</tr>
+<tr>
+<td>Recall</td>
+<td>Misses cost more</td>
+</tr>
+<tr>
+<td>F1</td>
+<td>One number must serve</td>
+</tr>
+<tr>
+<td>Confusion matrix</td>
+<td>You need to know which classes get mixed up</td>
+</tr>
+<tr>
+<td>mAP</td>
+<td>You compare models over all thresholds, as in <a href="../benchmark_a_model/">Benchmark a Model</a></td>
+</tr>
+</tbody>
+</table>
 <h2 id="when-the-box-budget-is-the-question">When the box budget is the question<a class="headerlink" href="#when-the-box-budget-is-the-question" title="Permanent link">&para;</a></h2>
-<p>Some detectors return a fixed number of boxes per image, and the analyst wonders what a lower cap would cost. <strong>Mean average recall is a different question.</strong> It is recall averaged over the IoU thresholds, with the cap <code>k</code> on boxes per class in each image set to 1, 10 and 100 (the COCO convention). It has no <code>averaging_method</code>; it averages over classes by itself, and its <code>matched_classes</code> lists only classes that have targets. Its <code>recall_per_class</code> has shape <code>(len(max_detections), num_classes, num_iou_thresholds)</code>, and a score of <code>-1</code> means there were no targets to measure against. <code>mAR_at_1</code> can be lower than <code>mAR_at_10</code> when an image holds several objects of one class, because one box per class can find only one of them; it is equal when the extra boxes would not have matched anything.</p>
+<p>Some detectors return a fixed number of boxes per image, and the analyst wonders what a lower cap would cost. <strong>Mean average recall is a different question.</strong> It is recall averaged over the IoU thresholds, with the cap <code>k</code> on boxes per class in each image set to 1, 10 and 100 (the COCO convention).</p>
+<ul>
+<li>It has no <code>averaging_method</code>; it averages over classes by itself.</li>
+<li>Its <code>matched_classes</code> lists only classes that have targets.</li>
+<li>Its <code>recall_per_class</code> has shape <code>(len(max_detections), num_classes, num_iou_thresholds)</code>.</li>
+<li>A score of <code>-1</code> means there were no targets to measure against.</li>
+</ul>
+<p><code>mAR_at_1</code> can be lower than <code>mAR_at_10</code> when an image holds several objects of one class, because one box per class can find only one of them; it is equal when the extra boxes would not have matched anything.</p>
 <h2 id="reading-the-result-and-choosing-what-to-match">Reading the result and choosing what to match<a class="headerlink" href="#reading-the-result-and-choosing-what-to-match" title="Permanent link">&para;</a></h2>
-<p><strong>What a result holds.</strong> Each result is a dataclass. For <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>, the averaged score at each IoU threshold has shape <code>(10,)</code> (<code>precision_scores</code>, <code>recall_scores</code>, <code>f1_scores</code>); the per-class scores have shape <code>(num_classes, 10)</code> (<code>precision_per_class</code> and the like), with <code>matched_classes</code> naming the class ids that make up the rows. <code>small_objects</code>, <code>medium_objects</code> and <code>large_objects</code> hold the same result for one object size, or <code>None</code>; for those three metrics the buckets split on object area, below <code>32²</code> pixels small, from <code>32²</code> up to below <code>96²</code> medium, <code>96²</code> or more large. <code>MeanAverageRecall</code> has its own layout: its <code>recall_scores</code> is indexed by the detection cap (<code>max_detections</code>), not by IoU threshold, and its size buckets are inclusive at both ends, so a target whose area is exactly <code>32²</code> or <code>96²</code> counts in both neighbouring buckets. <code>metric_target</code> and, where it exists, <code>averaging_method</code> record the settings. A result prints a summary with <code>print(result)</code>, plots with <code>result.plot()</code> and converts to a one-row table with <code>result.to_pandas()</code>; only <code>to_pandas()</code> needs <code>pip install "supervision[metrics]"</code>.</p>
-<p><strong>What to match.</strong> <code>metric_target</code> selects the geometry used for IoU, the same switch as in <a href="../benchmark_a_model/">Benchmark a Model</a>: <code>MetricTarget.BOXES</code> (default), <code>MetricTarget.MASKS</code> or <code>MetricTarget.ORIENTED_BOUNDING_BOXES</code>. Predictions and targets must both carry that geometry; this works for all four metrics and for <code>ConfusionMatrix.from_detections()</code>. Matching uses IoU, with one exception in <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>: a crowd target divides the intersection by the prediction's own area, so a small prediction inside a large crowd region counts as matched however low its IoU. <code>MeanAverageRecall</code> removes crowd and ignored targets before matching, and <code>ConfusionMatrix</code> uses ordinary IoU. The Intersection over Smaller option, <code>sv.OverlapMetric.IOS</code>, belongs to the overlap filters such as <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;with_nms&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;threshold&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;float&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mf&quot;&gt;0.5&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;class_agnostic&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;False&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_metric&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;IOU&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_on&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapOn&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.with_nms">sv.Detections.with_nms</a>, not to evaluation.</p>
-<p><strong>What the metrics need as input.</strong> All of them take <code>sv.Detections</code>, one pair of predictions and targets per image, and call <code>update()</code> any number of times (for example once per batch) before <code>compute()</code>; <code>reset()</code> clears what was stored. <code>Precision</code>, <code>Recall</code>, <code>F1Score</code> and <code>MeanAverageRecall</code> need <code>class_id</code> on non-empty targets. <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> also need <code>class_id</code> and <code>confidence</code> on every non-empty prediction, including on a background image with no targets, where each prediction counts as a false positive; a missing one raises <code>ValueError</code>. <code>MeanAverageRecall</code> needs the same two fields on non-empty predictions whenever the image has targets to score, and skips those checks on an image with no targets. An empty prediction can omit both, because it simply misses every target. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.detection.ConfusionMatrix&lt;/code&gt;
+<h3 id="what-a-result-holds">What a result holds<a class="headerlink" href="#what-a-result-holds" title="Permanent link">&para;</a></h3>
+<p>Each result is a dataclass. For <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>precision_scores</code>, <code>recall_scores</code>, <code>f1_scores</code></td>
+<td>Averaged score at each IoU threshold, shape <code>(10,)</code></td>
+</tr>
+<tr>
+<td><code>precision_per_class</code> and the like</td>
+<td>Per-class scores, shape <code>(num_classes, 10)</code></td>
+</tr>
+<tr>
+<td><code>matched_classes</code></td>
+<td>The class ids that make up the rows</td>
+</tr>
+<tr>
+<td><code>small_objects</code>, <code>medium_objects</code>, <code>large_objects</code></td>
+<td>The same result for one object size, or <code>None</code></td>
+</tr>
+</tbody>
+</table>
+<p>For those three metrics the size buckets split on object area:</p>
+<table>
+<thead>
+<tr>
+<th>Size</th>
+<th>Area</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>small</td>
+<td>below <code>32²</code> pixels</td>
+</tr>
+<tr>
+<td>medium</td>
+<td>from <code>32²</code> up to below <code>96²</code></td>
+</tr>
+<tr>
+<td>large</td>
+<td><code>96²</code> or more</td>
+</tr>
+</tbody>
+</table>
+<p><code>MeanAverageRecall</code> has its own layout:</p>
+<ul>
+<li>Its <code>recall_scores</code> is indexed by the detection cap (<code>max_detections</code>), not by IoU threshold.</li>
+<li>Its size buckets are inclusive at both ends, so a target whose area is exactly <code>32²</code> or <code>96²</code> counts in both neighbouring buckets.</li>
+</ul>
+<p><code>metric_target</code> and, where it exists, <code>averaging_method</code> record the settings. A result prints a summary with <code>print(result)</code>, plots with <code>result.plot()</code> and converts to a one-row table with <code>result.to_pandas()</code>; only <code>to_pandas()</code> needs <code>pip install "supervision[metrics]"</code>.</p>
+<h3 id="what-to-match">What to match<a class="headerlink" href="#what-to-match" title="Permanent link">&para;</a></h3>
+<p><code>metric_target</code> selects the geometry used for IoU, the same switch as in <a href="../benchmark_a_model/">Benchmark a Model</a>: <code>MetricTarget.BOXES</code> (default), <code>MetricTarget.MASKS</code> or <code>MetricTarget.ORIENTED_BOUNDING_BOXES</code>. Predictions and targets must both carry that geometry; this works for all four metrics and for <code>ConfusionMatrix.from_detections()</code>.</p>
+<p>Matching uses IoU, with one exception in <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>: a crowd target divides the intersection by the prediction's own area. So a small prediction inside a large crowd region counts as matched however low its IoU.</p>
+<ul>
+<li><code>MeanAverageRecall</code> removes crowd and ignored targets before matching.</li>
+<li><code>ConfusionMatrix</code> uses ordinary IoU.</li>
+</ul>
+<p>The Intersection over Smaller option, <code>sv.OverlapMetric.IOS</code>, belongs to the overlap filters such as <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;with_nms&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;threshold&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;float&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mf&quot;&gt;0.5&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;class_agnostic&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;False&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_metric&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapMetric&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;IOU&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;overlap_on&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;OverlapOn&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.with_nms">sv.Detections.with_nms</a>, not to evaluation.</p>
+<h3 id="what-the-metrics-need-as-input">What the metrics need as input<a class="headerlink" href="#what-the-metrics-need-as-input" title="Permanent link">&para;</a></h3>
+<p>All of them take <code>sv.Detections</code>, one pair of predictions and targets per image. Call <code>update()</code> any number of times (for example once per batch) before <code>compute()</code>; <code>reset()</code> clears what was stored.</p>
+<ul>
+<li><code>Precision</code>, <code>Recall</code>, <code>F1Score</code> and <code>MeanAverageRecall</code> need <code>class_id</code> on non-empty targets.</li>
+<li><code>Precision</code>, <code>Recall</code> and <code>F1Score</code> also need <code>class_id</code> and <code>confidence</code> on every non-empty prediction; a missing one raises <code>ValueError</code>.</li>
+<li>That includes a background image with no targets, where each prediction counts as a false positive.</li>
+<li><code>MeanAverageRecall</code> needs the same two fields on non-empty predictions whenever the image has targets to score, and skips those checks on an image with no targets.</li>
+<li>An empty prediction can omit both, because it simply misses every target.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.metrics.detection.ConfusionMatrix&lt;/code&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> is stricter: <code>from_detections()</code> needs <code>class_id</code> on predictions and targets and <code>confidence</code> on predictions, even when they are empty.</p>
+  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> is stricter: <code>from_detections()</code> needs <code>class_id</code> on predictions and targets and <code>confidence</code> on predictions, even when they are empty.</li>
+</ul>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
 <p>Each trap below comes with the shortest fix that works today.</p>
 <table>
@@ -4757,6 +5128,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<div class="admonition note">
+<p class="admonition-title">We are on it</p>
+<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
+</div>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../benchmark_a_model/">Benchmark a Model</a>: run a model over a dataset, compute mAP and F1 and save per-image grids.</li>
@@ -4787,7 +5162,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

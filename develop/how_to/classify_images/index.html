@@ -4716,7 +4716,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">image</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">pillow_to_cv2</span><span class="p">(</span><span class="n">pil_image</span><span class="p">)</span>
 </span></code></pre></div>
 <h3 id="ultralytics">Ultralytics<a class="headerlink" href="#ultralytics" title="Permanent link">&para;</a></h3>
-<p>Ultralytics classification models return class probabilities and class names respectively in the forms <code>Results.probs</code> and and <code>Results.names</code>. Use <code>sv.Classifications.from_ultralytics</code> to read the probabilities.</p>
+<p>Ultralytics classification models return class probabilities and class names respectively in the forms <code>Results.probs</code> and <code>Results.names</code>. Use <code>sv.Classifications.from_ultralytics</code> to read the probabilities.</p>
 <!--phmdoctest-skip-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">ultralytics</span><span class="w"> </span><span class="kn">import</span> <span class="n">YOLO</span>
@@ -4775,7 +4775,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="n">classifications</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Classifications</span><span class="p">(</span><span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">scores</span><span class="p">)),</span> <span class="n">confidence</span><span class="o">=</span><span class="n">scores</span><span class="p">)</span>
 </span></code></pre></div>
 <h2 id="read-top-classes">Read Top Classes<a class="headerlink" href="#read-top-classes" title="Permanent link">&para;</a></h2>
-<p>The get <code>Classifications.get_top_k</code> method returns the <code>k</code> most confident class ids alongside their corresponding confidence scores, highest first. You may use a for loop to look up each name by its id.</p>
+<p>The <code>Classifications.get_top_k</code> method returns the <code>k</code> most confident class ids alongside their corresponding confidence scores, highest first. You may use a for loop to look up each name by its id.</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">class_ids</span><span class="p">,</span> <span class="n">confidences</span> <span class="o">=</span> <span class="n">classifications</span><span class="o">.</span><span class="n">get_top_k</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
@@ -4825,7 +4825,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>    <span class="n">ds_test</span><span class="o">.</span><span class="n">as_folder_structure</span><span class="p">(</span><span class="n">root_directory_path</span><span class="o">=</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">split_directory</span><span class="si">}</span><span class="s2">/test&quot;</span><span class="p">)</span>
 </span></code></pre></div>
 <h2 id="sort-images-by-predicted-class">Sort Images by Predicted Class<a class="headerlink" href="#sort-images-by-predicted-class" title="Permanent link">&para;</a></h2>
-<p><code>as_folder_structure</code> files an image under its most confident class when the annotation has confidences. Build a dataset from predictions to sort unlabeled images into class folders. A folder is created for every class, including classes to which no image was assigned. The function raises <code>ValueError</code> unless every class name is a single nonempty path component on both POSIX and Windows other than <code>.</code> or <code>..</code>. This example uses <code>model</code> from the <strong>Ultralytics</strong> tab.</p>
+<p><code>as_folder_structure</code> files an image under its most confident class when the annotation has confidences. Build a dataset from predictions to sort unlabeled images into class folders.</p>
+<ul>
+<li>A folder is created for every class, including classes to which no image was assigned.</li>
+<li>The function raises <code>ValueError</code> unless every class name is a single nonempty path component on both POSIX and Windows other than <code>.</code> or <code>..</code>.</li>
+</ul>
+<p>This example uses <code>model</code> from the <strong>Ultralytics</strong> tab.</p>
 <!--phmdoctest-skip-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">image_paths</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">list_files_with_extensions</span><span class="p">(</span>
@@ -4871,7 +4876,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

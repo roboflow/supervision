@@ -4715,7 +4715,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-8-19"><a id="__codelineno-8-19" name="__codelineno-8-19" href="#__codelineno-8-19"></a>        <span class="n">depth_map</span> <span class="o">=</span> <span class="n">estimate_depth</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
 </span><span id="__span-8-20"><a id="__codelineno-8-20" name="__codelineno-8-20" href="#__codelineno-8-20"></a>        <span class="n">sink</span><span class="o">.</span><span class="n">write_frame</span><span class="p">(</span><span class="n">depth_annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">depth_map</span><span class="p">))</span>
 </span></code></pre></div>
-<p>The first pass reads one map at a time, so memory stays bounded however long the clip is, at the cost of estimating depth twice per frame. For a short clip, keep the maps in a list, pass it to <code>DepthClipRange.from_depth_maps</code> and colour the frames from it to avoid the second inference pass. A locked range keeps the colour scale fixed: colours stay put only where the depth values are steady, as in ground truth or calibrated stereo, and a model's own frame-to-frame wobble becomes more visible.</p>
+<p>The first pass reads one map at a time, so memory stays bounded however long the clip is, at the cost of estimating depth twice per frame.</p>
+<ul>
+<li>For a short clip, keep the maps in a list, pass it to <code>DepthClipRange.from_depth_maps</code> and colour the frames from it to avoid the second inference pass.</li>
+<li>A locked range keeps the colour scale fixed: colours stay put only where the depth values are steady, as in ground truth or calibrated stereo, and a model's own frame-to-frame wobble becomes more visible.</li>
+</ul>
 <h2 id="label-objects-with-their-distance">Label Objects with Their Distance<a class="headerlink" href="#label-objects-with-their-distance" title="Permanent link">&para;</a></h2>
 <p>On a calibrated stereo map, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;measure_detections&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;detections&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;resolution_wh&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../depth/core/#supervision.depth.core.DepthMap.measure_detections">measure_detections</a> stores the median depth inside each mask in <code>detections.data["depth_m"]</code>. Without masks it uses the oriented box when <code>data[ORIENTED_BOX_COORDINATES]</code> is present and the axis-aligned box otherwise. Oriented boxes can store four ordered coordinate pairs as <code>(N, 4, 2)</code> or flat <code>(N, 8)</code>. The method truncates the corner coordinates to integer pixels and samples the filled polygon, including its rasterized boundary.</p>
 <p>This example uses the same stereo map to colour the image and measure the objects. For your own data, use the left camera image, its disparity map and detections from that image. Pass the image size as <code>resolution_wh</code> so measurements line up with the overlay even when the map has a different resolution.</p>
@@ -4748,7 +4752,30 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-9-27"><a id="__codelineno-9-27" name="__codelineno-9-27" href="#__codelineno-9-27"></a><span class="n">annotated_image</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">LabelAnnotator</span><span class="p">()</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">annotated_image</span><span class="p">,</span> <span class="n">detections</span><span class="p">,</span> <span class="n">labels</span><span class="p">)</span>
 </span></code></pre></div>
 <p>An object whose region holds no depth gets <code>NaN</code>, so the labels above check <code>np.isfinite</code> instead of printing <code>nan m</code>.</p>
-<p><code>measure_detections</code> names its column after what the map can give: <code>"depth_m"</code> for a <code>depth_m</code> map or a disparity map with a camera, and the map's own kind otherwise, <code>"disparity_px"</code> for a disparity map without a camera. A relative map has no metres, so it fills <code>detections.data["relative_inverse"]</code> instead: useful to sort objects from near to far within one image, not to compare images. A column of the same name already in <code>detections.data</code> is replaced.</p>
+<p><code>measure_detections</code> names its column after what the map can give:</p>
+<table>
+<thead>
+<tr>
+<th>Map</th>
+<th>Column in <code>detections.data</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>depth_m</code>, or disparity with a camera</td>
+<td><code>"depth_m"</code></td>
+</tr>
+<tr>
+<td>Disparity without a camera</td>
+<td><code>"disparity_px"</code>, the map's own kind</td>
+</tr>
+<tr>
+<td>Relative, which has no metres</td>
+<td><code>"relative_inverse"</code>, the map's own kind</td>
+</tr>
+</tbody>
+</table>
+<p>A relative column is useful to sort objects from near to far within one image, not to compare images. A column of the same name already in <code>detections.data</code> is replaced.</p>
 <p>For one pixel, <code>depth_map.value_at(x, y)</code> returns the value in the map's own unit, not in metres unless the map is <code>depth_m</code>: pixels for a disparity map, so call <code>depth_map.to_depth().value_at(x, y)</code> for metres, and <code>None</code> where there is no depth.</p>
 <h2 id="visualize-normal-and-gradient-maps">Visualize Normal and Gradient Maps<a class="headerlink" href="#visualize-normal-and-gradient-maps" title="Permanent link">&para;</a></h2>
 <p>Normal maps hold an x, y and z component at every pixel. <code>sv.NormalMapAnnotator</code> normalizes each vector and maps its components to red, green and blue. Zero vectors and vectors with a nonfinite component are left unpainted:</p>
@@ -4770,7 +4797,41 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <p><img align="center" alt="Depth gradients coloured with sv.GradientMapAnnotator" src="../../assets/depth/gradient-map-annotator-example.jpg" width="800" /></p>
 <p>To derive normals and gradients from a depth map and try both annotators end to end, see the <a href="../../notebooks/depth-maps/">depth maps cookbook</a>.</p>
-<p>Both annotators accept 3-channel <code>uint8</code> NumPy BGR scenes and <code>RGB</code> or <code>RGBA</code> Pillow images, draw in place, and stretch a map over the whole scene when their dimensions differ. A grayscale scene raises <code>ValueError</code>; convert a Pillow one with <code>.convert("RGB")</code> first. <code>sv.DepthAnnotator</code> has the same scene requirement. Nonfinite values remain transparent, and so does a two-component pixel whose Euclidean magnitude overflows <code>float64</code> (above about <code>1.8e308</code>), even with a fixed range. <code>sv.GradientMapAnnotator</code> clamps values outside its range to the range's ends, except when the bounds are equal: a <code>(low, high)</code> tuple with <code>low == high</code>, or <code>"auto"</code> on a map whose valid values are all the same, paints every valid pixel the colormap's low-end colour. When the 2nd and 98th percentiles coincide on a map that is not constant, such as a mostly flat map with a few edges, <code>"auto"</code> spans the valid minimum to maximum instead.</p>
+<p><strong>Scenes both annotators handle:</strong></p>
+<ul>
+<li>3-channel <code>uint8</code> NumPy BGR scenes and <code>RGB</code> or <code>RGBA</code> Pillow images.</li>
+<li>They draw in place, and stretch a map over the whole scene when their dimensions differ.</li>
+<li>A grayscale scene raises <code>ValueError</code>; convert a Pillow one with <code>.convert("RGB")</code> first.</li>
+</ul>
+<p><code>sv.DepthAnnotator</code> has the same scene requirement.</p>
+<p><strong>Values that stay transparent</strong>, even with a fixed range:</p>
+<ul>
+<li>Nonfinite values.</li>
+<li>A two-component pixel whose Euclidean magnitude overflows <code>float64</code> (above about <code>1.8e308</code>).</li>
+</ul>
+<p><strong>How <code>sv.GradientMapAnnotator</code> treats its range:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Values outside the range</td>
+<td>Clamped to the range's ends, except with equal bounds</td>
+</tr>
+<tr>
+<td>A <code>(low, high)</code> tuple with <code>low == high</code>, or <code>"auto"</code> on a map whose valid values are all the same</td>
+<td>Every valid pixel gets the colormap's low-end colour</td>
+</tr>
+<tr>
+<td><code>"auto"</code>, 2nd and 98th percentiles coincide on a non-constant map (mostly flat with a few edges)</td>
+<td>Spans the valid minimum to maximum instead</td>
+</tr>
+</tbody>
+</table>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Guides: <a href="../key_points/">Draw Key Point Skeletons</a>, <a href="../classify_images/">Classify Images</a></li>
@@ -4801,7 +4862,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

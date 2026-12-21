@@ -4922,8 +4922,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">project</span> <span class="o">=</span> <span class="n">rf</span><span class="o">.</span><span class="n">workspace</span><span class="p">(</span><span class="s2">&quot;&lt;WORKSPACE_NAME&gt;&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">project</span><span class="p">(</span><span class="s2">&quot;&lt;PROJECT_NAME&gt;&quot;</span><span class="p">)</span>
 </span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">dataset</span> <span class="o">=</span> <span class="n">project</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s2">&quot;&lt;DATASET_VERSION_NUMBER&gt;&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="s2">&quot;&lt;FORMAT&gt;&quot;</span><span class="p">)</span>
 </span></code></pre></div>
-<p>If your dataset is from Universe, go to <code>Dataset</code> &gt; <code>Download Dataset</code> &gt; select the format (e.g. <code>YOLOv11</code>) &gt; <code>Show download code</code>.</p>
-<p>If labeling your own data, go to the <a href="https://app.roboflow.com/">dashboard</a> and check this <a href="https://docs.roboflow.com/api-reference/workspace-and-project-ids">guide</a> to find your workspace and project IDs.</p>
+<ul>
+<li>If your dataset is from Universe, go to <code>Dataset</code> &gt; <code>Download Dataset</code> &gt; select the format (e.g. <code>YOLOv11</code>) &gt; <code>Show download code</code>.</li>
+<li>If labeling your own data, go to the <a href="https://app.roboflow.com/">dashboard</a> and check this <a href="https://docs.roboflow.com/api-reference/workspace-and-project-ids">guide</a> to find your workspace and project IDs.</li>
+</ul>
 <p>In this guide, we shall use a small <a href="https://universe.roboflow.com/model-examples/segmented-animals-basic">Corgi v2</a> dataset. It is well-labeled and comes with a test set.</p>
 <!--phmdoctest-skip-->
 
@@ -5094,7 +5096,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="tabbed-set tabbed-alternate" data-tabs="3:3"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><input id="__tabbed_3_3" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">RF-DETR</label><label for="__tabbed_3_2">Inference</label><label for="__tabbed_3_3">Ultralytics</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
-<p>Loaded class IDs are positions in <code>dataset.classes</code>, so map predictions to those positions. They match the <code>data.yaml</code> keys only when <code>names</code> starts at 0 without gaps; for a dict such as <code>{1: cat, 2: dog}</code>, print <code>dataset.classes</code> to see the order. RF-DETR ships with COCO class configuration, matching the mapping used below. Filter the remapped class IDs rather than model-generated class names so the benchmark remains compatible with RF-DETR versions whose sparse COCO name lookup differs.</p>
+<p>Loaded class IDs are positions in <code>dataset.classes</code>, so map predictions to those positions. They match the <code>data.yaml</code> keys only when <code>names</code> starts at 0 without gaps; for a dict such as <code>{1: cat, 2: dog}</code>, print <code>dataset.classes</code> to see the order.</p>
+<p>RF-DETR ships with COCO class configuration, matching the mapping used below. Filter the remapped class IDs rather than model-generated class names so the benchmark remains compatible with RF-DETR versions whose sparse COCO name lookup differs.</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 </span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
 </span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>
@@ -5229,7 +5232,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 <h2 id="visual-benchmarking">Visual Benchmarking<a class="headerlink" href="#visual-benchmarking" title="Permanent link">&para;</a></h2>
 <p>To inspect where a model succeeds and fails, pass <code>save_directory_path</code> to <code>sv.ConfusionMatrix.benchmark(...)</code>. For every dataset image it writes a 2×2 grid with <code>Ground Truth</code>, <code>True Positives</code>, <code>False Positives</code>, and <code>False Negatives</code> panels directly into that directory.</p>
-<p>Grids keep the original filenames. An extensionless name such as <code>frame</code> gets <code>.jpg</code>. If the dataset also contains <code>frame.jpg</code>, the extensionless image uses <code>frame.1.jpg</code>, <code>frame.2.jpg</code>, and so on until the name is free in the dataset. A grid that already exists in the output directory is overwritten with a <code>UserWarning</code>. Give images in different folders distinct filenames to keep every grid, since <code>a/frame.jpg</code> and <code>b/frame.jpg</code> both write <code>frame.jpg</code>.</p>
+<p>Grid filenames follow these rules:</p>
+<ul>
+<li>Grids keep the original filenames. An extensionless name such as <code>frame</code> gets <code>.jpg</code>.</li>
+<li>If the dataset also contains <code>frame.jpg</code>, the extensionless image uses <code>frame.1.jpg</code>, <code>frame.2.jpg</code>, and so on until the name is free in the dataset.</li>
+<li>A grid that already exists in the output directory is overwritten with a <code>UserWarning</code>.</li>
+<li>Give images in different folders distinct filenames to keep every grid, since <code>a/frame.jpg</code> and <code>b/frame.jpg</code> both write <code>frame.jpg</code>.</li>
+</ul>
 <p>The callback below uses the RF-DETR model and class mappings from the preceding example.</p>
 <!--phmdoctest-skip-->
 
@@ -5260,11 +5269,30 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="benchmarking-metrics">Benchmarking Metrics<a class="headerlink" href="#benchmarking-metrics" title="Permanent link">&para;</a></h2>
 <p>With multiple models, fine details matter. Visual inspection may not be enough. <code>supervision</code> provides a collection of metrics that help obtain precise numerical results of model performance.</p>
 <h3 id="mean-average-precision-map">Mean Average Precision (mAP)<a class="headerlink" href="#mean-average-precision-map" title="Permanent link">&para;</a></h3>
-<p>We'll start with <a href="https://supervision.roboflow.com/latest/metrics/mean_average_precision/#supervision.metrics.mean_average_precision.MeanAveragePrecision">MeanAveragePrecision (mAP)</a>, which is the most commonly used metric for object detection. It measures the average precision across all classes and IoU thresholds.</p>
-<p>For a thorough explanation, check out our <a href="https://blog.roboflow.com/mean-average-precision/">blog</a> and <a href="https://www.youtube.com/watch?v=oqXDdxF_Wuw">Youtube video</a>.</p>
-<p>Here, the most popular value is <code>mAP 50:95</code>. It represents the average precision across all classes and IoU thresholds (<code>0.5</code> to <code>0.95</code>), whereas other values such as <code>mAP 50</code> or <code>mAP 75</code> only consider a single IoU threshold (<code>0.5</code> and <code>0.75</code> respectively).</p>
-<p>Let's compute the mAP:</p>
-<p>Set <code>metric_target</code> to the geometry that both your predictions and targets carry, here and for the F1 score below. The examples use <code>MASKS</code> because this guide benchmarks a segmentation model.</p>
+<p>We'll start with <a href="https://supervision.roboflow.com/latest/metrics/mean_average_precision/#supervision.metrics.mean_average_precision.MeanAveragePrecision">MeanAveragePrecision (mAP)</a>, which is the most commonly used metric for object detection. It measures the average precision across all classes and IoU thresholds. For a thorough explanation, check out our <a href="https://blog.roboflow.com/mean-average-precision/">blog</a> and <a href="https://www.youtube.com/watch?v=oqXDdxF_Wuw">Youtube video</a>.</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Average precision across all classes at</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mAP 50:95</code> (most popular)</td>
+<td>IoU thresholds <code>0.5</code> to <code>0.95</code></td>
+</tr>
+<tr>
+<td><code>mAP 50</code></td>
+<td>the single IoU threshold <code>0.5</code></td>
+</tr>
+<tr>
+<td><code>mAP 75</code></td>
+<td>the single IoU threshold <code>0.75</code></td>
+</tr>
+</tbody>
+</table>
+<p>Let's compute the mAP. Set <code>metric_target</code> to the geometry that both your predictions and targets carry, here and for the F1 score below. The examples use <code>MASKS</code> because this guide benchmarks a segmentation model.</p>
 <ul>
 <li>Axis-aligned boxes: <code>MetricTarget.BOXES</code>, the default, so <code>MeanAveragePrecision()</code> and <code>F1Score()</code>.</li>
 <li>Instance masks: <code>MetricTarget.MASKS</code>. Non-empty detections without masks raise <code>ValueError</code>.</li>
@@ -5296,7 +5324,30 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="language-python highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="n">map_result</span><span class="o">.</span><span class="n">plot</span><span class="p">()</span>
 </span></code></pre></div>
 <p><img alt="mAP Plot" src="https://media.roboflow.com/supervision/image-examples/how-to/benchmark-models/mAP-plot-corgi.png" /></p>
-<p>The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits: small is area ≤ 32², medium is 32² ≤ area ≤ 96², and large is area ≥ 96² pixels, so an object exactly on a limit counts in both neighbouring buckets. A target's area is <code>detections.data["area"]</code> when present. Otherwise, and always for predictions, it is the box area, mask pixel count or oriented-box area, matching <code>metric_target</code>.</p>
+<p>The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits, so an object exactly on a limit counts in both neighbouring buckets.</p>
+<table>
+<thead>
+<tr>
+<th>Size</th>
+<th>Area in pixels</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>small</td>
+<td>area ≤ 32²</td>
+</tr>
+<tr>
+<td>medium</td>
+<td>32² ≤ area ≤ 96²</td>
+</tr>
+<tr>
+<td>large</td>
+<td>area ≥ 96²</td>
+</tr>
+</tbody>
+</table>
+<p>A target's area is <code>detections.data["area"]</code> when present. Otherwise, and always for predictions, it is the box area, mask pixel count or oriented-box area, matching <code>metric_target</code>.</p>
 <h3 id="f1-score">F1 Score<a class="headerlink" href="#f1-score" title="Permanent link">&para;</a></h3>
 <p>The <a href="https://supervision.roboflow.com/latest/metrics/f1_score/">F1 Score</a> is another useful metric, especially when dealing with an imbalance between false positives and false negatives. It’s the harmonic mean of <strong>precision</strong> (how many predictions are correct) and <strong>recall</strong> (how many actual instances were detected).</p>
 <p>Here's how you can compute the F1 score:</p>
@@ -5339,8 +5390,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><img alt="Model Leaderboard Example" src="https://media.roboflow.com/model-leaderboard/model-leaderboard-example.png" /></p>
 <h2 id="conclusion">Conclusion<a class="headerlink" href="#conclusion" title="Permanent link">&para;</a></h2>
 <p>In this guide, you've learned how to set up your environment, train or use pre-trained models, visualize predictions, and evaluate model performance with metrics like <a href="https://supervision.roboflow.com/latest/metrics/mean_average_precision/">mAP</a>, <a href="https://supervision.roboflow.com/latest/metrics/f1_score/">F1 score</a>, and got to know our Model Leaderboard.</p>
-<p>A condensed version of this guide is also available as a <a href="https://colab.research.google.com/drive/1HoOY9pZoVwGiRMmLHtir0qT6Uj45w6Ps?usp=sharing">Colab Notebook</a>.</p>
-<p>For more details, be sure to check out our <a href="https://supervision.roboflow.com/latest/">documentation</a> and join our community discussions. If you find any issues, please let us know on <a href="https://github.com/roboflow/supervision/issues">GitHub</a>.</p>
+<ul>
+<li>A condensed version of this guide is also available as a <a href="https://colab.research.google.com/drive/1HoOY9pZoVwGiRMmLHtir0qT6Uj45w6Ps?usp=sharing">Colab Notebook</a>.</li>
+<li>For more details, be sure to check out our <a href="https://supervision.roboflow.com/latest/">documentation</a> and join our community discussions.</li>
+<li>If you find any issues, please let us know on <a href="https://github.com/roboflow/supervision/issues">GitHub</a>.</li>
+</ul>
 <p>Best of luck with your benchmarking!</p>
 <h2 id="frequently-asked-questions">Frequently Asked Questions<a class="headerlink" href="#frequently-asked-questions" title="Permanent link">&para;</a></h2>
 <h3 id="how-do-i-benchmark-a-model-with-supervision">How do I benchmark a model with supervision?<a class="headerlink" href="#how-do-i-benchmark-a-model-with-supervision" title="Permanent link">&para;</a></h3>
@@ -5383,7 +5437,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

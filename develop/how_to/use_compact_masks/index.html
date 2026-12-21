@@ -1701,6 +1701,34 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Merge Overlapping Predictions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#union-cost-and-memory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Union cost and memory
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measure-merging-yourself" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure merging yourself
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4768,6 +4796,34 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Merge Overlapping Predictions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#union-cost-and-memory" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Union cost and memory
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#measure-merging-yourself" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Measure merging yourself
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4844,8 +4900,31 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h1 id="use-compact-masks-for-memory-efficient-segmentation">Use Compact Masks for Memory-Efficient Segmentation<a class="headerlink" href="#use-compact-masks-for-memory-efficient-segmentation" title="Permanent link">&para;</a></h1>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.shapes.compact_mask.CompactMask&lt;/code&gt;" href="../../detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask">CompactMask</a> stores each instance mask as a run-length encoding of a <strong>crop</strong>, usually the object's bounding box. It takes the place of the dense <code>(N, H, W)</code> array in <code>sv.Detections</code>. Supervision's operations accept it, memory falls by orders of magnitude and most mask operations get much faster. Code that calls NumPy array methods such as <code>detections.mask.astype(...)</code> raises <code>AttributeError</code> on a <code>CompactMask</code>. Pass <code>detections.mask.to_dense()</code> to that code.</p>
 <h2 id="why-use-compact-masks">Why Use Compact Masks<a class="headerlink" href="#why-use-compact-masks" title="Permanent link">&para;</a></h2>
-<p>Instance segmentation models return one boolean mask per object, and <code>sv.Detections</code> stores them as a stacked <code>(N, H, W)</code> array. That array scales with the <strong>whole image</strong> for every object, however small the object is. A 4K frame with 1,000 detections needs <code>1000 × 3840 × 2160</code> bytes, about <strong>8.3 GB</strong>, and many pipelines fail with <code>MemoryError</code> before the first frame is annotated. Aerial and satellite tiles, crowd scenes and sliced inference all hit this wall.</p>
-<p><code>CompactMask</code> stores only what each object needs: the run-length encoding of a crop around its mask plus the crop offset. The same 8.3 GB shrinks to roughly <strong>2 MB</strong>, and because operations work on crops instead of full frames, they get faster as well.</p>
+<p>Instance segmentation models return one boolean mask per object, and <code>sv.Detections</code> stores them as a stacked <code>(N, H, W)</code> array. That array scales with the <strong>whole image</strong> for every object, however small the object is. Many pipelines fail with <code>MemoryError</code> before the first frame is annotated. Aerial and satellite tiles, crowd scenes and sliced inference all hit this wall.</p>
+<p><img align="center" alt="Dense masks store one full frame per object, mostly empty. CompactMask stores a run-length encoded crop around each object plus the crop offset" src="../../assets/learn/use_compact_masks.svg" width="640" /></p>
+<p><em>Dense storage grows with the frame. Compact storage follows the objects.</em></p>
+<p><code>CompactMask</code> stores only what each object needs: the run-length encoding of a crop around its mask plus the crop offset. Because operations work on crops instead of full frames, they get faster as well.</p>
+<table>
+<thead>
+<tr>
+<th>4K frame, 1,000 detections</th>
+<th>Dense masks</th>
+<th><code>CompactMask</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stores</td>
+<td><code>(N, H, W)</code> full frames</td>
+<td>RLE crop + offset</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td><code>1000 × 3840 × 2160</code> bytes, about 8.3 GB</td>
+<td>roughly <strong>2 MB</strong></td>
+</tr>
+</tbody>
+</table>
 <p>Which box bounds the crop depends on how you create the compact mask:</p>
 <ul>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;to_compact_masks&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;()&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.to_compact_masks">Detections.to_compact_masks</a> bounds each crop by the mask's foreground, so pixels outside <code>Detections.xyxy</code> are kept.</li>
@@ -4870,7 +4949,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="headline-results">Headline results<a class="headerlink" href="#headline-results" title="Permanent link">&para;</a></h3>
 <!-- keep in sync: examples/compact_mask/README.md, "Summary" table (FHD-200-50%-v600) and "Sample results (macOS, Apple M4 Max, REPS=4)" matrix (min/max ranges, 8192×8192 figures). When either changes, update the other. -->
 
-<p>Measured on an Apple M4 Max. Every executed benchmark check matched the dense path; mask IoU is checked on the first 10 masks of each scenario only, within <code>1e-4</code>. The first table shows a hard case with 200 objects on a 1920×1080 frame, generated with a nominal 50% fill target for the whole scene. Each mask's box covers at most about 1.3% of the frame and the outlines have 600 vertices. Sparser scenes and larger images do better.</p>
+<p>Measured on an Apple M4 Max. Every executed benchmark check matched the dense path; mask IoU is checked on the first 10 masks of each scenario only, within <code>1e-4</code>.</p>
+<p>The first table shows a hard case. Sparser scenes and larger images do better.</p>
+<ul>
+<li>200 objects on a 1920×1080 frame, generated with a nominal 50% fill target for the whole scene.</li>
+<li>Each mask's box covers at most about 1.3% of the frame, and the outlines have 600 vertices.</li>
+</ul>
 <table>
 <thead>
 <tr>
@@ -4938,7 +5022,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <p>The IoU and NMS measurements predate the use of foreground boxes to compare dense boolean masks. The centroid measurements on this page predate the use of row and column sums for dense masks. The dense path now avoids frame-sized coordinate grids.</p>
-<p>Across the 54-scenario synthetic matrix (100–400 objects, 1080p to 8192×8192, 5–50% fill, 8–600 vertex outlines), stored mask buffers are <strong>228× to 63,726× smaller</strong> (theoretical buffer bytes). Every operation above was faster in every scenario where the dense baseline ran (dense IoU and NMS were skipped above 1 GB). At 8192×8192 with 200 objects, dense masks need <strong>13.4 GB</strong> and compact masks <strong>211 KB</strong>, <code>.area</code> is up to 4,332× faster, filtering up to 13,137× and merging up to 112,345× faster. In the 54 scenarios the smallest measured gain was 8× for <code>.area</code>, 5× for filtering, 49× for merging and 15× for IoU and NMS.</p>
+<p>The wider synthetic matrix has 54 scenarios (100–400 objects, 1080p to 8192×8192, 5–50% fill, 8–600 vertex outlines):</p>
+<ul>
+<li>Stored mask buffers are <strong>228× to 63,726× smaller</strong> (theoretical buffer bytes).</li>
+<li>Every operation above was faster in every scenario where the dense baseline ran. Dense IoU and NMS were skipped above 1 GB.</li>
+<li>At 8192×8192 with 200 objects, dense masks need <strong>13.4 GB</strong> and compact masks <strong>211 KB</strong>, <code>.area</code> is up to 4,332× faster, filtering up to 13,137× and merging up to 112,345× faster.</li>
+<li>The smallest measured gain in the 54 scenarios was 8× for <code>.area</code>, 5× for filtering, 49× for merging and 15× for IoU and NMS.</li>
+</ul>
 <h3 id="real-models-real-frames">Real models, real frames<a class="headerlink" href="#real-models-real-frames" title="Permanent link">&para;</a></h3>
 <!-- keep in sync: examples/compact_mask/README.md, "Sample results — inference API" table (frames, timings, peak memory, median) and "Sample results — YOLO loading" table (mask buffer, load time, peak RSS). When either changes, update the other. -->
 
@@ -5003,10 +5093,27 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p>Over all 12 real frames the parse is <strong>1.45× to 30× faster (median 6.6×)</strong> and peak memory drops from hundreds of megabytes, or over a gigabyte, to well under 1 MB. The same holds for loading datasets: loading 16 synthetic YOLO segmentation images with <code>DetectionDataset.from_yolo(..., compact_masks=True)</code> cut the mask buffer from 131,072 KiB to about 54 KiB, the load time by about 2.4× and peak process memory from about 430 MiB to about 167 MiB, with identical pixels.</p>
+<p>Over all 12 real frames the parse is <strong>1.45× to 30× faster (median 6.6×)</strong> and peak memory drops from hundreds of megabytes, or over a gigabyte, to well under 1 MB.</p>
+<p>The same holds for loading datasets. Loading 16 synthetic YOLO segmentation images with <code>DetectionDataset.from_yolo(..., compact_masks=True)</code>, with identical pixels, cut:</p>
+<ul>
+<li>the mask buffer from 131,072 KiB to about 54 KiB</li>
+<li>the load time by about 2.4×</li>
+<li>peak process memory from about 430 MiB to about 167 MiB</li>
+</ul>
 <h3 id="when-to-use-it">When to use it<a class="headerlink" href="#when-to-use-it" title="Permanent link">&para;</a></h3>
-<p>Use <code>CompactMask</code> when masks are <strong>small relative to the image</strong>: high-resolution frames (1080p and up), tens to thousands of instances, aerial, satellite and drone imagery, crowds, cells, <code>InferenceSlicer</code> tiling, long-running tracking that keeps <code>Detections</code> in memory, and large segmentation datasets.</p>
-<p>Keep dense masks for very small images where masks fill most of the frame, such as a few hundred pixels across. There the allocation cost is negligible, the RLE arithmetic costs more than it saves, and heavily fragmented masks can use more memory than a dense array (a 64×64 image with four fully filled masks parses 0.34× as fast, for example). For merging overlapping predictions on a small canvas dense is also faster; see <a href="#merge-overlapping-predictions">Merge Overlapping Predictions</a>. Every benchmark below, except the <a href="#parse-time-against-v0320">comparison against <code>v0.32.0</code></a>, is reproducible from a repository checkout: see the <a href="https://github.com/roboflow/supervision/tree/develop/examples/compact_mask">full benchmark write-up</a>.</p>
+<p>Use <code>CompactMask</code> when masks are <strong>small relative to the image</strong>:</p>
+<ul>
+<li>high-resolution frames (1080p and up) and tens to thousands of instances</li>
+<li>aerial, satellite and drone imagery, crowds and cells</li>
+<li><code>InferenceSlicer</code> tiling and long-running tracking that keeps <code>Detections</code> in memory</li>
+<li>large segmentation datasets</li>
+</ul>
+<p>Keep dense masks in these cases:</p>
+<ul>
+<li><strong>Very small images where masks fill most of the frame</strong>, such as a few hundred pixels across. The allocation cost is negligible and the RLE arithmetic costs more than it saves. Heavily fragmented masks can use more memory than a dense array (a 64×64 image with four fully filled masks parses 0.34× as fast, for example).</li>
+<li><strong>Merging overlapping predictions on a small canvas</strong>, where dense is also faster. See <a href="#merge-overlapping-predictions">Merge Overlapping Predictions</a>.</li>
+</ul>
+<p>Every benchmark below, except the <a href="#parse-time-against-v0320">comparison against <code>v0.32.0</code></a>, is reproducible from a repository checkout: see the <a href="https://github.com/roboflow/supervision/tree/develop/examples/compact_mask">full benchmark write-up</a>.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p><code>sv.mask_to_xyxy</code> keeps supervision's inclusive max-coordinate convention for compatibility with <code>CompactMask</code> and current box-based adapters. Use <code>sv.mask_to_roi</code> when you need exclusive slice bounds for NumPy indexing or crop extraction.</p>
@@ -5083,7 +5190,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>from_coco_rle</code> crops to each bounding box by clipping foreground runs, without decoding a dense image. Uncompressed integer count lists are also accepted in place of compressed strings.</p>
 <hr />
 <h2 id="parse-inference-results">Parse Inference Results<a class="headerlink" href="#parse-inference-results" title="Permanent link">&para;</a></h2>
-<p><code>Detections.from_inference</code> accepts a <code>compact_masks=True</code> flag. Image-sized RLE uses <code>CompactMask.from_coco_rle</code> with the detector boxes; RLE on a different grid uses the same method with <code>resize=True</code> and no boxes, which resizes the runs directly without decoding a dense image. When any side of the RLE grid or of the image is above 32768 pixels, whether or not the sizes match, the parser instead decodes a dense mask (resizing it if the grid differs), then compacts it full-frame:</p>
+<p><code>Detections.from_inference</code> accepts a <code>compact_masks=True</code> flag, and the parse path depends on the mask's grid:</p>
+<ul>
+<li><strong>Image-sized RLE</strong> uses <code>CompactMask.from_coco_rle</code> with the detector boxes.</li>
+<li><strong>RLE on a different grid</strong> uses the same method with <code>resize=True</code> and no boxes, which resizes the runs directly without decoding a dense image.</li>
+<li><strong>Any side of the RLE grid or of the image above 32768 pixels</strong>, whether or not the sizes match: the parser instead decodes a dense mask (resizing it if the grid differs), then compacts it full-frame.</li>
+</ul>
 <!--phmdoctest-skip-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
@@ -5184,13 +5296,27 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <p>Image-sized RLE is cropped to the detector box in both releases, and its compact parse time is unchanged. On image-sized speckle masks, compact parsing is about 2.9× slower than dense parsing while using less memory. On size-mismatched speckle masks, <code>v0.33.0</code> compact parsing runs at about dense speed.</p>
-<p>Measured on an Apple M4 Max with Python <code>3.12</code>, NumPy <code>2.3.1</code> and OpenCV <code>5.0.0</code>; each time is the median of three alternating runs. Solid masks are filled ellipses with semi-axes between a tenth and a fifth of the grid side; speckle masks keep a random 30% of the pixels inside such ellipses. Detector boxes enclose each mask, and peak memory is traced with <code>tracemalloc</code>. Every case produced identical pixels in both releases, compact and dense. Full-frame fragmented masks, such as a checkerboard, were not measured and can use more memory compact than dense. These figures come from a one-off script that is not part of the benchmark suite.</p>
+<p>How these were measured:</p>
+<ul>
+<li>Apple M4 Max with Python <code>3.12</code>, NumPy <code>2.3.1</code> and OpenCV <code>5.0.0</code>. Each time is the median of three alternating runs.</li>
+<li>Solid masks are filled ellipses with semi-axes between a tenth and a fifth of the grid side. Speckle masks keep a random 30% of the pixels inside such ellipses.</li>
+<li>Detector boxes enclose each mask, and peak memory is traced with <code>tracemalloc</code>.</li>
+<li>Every case produced identical pixels in both releases, compact and dense.</li>
+<li>Full-frame fragmented masks, such as a checkerboard, were not measured and can use more memory compact than dense.</li>
+<li>These figures come from a one-off script that is not part of the benchmark suite.</li>
+</ul>
 <h3 id="resize-and-export-rle-without-dense-masks">Resize and export RLE without dense masks<a class="headerlink" href="#resize-and-export-rle-without-dense-masks" title="Permanent link">&para;</a></h3>
 <p>Pass <code>resize=True</code> to <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;from_coco_rle&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;rles&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Sequence&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;Mapping&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;xyxy&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;floating&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;image_shape&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;*&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;resize&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;False&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;CompactMask&lt;/span&gt;&lt;/code&gt;
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle">CompactMask.from_coco_rle</a> when the source mask describes the complete image on a different grid. The target shape is exact and sampling matches the dense <code>INTER_NEAREST</code> resize pixel for pixel. Omit <code>xyxy</code> to keep the full canvas, so foreground outside detector boxes is not cut off; boxes you do pass are in target coordinates and crop after the resize. As with the dense resize, downsampling can drop foreground pixels. Every source and target side must be at most 32768 pixels; a direct call raises <code>ValueError</code> above that and has no dense fallback. Crop-local masks must first be aligned to a complete source-image canvas.</p>
+  &lt;/span&gt;" href="../../detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask.from_coco_rle">CompactMask.from_coco_rle</a> when the source mask describes the complete image on a different grid.</p>
+<ul>
+<li>The target shape is exact, and sampling matches the dense <code>INTER_NEAREST</code> resize pixel for pixel. As with the dense resize, downsampling can drop foreground pixels.</li>
+<li>Omit <code>xyxy</code> to keep the full canvas, so foreground outside detector boxes is not cut off. Boxes you do pass are in target coordinates and crop after the resize.</li>
+<li>Every source and target side must be at most 32768 pixels. A direct call raises <code>ValueError</code> above that and has no dense fallback.</li>
+<li>Crop-local masks must first be aligned to a complete source-image canvas.</li>
+</ul>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">masks</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">CompactMask</span><span class="o">.</span><span class="n">from_coco_rle</span><span class="p">(</span>
@@ -5202,7 +5328,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="k">assert</span> <span class="n">normalized_rles</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">&quot;size&quot;</span><span class="p">]</span> <span class="o">==</span> <span class="p">[</span><span class="mi">4</span><span class="p">,</span> <span class="mi">6</span><span class="p">]</span>
 </span></code></pre></div>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;to_coco_rle&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;*&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;compressed&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;True&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;list&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Any&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]]&lt;/span&gt;&lt;/code&gt;" href="../../detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask.to_coco_rle">CompactMask.to_coco_rle</a> exports compressed COCO counts without dense decoding, restoring stored crop offsets as background runs. Pass <code>compressed=False</code> for integer count lists. Export preserves stored pixels; it cannot recover foreground discarded by an earlier box crop. Both APIs handle empty batches.</p>
-<p>For parsed results, call <code>detections.mask.to_coco_rle()</code> after checking that <code>detections.mask</code> is a <code>sv.CompactMask</code>. Consumers requiring NumPy masks can explicitly call <code>to_dense()</code>. Export and normalization work on runs and allocate no full-image pixel array, with or without <code>xyxy</code>. Latency still depends on run fragmentation and must be benchmarked for the workload.</p>
+<p>For parsed results:</p>
+<ul>
+<li>Call <code>detections.mask.to_coco_rle()</code> after checking that <code>detections.mask</code> is a <code>sv.CompactMask</code>.</li>
+<li>Consumers requiring NumPy masks can explicitly call <code>to_dense()</code>.</li>
+<li>Export and normalization work on runs and allocate no full-image pixel array, with or without <code>xyxy</code>.</li>
+<li>Latency still depends on run fragmentation and must be benchmarked for the workload.</li>
+</ul>
 <p>To convert an existing dense-mask <code>Detections</code> to compact at any point:</p>
 <!--phmdoctest-skip-->
 
@@ -5210,7 +5342,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <hr />
 <h2 id="skip-unnecessary-materialisation">Skip Unnecessary Materialisation<a class="headerlink" href="#skip-unnecessary-materialisation" title="Permanent link">&para;</a></h2>
-<p>Annotators expose <code>requires_mask</code>, set to <code>True</code> for those that need <code>Detections.mask</code>. An integration can read it to decide whether to ask a model or decoder for masks at all. Once <code>Detections</code> holds compact masks, pass it to every annotator unchanged. A copy built from a few fields loses <code>tracker_id</code> and <code>data</code> such as class names, and some annotators with <code>requires_mask = False</code> still use the mask when present, such as <code>sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)</code>.</p>
+<p>Annotators expose <code>requires_mask</code>, set to <code>True</code> for those that need <code>Detections.mask</code>. An integration can read it to decide whether to ask a model or decoder for masks at all.</p>
+<p>Once <code>Detections</code> holds compact masks, pass it to every annotator unchanged. A copy built from a few fields loses <code>tracker_id</code> and <code>data</code> such as class names, and some annotators with <code>requires_mask = False</code> still use the mask when present, such as <code>sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)</code>.</p>
 <!--phmdoctest-skip-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
@@ -5221,8 +5354,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="k">for</span> <span class="n">annotator</span> <span class="ow">in</span> <span class="n">annotators</span><span class="p">:</span>
 </span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">scene</span> <span class="o">=</span> <span class="n">annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">scene</span><span class="p">,</span> <span class="n">detections</span><span class="p">)</span>
 </span></code></pre></div>
-<p>Annotators that set <code>requires_mask = True</code>: <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.MaskAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.MaskAnnotator">MaskAnnotator</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.PolygonAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.PolygonAnnotator">PolygonAnnotator</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.HaloAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.HaloAnnotator">HaloAnnotator</a>.</p>
-<p>All others default to <code>requires_mask = False</code>.</p>
+<p>Annotators that set <code>requires_mask = True</code>: <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.MaskAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.MaskAnnotator">MaskAnnotator</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.PolygonAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.PolygonAnnotator">PolygonAnnotator</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.HaloAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.HaloAnnotator">HaloAnnotator</a>. All others default to <code>requires_mask = False</code>.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p><code>PolygonAnnotator</code> and <code>MaskAnnotator</code> both operate directly on <code>CompactMask</code> without materialising the full <code>(N, H, W)</code> frame — passing compact detections to them is already efficient.</p>
@@ -5281,7 +5413,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <hr />
 <h2 id="merge-overlapping-predictions">Merge Overlapping Predictions<a class="headerlink" href="#merge-overlapping-predictions" title="Permanent link">&para;</a></h2>
 <p><code>mask_non_max_merge</code> and <code>Detections.with_nmm</code> keep compact masks compressed. During greedy mask matching, newly matched masks are unioned into the candidate, including for native Inference OBBs (<code>data["native_obb"]</code>). When <code>Detections.with_nmm</code> builds the final detection, it unions the group's masks for ordinary detections. For native Inference OBBs it keeps the highest-confidence detection and its original mask.</p>
-<p>Inputs and outputs stay compact, and no full <code>(N, H, W)</code> mask stack is allocated. Matching decodes the crops it compares, even when the first crop exceeds 16 Mi pixels. It caches up to 16 Mi pixels of decoded crops between rounds. After a match, further comparisons use a dense union within the group's bounding box if it covers at most 16 Mi pixels, or an encoded union otherwise. A second temporary canvas of up to 16 Mi pixels may be allocated for the final union. For full-image crops these canvases are image-sized.</p>
+<p>Inputs and outputs stay compact, and no full <code>(N, H, W)</code> mask stack is allocated. Memory use during matching:</p>
+<ul>
+<li>Matching decodes the crops it compares, even when the first crop exceeds 16 Mi pixels.</li>
+<li>It caches up to 16 Mi pixels of decoded crops between rounds.</li>
+<li>After a match, further comparisons use a dense union within the group's bounding box if it covers at most 16 Mi pixels, or an encoded union otherwise.</li>
+<li>A second temporary canvas of up to 16 Mi pixels may be allocated for the final union. For full-image crops these canvases are image-sized.</li>
+</ul>
 <div class="admonition warning">
 <p class="admonition-title">Version requirement</p>
 <p>This large-canvas example requires <code>supervision&gt;=0.31.0</code>. Earlier versions materialize full-image dense union arrays while running CompactMask NMM, which can exhaust memory for a canvas this large.</p>
@@ -5306,10 +5444,48 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-8-18"><a id="__codelineno-8-18" name="__codelineno-8-18" href="#__codelineno-8-18"></a><span class="k">assert</span> <span class="n">merged</span><span class="o">.</span><span class="n">mask</span><span class="o">.</span><span class="n">area</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">1024</span><span class="p">]</span>
 </span></code></pre></div>
 <p>The same path is used by <code>InferenceSlicer(compact_masks=True, overlap_filter=sv.OverlapFilter.NON_MAX_MERGE)</code>. The mask union preserves all stored foreground, including pixels outside the detection boxes. Matching thresholds, class grouping, confidence aggregation and winner metadata behave as with dense masks.</p>
-<p>Union cost depends on the number of foreground column intervals (<code>K</code>), determined by mask fragmentation and the columns foreground runs cross, not by the logical canvas area. Highly fragmented masks can take more time and temporary memory than a dense union, including with large crops. Holding the encoded crops fixed keeps this interval cost independent of canvas size. Before switching to an encoded union, matching can skip pairs whose crop boxes share too few pixels to reach the threshold. After the switch, matching decodes spatially overlapping crops before applying the threshold, so a large or loose crop can still be expensive. The 16 Mi-pixel cap covers the dimensions of the temporary bbox-local canvas only; decoded input crops and encoding arrays are allocated in addition to it.</p>
+<h3 id="union-cost-and-memory">Union cost and memory<a class="headerlink" href="#union-cost-and-memory" title="Permanent link">&para;</a></h3>
+<p>Union cost depends on the number of foreground column intervals (<code>K</code>), not on the logical canvas area. <code>K</code> is determined by mask fragmentation and the columns foreground runs cross.</p>
+<ul>
+<li>Highly fragmented masks can take more time and temporary memory than a dense union, including with large crops.</li>
+<li>Holding the encoded crops fixed keeps this interval cost independent of canvas size.</li>
+<li>Before switching to an encoded union, matching can skip pairs whose crop boxes share too few pixels to reach the threshold.</li>
+<li>After the switch, matching decodes spatially overlapping crops before applying the threshold, so a large or loose crop can still be expensive.</li>
+<li>The 16 Mi-pixel cap covers the dimensions of the temporary bbox-local canvas only. Decoded input crops and encoding arrays are allocated in addition to it.</li>
+</ul>
+<h3 id="measure-merging-yourself">Measure merging yourself<a class="headerlink" href="#measure-merging-yourself" title="Permanent link">&para;</a></h3>
 <!-- keep in sync: examples/compact_mask/README.md, section "Non-Maximum Merging Benchmark". When either changes, update the other. -->
 
-<p>A reproducible benchmark varying canvas size and mask fragmentation is included in the repository. From a checkout, run <code>uv run python examples/compact_mask/benchmark_nmm.py</code>; add <code>--dense</code> to run the same inputs as dense masks. Dispatch estimates interval work from RLE lengths and crop widths against the union bbox area, using a dense final union only when that estimate reaches the dense threshold (1/16 of the union bbox pixels) and the bbox fits a 16 Mi-pixel budget. Full-image crops can qualify. A few large solid ones stay on the interval path. The benchmark reports stored bytes, median wall time and maximum traced allocations during NMM, excluding input construction. These historical measurements predate changes to how dense NMM compares and copies masks. On a 4096² canvas with twelve 64² masks, dense masks held 192 MiB and peaked at 260 MiB during NMM (about 70 ms), while compact masks stayed under 1 MiB and took about 1.2 ms. Their time and peak did not grow with the canvas. When masks filled a small canvas (512²–1024² full-image groups), dense masks were faster and smaller. Python 3.12.8 / NumPy 2.3.1, Apple M3 Max. See the <a href="https://github.com/roboflow/supervision/tree/develop/examples/compact_mask#dense-versus-compact">benchmark commands and measured results</a>.</p>
+<p>A reproducible benchmark varying canvas size and mask fragmentation is included in the repository. From a checkout, run <code>uv run python examples/compact_mask/benchmark_nmm.py</code>; add <code>--dense</code> to run the same inputs as dense masks. It reports stored bytes, median wall time and maximum traced allocations during NMM, excluding input construction.</p>
+<p>How dispatch picks the final union:</p>
+<ul>
+<li>It estimates interval work from RLE lengths and crop widths against the union bbox area.</li>
+<li>It uses a dense final union only when that estimate reaches the dense threshold (1/16 of the union bbox pixels) and the bbox fits a 16 Mi-pixel budget.</li>
+<li>Full-image crops can qualify. A few large solid ones stay on the interval path.</li>
+</ul>
+<p>These results use Python 3.12.8 / NumPy 2.3.1 on an Apple M3 Max. On a 4096² canvas with twelve 64² masks:</p>
+<table>
+<thead>
+<tr>
+<th>During NMM</th>
+<th>Dense masks</th>
+<th>Compact masks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Memory</td>
+<td>held 192 MiB, peaked at 260 MiB</td>
+<td>stayed under 1 MiB</td>
+</tr>
+<tr>
+<td>Time</td>
+<td>about 70 ms</td>
+<td>about 1.2 ms</td>
+</tr>
+</tbody>
+</table>
+<p>These historical measurements predate changes to how dense NMM compares and copies masks. Compact time and peak did not grow with the canvas. When masks filled a small canvas (512²–1024² full-image groups), dense masks were faster and smaller. See the <a href="https://github.com/roboflow/supervision/tree/develop/examples/compact_mask#dense-versus-compact">benchmark commands and measured results</a>.</p>
 <hr />
 <h2 id="load-yolo-datasets">Load YOLO Datasets<a class="headerlink" href="#load-yolo-datasets" title="Permanent link">&para;</a></h2>
 <p><code>DetectionDataset.from_yolo</code> accepts <code>compact_masks=True</code> to keep each polygon mask as a <code>CompactMask</code> instead of a dense <code>(N, H, W)</code> array, so a loaded segmentation dataset does not retain a full-frame boolean array per image:</p>
@@ -5402,7 +5578,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tbody>
 </table>
 <p><code>MaskAnnotator</code> works on the stored crop bounds, not on the tight foreground. A loose or full-frame crop, such as a resized size-mismatched RLE, is decoded, indexed and blended over its whole area even when it holds a single foreground pixel.</p>
-<p>Upper-end gains assume ≥1080p frames, tens to hundreds of instances, and masks covering less than ~20% of the image. The ranges come from the reproducible <a href="https://github.com/roboflow/supervision/tree/develop/examples/compact_mask">benchmark suite</a>, which records every scenario in <code>results_&lt;timestamp&gt;.csv</code>. It compares annotation, offset and resize pixel for pixel, area and merged areas numerically, centroids within 1 pixel, IoU on the first 10 masks within <code>1e-4</code> and, where the dense array is at most 1 GB, the NMS keep decisions. Filtering is timed without a comparison.</p>
+<p>Upper-end gains assume ≥1080p frames, tens to hundreds of instances, and masks covering less than ~20% of the image. The ranges come from the reproducible <a href="https://github.com/roboflow/supervision/tree/develop/examples/compact_mask">benchmark suite</a>, which records every scenario in <code>results_&lt;timestamp&gt;.csv</code>. It compares:</p>
+<ul>
+<li>annotation, offset and resize pixel for pixel</li>
+<li>area and merged areas numerically</li>
+<li>centroids within 1 pixel</li>
+<li>IoU on the first 10 masks within <code>1e-4</code></li>
+<li>the NMS keep decisions, where the dense array is at most 1 GB</li>
+</ul>
+<p>Filtering is timed without a comparison.</p>
 <hr />
 <h2 id="api-reference">API Reference<a class="headerlink" href="#api-reference" title="Permanent link">&para;</a></h2>
 <ul>
@@ -5463,7 +5647,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

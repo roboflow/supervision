@@ -4654,12 +4654,18 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="load-semantic-segmentation-results">Load Semantic Segmentation Results<a class="headerlink" href="#load-semantic-segmentation-results" title="Permanent link">&para;</a></h1>
-<p>A semantic segmentation model labels every pixel with a class, such as <em>road</em>, <em>building</em> or <em>sky</em>, and does not separate two people standing side by side. Models return this as one dense map of shape <code>(H, W)</code> that holds a class id per pixel. supervision turns that map into <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.core.Detections&lt;/code&gt;
+<p>A semantic segmentation model labels every pixel with a class, such as <em>road</em>, <em>building</em> or <em>sky</em>, and does not separate two people standing side by side. Models return this as one dense map of shape <code>(H, W)</code> that holds a class id per pixel.</p>
+<p>supervision turns that map into <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.core.Detections&lt;/code&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections">sv.Detections</a> with <strong>one detection per retained class present in the image by default</strong>. Some loaders leave out the background class; see <a href="#choose-what-counts-as-background">Choose What Counts as Background</a>. Each detection has a mask over every pixel of its class, the tight box around that mask and the class name in <code>detections.data["class_name"]</code>.</p>
+  &lt;/span&gt;" href="../../detection/core/#supervision.detection.core.Detections">sv.Detections</a> with <strong>one detection per retained class present in the image by default</strong>. Some loaders leave out the background class; see <a href="#choose-what-counts-as-background">Choose What Counts as Background</a>. Each detection has:</p>
+<ul>
+<li>a mask over every pixel of its class,</li>
+<li>the tight box around that mask,</li>
+<li>the class name in <code>detections.data["class_name"]</code>.</li>
+</ul>
 <p>For a side-by-side comparison of several models on one image, see the <a href="../../notebooks/semantic-segmentation/">semantic segmentation cookbook</a>.</p>
 <h2 id="load-a-result">Load a Result<a class="headerlink" href="#load-a-result" title="Permanent link">&para;</a></h2>
 <p>Open the image, then load the model's result.</p>
@@ -4839,7 +4845,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="language-python highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">coverage</span> <span class="o">=</span> <span class="n">detections</span><span class="o">.</span><span class="n">area</span> <span class="o">/</span> <span class="p">(</span><span class="n">image</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">image</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
 </span></code></pre></div>
 <h3 id="paint-the-raw-class-map">Paint the Raw Class Map<a class="headerlink" href="#paint-the-raw-class-map" title="Permanent link">&para;</a></h3>
-<p>When you only need the colours, skip <code>Detections</code> and paint the <code>(H, W)</code> class map directly with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.label_map.LabelMapAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.label_map.LabelMapAnnotator">LabelMapAnnotator</a>. It builds no mask per class and uses only a few temporary arrays the size of the image, however many classes there are. It colours class <code>i</code> with palette colour <code>i</code>, as <code>MaskAnnotator</code> does. Class id <code>0</code> stays unpainted by default, so the scene shows through the background. This example uses <code>label_map</code> from the <strong>Class map</strong> tab above, which must have the scene's height and width.</p>
+<p>When you only need the colours, skip <code>Detections</code> and paint the <code>(H, W)</code> class map directly with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.label_map.LabelMapAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.label_map.LabelMapAnnotator">LabelMapAnnotator</a>.</p>
+<ul>
+<li>It builds no mask per class and uses only a few temporary arrays the size of the image, however many classes there are.</li>
+<li>It colours class <code>i</code> with palette colour <code>i</code>, as <code>MaskAnnotator</code> does.</li>
+<li>Class id <code>0</code> stays unpainted by default, so the scene shows through the background.</li>
+</ul>
+<p>This example uses <code>label_map</code> from the <strong>Class map</strong> tab above, which must have the scene's height and width.</p>
 <!--phmdoctest-skip-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">label_map_annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">LabelMapAnnotator</span><span class="p">(</span><span class="n">opacity</span><span class="o">=</span><span class="mf">0.6</span><span class="p">)</span>
@@ -4882,7 +4894,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

@@ -2074,6 +2074,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="A colour is four integers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#channel-order-and-hex-strings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Channel order and hex strings
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2106,6 +2123,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Fixing the legend, then following one car">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#following-one-person" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Following one person
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -4509,6 +4543,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="A colour is four integers">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#channel-order-and-hex-strings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Channel order and hex strings
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4541,6 +4592,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Fixing the legend, then following one car">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#following-one-person" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Following one person
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -4595,7 +4663,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="choose-colors-and-palettes-for-annotations">Choose Colors and Palettes for Annotations<a class="headerlink" href="#choose-colors-and-palettes-for-annotations" title="Permanent link">&para;</a></h1>
 <h2 id="a-legend-a-video-and-three-colours-that-disagree">A legend, a video and three colours that disagree<a class="headerlink" href="#a-legend-a-video-and-three-colours-that-disagree" title="Permanent link">&para;</a></h2>
-<p>Imagine a dashboard builder who shows four vehicle classes next to a video, with a legend drawn outside the library. The first demo looks right. Then a second annotator joins with its own palette, a tracker arrives, and the legend stops matching the boxes. The cause is that one <code>color</code> argument hides three separate decisions: how a single colour is written, which list of colours is available, and which detection gets which entry. This is an illustration, not a measured result; the picture below is a real run.</p>
+<p>Imagine a dashboard builder who shows four vehicle classes next to a video, with a legend drawn outside the library. The first demo looks right. Then a second annotator joins with its own palette, a tracker arrives, and the legend stops matching the boxes.</p>
+<p>The cause is that one <code>color</code> argument hides three separate decisions: how a single colour is written, which list of colours is available, and which detection gets which entry. This is an illustration, not a measured result; the picture below is a real run.</p>
 <p><img align="center" alt="Animated: a palette of five colours is read by tracker id, and ids 5 to 9 reuse colours 0 to 4 in the same order" src="../../assets/learn/colors_and_palettes.svg" width="640" /></p>
 <p><em>A palette is a cycle: past its last entry the next id starts again at the first colour.</em></p>
 <p>supervision keeps the three decisions apart. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.draw.color.Color&lt;/code&gt;
@@ -4610,15 +4679,62 @@ APIs described here may change or may never ship in a release, so use the <a hre
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../utils/draw/#supervision.draw.color.ColorPalette">sv.ColorPalette</a> holds an ordered list of them, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.utils.ColorLookup&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.utils.ColorLookup">sv.ColorLookup</a> decides which entry of the palette each detection gets. <strong>Learn them as three layers, and each bug has one place to look.</strong></p>
 <h2 id="a-colour-is-four-integers">A colour is four integers<a class="headerlink" href="#a-colour-is-four-integers" title="Permanent link">&para;</a></h2>
-<p>The builder's first bug is orange boxes that come out blue. <code>sv.Color</code> stores red, green, blue and alpha as integers from 0 to 255, with alpha defaulting to 255 (opaque). A channel outside that range raises <code>ValueError</code>. Build one from <code>sv.Color(r, g, b)</code>, from a hex string with <code>sv.Color.from_hex</code>, or from RGB, BGR, RGBA or BGRA tuples. Eight named colours are class attributes: <code>sv.Color.WHITE</code>, <code>BLACK</code>, <code>GREY</code>, <code>RED</code>, <code>GREEN</code>, <code>BLUE</code>, <code>YELLOW</code> and <code>ROBOFLOW</code>.</p>
-<p>OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use red, green, blue. <strong>Pass a <code>sv.Color</code> or a hex string and let the annotator handle the channel order; convert only at the edge.</strong> The converters are <code>as_rgb</code>, <code>as_bgr</code> and <code>as_hex</code>; the RGBA and BGRA variants keep alpha, and <code>as_hex</code> adds two digits only when alpha is not 255. For example, <code>sv.Color.from_hex("#ff8000")</code> prints as <code>Color(r=255, g=128, b=0)</code>, its <code>as_bgr()</code> is <code>(0, 128, 255)</code> and its <code>as_hex()</code> is <code>#ff8000</code>.</p>
-<p>The legend's hex codes bring two parsing rules. <code>from_hex</code> takes 3-digit shorthand, which doubles each digit, so <code>#f80</code> is <code>#ff8800</code> and not <code>#ff8000</code>. A hex string with 4 or 8 digits carries alpha. One leading <code>#</code> is optional; a second <code>#</code>, a non-hex character or a length other than 3, 4, 6 or 8 digits raises <code>ValueError</code>.</p>
-<p>Three helpers work on plain strings and tuples, without creating a <code>sv.Color</code>. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;annotators&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;utils&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;hex_to_rgba&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;hex_color&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../utils/draw/#supervision.annotators.utils.hex_to_rgba">sv.hex_to_rgba</a> accepts 3, 4, 6 or 8 digits and always returns four values. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;annotators&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;utils&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;rgba_to_hex&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;rgba&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;/code&gt;" href="../../utils/draw/#supervision.annotators.utils.rgba_to_hex">sv.rgba_to_hex</a> always writes eight digits in upper case. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;annotators&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;utils&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;is_valid_hex&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;hex_color&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt;&lt;/code&gt;" href="../../utils/draw/#supervision.annotators.utils.is_valid_hex">sv.is_valid_hex</a> accepts only 6 or 8 digits, so it returns <code>False</code> for the shorthand <code>#f80</code> that <code>sv.Color.from_hex</code> and <code>sv.hex_to_rgba</code> accept. It accepts surrounding whitespace, which <code>sv.Color.from_hex</code> rejects with <code>ValueError</code>, so strip user input before you validate and before you pass it on.</p>
+<p>The builder's first bug is orange boxes that come out blue. <code>sv.Color</code> stores red, green, blue and alpha as integers from 0 to 255, with alpha defaulting to 255 (opaque). A channel outside that range raises <code>ValueError</code>.</p>
+<p>Build one from <code>sv.Color(r, g, b)</code>, from a hex string with <code>sv.Color.from_hex</code>, or from RGB, BGR, RGBA or BGRA tuples. Eight named colours are class attributes: <code>sv.Color.WHITE</code>, <code>BLACK</code>, <code>GREY</code>, <code>RED</code>, <code>GREEN</code>, <code>BLUE</code>, <code>YELLOW</code> and <code>ROBOFLOW</code>.</p>
+<h3 id="channel-order-and-hex-strings">Channel order and hex strings<a class="headerlink" href="#channel-order-and-hex-strings" title="Permanent link">&para;</a></h3>
+<p>OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use red, green, blue. <strong>Pass a <code>sv.Color</code> or a hex string and let the annotator handle the channel order; convert only at the edge.</strong></p>
+<ul>
+<li>The converters are <code>as_rgb</code>, <code>as_bgr</code> and <code>as_hex</code>.</li>
+<li>The RGBA and BGRA variants keep alpha.</li>
+<li><code>as_hex</code> adds two digits only when alpha is not 255.</li>
+</ul>
+<p>The legend's hex codes bring parsing rules:</p>
+<ul>
+<li><code>from_hex</code> takes 3-digit shorthand, which doubles each digit, so <code>#f80</code> is <code>#ff8800</code> and not <code>#ff8000</code>.</li>
+<li>A hex string with 4 or 8 digits carries alpha.</li>
+<li>One leading <code>#</code> is optional; a second <code>#</code>, a non-hex character or a length other than 3, 4, 6 or 8 digits raises <code>ValueError</code>.</li>
+</ul>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">orange</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Color</span><span class="o">.</span><span class="n">from_hex</span><span class="p">(</span><span class="s2">&quot;#ff8000&quot;</span><span class="p">)</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">orange</span><span class="p">,</span> <span class="n">orange</span><span class="o">.</span><span class="n">as_bgr</span><span class="p">(),</span> <span class="n">orange</span><span class="o">.</span><span class="n">as_hex</span><span class="p">())</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">sv</span><span class="o">.</span><span class="n">Color</span><span class="o">.</span><span class="n">from_hex</span><span class="p">(</span><span class="s2">&quot;#f80&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">as_hex</span><span class="p">(),</span> <span class="n">sv</span><span class="o">.</span><span class="n">is_valid_hex</span><span class="p">(</span><span class="s2">&quot;#f80&quot;</span><span class="p">))</span>
+</span></code></pre></div>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>Color(r=255, g=128, b=0) (0, 128, 255) #ff8000
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>#ff8800 False
+</span></code></pre></div>
+<p>Three helpers work on plain strings and tuples, without creating a <code>sv.Color</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Helper</th>
+<th>Digits and result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;annotators&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;utils&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;hex_to_rgba&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;hex_color&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../utils/draw/#supervision.annotators.utils.hex_to_rgba">sv.hex_to_rgba</a></td>
+<td>accepts 3, 4, 6 or 8 digits and always returns four values</td>
+</tr>
+<tr>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;annotators&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;utils&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;rgba_to_hex&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;rgba&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;/code&gt;" href="../../utils/draw/#supervision.annotators.utils.rgba_to_hex">sv.rgba_to_hex</a></td>
+<td>always writes eight digits in upper case</td>
+</tr>
+<tr>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;annotators&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;utils&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;is_valid_hex&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;hex_color&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt;&lt;/code&gt;" href="../../utils/draw/#supervision.annotators.utils.is_valid_hex">sv.is_valid_hex</a></td>
+<td>accepts only 6 or 8 digits</td>
+</tr>
+</tbody>
+</table>
+<p>So <code>sv.is_valid_hex</code> returns <code>False</code> for the shorthand <code>#f80</code> that <code>sv.Color.from_hex</code> and <code>sv.hex_to_rgba</code> accept. It accepts surrounding whitespace, which <code>sv.Color.from_hex</code> rejects with <code>ValueError</code>, so strip user input before you validate and before you pass it on.</p>
 <h2 id="a-palette-is-a-cycle">A palette is a cycle<a class="headerlink" href="#a-palette-is-a-cycle" title="Permanent link">&para;</a></h2>
 <p>Next the builder groups the legend colours into a list. Three palettes ship with the library: <code>sv.ColorPalette.DEFAULT</code> with 21 colours, <code>sv.ColorPalette.ROBOFLOW</code> and <code>sv.ColorPalette.LEGACY</code>. Build your own with <code>sv.ColorPalette.from_hex([...])</code>, or sample a smooth range from a Matplotlib colormap with <code>sv.ColorPalette.from_matplotlib(name, color_count)</code>.</p>
 <p><code>by_idx</code> wraps around: index 4 in a palette of 3 is index 1, and -1 is the last colour. <strong>A non-empty palette with fewer colours than objects repeats colours and does not fail, so two classes can share a colour.</strong> An empty palette raises <code>ValueError</code> on <code>by_idx</code>.</p>
 <h2 id="a-lookup-picks-the-entry">A lookup picks the entry<a class="headerlink" href="#a-lookup-picks-the-entry" title="Permanent link">&para;</a></h2>
-<p>Most annotators accept a <code>sv.Color</code>, a <code>sv.ColorPalette</code> or a hex string as <code>color</code>; the exceptions are <code>sv.BackgroundOverlayAnnotator</code>, which accepts only a <code>sv.Color</code>, and <code>sv.LabelMapAnnotator</code>, which accepts only a <code>sv.ColorPalette</code>. A single colour or a hex string paints everything the same. A palette is indexed per detection, and the annotator's <code>color_lookup</code> argument picks the index:</p>
+<p>Most annotators accept a <code>sv.Color</code>, a <code>sv.ColorPalette</code> or a hex string as <code>color</code>; the exceptions are <code>sv.BackgroundOverlayAnnotator</code>, which accepts only a <code>sv.Color</code>, and <code>sv.LabelMapAnnotator</code>, which accepts only a <code>sv.ColorPalette</code>.</p>
+<p>A single colour or a hex string paints everything the same. A palette is indexed per detection, and the annotator's <code>color_lookup</code> argument picks the index:</p>
 <table>
 <thead>
 <tr>
@@ -4653,22 +4769,22 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Read the three rows that matter for boxes against a palette of red, green and blue, which is <code>(0, 0, 255), (0, 255, 0), (255, 0, 0)</code> in BGR, the order OpenCV stores. Classes are <code>0, 0, 1</code> and tracker ids are <code>5, 6, 7</code>:</p>
 <!--phmdoctest-share-names-->
 
-<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">palette</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ColorPalette</span><span class="o">.</span><span class="n">from_hex</span><span class="p">([</span><span class="s2">&quot;#ff0000&quot;</span><span class="p">,</span> <span class="s2">&quot;#00ff00&quot;</span><span class="p">,</span> <span class="s2">&quot;#0000ff&quot;</span><span class="p">])</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">xyxy</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">40</span><span class="p">],</span> <span class="p">[</span><span class="mi">60</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">90</span><span class="p">,</span> <span class="mi">40</span><span class="p">],</span> <span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">90</span><span class="p">]])</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">xyxy</span><span class="p">,</span> <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]),</span> <span class="n">tracker_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">7</span><span class="p">])</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="p">)</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="k">for</span> <span class="n">lookup</span> <span class="ow">in</span> <span class="p">[</span><span class="n">sv</span><span class="o">.</span><span class="n">ColorLookup</span><span class="o">.</span><span class="n">INDEX</span><span class="p">,</span> <span class="n">sv</span><span class="o">.</span><span class="n">ColorLookup</span><span class="o">.</span><span class="n">CLASS</span><span class="p">,</span> <span class="n">sv</span><span class="o">.</span><span class="n">ColorLookup</span><span class="o">.</span><span class="n">TRACK</span><span class="p">]:</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">BoxAnnotator</span><span class="p">(</span><span class="n">color</span><span class="o">=</span><span class="n">palette</span><span class="p">,</span> <span class="n">color_lookup</span><span class="o">=</span><span class="n">lookup</span><span class="p">)</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">out</span> <span class="o">=</span> <span class="n">annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">100</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">),</span> <span class="n">detections</span><span class="p">)</span>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">lookup</span><span class="o">.</span><span class="n">value</span><span class="p">,</span> <span class="p">[</span><span class="n">out</span><span class="p">[</span><span class="n">y</span><span class="p">,</span> <span class="n">x</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span> <span class="ow">in</span> <span class="p">[(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">25</span><span class="p">),</span> <span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">25</span><span class="p">),</span> <span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">75</span><span class="p">)]])</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">palette</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">ColorPalette</span><span class="o">.</span><span class="n">from_hex</span><span class="p">([</span><span class="s2">&quot;#ff0000&quot;</span><span class="p">,</span> <span class="s2">&quot;#00ff00&quot;</span><span class="p">,</span> <span class="s2">&quot;#0000ff&quot;</span><span class="p">])</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="n">xyxy</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">40</span><span class="p">],</span> <span class="p">[</span><span class="mi">60</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">90</span><span class="p">,</span> <span class="mi">40</span><span class="p">],</span> <span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">90</span><span class="p">]])</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">detections</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">Detections</span><span class="p">(</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="n">xyxy</span><span class="p">,</span> <span class="n">class_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]),</span> <span class="n">tracker_id</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">7</span><span class="p">])</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="p">)</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="k">for</span> <span class="n">lookup</span> <span class="ow">in</span> <span class="p">[</span><span class="n">sv</span><span class="o">.</span><span class="n">ColorLookup</span><span class="o">.</span><span class="n">INDEX</span><span class="p">,</span> <span class="n">sv</span><span class="o">.</span><span class="n">ColorLookup</span><span class="o">.</span><span class="n">CLASS</span><span class="p">,</span> <span class="n">sv</span><span class="o">.</span><span class="n">ColorLookup</span><span class="o">.</span><span class="n">TRACK</span><span class="p">]:</span>
+</span><span id="__span-2-10"><a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="n">annotator</span> <span class="o">=</span> <span class="n">sv</span><span class="o">.</span><span class="n">BoxAnnotator</span><span class="p">(</span><span class="n">color</span><span class="o">=</span><span class="n">palette</span><span class="p">,</span> <span class="n">color_lookup</span><span class="o">=</span><span class="n">lookup</span><span class="p">)</span>
+</span><span id="__span-2-11"><a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="n">out</span> <span class="o">=</span> <span class="n">annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">100</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">),</span> <span class="n">detections</span><span class="p">)</span>
+</span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">lookup</span><span class="o">.</span><span class="n">value</span><span class="p">,</span> <span class="p">[</span><span class="n">out</span><span class="p">[</span><span class="n">y</span><span class="p">,</span> <span class="n">x</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span> <span class="ow">in</span> <span class="p">[(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">25</span><span class="p">),</span> <span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">25</span><span class="p">),</span> <span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">75</span><span class="p">)]])</span>
 </span></code></pre></div>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>index [[0, 0, 255], [0, 255, 0], [255, 0, 0]]
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>class [[0, 0, 255], [0, 0, 255], [0, 255, 0]]
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>track [[255, 0, 0], [0, 0, 255], [0, 255, 0]]
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>index [[0, 0, 255], [0, 255, 0], [255, 0, 0]]
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>class [[0, 0, 255], [0, 0, 255], [0, 255, 0]]
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>track [[255, 0, 0], [0, 0, 255], [0, 255, 0]]
 </span></code></pre></div>
 <p><code>index</code> gives the three boxes red, green and blue in order. <code>class</code> gives both class 0 boxes red and the class 1 box green. <code>track</code> uses ids 5, 6 and 7, which wrap to palette indexes 2, 0 and 1: blue, red, green.</p>
 <p>Four consequences follow from how the lookup works:</p>
@@ -4680,7 +4796,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </ul>
 <h2 id="fixing-the-legend-then-following-one-car">Fixing the legend, then following one car<a class="headerlink" href="#fixing-the-legend-then-following-one-car" title="Permanent link">&para;</a></h2>
 <p>The builder builds one <code>sv.ColorPalette.from_hex</code> from the hex codes the legend already uses, passes it to every annotator and keeps the default <code>CLASS</code> lookup, so the box colour for a class equals its legend swatch by construction. Choose the palette once, near the top, and reuse it so boxes, labels and traces agree; keep the class order stable.</p>
-<p>Tracking brings the next demand: reviewers want to follow single people. Switching every annotator to <code>TRACK</code> gives each person an entry but breaks the legend, because colour no longer names the class. <strong>Let colour carry one meaning per view.</strong> A workable split keeps <code>CLASS</code> for boxes and uses <code>TRACK</code> only for the trace annotator. The picture shows the cost when a palette is shorter than the ids in view: with five colours, ids 2, 7, 12, 17, 22 and 37 are all yellow.</p>
+<h3 id="following-one-person">Following one person<a class="headerlink" href="#following-one-person" title="Permanent link">&para;</a></h3>
+<p>Tracking brings the next demand: reviewers want to follow single people. Switching every annotator to <code>TRACK</code> gives each person an entry but breaks the legend, because colour no longer names the class.</p>
+<p><strong>Let colour carry one meaning per view.</strong> A workable split keeps <code>CLASS</code> for boxes and uses <code>TRACK</code> only for the trace annotator. The picture shows the cost when a palette is shorter than the ids in view: with five colours, ids 2, 7, 12, 17, 22 and 37 are all yellow.</p>
 <p><img align="center" alt="A busy walkway where each tracked person has a box and a numbered label; ids that differ by five share a colour" src="../../assets/learn/colors_and_palettes-1.webp" width="900" /></p>
 <p><em>A real run: DETR ResNet-50 person detections tracked with <code>trackers.ByteTrackTracker</code> on a frame of the <code>people-walking.mp4</code> sample asset, boxes and labels coloured with <code>ColorLookup.TRACK</code> over a five-colour palette.</em></p>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
@@ -4719,6 +4837,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<div class="admonition note">
+<p class="admonition-title">We are on it</p>
+<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
+</div>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Cookbook: <a href="../../notebooks/annotate-video-with-detections/">Annotate videos with detections</a></li>
@@ -4747,7 +4869,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

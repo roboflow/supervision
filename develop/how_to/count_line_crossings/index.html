@@ -1439,6 +1439,34 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Zero everywhere: the zone needs identities">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-id-is-the-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The ID is the identity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reading-the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading the result
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1471,6 +1499,45 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="The flicker and the lost track">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-long-an-id-is-remembered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How long an ID is remembered
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#two-limits-remain" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Two limits remain
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#drawing-the-line-and-running-it-on-video" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drawing the line and running it on video
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -4487,6 +4554,34 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Zero everywhere: the zone needs identities">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-id-is-the-identity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The ID is the identity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#reading-the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading the result
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4519,6 +4614,45 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="The flicker and the lost track">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-long-an-id-is-remembered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How long an ID is remembered
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#two-limits-remain" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Two limits remain
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#drawing-the-line-and-running-it-on-video" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Drawing the line and running it on video
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -4578,7 +4712,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="zero-everywhere-the-zone-needs-identities">Zero everywhere: the zone needs identities<a class="headerlink" href="#zero-everywhere-the-zone-needs-identities" title="Permanent link">&para;</a></h2>
 <p>The first run reports nothing in either direction. The detector works and the line crosses the whole frame, so the cause is upstream.</p>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.zones.line_zone.LineZone&lt;/code&gt;" href="../../detection/tools/line_zone/#supervision.detection.zones.line_zone.LineZone">sv.LineZone</a> is the memory, and it remembers by ID. Call <code>trigger</code> once per frame with that frame's <code>Detections</code>. The zone keeps the side on which each tracker ID was last seen and counts a crossing when the same ID shows up on the other side, separately for each direction. To count objects that are inside a region instead, see <a href="../count_in_zone/">Count Objects in a Zone</a>.</p>
-<p><strong>The tracker ID is the identity.</strong> <code>LineZone</code> needs <code>detections.tracker_id</code>; without IDs it has nothing to match across frames, so the frame is skipped. In real use a tracker, such as the external <a href="https://trackers.roboflow.com/latest/"><code>trackers</code></a> package, assigns the IDs; see <a href="../track_objects/">Track Objects on Video</a>. A new ID starts a new history, so an object that the tracker re-labels while it crosses is not counted. IDs must be non-negative integers that fit in <code>int64</code>: integral floats such as <code>3.0</code> are accepted as <code>3</code>, while negative IDs (what trackers report for unconfirmed tracks), fractional, non-finite and boolean IDs, and unsigned IDs above the <code>int64</code> maximum such as <code>2**63</code>, are ignored, and when one ID appears twice in a frame only its first detection is considered.</p>
+<h3 id="the-id-is-the-identity">The ID is the identity<a class="headerlink" href="#the-id-is-the-identity" title="Permanent link">&para;</a></h3>
+<p><strong>The tracker ID is the identity.</strong> <code>LineZone</code> needs <code>detections.tracker_id</code>; without IDs it has nothing to match across frames, so the frame is skipped. In real use a tracker, such as the external <a href="https://trackers.roboflow.com/latest/"><code>trackers</code></a> package, assigns the IDs; see <a href="../track_objects/">Track Objects on Video</a>. A new ID starts a new history, so an object that the tracker re-labels while it crosses is not counted.</p>
+<p>IDs must be non-negative integers that fit in <code>int64</code>:</p>
+<ul>
+<li>Integral floats such as <code>3.0</code> are accepted as <code>3</code>.</li>
+<li>Negative IDs (what trackers report for unconfirmed tracks), fractional, non-finite and boolean IDs, and unsigned IDs above the <code>int64</code> maximum such as <code>2**63</code>, are ignored.</li>
+<li>When one ID appears twice in a frame only its first detection is considered.</li>
+</ul>
 <p>The examples below run offline: boxes are written by hand with fixed tracker IDs, so there is no model and no tracker. Object 1 moves up across the line <code>y=100</code> and object 2 moves down across it.</p>
 <!--phmdoctest-share-names-->
 
@@ -4595,14 +4736,22 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">crossed_in</span><span class="p">,</span> <span class="n">crossed_out</span> <span class="o">=</span> <span class="n">line</span><span class="o">.</span><span class="n">trigger</span><span class="p">(</span><span class="n">detections</span><span class="p">)</span>
 </span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="nb">print</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">in_count</span><span class="p">,</span> <span class="n">line</span><span class="o">.</span><span class="n">out_count</span><span class="p">,</span> <span class="n">crossed_in</span><span class="p">,</span> <span class="n">crossed_out</span><span class="p">)</span>
 </span></code></pre></div>
-<p>It prints <code>1 1 [ True False] [False  True]</code>. <strong>What <code>trigger</code> returns:</strong> two boolean arrays aligned with the detections, the first marking those that crossed from outside to inside on this frame, the second those that crossed from inside to outside. Index <code>detections.tracker_id</code> with the masks to see who counted. <code>in_count</code> and <code>out_count</code> hold the running totals, and when the detections carry <code>class_id</code>, <code>in_count_per_class</code> and <code>out_count_per_class</code> give dictionaries keyed by class ID. Detections without a <code>class_id</code> share the <code>None</code> key.</p>
+<p>It prints <code>1 1 [ True False] [False  True]</code>.</p>
+<h3 id="reading-the-result">Reading the result<a class="headerlink" href="#reading-the-result" title="Permanent link">&para;</a></h3>
+<p><strong>What <code>trigger</code> returns:</strong> two boolean arrays aligned with the detections, the first marking those that crossed from outside to inside on this frame, the second those that crossed from inside to outside. Index <code>detections.tracker_id</code> with the masks to see who counted.</p>
+<p><code>in_count</code> and <code>out_count</code> hold the running totals, and when the detections carry <code>class_id</code>, <code>in_count_per_class</code> and <code>out_count_per_class</code> give dictionaries keyed by class ID. Detections without a <code>class_id</code> share the <code>None</code> key.</p>
 <h2 id="which-way-is-up-direction-follows-the-endpoints">Which way is up: direction follows the endpoints<a class="headerlink" href="#which-way-is-up-direction-follows-the-endpoints" title="Permanent link">&para;</a></h2>
-<p>The report wants "going up" to be the first number, and the first run says the opposite. <strong>Direction follows the order of <code>start</code> and <code>end</code>.</strong> For a horizontal line drawn from left to right, a confirmed upward crossing counts as "in". Swapping the endpoints swaps the directions, and the annotator's <code>custom_in_text</code> and <code>custom_out_text</code> label the two sides so the overlay matches the report, as the "up" and "down" labels in the photo do.</p>
-<p>One corner case hides here. When no anchor lies exactly on the line, reversing the endpoints always swaps the directions. An anchor exactly on the line counts as being on one fixed side, so such a crossing can count in only one orientation.</p>
+<p>The report wants "going up" to be the first number, and the first run says the opposite.</p>
+<p><strong>Direction follows the order of <code>start</code> and <code>end</code>.</strong> For a horizontal line drawn from left to right, a confirmed upward crossing counts as "in". Swapping the endpoints swaps the directions, and the annotator's <code>custom_in_text</code> and <code>custom_out_text</code> label the two sides so the overlay matches the report, as the "up" and "down" labels in the photo do.</p>
+<div class="admonition note">
+<p class="admonition-title">An anchor exactly on the line</p>
+<p>When no anchor lies exactly on the line, reversing the endpoints always swaps the directions. An anchor exactly on the line counts as being on one fixed side, so such a crossing can count in only one orientation.</p>
+</div>
 <h2 id="the-person-who-straddles-the-line">The person who straddles the line<a class="headerlink" href="#the-person-who-straddles-the-line" title="Permanent link">&para;</a></h2>
 <p>People are tall and the line is thin, so a box often sits across it for several frames.</p>
 <p><img align="center" alt="A person box moves across a line. The box straddles the line for a while, and the count changes only when the bottom-center anchor passes it" src="../../assets/learn/count_line_crossings.svg" width="640" /></p>
-<p><strong>An object has a side only when its anchors agree.</strong> By default a box counts as being on a side using its four corners. A box that straddles the line has corners on both sides, so it has no side yet and nothing counts. <code>triggering_anchors</code> takes any iterable of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.geometry.core.Position&lt;/code&gt;" href="../../utils/geometry/#supervision.geometry.core.Position">sv.Position</a>; a single point such as <code>BOTTOM_CENTER</code> suits a person walking, because the feet decide where the person is. This box straddles the line in the first frame and its bottom edge is above it in the second:</p>
+<p><strong>An object has a side only when its anchors agree.</strong> By default a box counts as being on a side using its four corners. A box that straddles the line has corners on both sides, so it has no side yet and nothing counts.</p>
+<p><code>triggering_anchors</code> takes any iterable of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.geometry.core.Position&lt;/code&gt;" href="../../utils/geometry/#supervision.geometry.core.Position">sv.Position</a>; a single point such as <code>BOTTOM_CENTER</code> suits a person walking, because the feet decide where the person is. This box straddles the line in the first frame and its bottom edge is above it in the second:</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">straddling</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">20</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">120</span><span class="p">]]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mi">20</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">40</span><span class="p">,</span> <span class="mi">95</span><span class="p">]])]</span>
@@ -4621,7 +4770,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Geometry cannot fix noise; time can. A box whose bottom edge hovers on the line moves a pixel or two between frames.</p>
 <p><img align="center" alt="Four crops of one person whose bottom edge sits at y=300, 299 and 301 around a line at y=300. The zone counts down, then up, then down again" src="../../assets/learn/count_line_crossings-2.webp" width="640" /></p>
 <p><em>Person #22 from the same run, frames 201, 202, 204 and 206, magnified around the line at <code>y=300</code>. Bottom-edge values are rounded to whole pixels. The counted events are what <code>LineZone</code> reported with a bottom-center anchor and the default threshold.</em></p>
-<p><strong>Time is part of the contract.</strong> <code>minimum_crossing_threshold</code> is the number of consecutive observations an object must be seen on the other side before the crossing counts. The default is 1, so #22 was counted down at frame 202, up at 204 and down again at 206. With <code>minimum_crossing_threshold=3</code> the same track counted once, down at frame 208, and the totals fell from 11 and 11 to 9 and 9. The same effect on a synthetic object that steps over the line for one frame and steps back:</p>
+<p><strong>Time is part of the contract.</strong> <code>minimum_crossing_threshold</code> is the number of consecutive observations an object must be seen on the other side before the crossing counts. The default is 1, so #22 was counted down at frame 202, up at 204 and down again at 206.</p>
+<p>With <code>minimum_crossing_threshold=3</code> the same track counted once, down at frame 208, and the totals fell from 11 and 11 to 9 and 9. The same effect on a synthetic object that steps over the line for one frame and steps back:</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">anchors</span> <span class="o">=</span> <span class="p">[</span><span class="n">sv</span><span class="o">.</span><span class="n">Position</span><span class="o">.</span><span class="n">BOTTOM_CENTER</span><span class="p">]</span>
@@ -4635,9 +4785,22 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">threshold</span><span class="p">,</span> <span class="n">zone</span><span class="o">.</span><span class="n">in_count</span><span class="p">,</span> <span class="n">zone</span><span class="o">.</span><span class="n">out_count</span><span class="p">)</span>
 </span></code></pre></div>
 <p>It prints <code>1 1 1</code> and then <code>2 0 0</code>: the default counts one crossing each way, a threshold of 2 counts none.</p>
-<p><code>max_absent_frames</code> (30 by default, or more for a large threshold) is how long an ID may be missing before the zone forgets it. The history survives up to <code>max_absent_frames - 1</code> missing frames, so an object that reappears on the other side within that gap is still counted, and one that reappears after the full 30 frames is not. A tracker that loses people briefly behind a bus or a pillar keeps its lost track alive for its own buffer, so set the two to match.</p>
-<p>Two limits remain. A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints; observations beside the segment are skipped, not compared. <code>LineZone</code> compares the side of each eligible observation with the last one it kept for that ID, not the whole trajectory, so an object that goes around an endpoint can still count when it re-enters the limits on the other side.</p>
-<p>To draw, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.zones.line_zone.LineZoneAnnotator&lt;/code&gt;" href="../../detection/tools/line_zone/#supervision.detection.zones.line_zone.LineZoneAnnotator">sv.LineZoneAnnotator</a> takes the frame and the zone and returns the annotated frame. <code>display_in_count=False</code> and <code>display_out_count=False</code> hide a count, <code>text_orient_to_line=True</code> rotates the text to follow the line, and <code>LineZoneAnnotatorMulticlass</code> draws a table of per-class counts. For a moving camera, pass a <code>coord_transform</code> to <code>trigger</code> and to the annotator on every frame; see the <a href="../../detection/tools/line_zone/">LineZone reference</a>.</p>
+<h3 id="how-long-an-id-is-remembered">How long an ID is remembered<a class="headerlink" href="#how-long-an-id-is-remembered" title="Permanent link">&para;</a></h3>
+<p><code>max_absent_frames</code> (30 by default, or more for a large threshold) is how long an ID may be missing before the zone forgets it. The history survives up to <code>max_absent_frames - 1</code> missing frames, so an object that reappears on the other side within that gap is still counted, and one that reappears after the full 30 frames is not.</p>
+<p>A tracker that loses people briefly behind a bus or a pillar keeps its lost track alive for its own buffer, so set the two to match.</p>
+<h3 id="two-limits-remain">Two limits remain<a class="headerlink" href="#two-limits-remain" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints; observations beside the segment are skipped, not compared.</li>
+<li><code>LineZone</code> compares the side of each eligible observation with the last one it kept for that ID, not the whole trajectory, so an object that goes around an endpoint can still count when it re-enters the limits on the other side.</li>
+</ul>
+<h3 id="drawing-the-line-and-running-it-on-video">Drawing the line and running it on video<a class="headerlink" href="#drawing-the-line-and-running-it-on-video" title="Permanent link">&para;</a></h3>
+<p>To draw, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.zones.line_zone.LineZoneAnnotator&lt;/code&gt;" href="../../detection/tools/line_zone/#supervision.detection.zones.line_zone.LineZoneAnnotator">sv.LineZoneAnnotator</a> takes the frame and the zone and returns the annotated frame:</p>
+<ul>
+<li><code>display_in_count=False</code> and <code>display_out_count=False</code> hide a count.</li>
+<li><code>text_orient_to_line=True</code> rotates the text to follow the line.</li>
+<li><code>LineZoneAnnotatorMulticlass</code> draws a table of per-class counts.</li>
+</ul>
+<p>For a moving camera, pass a <code>coord_transform</code> to <code>trigger</code> and to the annotator on every frame; see the <a href="../../detection/tools/line_zone/">LineZone reference</a>.</p>
 <p>In a real pipeline the detector, the tracker, <code>trigger</code> and the annotators all run inside the callback of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;video&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;process&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;process_video&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;source_path&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;target_path&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;callback&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Callable&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;uint8&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;],&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;uint8&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]],&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;*&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;max_frames&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;prefetch&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;32&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;writer_buffer&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;mi&quot;&gt;32&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;show_progress&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;False&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;progress_message&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;str&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;s1&quot;&gt;&amp;#39;Processing video&amp;#39;&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;preserve_audio&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;bool&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;False&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;/code&gt;" href="../../utils/video/#supervision.video.process.process_video">sv.process_video</a>, as described in <a href="../process_video/">Read and Write Video Frames</a>. The zone is stateful, so create it once outside the callback.</p>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
 <p>Every limit below has a quick fix. The fixes were run against this version of <code>supervision</code>.</p>
@@ -4683,6 +4846,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<div class="admonition note">
+<p class="admonition-title">We are on it</p>
+<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
+</div>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../../notebooks/count-objects-crossing-the-line/">Count objects crossing the line</a>: cookbook with a traffic video.</li>
@@ -4713,7 +4880,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

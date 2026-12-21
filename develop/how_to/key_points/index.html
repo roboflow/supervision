@@ -1756,6 +1756,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Four models, one photo">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#surprises-in-the-crowd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Surprises in the crowd
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4520,6 +4537,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Four models, one photo">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#surprises-in-the-crowd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Surprises in the crowd
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4572,7 +4606,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="draw-key-point-skeletons-on-images">Draw Key Point Skeletons on Images<a class="headerlink" href="#draw-key-point-skeletons-on-images" title="Permanent link">&para;</a></h1>
-<p>An analyst at an outdoor fitness studio has a folder of class photos and pose results from three different libraries. She wants one script that draws the skeletons and counts who is in frame. The first library hands back a custom result class, the second a list of dictionaries, the third a bare array, and each one marks a missing joint in its own way. Her drawing code works for exactly one of them.</p>
+<p>An analyst at an outdoor fitness studio has a folder of class photos and pose results from three libraries. She wants one script that draws the skeletons and counts who is in frame. One library hands back a custom result class, another a list of dictionaries, the third a bare array, and each marks a missing joint its own way. Her drawing code works for exactly one.</p>
 <p>The fix is a single container that every library converts into. That container is <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.core.KeyPoints&lt;/code&gt;
 
 
@@ -4582,7 +4616,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><img align="center" alt="An animated stick figure: the right wrist is written at the image corner, and the joint and its edge are skipped" src="../../assets/learn/key_points.svg" width="640" /></p>
 <p><em>A pose model that cannot find a joint writes <code>[0, 0]</code>. <code>supervision</code> treats that as "not found" and draws nothing.</em></p>
 <h2 id="one-array-per-skeleton-set">One array per skeleton set<a class="headerlink" href="#one-array-per-skeleton-set" title="Permanent link">&para;</a></h2>
-<p>She starts with the simplest case, one person in a clear photo. After her first connector call she has an object whose only required field is <code>xy</code>, with shape <code>(n, m, 2)</code>: <code>n</code> skeletons, <code>m</code> joints each, one <code>[x, y]</code> pair per joint in pixels. A joint keeps its position along the second axis in every skeleton, so index <code>5</code> is the left shoulder of every person in the 17-joint COCO layout. A third coordinate, such as depth, is allowed and ignored by the annotators and by <code>as_detections()</code>.</p>
+<p>She starts with the simplest case, one person in a clear photo. After her first connector call she has an object whose only required field is <code>xy</code>, with shape <code>(n, m, 2)</code>:</p>
+<ul>
+<li><code>n</code> skeletons;</li>
+<li><code>m</code> joints each;</li>
+<li>one <code>[x, y]</code> pair per joint, in pixels.</li>
+</ul>
+<p>A joint keeps its position along the second axis in every skeleton, so index <code>5</code> is the left shoulder of every person in the 17-joint COCO layout. A third coordinate, such as depth, is allowed and ignored by the annotators and by <code>as_detections()</code>.</p>
 <p><img align="center" alt="A woman in a side lunge with a purple skeleton drawn over her body" src="../../assets/learn/key_points-1.webp" width="500" /></p>
 <p><em>ViTPose-base through <code>sv.KeyPoints.from_transformers</code>, with person boxes from RT-DETR, drawn by <code>sv.EdgeAnnotator</code> and <code>sv.VertexAnnotator</code>. Photo by Senior Airman Danielle McBride, public domain, via Wikimedia Commons.</em></p>
 <p><strong><code>sv.KeyPoints</code> does for poses what <code>sv.Detections</code> does for boxes: every connector fills the same fields, and everything after the connector works on one type.</strong></p>
@@ -4671,15 +4711,81 @@ APIs described here may change or may never ship in a release, so use the <a hre
   &lt;/span&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints">API reference</a> has a runnable snippet for each model.</p>
 <h2 id="the-crowd-and-the-joint-that-is-not-there">The crowd and the joint that is not there<a class="headerlink" href="#the-crowd-and-the-joint-that-is-not-there" title="Permanent link">&para;</a></h2>
 <p>Then she tries the group photo. People stand in rows, the front row cuts off the legs of the back row, and a person at the left edge is cropped at the shoulder. The model still returns 17 joints for everyone. Every pose model has to say "not found" somehow, and most write <code>[0, 0]</code>.</p>
-<p><code>supervision</code> treats three situations the same way across the library: a joint at <code>[0, 0]</code>, a joint with a non-finite coordinate, and a joint marked hidden through <code>visible</code>. The annotators skip such joints, an edge is skipped when either end is skipped, <code>as_detections()</code> leaves them out of the box, and the joint angle code returns <code>NaN</code> for them. The zero test is not identical everywhere: box conversion and angle measurement test for exactly zero, while the vertex, edge and ellipse annotators also skip points within floating-point tolerance of the origin, so a point at <code>[1e-9, 0]</code> can be measured but not drawn.</p>
+<p><code>supervision</code> treats three situations the same way across the library:</p>
+<ul>
+<li>a joint at <code>[0, 0]</code>;</li>
+<li>a joint with a non-finite coordinate;</li>
+<li>a joint marked hidden through <code>visible</code>.</li>
+</ul>
+<p>Each part of the library leaves such a joint out:</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What happens to the joint</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Annotators</td>
+<td>Skipped, along with any edge that has it as an end</td>
+</tr>
+<tr>
+<td><code>as_detections()</code></td>
+<td>Left out of the box</td>
+</tr>
+<tr>
+<td>Joint angle measurement</td>
+<td>The angle is <code>NaN</code></td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>The zero test is not identical everywhere. Box conversion and angle measurement test for exactly zero, while the vertex, edge and ellipse annotators also skip points within floating-point tolerance of the origin. A point at <code>[1e-9, 0]</code> can therefore be measured but not drawn.</p>
+</div>
 <p><strong>A joint is usable when it is finite, not at the origin and not marked hidden. Confidence plays no part.</strong></p>
 <p>That last clause is what the crowd photo shows. The left panel below keeps every joint the model placed, including guesses for legs that are hidden behind other people. The right panel hides joints under 0.5 confidence first: 10 of the 119 joints in this crop disappear.</p>
 <p><img align="center" alt="Two copies of a crowd of people with skeletons; the right copy has fewer joints on the hidden back-row people" src="../../assets/learn/key_points-2.webp" width="720" /></p>
 <p><em>Left: all joints the model returned. Right: <code>key_points.visible = key_points.keypoint_confidence &gt; 0.5</code>. Same models as above, on a different photo, cropped to the middle. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons.</em></p>
 <p><code>key_points.keypoint_confidence</code> is <code>None</code> for a <code>KeyPoints</code> built without it, and comparing it then raises <code>TypeError</code>. A <code>visible</code> mask that already exists must be kept too, so the safe form combines the two, shown in the example below. Assigning <code>visible</code> keeps all array shapes, which indexing cannot do.</p>
-<p>Indexing with <code>[]</code> returns a new <code>KeyPoints</code>. A single index, a slice, a list or a boolean array of length <code>n</code> selects skeletons, and a string selects a <code>data</code> field. A second index selects joints, the same ones in every skeleton. A 2D boolean mask selects joints per skeleton, but every skeleton must keep the same number of joints, otherwise <code>ValueError</code> is raised, because the result must stay a rectangular array. When skeletons differ, set <code>visible</code> instead of removing joints.</p>
+<p>Indexing with <code>[]</code> returns a new <code>KeyPoints</code>, except for a string key, which returns the stored <code>data</code> value itself (or <code>None</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Index</th>
+<th>Selects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A single index, a slice, a list or a boolean array of length <code>n</code></td>
+<td>Skeletons</td>
+</tr>
+<tr>
+<td>A string</td>
+<td>A <code>data</code> field</td>
+</tr>
+<tr>
+<td>A second index</td>
+<td>Joints, the same ones in every skeleton</td>
+</tr>
+<tr>
+<td>A 2D boolean mask</td>
+<td>Joints per skeleton</td>
+</tr>
+</tbody>
+</table>
+<p>With a 2D mask every skeleton must keep the same number of joints, otherwise <code>ValueError</code> is raised, because the result must stay a rectangular array. When skeletons differ, set <code>visible</code> instead of removing joints.</p>
 <h2 id="from-skeleton-to-box-to-drawing">From skeleton to box, to drawing<a class="headerlink" href="#from-skeleton-to-box-to-drawing" title="Permanent link">&para;</a></h2>
-<p>Once the joints are clean, the same container feeds the rest of the library. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;as_detections&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;selected_keypoint_indices&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Iterable&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints.as_detections">as_detections</a> turns every skeleton into the box that fits its usable joints, with the confidence from <code>detection_confidence</code> or the mean joint confidence when that is absent. A skeleton with no usable joint is dropped, so rows may not line up with the source. Because unusable joints stay out, a person cut off at the image edge gets a tight box instead of one stretched to the corner. <code>selected_keypoint_indices</code> fits the box to some joints only, such as the shoulders and hips for a torso box. The result is a normal <code>sv.Detections</code>, so zones, filters and trackers run on it, as in <a href="../track_objects/">the tracking guide</a>.</p>
+<p>Once the joints are clean, the same container feeds the rest of the library. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;as_detections&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;selected_keypoint_indices&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Iterable&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;kc&quot;&gt;None&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints.as_detections">as_detections</a> turns every skeleton into the box that fits its usable joints:</p>
+<ul>
+<li>The confidence comes from <code>detection_confidence</code>, or the mean joint confidence when that is absent.</li>
+<li>A skeleton with no usable joint is dropped, so rows may not line up with the source.</li>
+<li>Unusable joints stay out, so a person cut off at the image edge gets a tight box instead of one stretched to the corner.</li>
+<li><code>selected_keypoint_indices</code> fits the box to some joints only, such as the shoulders and hips for a torso box.</li>
+</ul>
+<p>The result is a normal <code>sv.Detections</code>, so zones, filters and trackers run on it, as in <a href="../track_objects/">the tracking guide</a>.</p>
 <p>The example builds two skeletons of three joints by hand, so it runs without a model. The second person's last joint is missing, and filtering keeps the container type:</p>
 <!--phmdoctest-share-names-->
 
@@ -4708,8 +4814,37 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="p">)</span>
 </span></code></pre></div>
 <p>Drawing is the last step. Every annotator takes the image and the <code>KeyPoints</code>, draws on the NumPy image you pass in and returns it, so the original changes too. Skeleton layers stack, so the usual order is edges first, then vertices, then labels.</p>
-<p><code>EdgeAnnotator</code> needs to know which joints connect. With <code>edges=None</code> it looks up a built-in skeleton by the number of joints: 17 joints draw the COCO skeleton, and a hand with 21 joints also resolves to a built-in one. A layout without a built-in skeleton draws no lines until you pass <code>edges</code> as pairs of <strong>one-based</strong> joint numbers. A zero or a number above the joint count raises <code>ValueError</code>. Joint angles use zero-based positions, so the two conventions differ. The built-in definitions live in <code>supervision.key_points.skeletons.Skeleton</code> (<code>COCO</code>, <code>HAND</code>, <code>GHUM</code>, <code>FACEMESH_TESSELATION</code> and <code>FACEMESH_TESSELATION_NO_IRIS</code>). To mix skeleton types in one <code>KeyPoints</code>, pass <code>edges</code> as a dictionary from <code>class_id</code> to edges.</p>
-<p>For the edge, vertex and label annotators, <code>color</code> takes one <code>sv.Color</code> or a <code>sv.ColorPalette</code>. <code>color_lookup</code> chooses what picks the palette color: the skeleton (<code>sv.ColorLookup.INDEX</code>), its class (<code>sv.ColorLookup.CLASS</code>, the default) or the joint (<code>sv.ColorLookup.KEYPOINT</code>, which needs <code>v0.32.0</code> or newer). <code>sv.ColorLookup.TRACK</code> raises <code>ValueError</code>, because <code>KeyPoints</code> has no <code>tracker_id</code>. Without <code>labels</code>, <code>VertexLabelAnnotator</code> writes each joint's index; pass a list of strings, one per joint, or a dictionary from <code>class_id</code> to such a list.</p>
+<p><code>EdgeAnnotator</code> needs to know which joints connect:</p>
+<ul>
+<li>With <code>edges=None</code> it looks up a built-in skeleton by the number of joints: 17 joints draw the COCO skeleton, and a hand with 21 joints also resolves to a built-in one.</li>
+<li>A layout without a built-in skeleton draws no lines until you pass <code>edges</code> as pairs of <strong>one-based</strong> joint numbers. A zero or a number above the joint count raises <code>ValueError</code>. Joint angles use zero-based positions, so the two conventions differ.</li>
+<li>The built-in definitions live in <code>supervision.key_points.skeletons.Skeleton</code> (<code>COCO</code>, <code>HAND</code>, <code>GHUM</code>, <code>FACEMESH_TESSELATION</code> and <code>FACEMESH_TESSELATION_NO_IRIS</code>).</li>
+<li>To mix skeleton types in one <code>KeyPoints</code>, pass <code>edges</code> as a dictionary from <code>class_id</code> to edges.</li>
+</ul>
+<p>For the edge, vertex and label annotators, <code>color</code> takes one <code>sv.Color</code> or a <code>sv.ColorPalette</code>, and <code>color_lookup</code> chooses what picks the palette color:</p>
+<table>
+<thead>
+<tr>
+<th><code>color_lookup</code></th>
+<th>Color picked by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sv.ColorLookup.INDEX</code></td>
+<td>The skeleton</td>
+</tr>
+<tr>
+<td><code>sv.ColorLookup.CLASS</code></td>
+<td>Its class (the default)</td>
+</tr>
+<tr>
+<td><code>sv.ColorLookup.KEYPOINT</code></td>
+<td>The joint; needs <code>v0.32.0</code> or newer</td>
+</tr>
+</tbody>
+</table>
+<p><code>sv.ColorLookup.TRACK</code> raises <code>ValueError</code>, because <code>KeyPoints</code> has no <code>tracker_id</code>. Without <code>labels</code>, <code>VertexLabelAnnotator</code> writes each joint's index; pass a list of strings, one per joint, or a dictionary from <code>class_id</code> to such a list.</p>
 <table>
 <thead>
 <tr>
@@ -4740,11 +4875,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
-<p>The ellipse annotators read a 2 by 2 covariance matrix per joint from <code>data["covariance"]</code>, shape <code>(n, m, 2, 2)</code>. For a non-empty <code>KeyPoints</code> without it they raise <code>ValueError</code>; for an empty <code>KeyPoints</code> they return the scene unchanged. Unlike the other annotators they take per-ring colors: <code>sigma</code> is one value or a sequence, <code>color</code> is one <code>sv.Color</code> or a sequence, and the two must have the same length, so a single <code>color</code> with the default three-value <code>sigma</code> raises <code>ValueError</code>. They have no <code>color_lookup</code>. <code>sv.VertexEllipseAnnotator</code> is an alias of the area annotator.</p>
+<p>The ellipse annotators read a 2 by 2 covariance matrix per joint from <code>data["covariance"]</code>, shape <code>(n, m, 2, 2)</code>. For a non-empty <code>KeyPoints</code> without it they raise <code>ValueError</code>; for an empty <code>KeyPoints</code> they return the scene unchanged. <code>sv.VertexEllipseAnnotator</code> is an alias of the area annotator.</p>
+<p>Unlike the other annotators, they take per-ring colors:</p>
+<ul>
+<li><code>sigma</code> is one value or a sequence, and <code>color</code> is one <code>sv.Color</code> or a sequence.</li>
+<li>The two must have the same length, so a single <code>color</code> with the default three-value <code>sigma</code> raises <code>ValueError</code>.</li>
+<li>They have no <code>color_lookup</code>.</li>
+</ul>
 <h2 id="four-models-one-photo">Four models, one photo<a class="headerlink" href="#four-models-one-photo" title="Permanent link">&para;</a></h2>
 <p>The Keypoint Detection cookbook runs four pose models on one crowded photo of children on a tennis court: RF-DETR, ViTPose, ViTPose++ and YOLO26. All four connectors return the same <code>KeyPoints</code>, so one <code>EdgeAnnotator</code> and one <code>VertexAnnotator</code> draw every result and a list comprehension builds the side-by-side view.</p>
-<p>The models agree on the front row and differ in the crowded middle, and they do not even find the same number of people: 11, 13, 13 and 12. The count comes from each pipeline, a one-stage model against a detector plus a pose model with its own threshold, not from the type. Comparing the models joint by joint needs the people matched first, since they come back in different orders.</p>
-<p>Two surprises follow from the rules above. A model places every joint somewhere, however unsure it is, so a hidden child still gets a full skeleton. RF-DETR also returns a covariance per joint, and the ellipse annotators make the difference visible: the most certain person has small, tight ellipses and the least certain person, hidden behind others, has wide ones. Colouring by <code>sv.ColorLookup.KEYPOINT</code> helps in the same crowd, because a swapped left and right limb or a joint pulled onto the wrong body stands out at once.</p>
+<p>The models agree on the front row and differ in the crowded middle, and they do not even find the same number of people: 11, 13, 13 and 12. The count comes from each pipeline, not from the type: a one-stage model against a detector plus a pose model with its own threshold. Comparing joint by joint needs the people matched first, since they come back in different orders.</p>
+<h3 id="surprises-in-the-crowd">Surprises in the crowd<a class="headerlink" href="#surprises-in-the-crowd" title="Permanent link">&para;</a></h3>
+<p>Two things follow from the rules above:</p>
+<ul>
+<li><strong>A hidden child still gets a full skeleton.</strong> A model places every joint somewhere, however unsure it is.</li>
+<li><strong>Uncertainty is visible.</strong> RF-DETR also returns a covariance per joint. With the ellipse annotators, the most certain person has small, tight ellipses and the least certain person, hidden behind others, has wide ones.</li>
+</ul>
+<p>Colouring by <code>sv.ColorLookup.KEYPOINT</code> helps in the same crowd, because a swapped left and right limb or a joint pulled onto the wrong body stands out at once.</p>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4780,6 +4927,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<div class="admonition note">
+<p class="admonition-title">We are on it</p>
+<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
+</div>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Cookbook: <a href="../../notebooks/keypoint-detection/">Keypoint Detection</a>, <a href="../../notebooks/evaluate-pose-estimation/">Evaluate Pose Estimation</a></li>
@@ -4809,7 +4960,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

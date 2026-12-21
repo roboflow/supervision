@@ -5093,7 +5093,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">compact_masks</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
 </span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="p">)</span>
 </span></code></pre></div>
-<p>Compact loading is lossless: the masks decode to exactly the pixels of the dense loader. Retained memory is roughly the size of each object's run-length encoding inside its rounded vertex bounds, rather than a full <code>(N, H, W)</code> array per image, so the saving depends on mask size and complexity. Each polygon is encoded before the next one is drawn, so the temporary memory used while loading stays bounded by a few frame-sized buffers, however many objects an image has. Images remain lazily loaded, as before. Use <code>detections.mask.to_dense()</code> only when a consumer requires a NumPy stack; that allocates full-size masks again.</p>
+<p>Compact loading keeps the pixels and can save memory:</p>
+<ul>
+<li>It is lossless: the masks decode to exactly the pixels of the dense loader.</li>
+<li>Retained memory is roughly the size of each object's run-length encoding inside its rounded vertex bounds, rather than a full <code>(N, H, W)</code> array per image, so the saving depends on mask size and complexity.</li>
+<li>Each polygon is encoded before the next one is drawn, so the temporary memory used while loading stays bounded by a few frame-sized buffers, however many objects an image has.</li>
+<li>Images remain lazily loaded, as before.</li>
+</ul>
+<p>Use <code>detections.mask.to_dense()</code> only when a consumer requires a NumPy stack; that allocates full-size masks again.</p>
 <p>The option does not generate masks for box-only datasets unless <code>force_masks=True</code> is also set. Empty annotations still have <code>mask=None</code>, and OBB annotations never generate masks. The default <code>compact_masks=False</code> keeps the existing dense representation.</p>
 </div>
 <div class="tabbed-block">
@@ -5171,7 +5178,29 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 <h3 id="coco-polygon-masks">COCO polygon masks<a class="headerlink" href="#coco-polygon-masks" title="Permanent link">&para;</a></h3>
-<p>COCO polygon vertices are points on a continuous boundary. A square from <code>(1.65, 1.65)</code> to <code>(5.65, 5.65)</code> encloses a 4 × 4 area, so the COCO reference tools, which evaluation metrics are built on, produce a 16-pixel mask for it: a pixel is on when its centre lies inside the boundary. The default <code>mask_rasterizer="supervision"</code> rounds each vertex and fills inclusively, treating the rounded vertices as pixel indices, so the same polygon becomes 25 pixels: one extra row and one extra column. The same holds for integer vertices, where <code>(1, 1)</code> to <code>(5, 5)</code> gives 25 pixels instead of 16. On large objects the difference is small. On small objects it changes mask area and IoU noticeably.</p>
+<p>COCO polygon vertices are points on a continuous boundary. The two rasterizers read them differently:</p>
+<table>
+<thead>
+<tr>
+<th>Square from <code>(1.65, 1.65)</code> to <code>(5.65, 5.65)</code>, a 4 × 4 area</th>
+<th>How it fills</th>
+<th>Mask pixels</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COCO reference tools, which evaluation metrics are built on</td>
+<td>A pixel is on when its centre lies inside the boundary</td>
+<td>16</td>
+</tr>
+<tr>
+<td>Default <code>mask_rasterizer="supervision"</code></td>
+<td>Rounds each vertex and fills inclusively, treating the rounded vertices as pixel indices</td>
+<td>25</td>
+</tr>
+</tbody>
+</table>
+<p>The default adds one extra row and one extra column. The same holds for integer vertices, where <code>(1, 1)</code> to <code>(5, 5)</code> gives 25 pixels instead of 16. On large objects the difference is small. On small objects it changes mask area and IoU noticeably.</p>
 <p><img align="center" alt="Animation of one square polygon: &quot;supervision&quot; rounds the vertices and fills 25 pixels, &quot;pycocotools&quot; keeps them continuous and fills the 16 pixels whose centres are inside the boundary, leaving 9 extra pixels and an IoU of 0.64" src="../../assets/coco-polygon-rasterizer.svg" width="760" /></p>
 <p>Pass <code>mask_rasterizer="pycocotools"</code> to load polygons the way COCO does. This mode needs the optional extra: <code>pip install "supervision[coco]"</code>.</p>
 <!--phmdoctest-skip-->
@@ -5217,7 +5246,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <h2 id="merge-dataset">Merge Dataset<a class="headerlink" href="#merge-dataset" title="Permanent link">&para;</a></h2>
 <p>If you have multiple datasets that you would like to merge, you can do so using the <a href="https://supervision.roboflow.com/latest/datasets/core/#supervision.dataset.core.DetectionDataset.merge"><code>sv.DetectionDataset.merge</code></a> method.</p>
-<p>Classes are merged by name: the merged dataset lists each distinct class name once, in sorted order, and remaps every <code>class_id</code> to that list. Classes that share a name become one class, whether they come from different datasets or from one dataset, such as a YOLO <code>data.yaml</code> with <code>names: [car, car, person]</code> or a COCO file with two categories named <code>car</code>. To keep such classes apart, give them distinct names before merging.</p>
+<p>Classes are merged by name:</p>
+<ul>
+<li>The merged dataset lists each distinct class name once, in sorted order, and remaps every <code>class_id</code> to that list.</li>
+<li>Classes that share a name become one class, whether they come from different datasets or from one dataset, such as a YOLO <code>data.yaml</code> with <code>names: [car, car, person]</code> or a COCO file with two categories named <code>car</code>.</li>
+<li>To keep such classes apart, give them distinct names before merging.</li>
+</ul>
 <div class="tabbed-set tabbed-alternate" data-tabs="3:5"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><input id="__tabbed_3_3" name="__tabbed_3" type="radio" /><input id="__tabbed_3_4" name="__tabbed_3" type="radio" /><input id="__tabbed_3_5" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">COCO</label><label for="__tabbed_3_2">YOLO</label><label for="__tabbed_3_3">Pascal VOC</label><label for="__tabbed_3_4">CreateML</label><label for="__tabbed_3_5">LabelMe</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -5394,7 +5428,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-18-10"><a id="__codelineno-18-10" name="__codelineno-18-10" href="#__codelineno-18-10"></a>    <span class="o">...</span>  <span class="c1"># Process the image and annotations at index `idx`</span>
 </span></code></pre></div>
 <h2 id="visualize-dataset">Visualize Dataset<a class="headerlink" href="#visualize-dataset" title="Permanent link">&para;</a></h2>
-<p>The Supervision library provides tools for easily visualizing your detection dataset. You can create a grid of annotated images to quickly inspect your data and labels. First, initialize the <a href="https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.BoxAnnotator"><code>sv.BoxAnnotator</code></a> and <a href="https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.LabelAnnotator"><code>sv.LabelAnnotator</code></a>. Then, iterate through a subset of the dataset (e.g., the first 25 images), drawing bounding boxes and class labels on each image. Finally, combine the annotated images into a grid for display.</p>
+<p>The Supervision library provides tools for easily visualizing your detection dataset. You can create a grid of annotated images to quickly inspect your data and labels:</p>
+<ol>
+<li>Initialize the <a href="https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.BoxAnnotator"><code>sv.BoxAnnotator</code></a> and <a href="https://supervision.roboflow.com/latest/detection/annotators/#supervision.annotators.core.LabelAnnotator"><code>sv.LabelAnnotator</code></a>.</li>
+<li>Iterate through a subset of the dataset (e.g., the first 25 images), drawing bounding boxes and class labels on each image.</li>
+<li>Combine the annotated images into a grid for display.</li>
+</ol>
 <!--phmdoctest-skip-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
@@ -5488,7 +5527,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 <h2 id="other-dataset-types">Other Dataset Types<a class="headerlink" href="#other-dataset-types" title="Permanent link">&para;</a></h2>
-<p>A team has labelled pedestrians in overhead frames of a plaza and written them out as a YOLO folder. Reading that folder back works, and the boxes land where they should. Then the next project arrives: sort frames into classes, and track a skeleton for each person. The team's first worry is a familiar one. If each task needs its own loading and splitting code, they will rewrite the same steps (read lazily, split reproducibly, write back) three times.</p>
+<p>A team has labelled pedestrians in overhead frames of a plaza and written them out as a YOLO folder. Reading that folder back works, and the boxes land where they should.</p>
+<p>Then the next project arrives: sort frames into classes, and track a skeleton for each person. The team's first worry is a familiar one. If each task needs its own loading and splitting code, they will rewrite the same steps (read lazily, split reproducibly, write back) three times.</p>
 <p><img align="center" alt="An overhead photo of people crossing a plaza with violet boxes labelled person, drawn on a dataset that was written with as_yolo and read back with from_yolo" src="../../assets/learn/process_datasets-1.webp" width="560" /></p>
 <p><em>Boxes from DETR (<code>facebook/detr-resnet-50</code>, person class, confidence above 0.9) put into a <code>sv.DetectionDataset</code>, written with <code>as_yolo()</code> and read back with <code>from_yolo()</code>. The photo is the supervision sample asset <code>people-walking.jpg</code>. Coordinates came back within 0.012 pixels of the originals, the rounding of the five decimals the detection writer keeps.</em></p>
 <h3 id="one-pattern-three-tasks">One pattern, three tasks<a class="headerlink" href="#one-pattern-three-tasks" title="Permanent link">&para;</a></h3>
@@ -5510,7 +5550,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../keypoint/core/#supervision.key_points.core.KeyPoints">sv.KeyPoints</a>. <code>split()</code> takes the same <code>split_ratio</code>, <code>random_state</code> and <code>shuffle</code> arguments as for detection datasets. What differs is the on-disk layout, and each class reads exactly one.</p>
 <h3 id="folders-become-classes">Folders become classes<a class="headerlink" href="#folders-become-classes" title="Permanent link">&para;</a></h3>
-<p>The classification project comes first. Its images already sit in one subfolder per class, and that is the layout <code>ClassificationDataset</code> reads: the folder names become <code>classes</code> in sorted order, and each image gets a <code>Classifications</code> with that class id and no confidence. Hidden entries, files in the root and files without an image extension are ignored. <code>as_folder_structure()</code> writes a dataset back. The example builds two tiny classes in a temporary directory; the folder names <code>cat</code> and <code>dog</code> become the sorted <code>classes</code>, and iteration yields the loaded image with a one-element <code>class_id</code>.</p>
+<p>The classification project comes first. Its images already sit in one subfolder per class, and that is the layout <code>ClassificationDataset</code> reads:</p>
+<ul>
+<li>The folder names become <code>classes</code> in sorted order.</li>
+<li>Each image gets a <code>Classifications</code> with that class id and no confidence.</li>
+<li>Hidden entries, files in the root and files without an image extension are ignored.</li>
+<li><code>as_folder_structure()</code> writes a dataset back.</li>
+</ul>
+<p>The example builds two tiny classes in a temporary directory; the folder names <code>cat</code> and <code>dog</code> become the sorted <code>classes</code>, and iteration yields the loaded image with a one-element <code>class_id</code>.</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
@@ -5531,15 +5578,91 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <p><a href="../classify_images/">Classify Images</a> covers loading model results into <code>sv.Classifications</code> and sorting unlabeled images into class folders.</p>
 <h3 id="a-pose-label-fixes-the-shape-of-the-data">A pose label fixes the shape of the data<a class="headerlink" href="#a-pose-label-fixes-the-shape-of-the-data" title="Permanent link">&para;</a></h3>
-<p>The pose project is stricter. <code>KeyPointsDataset</code> reads and writes only the YOLO pose format, with <code>from_yolo()</code> and <code>as_yolo()</code>, and the format fixes the shape of everything. <code>data.yaml</code> must declare <code>kpt_shape: [K, D]</code>: <code>K</code> key points per object, and <code>D</code> of <code>2</code> (<code>x</code>, <code>y</code>) or <code>3</code> (<code>x</code>, <code>y</code> and a visibility flag). It may declare <code>flip_idx</code>, which the dataset exposes as <code>flip_idx</code>. <code>value_dim</code> defaults to <code>3</code>. Each label line is <code>class x y w h</code> followed by <code>K * D</code> values; the box and the key point <code>x</code> and <code>y</code> values are normalized to the image size, the class id and the visibility flags are not. <code>from_yolo()</code> converts coordinates back to pixels with each image's own resolution.</p>
+<p>The pose project is stricter. <code>KeyPointsDataset</code> reads and writes only the YOLO pose format, with <code>from_yolo()</code> and <code>as_yolo()</code>, and the format fixes the shape of everything.</p>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kpt_shape: [K, D]</code></td>
+<td>Required in <code>data.yaml</code>: <code>K</code> key points per object, <code>D</code> of <code>2</code> (<code>x</code>, <code>y</code>) or <code>3</code> (<code>x</code>, <code>y</code>, visibility flag)</td>
+</tr>
+<tr>
+<td><code>flip_idx</code></td>
+<td>Optional in <code>data.yaml</code>; the dataset exposes it as <code>flip_idx</code></td>
+</tr>
+<tr>
+<td><code>value_dim</code></td>
+<td>Defaults to <code>3</code></td>
+</tr>
+<tr>
+<td>Each label line</td>
+<td><code>class x y w h</code> followed by <code>K * D</code> values</td>
+</tr>
+</tbody>
+</table>
+<p>In a label line, the box and the key point <code>x</code> and <code>y</code> values are normalized to the image size; the class id and the visibility flags are not. <code>from_yolo()</code> converts coordinates back to pixels with each image's own resolution.</p>
 <p>The surprise comes with the flags. A labeller marks hidden joints with flag <code>1</code> (occluded) and expects <code>key_points.visible</code> to be false for them.</p>
 <p><img align="center" alt="Animation of a three-joint skeleton with a ring visiting each joint: flag 2 is visible, flag 1 is occluded but visible is still True, flag 0 gives visible False" src="../../assets/learn/process_datasets.svg" width="720" /></p>
 <p><em>Illustration of how <code>key_points.visible</code> is derived from the raw flags.</em></p>
-<p><strong>Visibility is stored as read.</strong> The loader accepts fractional values (for example a key point confidence of <code>0.83</code>) and keeps them as floats in <code>keypoint_visibility</code>. With <code>D</code> of <code>3</code>, <code>key_points.xy</code> has shape <code>(objects, K, 2)</code>, the box of each object is in <code>data["xyxy"]</code> and the raw flags are in <code>data["keypoint_visibility"]</code>. <code>key_points.visible</code> is true for every key point with a positive raw value, so occluded key points (flag <code>1</code>) count as visible. With <code>D</code> of <code>2</code> there are no flags, so <code>keypoint_visibility</code> is absent and <code>visible</code> is unset. When the team needs to tell occluded from clearly visible joints, it reads <code>data["keypoint_visibility"]</code>.</p>
+<p><strong>Visibility is stored as read.</strong> The loader accepts fractional values (for example a key point confidence of <code>0.83</code>) and keeps them as floats in <code>keypoint_visibility</code>.</p>
+<table>
+<thead>
+<tr>
+<th><code>D</code></th>
+<th>What you get</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>3</code></td>
+<td><code>key_points.xy</code> of shape <code>(objects, K, 2)</code>, the box of each object in <code>data["xyxy"]</code>, the raw flags in <code>data["keypoint_visibility"]</code></td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td>No flags, so <code>keypoint_visibility</code> is absent and <code>visible</code> is unset</td>
+</tr>
+</tbody>
+</table>
+<p><code>key_points.visible</code> is true for every key point with a positive raw value, so occluded key points (flag <code>1</code>) count as visible. When the team needs to tell occluded from clearly visible joints, it reads <code>data["keypoint_visibility"]</code>.</p>
 <p>An image with no label file, or an empty one, is valid: it gets <code>sv.KeyPoints.empty()</code>, whose <code>xy</code> has shape <code>(0, 0, 2)</code> and which carries no <code>xyxy</code> or visibility data.</p>
 <h3 id="writing-it-back-and-merging-two-batches">Writing it back and merging two batches<a class="headerlink" href="#writing-it-back-and-merging-two-batches" title="Permanent link">&para;</a></h3>
-<p>The team labels the poses in two batches, each exported as its own YOLO pose folder with a single class named <code>person</code>. It loads both with <code>from_yolo()</code>, merges them with <code>KeyPointsDataset.merge()</code> and splits the result into train and test with a fixed <code>random_state</code>, so the split can be repeated. <strong><code>merge()</code> remaps ids</strong>: it works as for detection datasets and remaps <code>class_id</code> values onto the merged class list, so the two batches share one class list.</p>
-<p>Then comes the write-back. A key point read by <code>from_yolo()</code> is written back with its stored flag, formatted to six significant digits, so the merged training set keeps every flag it had. On a dataset you built or edited, a point whose <code>visible</code> is cleared is written with flag <code>0</code>, and a point newly marked visible is written with flag <code>2</code>. See the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.dataset.core.KeyPointsDataset&lt;/code&gt;" href="../../datasets/core/#supervision.dataset.core.KeyPointsDataset">KeyPointsDataset reference</a> before you edit <code>xy</code> and write the dataset again. The round trip is the part worth knowing: build the dataset, write it with <code>as_yolo()</code>, read it back with <code>from_yolo()</code>. Coordinates return in pixels because normalization uses each image's own size, but the writer rounds normalized values to six significant digits, so a coordinate that does not divide evenly can come back slightly different.</p>
+<p>The team labels the poses in two batches, each exported as its own YOLO pose folder with a single class named <code>person</code>:</p>
+<ol>
+<li>Load both with <code>from_yolo()</code>.</li>
+<li>Merge them with <code>KeyPointsDataset.merge()</code>.</li>
+<li>Split the result into train and test with a fixed <code>random_state</code>, so the split can be repeated.</li>
+</ol>
+<p><strong><code>merge()</code> remaps ids</strong>: it works as for detection datasets and remaps <code>class_id</code> values onto the merged class list, so the two batches share one class list.</p>
+<p>Then comes the write-back. These are the flags <code>as_yolo()</code> writes when the labels carry visibility (<code>value_dim=3</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Key point</th>
+<th>Flag written</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read by <code>from_yolo()</code></td>
+<td>Its stored flag, to six significant digits</td>
+</tr>
+<tr>
+<td>On a dataset you built or edited, with <code>visible</code> cleared</td>
+<td><code>0</code></td>
+</tr>
+<tr>
+<td>Newly marked visible, with no positive stored flag</td>
+<td><code>2</code></td>
+</tr>
+</tbody>
+</table>
+<p>So the merged training set keeps every flag it had. See the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.dataset.core.KeyPointsDataset&lt;/code&gt;" href="../../datasets/core/#supervision.dataset.core.KeyPointsDataset">KeyPointsDataset reference</a> before you edit <code>xy</code> and write the dataset again.</p>
+<p>The round trip is the part worth knowing: build the dataset, write it with <code>as_yolo()</code>, read it back with <code>from_yolo()</code>. Coordinates return in pixels because normalization uses each image's own size. The writer rounds normalized values to six significant digits, though, so a coordinate that does not divide evenly can come back slightly different.</p>
 <!--phmdoctest-share-names-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -5588,8 +5711,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<div class="admonition note">
+<p class="admonition-title">We are on it</p>
+<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
+</div>
 <h3 id="raster-windows">Raster windows<a class="headerlink" href="#raster-windows" title="Permanent link">&para;</a></h3>
-<p><code>sv.WindowedRasterDataset</code> is not a dataset class and has no relation to the classes above. It is a structural type, a <code>Protocol</code>, for an object that exposes <code>width</code>, <code>height</code>, <code>crs</code> and a <code>read(window)</code> method, such as an open <code>rasterio</code> GeoTIFF reader. A raster that satisfies the protocol must still have a projected coordinate reference system, or none: <code>sv.InferenceSlicer</code> raises <code>ValueError</code> for a geographic one, so reproject it first. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.inference.inference_slicer.InferenceSlicer&lt;/code&gt;" href="../../detection/tools/inference_slicer/#supervision.detection.inference.inference_slicer.InferenceSlicer">sv.InferenceSlicer</a> accepts such an object so it can read one tile at a time instead of loading the whole image. See the <a href="../../detection/tools/inference_slicer/">InferenceSlicer reference</a> for the GeoTIFF example.</p>
+<p><code>sv.WindowedRasterDataset</code> is not a dataset class and has no relation to the classes above. It is a structural type, a <code>Protocol</code>, for an object such as an open <code>rasterio</code> GeoTIFF reader that exposes:</p>
+<ul>
+<li><code>width</code></li>
+<li><code>height</code></li>
+<li><code>crs</code></li>
+<li>a <code>read(window)</code> method</li>
+</ul>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.inference.inference_slicer.InferenceSlicer&lt;/code&gt;" href="../../detection/tools/inference_slicer/#supervision.detection.inference.inference_slicer.InferenceSlicer">sv.InferenceSlicer</a> accepts such an object so it can read one tile at a time instead of loading the whole image. See the <a href="../../detection/tools/inference_slicer/">InferenceSlicer reference</a> for the GeoTIFF example.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>A raster that satisfies the protocol must still have a projected coordinate reference system, or none: <code>sv.InferenceSlicer</code> raises <code>ValueError</code> for a geographic one, so reproject it first.</p>
+</div>
 <h3 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h3>
 <ul>
 <li><a href="../classify_images/">Classify Images</a>: load classification results and sort images into class folders.</li>
@@ -5678,7 +5816,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

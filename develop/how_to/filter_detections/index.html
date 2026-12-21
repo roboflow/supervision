@@ -1303,6 +1303,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#box-width-and-area" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Box width and area
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nothing-matched" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4804,6 +4815,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
         
           <li class="md-nav__item">
+  <a href="#box-width-and-area" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Box width and area
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nothing-matched" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4974,7 +4996,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="filter-detections">Filter Detections<a class="headerlink" href="#filter-detections" title="Permanent link">&para;</a></h1>
-<p>The advanced filtering capabilities of the <code>Detections</code> class offer users a versatile and efficient way to narrow down and refine object detections. This section outlines various filtering methods, including filtering by specific class or a set of classes, confidence, object area, bounding box area, relative area, box dimensions, and designated zones. Each method is demonstrated with concise code examples to provide users with a clear understanding of how to implement the filters in their applications.</p>
+<p>The advanced filtering capabilities of the <code>Detections</code> class offer users a versatile and efficient way to narrow down and refine object detections. This section outlines these filtering methods, each with a concise code example:</p>
+<ul>
+<li>a specific class or a set of classes;</li>
+<li>confidence;</li>
+<li>object area, bounding box area and relative area;</li>
+<li>box dimensions;</li>
+<li>designated zones.</li>
+</ul>
 <h3 id="by-specific-class">by specific class<a class="headerlink" href="#by-specific-class" title="Permanent link">&para;</a></h3>
 <p>Allows you to select detections that belong only to one selected class.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">After</label><label for="__tabbed_1_2">Before</label></div>
@@ -5084,7 +5113,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 <h3 id="by-relative-area">by relative area<a class="headerlink" href="#by-relative-area" title="Permanent link">&para;</a></h3>
-<p>Allows you to select detections based on their size in relation to the size of whole image. Sometimes the concept of detection size changes depending on the image. Detection occupying 10000 square px can be large on a 1280x720 image but small on a 3840x2160 image. In such cases, we can filter out detections based on the percentage of the image area occupied by them. In the example below, we remove too large detections.</p>
+<p>Allows you to select detections based on their size in relation to the size of whole image. Sometimes the concept of detection size changes depending on the image. A detection occupying 10000 square px can be large on a 1280x720 image but small on a 3840x2160 image.</p>
+<p>In such cases, we can filter out detections based on the percentage of the image area occupied by them. In the example below, we remove too large detections.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="5:2"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio" /><input id="__tabbed_5_2" name="__tabbed_5" type="radio" /><div class="tabbed-labels"><label for="__tabbed_5_1">After</label><label for="__tabbed_5_2">Before</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -5214,7 +5244,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h3 id="one-mask-every-field">One mask, every field<a class="headerlink" href="#one-mask-every-field" title="Permanent link">&para;</a></h3>
 <p>A comparison on a <code>Detections</code> property gives one <code>True</code> or <code>False</code> per detection. <strong>Build a boolean array with one entry per detection, then index <code>Detections</code> with it.</strong> Indexing keeps the <code>True</code> rows of every field at once, including <code>data</code> entries such as <code>class_name</code>, so fields never fall out of step. Every property a <code>Detections</code> object exposes (class, confidence, area, box width, a zone trigger) becomes a filter the same way.</p>
 <h3 id="two-conditions-at-once">Two conditions at once<a class="headerlink" href="#two-conditions-at-once" title="Permanent link">&para;</a></h3>
-<p>The reviewer wants high confidence and a large box. <strong>Combine masks with <code>&amp;</code>, <code>|</code> and <code>~</code>, and put each comparison in parentheses</strong>, because <code>&amp;</code> binds tighter than <code>&gt;</code> and <code>==</code>. Write <code>(x &gt; 0) &amp; (y &gt; 0)</code>, never <code>x &gt; 0 &amp; y &gt; 0</code>, which parses as a chained comparison: it raises <code>ValueError</code> on arrays of several detections and silently returns a wrong one-element result for a single detection. Optional fields can be <code>None</code>: <code>detections.class_id == 0</code> is then a single <code>False</code>, not an array, and indexing with it selects the first detection with a deprecation warning, so check <code>detections.class_id is not None</code> first. A filter on box width needs no helper: widen the coordinates, <code>xyxy = detections.xyxy.astype(float)</code>, and the mask <code>(xyxy[:, 2] - xyxy[:, 0]) &gt; 30</code> keeps the wide boxes; narrow integer types such as <code>int8</code> would overflow in the subtraction. To filter by the share of the image a box covers, divide <code>detections.box_area</code> by the image area. <code>detections.area</code> is not the box area when masks or oriented boxes are present: masks take precedence, then oriented boxes, and the axis-aligned box is used last.</p>
+<p>The reviewer wants high confidence and a large box. <strong>Combine masks with <code>&amp;</code>, <code>|</code> and <code>~</code>, and put each comparison in parentheses</strong>, because <code>&amp;</code> binds tighter than <code>&gt;</code> and <code>==</code>.</p>
+<p>Write <code>(x &gt; 0) &amp; (y &gt; 0)</code>, never <code>x &gt; 0 &amp; y &gt; 0</code>. The second form parses as a chained comparison: it raises <code>ValueError</code> on arrays of several detections and silently returns a wrong one-element result for a single detection.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Optional fields can be <code>None</code>. <code>detections.class_id == 0</code> is then a single <code>False</code>, not an array, and indexing with it selects the first detection with a deprecation warning, so check <code>detections.class_id is not None</code> first.</p>
+</div>
 <p>The code runs on three hand-made detections, so every number can be checked without a model:</p>
 <!--phmdoctest-share-names-->
 
@@ -5235,10 +5270,49 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="language-text highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>[0.9] [&#39;car&#39;] [ 2000. 12000.]
 </span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>True
 </span></code></pre></div>
+<h3 id="box-width-and-area">Box width and area<a class="headerlink" href="#box-width-and-area" title="Permanent link">&para;</a></h3>
+<p>A filter on box width needs no helper: widen the coordinates and compare the difference. Narrow integer types such as <code>int8</code> would overflow in the subtraction without the widening. To filter by the share of the image a box covers, divide <code>detections.box_area</code> by the image area.</p>
+<!--phmdoctest-share-names-->
+
+<div class="language-python highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="n">xyxy</span> <span class="o">=</span> <span class="n">detections</span><span class="o">.</span><span class="n">xyxy</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span>
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="n">wide</span> <span class="o">=</span> <span class="n">detections</span><span class="p">[(</span><span class="n">xyxy</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">-</span> <span class="n">xyxy</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">])</span> <span class="o">&gt;</span> <span class="mi">30</span><span class="p">]</span>
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="n">image_area</span> <span class="o">=</span> <span class="mi">240</span> <span class="o">*</span> <span class="mi">320</span>  <span class="c1"># height * width of the frame</span>
+</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="n">small</span> <span class="o">=</span> <span class="n">detections</span><span class="p">[</span><span class="n">detections</span><span class="o">.</span><span class="n">box_area</span> <span class="o">/</span> <span class="n">image_area</span> <span class="o">&lt;</span> <span class="mf">0.1</span><span class="p">]</span>
+</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">wide</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">small</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span>
+</span></code></pre></div>
+<p><code>detections.area</code> is not the box area when masks or oriented boxes are present. It uses the first of these that exists:</p>
+<ol>
+<li>masks;</li>
+<li>oriented boxes;</li>
+<li>the axis-aligned box.</li>
+</ol>
 <h3 id="nothing-matched">Nothing matched<a class="headerlink" href="#nothing-matched" title="Permanent link">&para;</a></h3>
 <p>A threshold that is too strict leaves nothing, and the reviewer's loop must not crash. <strong>Empty is a result, not an error</strong>: a filter that matches nothing returns an empty <code>Detections</code>, and <code>is_empty()</code> tells you whether it holds any detection.</p>
 <h3 id="positions-and-keys">Positions and keys<a class="headerlink" href="#positions-and-keys" title="Permanent link">&para;</a></h3>
-<p>An integer, a slice or a list of integers returns a <code>Detections</code> object that keeps every field. An integer gives a <code>Detections</code> with one detection, not a bare row; on an empty <code>Detections</code> it returns an empty object instead of raising. A Python <code>True</code> or <code>False</code> scalar as a row index is deprecated; use an integer. A string key reads <code>data</code>: <code>detections["class_name"]</code> returns the stored value, usually an array, and a key that is not in <code>data</code> returns <code>None</code>. It is a read, not a filter.</p>
+<p>An integer, a slice or a list of integers returns a <code>Detections</code> object that keeps every field.</p>
+<table>
+<thead>
+<tr>
+<th>Index</th>
+<th>Returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An integer</td>
+<td>A <code>Detections</code> with one detection, not a bare row; on an empty <code>Detections</code>, an empty object instead of raising</td>
+</tr>
+<tr>
+<td>A slice or a list of integers</td>
+<td>A <code>Detections</code> object that keeps every field</td>
+</tr>
+<tr>
+<td><code>detections["class_name"]</code>, a key read from <code>data</code></td>
+<td>The stored value, usually an array, or <code>None</code> for a key that is not in <code>data</code>. It is a read, not a filter</td>
+</tr>
+</tbody>
+</table>
+<p>A Python <code>True</code> or <code>False</code> scalar as a row index is deprecated; use an integer.</p>
 <h3 id="overlaps-and-zones-are-other-tools">Overlaps and zones are other tools<a class="headerlink" href="#overlaps-and-zones-are-other-tools" title="Permanent link">&para;</a></h3>
 <p><code>detections.with_nms(threshold=0.5)</code> drops duplicate boxes and <code>detections.with_nmm(threshold=0.5)</code> merges them; to choose between NMS, NMM and fusing the outputs of several models, see <a href="../fuse_detections/">Fuse Detections from Several Models</a>. To keep detections inside a region, build a <code>sv.PolygonZone</code>, as in the sections above, and index with the array its <code>trigger</code> method returns; see <a href="../count_in_zone/">Count Objects in a Zone</a>.</p>
 <h3 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h3>
@@ -5324,7 +5398,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

@@ -4572,7 +4572,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="measure-joint-angles-from-key-points">Measure Joint Angles from Key Points<a class="headerlink" href="#measure-joint-angles-from-key-points" title="Permanent link">&para;</a></h1>
-<p>A movement coach reviews photos of her athletes in a side lunge. The question is simple: how deep is the front knee, and is the arm really straight? She has a skeleton for every photo, but a skeleton is only a set of points. To answer her question she needs the angle at a joint, and the first numbers she computes look fine until one photo gives her nothing at all.</p>
+<p>A movement coach reviews photos of her athletes in a side lunge. The question is simple: how deep is the front knee, and is the arm really straight? She has a skeleton for every photo, but a skeleton is only a set of points. Answering needs the angle at a joint, and her first numbers look fine until one photo gives nothing at all.</p>
 <p>A joint angle is the angle at one joint between the lines to the two joints beside it, such as the knee between the hip and the ankle. <code>sv.joint_angles</code> measures it for every skeleton in a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.key_points.core.KeyPoints&lt;/code&gt;
 
 
@@ -4587,11 +4587,27 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../keypoint/angles/#supervision.key_points.angles.JointAngle">JointAngle</a> names three joints by their position along the second axis of <code>key_points.xy</code>. <code>joint</code> is where the angle is measured, and <code>start</code> and <code>end</code> are the joints at the far ends of the two lines. Positions start at zero, unlike the one-based numbers of the skeleton edges. In the COCO 17-joint layout the left knee is hip (11), knee (13) and ankle (15). Another layout, such as MediaPipe's, needs its own numbers.</p>
+  &lt;/span&gt;" href="../../keypoint/angles/#supervision.key_points.angles.JointAngle">JointAngle</a> names three joints by their position along the second axis of <code>key_points.xy</code>:</p>
+<ul>
+<li><code>joint</code> is where the angle is measured;</li>
+<li><code>start</code> and <code>end</code> are the joints at the far ends of the two lines.</li>
+</ul>
+<p>Positions start at zero, unlike the one-based numbers of the skeleton edges. In the COCO 17-joint layout the left knee is hip (11), knee (13) and ankle (15). Another layout, such as MediaPipe's, needs its own numbers.</p>
 <p><img align="center" alt="A joint angle between the rays from the joint to start and to end" src="../../assets/joint-angle.svg" width="380" /></p>
-<p><code>JointAngle</code> is not exported as <code>sv.JointAngle</code>; import it from <code>supervision.key_points.angles</code>. It raises <code>TypeError</code> for a position that is not an integer and <code>ValueError</code> for a negative position or one that repeats. Swapping <code>start</code> and <code>end</code> does not change the measured angle. It only changes which side the arc is drawn on for a joint of exactly 180 degrees, where the two sides are equally short.</p>
+<p><code>JointAngle</code> is not exported as <code>sv.JointAngle</code>; import it from <code>supervision.key_points.angles</code>.</p>
+<ul>
+<li>A position that is not an integer raises <code>TypeError</code>.</li>
+<li>A negative position, or one that repeats, raises <code>ValueError</code>.</li>
+<li>Swapping <code>start</code> and <code>end</code> does not change the measured angle. It only changes which side the arc is drawn on for a joint of exactly 180 degrees, where the two sides are equally short.</li>
+</ul>
 <p><strong>An angle is three positions: the joint, and one joint on each side of it.</strong></p>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;key_points&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;angles&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;joint_angles&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;key_points&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;KeyPoints&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;angles&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Sequence&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;JointAngle&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;float64&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../keypoint/angles/#supervision.key_points.angles.joint_angles">sv.joint_angles</a> takes the <code>KeyPoints</code> and a list of <code>JointAngle</code> and returns degrees, one row per skeleton and one column per joint, in the order of the list. The value is the interior angle, between 0 and 180. A joint that bends through straight reads the same on either side, so 45 degrees can be a knee bent forward or backward. A joint number that does not exist in the skeleton raises <code>ValueError</code>, and an empty <code>KeyPoints</code> returns an array with no rows.</p>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;supervision&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;key_points&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;angles&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;joint_angles&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;key_points&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;KeyPoints&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;angles&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Sequence&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;JointAngle&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;npt&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;NDArray&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;np&lt;/span&gt;&lt;span class=&quot;o&quot;&gt;.&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;float64&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;]&lt;/span&gt;&lt;/code&gt;" href="../../keypoint/angles/#supervision.key_points.angles.joint_angles">sv.joint_angles</a> takes the <code>KeyPoints</code> and a list of <code>JointAngle</code>. It returns degrees:</p>
+<ul>
+<li>one row per skeleton and one column per joint, in the order of the list;</li>
+<li>the interior angle, between 0 and 180, so a joint that bends through straight reads the same on either side: 45 degrees can be a knee bent forward or backward;</li>
+<li>an array with no rows for an empty <code>KeyPoints</code>.</li>
+</ul>
+<p>It raises <code>ValueError</code> for a joint number that does not exist in the skeleton.</p>
 <p>The first example measures three people whose knees are a right angle, a straight leg and a sharp bend:</p>
 <!--phmdoctest-share-names-->
 
@@ -4633,14 +4649,38 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="k">assert</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">sv</span><span class="o">.</span><span class="n">joint_angles</span><span class="p">(</span><span class="n">trusted</span><span class="p">,</span> <span class="p">[</span><span class="n">knee</span><span class="p">])[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
 </span></code></pre></div>
 <h2 id="trust-the-number-only-as-far-as-the-joints">Trust the number only as far as the joints<a class="headerlink" href="#trust-the-number-only-as-far-as-the-joints" title="Permanent link">&para;</a></h2>
-<p>Confidence is not a rule. A joint the model is unsure about still gets an angle unless you hide it first. A model places every joint somewhere, so an angle is a number even for a person whose leg is hidden behind another. The cookbook measures angles on a photo of children on a tennis court, with YOLO26 pose and four elbow and knee angles per person. The first result has a number for every angle, even for the children in the back row. Marking joints with a confidence of 0.5 or lower as not visible turns 18 of the 48 angles into <code>NaN</code>: a missing value instead of a guess, and the remaining numbers can be trusted.</p>
+<p>Confidence is not a rule. A joint the model is unsure about still gets an angle unless you hide it first. A model places every joint somewhere, so an angle is a number even for a person whose leg is hidden behind another.</p>
+<p>The cookbook measures angles on a photo of children on a tennis court, with YOLO26 pose and four elbow and knee angles per person:</p>
+<ul>
+<li>The first result has a number for every angle, even for the children in the back row.</li>
+<li>Marking joints with a confidence of 0.5 or lower as not visible turns 18 of the 48 angles into <code>NaN</code>: a missing value instead of a guess, and the remaining numbers can be trusted.</li>
+</ul>
 <p>The same step on the group-class photo changes the picture for the two people in front. With joints under 0.5 hidden, only 3 of the 8 requested angles survive for them (two elbows of one person at 170 and 153 degrees, one elbow of the other at 168), and the annotator draws only those.</p>
 <p><img align="center" alt="Two people in profile with elbow angles drawn only where the joints are visible" src="../../assets/learn/measure_joint_angles-2.webp" width="300" /></p>
 <p><em>The two front people of a group class. The four knees and one elbow are <code>NaN</code> and skipped. Photo by Staff Sgt. Alex Montes, public domain, via Wikimedia Commons.</em></p>
 <p>The annotator skips a joint whose angle is <code>NaN</code>, and a joint narrower than one degree gets no arc, only its label. It applies no confidence filter of its own. To draw the skeleton under the angles, annotate with the edge and vertex annotators first and pass that image on.</p>
-<p>Options: <code>show_value=False</code> draws the arc without the number; <code>radius</code> and <code>thickness</code> size the arc in pixels and must be positive; <code>text_scale</code>, <code>text_thickness</code> and <code>text_padding</code> size the label. <code>color</code> and <code>text_color</code> take one <code>sv.Color</code> or a <code>sv.ColorPalette</code>, with defaults <code>sv.Color.ROBOFLOW</code> and <code>sv.Color.WHITE</code>. <code>color_lookup</code> picks the palette color by skeleton (<code>sv.ColorLookup.INDEX</code>), class (<code>sv.ColorLookup.CLASS</code>, the default) or joint (<code>sv.ColorLookup.KEYPOINT</code>, which uses the <code>joint</code> point and needs <code>v0.32.0</code> or newer). <code>sv.ColorLookup.TRACK</code> raises <code>ValueError</code>.</p>
+<p>Options:</p>
+<ul>
+<li><code>show_value=False</code> draws the arc without the number.</li>
+<li><code>radius</code> and <code>thickness</code> size the arc in pixels and must be positive.</li>
+<li><code>text_scale</code>, <code>text_thickness</code> and <code>text_padding</code> size the label.</li>
+<li><code>color</code> and <code>text_color</code> take one <code>sv.Color</code> or a <code>sv.ColorPalette</code>, with defaults <code>sv.Color.ROBOFLOW</code> and <code>sv.Color.WHITE</code>.</li>
+<li><code>color_lookup</code> picks the palette color by skeleton (<code>sv.ColorLookup.INDEX</code>), class (<code>sv.ColorLookup.CLASS</code>, the default) or joint (<code>sv.ColorLookup.KEYPOINT</code>, which uses the <code>joint</code> point and needs <code>v0.32.0</code> or newer). <code>sv.ColorLookup.TRACK</code> raises <code>ValueError</code>.</li>
+</ul>
 <h2 id="what-the-camera-hides">What the camera hides<a class="headerlink" href="#what-the-camera-hides" title="Permanent link">&para;</a></h2>
-<p>The last lesson is about the viewpoint. Angles use the <code>x</code> and <code>y</code> of each joint. A third coordinate in <code>xy</code>, such as depth, is accepted and ignored. The result is not the angle of the body in 3D: a forearm that points at the camera looks short in the image, and the elbow angle measured from it can differ a lot from the real one. In the tennis-court photo one boy bends his left elbow to 53 degrees and his right elbow to 126, while a girl has elbows at 158 and 178 degrees, almost straight. The numbers describe how the pose looks in the photo. They are a good measure for people seen from the side, as in a squat filmed from the side, and a weak one for a camera looking along a limb. Compare angles only between people seen from a similar viewpoint.</p>
+<p>The last lesson is about the viewpoint. Angles use the <code>x</code> and <code>y</code> of each joint. A third coordinate in <code>xy</code>, such as depth, is accepted and ignored.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>The result is not the angle of the body in 3D. A forearm that points at the camera looks short in the image, and the elbow angle measured from it can differ a lot from the real one.</p>
+</div>
+<p><img align="center" alt="Two drawings of one arm: seen square on the elbow reads 135 degrees, and after the camera swings around it reads 109 degrees" src="../../assets/learn/measure_joint_angles-projection.svg" width="640" /></p>
+<p><em>An illustration, not a model result: one arm bent to 135 degrees, drawn square on and with the camera swung 70 degrees around a vertical axis, ignoring perspective.</em></p>
+<p>In the tennis-court photo one boy bends his left elbow to 53 degrees and his right elbow to 126, while a girl has elbows at 158 and 178 degrees, almost straight. The numbers describe how the pose looks in the photo:</p>
+<ul>
+<li>They are a good measure for people seen from the side, as in a squat filmed from the side.</li>
+<li>They are a weak one for a camera looking along a limb.</li>
+<li>Compare angles only between people seen from a similar viewpoint.</li>
+</ul>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4676,6 +4716,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<div class="admonition note">
+<p class="admonition-title">We are on it</p>
+<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
+</div>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Cookbook: <a href="../../notebooks/keypoint-detection/">Keypoint Detection</a>, which includes a section on measuring joint angles</li>
@@ -4705,7 +4749,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

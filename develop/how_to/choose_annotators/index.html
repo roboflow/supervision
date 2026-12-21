@@ -1224,6 +1224,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="First, choose by what the detections hold">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-annotator-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The annotator table
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4520,6 +4537,23 @@ APIs described here may change or may never ship in a release, so use the <a hre
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="First, choose by what the detections hold">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-annotator-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The annotator table
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -4617,11 +4651,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="choose-the-right-annotator-for-your-detections">Choose the Right Annotator for Your Detections<a class="headerlink" href="#choose-the-right-annotator-for-your-detections" title="Permanent link">&para;</a></h1>
 <h2 id="an-analyst-a-concourse-camera-and-a-screen-full-of-numbers">An analyst, a concourse camera and a screen full of numbers<a class="headerlink" href="#an-analyst-a-concourse-camera-and-a-screen-full-of-numbers" title="Permanent link">&para;</a></h2>
-<p>Picture an analyst auditing footfall in a station concourse. The detector returns arrays, and nobody can read arrays, so the analyst needs marks on the picture: a box around each person, a label, maybe a path. The first attempt looks fine on one frame and goes wrong on the next. Labels vanish, two people share a colour, one call draws nothing at all. This story walks through those surprises in turn. This is an illustration, not a measured result; the pictures are real output.</p>
+<p>Picture an analyst auditing footfall in a station concourse. The detector returns arrays, and nobody can read arrays, so the analyst needs marks on the picture: a box around each person, a label, maybe a path.</p>
+<p>The first attempt looks fine on one frame and goes wrong on the next. Labels vanish, two people share a colour, one call draws nothing at all. This story walks through those surprises in turn. This is an illustration, not a measured result; the pictures are real output.</p>
 <p><img align="center" alt="Animated: a fill, a box and a label are drawn over one person in that order, and the later ones cover the earlier ones" src="../../assets/learn/choose_annotators.svg" width="640" /></p>
 <p><em>Three annotators layered in the order that keeps the label readable.</em></p>
 <h2 id="first-choose-by-what-the-detections-hold">First, choose by what the detections hold<a class="headerlink" href="#first-choose-by-what-the-detections-hold" title="Permanent link">&para;</a></h2>
-<p>The analyst's model returns boxes and no masks, so the choice is already narrowed. supervision splits drawing into small annotator classes, and the choice of annotator is really a choice about data. A box annotator needs only <code>xyxy</code>, a mask annotator needs <code>mask</code>, a trace needs <code>tracker_id</code> and a history of earlier frames. <strong>Pick the annotator by what your <code>Detections</code> holds and by what the viewer should learn, and the rest of the pipeline survives a model swap.</strong></p>
+<p>The analyst's model returns boxes and no masks, so the choice is already narrowed. supervision splits drawing into small annotator classes, and the choice of annotator is really a choice about data. A box annotator needs only <code>xyxy</code>, a mask annotator needs <code>mask</code>, a trace needs <code>tracker_id</code> and a history of earlier frames.</p>
+<p><strong>Pick the annotator by what your <code>Detections</code> holds and by what the viewer should learn, and the rest of the pipeline survives a model swap.</strong></p>
+<h3 id="the-annotator-table">The annotator table<a class="headerlink" href="#the-annotator-table" title="Permanent link">&para;</a></h3>
 <p>Most annotators are classes with an <code>annotate(scene, detections)</code> method. Two differ: <code>sv.ComparisonAnnotator</code> takes two <code>Detections</code> objects, and <code>sv.LabelMapAnnotator</code> takes a class-id map instead of <code>Detections</code>. Rows list the options that change the look the most; each class has more, see the <a href="../../detection/annotators/">annotators reference</a>.</p>
 <table>
 <thead>
@@ -4783,16 +4820,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The analyst stacks three annotators and the labels turn into smudges. A fill, a box and a label touch the same pixels around each person, and a later call paints over an earlier one. In the left panel the fill came last and dims the text; in the right panel it came first.</p>
 <p><img align="center" alt="Two crops of the same detections with a coloured fill, a box and a label, drawn in two orders: with the fill last the label text is dimmed, with the fill first it stays crisp" src="../../assets/learn/choose_annotators-1.webp" width="900" /></p>
 <p><em>A real run: DETR ResNet-50 person detections (score above 0.5) on a crop of the <code>people-walking.jpg</code> sample asset, drawn with <code>sv.ColorAnnotator</code> (<code>opacity=0.8</code>), <code>sv.BoxAnnotator</code> and <code>sv.LabelAnnotator</code>.</em></p>
-<p><strong>Order decides what you see: later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last.</strong> Swapping two annotators that touch the same pixels can give a different image, and the exact pixels of rendered label text depend on the OpenCV build and on the pure NumPy fallback backend, so compare shapes or booleans rather than pixel counts in tests. Compose by passing each annotator the image the previous one returned.</p>
+<p><strong>Order decides what you see: later annotators draw over earlier ones, so put fills and masks first, outlines next and labels last.</strong> Compose by passing each annotator the image the previous one returned.</p>
+<p>Swapping two annotators that touch the same pixels can give a different image. The exact pixels of rendered label text depend on the OpenCV build and on the pure NumPy fallback backend, so compare shapes or booleans rather than pixel counts in tests.</p>
 <h2 id="then-one-call-drew-nothing">Then one call drew nothing<a class="headerlink" href="#then-one-call-drew-nothing" title="Permanent link">&para;</a></h2>
 <p>A second model returns no masks, and <code>sv.MaskAnnotator</code> returns the scene as it came, with no error. The same analyst then wonders why the first frame of the trace is empty. Three rules explain both:</p>
 <ul>
-<li><strong>Annotators draw in place and return the same object.</strong> <code>annotate</code> draws on the <code>scene</code> you pass and returns that same object, not a copy, whatever the type: a NumPy array in gives a NumPy array out, a <code>PIL.Image.Image</code> in gives a <code>PIL.Image.Image</code> out. Some annotators copy part of the image while they draw, and a PIL image is converted and copied internally, but the object you get back is the one you passed in. Pass <code>scene.copy()</code> when you need the original.</li>
+<li><strong>Annotators draw in place and return the same object.</strong> <code>annotate</code> draws on the <code>scene</code> you pass and returns that same object, not a copy, whatever the type: a NumPy array in gives a NumPy array out, a <code>PIL.Image.Image</code> in gives a <code>PIL.Image.Image</code> out. Pass <code>scene.copy()</code> when you need the original.<ul>
+<li>Some annotators copy part of the image while they draw, and a PIL image is converted and copied internally, but the object you get back is the one you passed in.</li>
+</ul>
+</li>
 <li><strong>Annotators that need <code>mask</code> fail silently.</strong> With <code>Detections.mask</code> set to <code>None</code> they return the scene unchanged and raise nothing. Most annotators also leave the image as it was for empty <code>Detections</code>, but not all: <code>sv.BackgroundOverlayAnnotator</code> still paints the whole background and <code>sv.HeatMapAnnotator</code> redraws the heat it has accumulated.</li>
 <li><strong>Some annotators carry state.</strong> <code>sv.TraceAnnotator</code> keeps the recent positions of each <code>tracker_id</code> between calls, so use one instance for the whole video and call it once per frame. The first call has one point per track and draws nothing. Detections with a negative <code>tracker_id</code> (pending tracks) are left out of the history.</li>
 </ul>
 <h2 id="then-two-people-shared-a-colour">Then two people shared a colour<a class="headerlink" href="#then-two-people-shared-a-colour" title="Permanent link">&para;</a></h2>
-<p>Boxes keyed by class paint every person the same, so the analyst cannot follow anyone from frame to frame. Most annotators with a <code>color</code> option take a <code>sv.ColorPalette</code>, and <code>color_lookup</code> decides which palette entry each detection gets. <strong>The colour source is a separate decision from the annotator: switch it to the tracker id and each confirmed person keeps an entry.</strong> The exceptions are <code>sv.BackgroundOverlayAnnotator</code>, which takes one <code>sv.Color</code>, and <code>sv.LabelMapAnnotator</code>, which takes a palette and has no <code>color_lookup</code>. <code>sv.CropAnnotator</code> names the option <code>border_color_lookup</code>.</p>
+<p>Boxes keyed by class paint every person the same, so the analyst cannot follow anyone from frame to frame. Most annotators with a <code>color</code> option take a <code>sv.ColorPalette</code>, and <code>color_lookup</code> decides which palette entry each detection gets. <strong>The colour source is a separate decision from the annotator: switch it to the tracker id and each confirmed person keeps an entry.</strong></p>
+<p>The exceptions are <code>sv.BackgroundOverlayAnnotator</code>, which takes one <code>sv.Color</code>, and <code>sv.LabelMapAnnotator</code>, which takes a palette and has no <code>color_lookup</code>. <code>sv.CropAnnotator</code> names the option <code>border_color_lookup</code>.</p>
 <table>
 <thead>
 <tr>
@@ -4838,7 +4880,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <p>A pending track with <code>tracker_id</code> <code>-1</code> is drawn grey under <code>TRACK</code>, even when <code>color</code> is a single colour. Ids beyond the palette size wrap, so two people can share a colour. A lookup whose field is missing raises a <code>ValueError</code> that names the field, so a default <code>CLASS</code> lookup on detections without <code>class_id</code> fails until you set <code>INDEX</code> or <code>TRACK</code>. For colour construction and palettes, see <a href="../colors_and_palettes/">Choose Colors and Palettes</a>.</p>
 <h2 id="last-hide-the-surroundings-instead">Last, hide the surroundings instead<a class="headerlink" href="#last-hide-the-surroundings-instead" title="Permanent link">&para;</a></h2>
-<p>For a public report the analyst must hide the surroundings and keep the people sharp. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;complement&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;resolution_wh&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.complement">Detections.complement</a> returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space. <strong>Acting on the complement turns "mark the objects" into "protect everything else".</strong> <code>sv.BlurAnnotator</code> and <code>sv.PixelateAnnotator</code> need <code>use_mask=True</code> for that, and with it an explicit <code>kernel_size</code> or <code>pixel_size</code>, otherwise they raise <code>ValueError</code>. The objects themselves stay untouched.</p>
+<p>For a public report the analyst must hide the surroundings and keep the people sharp. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;complement&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;resolution_wh&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.complement">Detections.complement</a> returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space.</p>
+<p><strong>Acting on the complement turns "mark the objects" into "protect everything else".</strong> <code>sv.BlurAnnotator</code> and <code>sv.PixelateAnnotator</code> need <code>use_mask=True</code> for that, and with it an explicit <code>kernel_size</code> or <code>pixel_size</code>, otherwise they raise <code>ValueError</code>. The objects themselves stay untouched.</p>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
 <p>Each trap comes with the shortest fix that works today.</p>
 <table>
@@ -4883,6 +4926,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<div class="admonition note">
+<p class="admonition-title">We are on it</p>
+<p>We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in <code>supervision</code> in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the <a href="../../changelog/">changelog</a>.</p>
+</div>
 <h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../../detection/annotators/">Annotators reference</a></li>
@@ -4922,7 +4969,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     

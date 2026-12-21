@@ -5006,10 +5006,31 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </video>
 
 <h3 id="tracking">Tracking<a class="headerlink" href="#tracking" title="Permanent link">&para;</a></h3>
-<p>After running inference and obtaining predictions, the next step is to track the detected objects throughout the video. The code samples below use <code>ByteTrackTracker</code> (see the removal note below). It assigns each confirmed track a unique tracker ID, enabling the continuous following of the object's motion path across different frames. A detection whose track is not confirmed yet, or that matches no track, gets <code>tracker_id=-1</code>, so not every detection has a unique ID.</p>
+<p>After running inference and obtaining predictions, the next step is to track the detected objects throughout the video. The code samples below use <code>ByteTrackTracker</code> (see the removal note below). It assigns each confirmed track a unique tracker ID, enabling the continuous following of the object's motion path across different frames.</p>
+<p>A detection whose track is not confirmed yet, or that matches no track, gets <code>tracker_id=-1</code>, so not every detection has a unique ID.</p>
 <div class="admonition warning">
 <p class="admonition-title">Removed tracker wrapper</p>
-<p><code>sv.ByteTrack</code> was removed as of <code>supervision-0.31.0</code>. The samples below already use <code>ByteTrackTracker</code> from the external <code>trackers</code> package — install it with <code>pip install trackers</code> before running them. They pass the wrapper's defaults, <code>track_activation_threshold=0.25</code> and <code>minimum_consecutive_frames=1</code>, but the two trackers start tracks differently: <code>sv.ByteTrack</code> started a track from a detection with a confidence of at least <code>0.35</code> (<code>0.25 + 0.1</code>), while <code>ByteTrackTracker</code> needs at least <code>high_conf_det_threshold</code> (<code>0.6</code> by default) as well as <code>track_activation_threshold</code>, so track IDs and counts can differ. If you're migrating your own code from <code>sv.ByteTrack</code>, note that the external tracker's update method is <code>update()</code>, not <code>update_with_detections()</code>.</p>
+<p><code>sv.ByteTrack</code> was removed as of <code>supervision-0.31.0</code>. The samples below already use <code>ByteTrackTracker</code> from the external <code>trackers</code> package — install it with <code>pip install trackers</code> before running them.</p>
+<p>They pass the wrapper's defaults, <code>track_activation_threshold=0.25</code> and <code>minimum_consecutive_frames=1</code>, but the two trackers start tracks differently, so track IDs and counts can differ.</p>
+<table>
+<thead>
+<tr>
+<th>Tracker</th>
+<th>Detection confidence needed to start a track</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sv.ByteTrack</code></td>
+<td>at least <code>0.35</code> (<code>0.25 + 0.1</code>)</td>
+</tr>
+<tr>
+<td><code>ByteTrackTracker</code></td>
+<td>at least <code>high_conf_det_threshold</code> (<code>0.6</code> by default) and <code>track_activation_threshold</code></td>
+</tr>
+</tbody>
+</table>
+<p>If you're migrating your own code from <code>sv.ByteTrack</code>, note that the external tracker's update method is <code>update()</code>, not <code>update_with_detections()</code>.</p>
 </div>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:3"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><input id="__tabbed_2_3" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">RF-DETR</label><label for="__tabbed_2_2">Inference</label><label for="__tabbed_2_3">Ultralytics</label></div>
 <div class="tabbed-content">
@@ -5339,8 +5360,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h3 id="keypoint-detection">Keypoint Detection<a class="headerlink" href="#keypoint-detection" title="Permanent link">&para;</a></h3>
 <p>First, obtain predictions from your keypoint detection model. This tutorial uses the <a href="https://rfdetr.roboflow.com/latest/learn/run/keypoints/">RF-DETR keypoint preview model</a>, with Roboflow Inference and Ultralytics alternatives. Install RF-DETR with <code>pip install rfdetr</code>. See the <a href="https://supervision.roboflow.com/latest/keypoint/core/">KeyPoints documentation</a> for other supported models.</p>
-<p>We will define a <code>callback</code> function, which will process each frame of the video by obtaining model predictions and then annotating the frame based on these predictions.</p>
-<p>Let's immediately visualize the results with our <a href="https://supervision.roboflow.com/latest/keypoint/annotators/#supervision.key_points.annotators.EdgeAnnotator"><code>EdgeAnnotator</code></a> and <a href="https://supervision.roboflow.com/latest/keypoint/annotators/#supervision.key_points.annotators.VertexAnnotator"><code>VertexAnnotator</code></a>.</p>
+<p>We will define a <code>callback</code> function, which will process each frame of the video by obtaining model predictions and then annotating the frame based on these predictions. Let's immediately visualize the results with our <a href="https://supervision.roboflow.com/latest/keypoint/annotators/#supervision.key_points.annotators.EdgeAnnotator"><code>EdgeAnnotator</code></a> and <a href="https://supervision.roboflow.com/latest/keypoint/annotators/#supervision.key_points.annotators.VertexAnnotator"><code>VertexAnnotator</code></a>.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="5:3"><input checked="checked" id="__tabbed_5_1" name="__tabbed_5" type="radio" /><input id="__tabbed_5_2" name="__tabbed_5" type="radio" /><input id="__tabbed_5_3" name="__tabbed_5" type="radio" /><div class="tabbed-labels"><label for="__tabbed_5_1">RF-DETR</label><label for="__tabbed_5_2">Inference</label><label for="__tabbed_5_3">Ultralytics</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -5795,7 +5815,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </video>
 
 <h3 id="attach-tracker-ids-to-keypoints">Attach Tracker IDs to Keypoints<a class="headerlink" href="#attach-tracker-ids-to-keypoints" title="Permanent link">&para;</a></h3>
-<p>The samples above track boxes. For per-person pose analysis you need the tracker ID on each skeleton. Do not copy <code>detections.tracker_id</code> into <code>key_points</code> by position: <code>as_detections()</code> leaves out skeletons without any usable keypoint, and the tracker may return rows in a different order (matched tracks first), so positional copies can put IDs on the wrong person. Instead, store each skeleton's row index in <code>key_points.data</code> before the conversion. <code>as_detections()</code> copies <code>data</code> to the detections, so the index comes back with every tracked row.</p>
+<p>The samples above track boxes. For per-person pose analysis you need the tracker ID on each skeleton. Do not copy <code>detections.tracker_id</code> into <code>key_points</code> by position, or IDs can land on the wrong person:</p>
+<ul>
+<li><code>as_detections()</code> leaves out skeletons without any usable keypoint.</li>
+<li>The tracker may return rows in a different order (matched tracks first).</li>
+</ul>
+<p>Instead, store each skeleton's row index in <code>key_points.data</code> before the conversion. <code>as_detections()</code> copies <code>data</code> to the detections, so the index comes back with every tracked row.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="9:3"><input checked="checked" id="__tabbed_9_1" name="__tabbed_9" type="radio" /><input id="__tabbed_9_2" name="__tabbed_9" type="radio" /><input id="__tabbed_9_3" name="__tabbed_9" type="radio" /><div class="tabbed-labels"><label for="__tabbed_9_1">RF-DETR</label><label for="__tabbed_9_2">Inference</label><label for="__tabbed_9_3">Ultralytics</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
@@ -5910,7 +5935,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </div>
 </div>
 </div>
-<p>On frames without tracked detections, the assignment is skipped because older Supervision releases can omit the <code>row</code> field from empty results. Each skeleton in <code>key_points</code> now has its ID in <code>key_points.data["tracker_id"]</code>; new tracks start with <code>tracker_id=-1</code>. With these tracker settings, a track started by a detection that meets the activation threshold can receive an ID on its next successfully matched frame. The filter keeps only skeletons that have been assigned an ID. Inference can omit low-confidence joints, including the last COCO joint; the example filters the COCO edges to the available keypoint indices so that the remaining edges can still be drawn.</p>
+<p>Each skeleton in <code>key_points</code> now has its ID in <code>key_points.data["tracker_id"]</code>. Details that matter:</p>
+<ul>
+<li>On frames without tracked detections, the assignment is skipped because older Supervision releases can omit the <code>row</code> field from empty results.</li>
+<li>New tracks start with <code>tracker_id=-1</code>. With these tracker settings, a track started by a detection that meets the activation threshold can receive an ID on its next successfully matched frame.</li>
+<li>The filter keeps only skeletons that have been assigned an ID.</li>
+<li>Inference can omit low-confidence joints, including the last COCO joint. The example filters the COCO edges to the available keypoint indices so that the remaining edges can still be drawn.</li>
+</ul>
 <p>This structured walkthrough should give a detailed pathway to annotate videos effectively using Supervision’s various functionalities, including object tracking and trace annotations.</p>
 <h2 id="frequently-asked-questions">Frequently Asked Questions<a class="headerlink" href="#frequently-asked-questions" title="Permanent link">&para;</a></h2>
 <h3 id="how-do-i-track-objects-across-video-frames-with-supervision">How do I track objects across video frames with supervision?<a class="headerlink" href="#how-do-i-track-objects-across-video-frames-with-supervision" title="Permanent link">&para;</a></h3>
@@ -5954,7 +5985,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 09:29:13 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
   </span>
 
     
