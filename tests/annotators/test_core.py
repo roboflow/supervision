@@ -1136,6 +1136,21 @@ class TestTraceAnnotatorReset:
         assert np.array_equal(reused_scene, fresh_scene)
 
 
+def test_trace_annotator_joins_no_points_of_one_frame(
+    test_image: np.ndarray,
+) -> None:
+    """Two boxes sharing a `tracker_id` draw no line on their first frame."""
+    detections = _create_detections(
+        xyxy=[[10, 10, 20, 20], [60, 60, 80, 80]],
+        class_id=[1, 1],
+        tracker_id=[7, 7],
+    )
+
+    scene = TraceAnnotator().annotate(scene=test_image.copy(), detections=detections)
+
+    np.testing.assert_array_equal(scene, test_image)
+
+
 class TestTraceAnnotatorSmoothStationary:
     """Regression tests for TraceAnnotator(smooth=True) on stationary tracker ids."""
 
