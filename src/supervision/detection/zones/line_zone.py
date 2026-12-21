@@ -26,6 +26,7 @@ from supervision.geometry.core import (
     Position,
     Rect,
     Vector,
+    _coordinate_delta,
     _transform_points,
 )
 from supervision.image.conversion import _ensure_cv2_drawable_scene
@@ -64,14 +65,23 @@ def cross_product(
 
         ```
     """
-    vector_at_zero = np.array(
-        [
-            vector.end.x - vector.start.x,
-            vector.end.y - vector.start.y,
-        ]
-    )
+    dx = _coordinate_delta(vector.end.x, vector.start.x)
+    dy = _coordinate_delta(vector.end.y, vector.start.y)
     vector_start = np.array([vector.start.x, vector.start.y])
+    integer_inputs = vector_start.dtype.kind in "iu" and anchors.dtype.kind in "iu"
+    wide_origin = vector_start.dtype.kind == "u" and vector_start.dtype.itemsize >= 4
+    wide_anchors = anchors.dtype.kind == "u" and anchors.dtype.itemsize >= 4
+    if integer_inputs and (wide_origin or wide_anchors):
+        # Products can exceed int64 or differ by one above float64 precision.
+        offsets = np.subtract(anchors, vector_start, dtype=object)
+        determinant = dx * offsets[..., 1] - dy * offsets[..., 0]
+        return np.asarray(determinant, dtype=np.float64)
+
+    # Narrow integer anchors can also wrap when they precede the line origin.
+    if vector_start.dtype.kind in "iu" and vector_start.dtype.itemsize < 8:
+        vector_start = vector_start.astype(np.int64)
     diff = anchors - vector_start
+    vector_at_zero = np.array([dx, dy])
     return cast(
         npt.NDArray[np.number],
         vector_at_zero[0] * diff[..., 1] - vector_at_zero[1] * diff[..., 0],
@@ -417,13 +427,14 @@ class LineZone:
 
     @staticmethod
     def _calculate_region_of_interest_limits(vector: Vector) -> tuple[Vector, Vector]:
+        """Compute the region boundaries from the normalized line direction."""
         magnitude = vector.magnitude
 
         if magnitude == 0:
             raise ValueError("The magnitude of the vector cannot be zero.")
 
-        delta_x = vector.end.x - vector.start.x
-        delta_y = vector.end.y - vector.start.y
+        delta_x = _coordinate_delta(vector.end.x, vector.start.x)
+        delta_y = _coordinate_delta(vector.end.y, vector.start.y)
 
         unit_vector_x = delta_x / magnitude
         unit_vector_y = delta_y / magnitude

@@ -18,6 +18,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Video and utilities**: Fixed `Vector.magnitude` returning incorrect lengths or raising an overflow error for extreme distances and NumPy scalar coordinates. ([#3390](https://github.com/roboflow/supervision/pull/3390))
+- **Detections**: Fixed `LineZone` missing crossings when unsigned coordinates wrapped during subtraction. With `uint16` anchors and endpoints, `cross_product` now returns `int64`. For integer inputs with `uint32` or `uint64` anchors or line origins, it returns `float64` after computing the determinant. ([#3390](https://github.com/roboflow/supervision/pull/3390))
 
 ## Releases
 

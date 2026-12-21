@@ -86,9 +86,24 @@ def _oriented_label_pixels(
     return np.asarray((labeled != bare).any(axis=2))
 
 
+def _descending_vector(dtype: type = np.uint16, offset: int = 0) -> Vector:
+    """Build a line whose two coordinate differences are negative."""
+    start, end = np.array([[400, 500], [100, 100]], dtype=dtype) + offset
+    return Vector(Point(*start), Point(*end))
+
+
 @pytest.mark.parametrize(
     ("vector", "expected_result", "exception"),
     [
+        pytest.param(
+            _descending_vector(),
+            (
+                Vector(Point(400, 500), Point(400.8, 499.4)),
+                Vector(Point(100, 100), Point(99.2, 100.6)),
+            ),
+            DoesNotRaise(),
+            id="uint16-descending-unit-perpendiculars",
+        ),
         (
             Vector(start=Point(x=0.0, y=0.0), end=Point(x=0.0, y=0.0)),
             None,
@@ -173,6 +188,14 @@ def test_calculate_region_of_interest_limits(
             [False, False, True, False],
             [False, True, False, True],
             id="vertical-line-simple-crossing",
+        ),
+        pytest.param(
+            _descending_vector(),
+            {"triggering_anchors": (Position.CENTER,)},
+            [[245, 285, 255, 295], [245, 305, 255, 315], [245, 285, 255, 295]],
+            [False, True, False],
+            [False, False, True],
+            id="uint16-descending-crossing-both-directions",
         ),
         pytest.param(
             Vector(Point(0, 10), Point(0, 0)),
@@ -2416,6 +2439,53 @@ def test_cross_product_no_deprecation_warning() -> None:
             Vector(Point(1, 1), Point(5, 1)),
             1,
             id="offset-start",
+        ),
+        pytest.param(
+            np.array([[[250.0, 290.0]]]),
+            _descending_vector(),
+            1,
+            id="uint16-descending-positive-side",
+        ),
+        pytest.param(
+            np.array([[[250, 310]]], dtype=np.uint16),
+            _descending_vector(),
+            -1,
+            id="uint16-anchor-before-line-origin",
+        ),
+        pytest.param(
+            np.array([[[250, 310]]], dtype=np.uint64) + 2**63,
+            _descending_vector(np.uint64, offset=2**63),
+            -1,
+            id="uint64-anchor-at-large-origin",
+        ),
+        pytest.param(
+            np.array([[[2**53, 2**53 + 1]]], dtype=np.uint64),
+            Vector(
+                Point(*np.zeros(2, dtype=np.uint64)),
+                Point(*np.ones(2, dtype=np.uint64)),
+            ),
+            1,
+            id="uint64-nearly-collinear",
+        ),
+        pytest.param(
+            np.array(
+                [[[2**53, 2**53 + 1]]], dtype=np.dtype(np.uint64).newbyteorder("S")
+            ),
+            Vector(
+                Point(*np.zeros(2, dtype=np.uint16)),
+                Point(*np.ones(2, dtype=np.uint16)),
+            ),
+            1,
+            id="uint64-anchor-with-uint16-line",
+        ),
+        pytest.param(
+            np.array([[[0, 2**32 - 1]]], dtype=np.uint32),
+            Vector(
+                Point(*np.zeros(2, dtype=np.uint32)),
+                Point(*np.array([2**32 - 1, 0], dtype=np.uint32)),
+            ),
+            1,
+            id="uint32-determinant-above-int64",
         ),
     ],
 )
