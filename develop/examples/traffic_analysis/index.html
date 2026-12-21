@@ -4390,14 +4390,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="traffic-analysis">Traffic analysis<a class="headerlink" href="#traffic-analysis" title="Permanent link">&para;</a></h1>
-<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/0dca064f11a236a7026c39cb4e9db94aba0d15c8/examples/traffic_analysis">View source on GitHub</a> <code>0dca064f11a236a7026c39cb4e9db94aba0d15c8</code></p>
+<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/8909893cf7b22e75c3a9f624c6414c9ec01a1fb9/examples/traffic_analysis">View source on GitHub</a> <code>8909893cf7b22e75c3a9f624c6414c9ec01a1fb9</code></p>
 <p><strong>Files</strong></p>
 <ul>
-<li><a href="https://github.com/roboflow/supervision/blob/0dca064f11a236a7026c39cb4e9db94aba0d15c8/examples/traffic_analysis/inference_example.py"><code>inference_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/0dca064f11a236a7026c39cb4e9db94aba0d15c8/examples/traffic_analysis/requirements.txt"><code>requirements.txt</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/0dca064f11a236a7026c39cb4e9db94aba0d15c8/examples/traffic_analysis/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/0dca064f11a236a7026c39cb4e9db94aba0d15c8/examples/traffic_analysis/setup.sh"><code>setup.sh</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/0dca064f11a236a7026c39cb4e9db94aba0d15c8/examples/traffic_analysis/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/8909893cf7b22e75c3a9f624c6414c9ec01a1fb9/examples/traffic_analysis/inference_example.py"><code>inference_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/8909893cf7b22e75c3a9f624c6414c9ec01a1fb9/examples/traffic_analysis/requirements.txt"><code>requirements.txt</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/8909893cf7b22e75c3a9f624c6414c9ec01a1fb9/examples/traffic_analysis/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/8909893cf7b22e75c3a9f624c6414c9ec01a1fb9/examples/traffic_analysis/setup.sh"><code>setup.sh</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/8909893cf7b22e75c3a9f624c6414c9ec01a1fb9/examples/traffic_analysis/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
 </ul>
 <h2 id="hello">👋 hello<a class="headerlink" href="#hello" title="Permanent link">&para;</a></h2>
 <p>This script performs traffic flow analysis using an object-detection model and ByteTrack, a simple yet effective online multi-object tracking method. It uses the supervision package for multiple tasks such as tracking, annotations, etc. <a href="https://github.com/roboflow/rf-detr">RF-DETR</a> is the recommended detection model — its <code>predict</code> method returns a <code>Detections</code> object directly, no conversion step needed, and it's distributed under the permissive Apache-2.0 license. YOLOv8 (via Ultralytics) and Roboflow Inference are also supported as alternatives.</p>
@@ -4408,7 +4408,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>
 <p>clone repository and navigate to example directory</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>init<span class="w"> </span>supervision
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>fetch<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/roboflow/supervision.git<span class="w"> </span>0dca064f11a236a7026c39cb4e9db94aba0d15c8
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>fetch<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/roboflow/supervision.git<span class="w"> </span>8909893cf7b22e75c3a9f624c6414c9ec01a1fb9
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>checkout<span class="w"> </span>FETCH_HEAD
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nb">cd</span><span class="w"> </span>supervision/examples/traffic_analysis
 </span></code></pre></div>
