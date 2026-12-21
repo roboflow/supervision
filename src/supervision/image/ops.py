@@ -529,7 +529,7 @@ def crop_image(
 
     Raises:
         TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
-        ValueError: If ``xyxy`` does not contain exactly four finite numeric
+        ValueError: If ``xyxy`` does not contain exactly four finite real numeric
             coordinates.
 
     Note:
@@ -567,16 +567,27 @@ def crop_image(
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
     try:
+        raw_xyxy = np.asarray(xyxy)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "xyxy must contain exactly four finite numeric values."
+        ) from exc
+    if raw_xyxy.ndim not in (1, 2) or raw_xyxy.size != 4:
+        raise ValueError(
+            f"xyxy must contain exactly four values; got shape {raw_xyxy.shape}."
+        )
+    if np.iscomplexobj(raw_xyxy) or (
+        raw_xyxy.dtype == object
+        and any(isinstance(v, (complex, np.complexfloating)) for v in raw_xyxy.flat)
+    ):
+        raise ValueError("xyxy must contain only finite real numeric values.")
+    try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-            xyxy_arr = np.asarray(xyxy, dtype=np.float64)
+            xyxy_arr = np.asarray(raw_xyxy, dtype=np.float64)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(
             "xyxy must contain exactly four finite numeric values."
         ) from exc
-    if xyxy_arr.ndim not in (1, 2) or xyxy_arr.size != 4:
-        raise ValueError(
-            f"xyxy must contain exactly four values; got shape {xyxy_arr.shape}."
-        )
     if not np.isfinite(xyxy_arr).all():
         raise ValueError(
             "xyxy must contain only finite numeric values (no NaN or inf)."

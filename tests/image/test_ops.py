@@ -1348,6 +1348,20 @@ def test_clips_before_converting_to_integer(
         pytest.param(
             [[[0, 0, 10, 10]]], "exactly four values", id="three-dimensional-box"
         ),
+        pytest.param([[0, 0], [10]], "exactly four finite", id="ragged-sequence"),
+        pytest.param(
+            [0, 0, 10 + 2j, 10], "finite real numeric values", id="complex-array"
+        ),
+        pytest.param(
+            np.array([0, 0, 10 + 0j, 10], dtype=object),
+            "finite real numeric values",
+            id="object-array-complex-scalar",
+        ),
+        pytest.param(
+            np.array([0, 0, np.complex64(10), 10], dtype=object),
+            "finite real numeric values",
+            id="object-array-numpy-complex-scalar",
+        ),
         pytest.param([0, 0, "bad", 10], "exactly four finite", id="non-numeric"),
         pytest.param([0, 0, 10**400, 10], "exactly four finite", id="float64-overflow"),
         pytest.param(
