@@ -73,10 +73,9 @@ def process_video(
             each frame, accepting the frame as a numpy array and its zero-based index,
             returning the processed frame.
         max_frames: Optional maximum number of frames to process.
-            If None, the entire video is processed (default). A value larger
-            than the frame count the container reports processes that many
-            frames, which is the whole video unless the count underestimates
-            it, as it can for variable frame rate videos.
+            Processing stops at this cap or at the end of the stream, whichever
+            comes first, even when the reported frame count is inaccurate.
+            If None, processing continues to the end of the stream (default).
         prefetch: Maximum number of frames buffered by the reader thread.
             Controls memory use; default is 32.
         writer_buffer: Maximum number of frames buffered before writing.
@@ -150,13 +149,6 @@ def process_video(
     if max_frames is not None:
         total_frames = min(video_total_frames, max_frames)
 
-    # `max_frames` is a cap, not an exact count: a value larger than the video
-    # must process the whole video. `get_video_frames_generator` raises when
-    # `end` exceeds the frame count, so clamp it whenever the count is known.
-    frames_end: int | None = max_frames
-    if max_frames is not None and video_total_frames > 0:
-        frames_end = total_frames
-
     frame_read_queue: Queue[tuple[int, npt.NDArray[np.uint8]] | None] = Queue(
         maxsize=prefetch
     )
@@ -173,12 +165,15 @@ def process_video(
         nonlocal reader_exception
         frame_generator = None
         try:
-            frame_generator = get_video_frames_generator(
-                source_path=source_path,
-                end=frames_end,
-            )
+            frame_generator = get_video_frames_generator(source_path=source_path)
             frame_index = 0
-            while not stop_reader.is_set():
+            # `max_frames` caps the read here. Passed as `end`, it would be checked
+            # against OpenCV's frame count, which can be lower than what the video
+            # holds.
+            while not stop_reader.is_set() and (
+                # No cap, or the cap is not reached yet.
+                max_frames is None or frame_index < max_frames
+            ):
                 try:
                     frame = next(frame_generator)
                 except StopIteration:
