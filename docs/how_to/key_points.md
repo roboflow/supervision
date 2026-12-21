@@ -23,31 +23,31 @@ She starts with the simplest case, one person in a clear photo. After her first 
 
 _ViTPose-base through `sv.KeyPoints.from_transformers`, with person boxes from RT-DETR, drawn by `sv.EdgeAnnotator` and `sv.VertexAnnotator`. Photo by Senior Airman Danielle McBride, public domain, via Wikimedia Commons._
 
-**The container is `Detections` for poses: every connector fills the same fields, and everything after the connector works on one type.**
+**`sv.KeyPoints` does for poses what `sv.Detections` does for boxes: every connector fills the same fields, and everything after the connector works on one type.**
 
 The other fields are optional and always aligned with `xy`:
 
-| Field                  | Shape                  | Meaning                                                                 |
+| Field | Shape | Meaning |
 | ---------------------- | ---------------------- | ----------------------------------------------------------------------- |
-| `class_id`             | `(n,)`                 | Class of each skeleton, for example one id per skeleton type            |
-| `keypoint_confidence`  | `(n, m)`               | Score of every joint                                                    |
-| `detection_confidence` | `(n,)`                 | Score of the whole skeleton                                             |
-| `visible`              | `(n, m)`               | Boolean mask of the joints to use; `None` treats every joint as visible |
-| `data`                 | one entry per skeleton | Extra values such as class names, as NumPy arrays or lists              |
+| `class_id` | `(n,)` | Class of each skeleton, for example one id per skeleton type |
+| `keypoint_confidence` | `(n, m)` | Score of every joint |
+| `detection_confidence` | `(n,)` | Score of the whole skeleton |
+| `visible` | `(n, m)` | Boolean mask of the joints to use; `None` treats every joint as visible |
+| `data` | one entry per skeleton | Extra values such as class names, as NumPy arrays or lists |
 
 The old `key_points.confidence` name was removed in `v0.32.0`, and assigning it raises `AttributeError`. Use `keypoint_confidence` or `detection_confidence`. Iterating over a `KeyPoints` yields one tuple per skeleton: `(xy, keypoint_confidence, class_id, data)`.
 
 Each framework has one class method that takes the model's own result object. RF-DETR keypoint models return `sv.KeyPoints` directly from `predict()`, so they need no connector.
 
-| Framework                           | Connector                                                   |
+| Framework | Connector |
 | ----------------------------------- | ----------------------------------------------------------- |
-| Roboflow Inference                  | `sv.KeyPoints.from_inference(result)`                       |
+| Roboflow Inference | `sv.KeyPoints.from_inference(result)` |
 | Hugging Face Transformers (ViTPose) | `sv.KeyPoints.from_transformers(result, num_keypoints=...)` |
-| MediaPipe                           | `sv.KeyPoints.from_mediapipe(result, resolution_wh)`        |
-| Detectron2                          | `sv.KeyPoints.from_detectron2(result)`                      |
-| YOLO-NAS                            | `sv.KeyPoints.from_yolo_nas(result)`                        |
-| Ultralytics (YOLO pose)             | `sv.KeyPoints.from_ultralytics(result)`                     |
-| `sv.Detections` carrying key points | `sv.KeyPoints.from_detections(detections)`                  |
+| MediaPipe | `sv.KeyPoints.from_mediapipe(result, resolution_wh)` |
+| Detectron2 | `sv.KeyPoints.from_detectron2(result)` |
+| YOLO-NAS | `sv.KeyPoints.from_yolo_nas(result)` |
+| Ultralytics (YOLO pose) | `sv.KeyPoints.from_ultralytics(result)` |
+| `sv.Detections` carrying key points | `sv.KeyPoints.from_detections(detections)` |
 
 The [API reference][supervision.key_points.core.KeyPoints] has a runnable snippet for each model.
 
@@ -112,13 +112,13 @@ Drawing is the last step. Every annotator takes the image and the `KeyPoints`, d
 
 For the edge, vertex and label annotators, `color` takes one `sv.Color` or a `sv.ColorPalette`. `color_lookup` chooses what picks the palette color: the skeleton (`sv.ColorLookup.INDEX`), its class (`sv.ColorLookup.CLASS`, the default) or the joint (`sv.ColorLookup.KEYPOINT`, which needs `v0.32.0` or newer). `sv.ColorLookup.TRACK` raises `ValueError`, because `KeyPoints` has no `tracker_id`. Without `labels`, `VertexLabelAnnotator` writes each joint's index; pass a list of strings, one per joint, or a dictionary from `class_id` to such a list.
 
-| Question                             | Annotator                                                                                                                                                                                                                                                                                         |
+| Question | Annotator |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Which joints are connected?          | [sv.EdgeAnnotator][supervision.key_points.annotators.EdgeAnnotator]                                                                                                                                                                                                                               |
-| Where exactly is each joint?         | [sv.VertexAnnotator][supervision.key_points.annotators.VertexAnnotator]                                                                                                                                                                                                                           |
-| Which joint is which?                | [sv.VertexLabelAnnotator][supervision.key_points.annotators.VertexLabelAnnotator]                                                                                                                                                                                                                 |
+| Which joints are connected? | [sv.EdgeAnnotator][supervision.key_points.annotators.EdgeAnnotator] |
+| Where exactly is each joint? | [sv.VertexAnnotator][supervision.key_points.annotators.VertexAnnotator] |
+| Which joint is which? | [sv.VertexLabelAnnotator][supervision.key_points.annotators.VertexLabelAnnotator] |
 | How sure is the model about a joint? | [sv.VertexEllipseAreaAnnotator][supervision.key_points.annotators.VertexEllipseAreaAnnotator], [sv.VertexEllipseOutlineAnnotator][supervision.key_points.annotators.VertexEllipseOutlineAnnotator], [sv.VertexEllipseHaloAnnotator][supervision.key_points.annotators.VertexEllipseHaloAnnotator] |
-| How bent is a joint?                 | [sv.JointAngleAnnotator][supervision.key_points.annotators.JointAngleAnnotator], see [Measure Joint Angles from Key Points](measure_joint_angles.md)                                                                                                                                              |
+| How bent is a joint? | [sv.JointAngleAnnotator][supervision.key_points.annotators.JointAngleAnnotator], see [Measure Joint Angles from Key Points](measure_joint_angles.md) |
 
 The ellipse annotators read a 2 by 2 covariance matrix per joint from `data["covariance"]`, shape `(n, m, 2, 2)`. For a non-empty `KeyPoints` without it they raise `ValueError`; for an empty `KeyPoints` they return the scene unchanged. Unlike the other annotators they take per-ring colors: `sigma` is one value or a sequence, `color` is one `sv.Color` or a sequence, and the two must have the same length, so a single `color` with the default three-value `sigma` raises `ValueError`. They have no `color_lookup`. `sv.VertexEllipseAnnotator` is an alias of the area annotator.
 
@@ -132,14 +132,14 @@ Two surprises follow from the rules above. A model places every joint somewhere,
 
 ## What to keep
 
-| Trap                                                                                                  | Quick fix                                                                                                                                                                                                             |
+| Trap | Quick fix |
 | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An unsure joint still counts, because the `[0, 0]`, non-finite and `visible` rules ignore confidence. | Hide it first, when scores exist: `if key_points.keypoint_confidence is not None:` set `key_points.visible` to `key_points.keypoint_confidence > 0.5`, combined with `&` when `visible` is already set (block above). |
-| A layout without a built-in skeleton draws dots but no lines.                                         | Pass one-based pairs: `sv.EdgeAnnotator(edges=[(1, 2), (2, 3)])`.                                                                                                                                                     |
-| A 2D mask with different joint counts per skeleton raises `ValueError`.                               | Set `visible` instead of removing joints.                                                                                                                                                                             |
-| Annotators draw on the array you pass, so the original changes.                                       | Pass `image.copy()`.                                                                                                                                                                                                  |
-| `as_detections()` can return fewer rows than there are skeletons, and gives no row mapping.           | Compare `len(key_points.as_detections())` with `len(key_points)` before you pair rows by position.                                                                                                                    |
-| A real joint exactly at `[0, 0]` is skipped, not drawn at the corner.                                 | No switch exists. The origin is reserved for "not found".                                                                                                                                                             |
+| A layout without a built-in skeleton draws dots but no lines. | Pass one-based pairs: `sv.EdgeAnnotator(edges=[(1, 2), (2, 3)])`. |
+| A 2D mask with different joint counts per skeleton raises `ValueError`. | Set `visible` instead of removing joints. |
+| Annotators draw on the array you pass, so the original changes. | Pass `image.copy()`. |
+| `as_detections()` can return fewer rows than there are skeletons, and gives no row mapping. | Compare `len(key_points.as_detections())` with `len(key_points)` before you pair rows by position. |
+| A real joint exactly at `[0, 0]` is skipped, not drawn at the corner. | No switch exists. The origin is reserved for "not found". |
 
 ## Related
 
