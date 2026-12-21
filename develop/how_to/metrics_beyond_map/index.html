@@ -4929,7 +4929,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing.</p>
 <ul>
 <li><code>from_detections()</code> takes a <code>conf_threshold</code> and an <code>iou_threshold</code> (default <code>0.5</code>).</li>
-<li>A box matches only when its IoU is strictly above <code>iou_threshold</code>, whereas <code>Precision</code>, <code>Recall</code> and <code>F1Score</code> accept an IoU equal to the threshold.</li>
+<li>A box is eligible to match when it overlaps a target and its computed IoU is at least <code>iou_threshold</code>. The confusion matrix converts box coordinates to <code>float32</code> before computing IoU, so boundary results can differ from <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>.</li>
 <li><code>plot(normalize=True)</code> draws a heatmap.</li>
 <li>The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep.</li>
 <li>See <a href="../benchmark_a_model/#visual-benchmarking">Benchmark a Model</a> for <code>ConfusionMatrix.benchmark()</code>, which also saves per-image grids.</li>
@@ -5086,7 +5086,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> is stricter: <code>from_detections()</code> needs <code>class_id</code> on predictions and targets and <code>confidence</code> on predictions, even when they are empty.</li>
+  &lt;/span&gt;" href="../../detection/metrics/#supervision.metrics.detection.ConfusionMatrix">sv.ConfusionMatrix</a> asks the same: <code>from_detections()</code> needs <code>class_id</code> on non-empty targets, and <code>class_id</code> and <code>confidence</code> on non-empty predictions.</li>
 </ul>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
 <p>Each trap below comes with the shortest fix that works today.</p>
@@ -5117,10 +5117,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td>The confusion matrix has no IoU sweep and does not share the result interface of the other four metrics.</td>
 <td>Call <code>from_detections(..., iou_threshold=t)</code> once per threshold and compare the <code>.matrix</code> arrays.</td>
-</tr>
-<tr>
-<td><code>ConfusionMatrix.from_detections()</code> needs <code>class_id</code> and <code>confidence</code> even for empty predictions.</td>
-<td>Pass <code>sv.Detections.empty()</code> for an image with no predictions.</td>
 </tr>
 <tr>
 <td><code>metric_target=MASKS</code> or <code>ORIENTED_BOUNDING_BOXES</code> is used with detections that do not carry that geometry.</td>
@@ -5162,7 +5158,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 10:31:19 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 14:57:59 UTC">December 21, 2026</span>
   </span>
 
     
