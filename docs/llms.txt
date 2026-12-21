@@ -53,7 +53,7 @@ For detection datasets, load, merge, split, and convert between YOLO, COCO JSON,
 SAHI-style inference slicing: split high-resolution images into overlapping tiles, run detection on each tile, merge results with non-maximum suppression or non-maximum merge. Configure tile overlap in pixels with `overlap_wh`.
 
 ### supervision.metrics.MeanAveragePrecision and sv.ConfusionMatrix
-Benchmarking tools. For mAP@0.5:0.95, use `supervision.metrics.MeanAveragePrecision` with `update()` and `compute()`; the top-level `sv.MeanAveragePrecision.from_detections()` was removed in `0.31.0`. `ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes)` generates a confusion matrix for detection results.
+Benchmarking tools. For mAP@0.5:0.95, use `supervision.metrics.MeanAveragePrecision` with `update()` and `compute()`; the top-level `sv.MeanAveragePrecision.from_detections()` was removed in `v0.31.0`. `ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes)` generates a confusion matrix for detection results.
 
 ### sv.CSVSink and sv.JSONSink
 Export detection results to structured files. Use `CSVSink` and `JSONSink` as context managers, call `sink.append(detections, custom_data=...)`, and they write one row/object per detection with box coordinates, confidence, class ID, tracker ID, and data fields.

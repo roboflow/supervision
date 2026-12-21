@@ -61,7 +61,7 @@ SAHI-style inference slicing: split high-resolution images into overlapping tile
 
 ### supervision.metrics.MeanAveragePrecision and sv.ConfusionMatrix
 
-Benchmarking tools. For mAP@0.5:0.95, use `supervision.metrics.MeanAveragePrecision` with `update()` and `compute()`; the top-level `sv.MeanAveragePrecision.from_detections()` was removed in `0.31.0`. `ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes)` generates a confusion matrix for detection results.
+Benchmarking tools. For mAP@0.5:0.95, use `supervision.metrics.MeanAveragePrecision` with `update()` and `compute()`; the top-level `sv.MeanAveragePrecision.from_detections()` was removed in `v0.31.0`. `ConfusionMatrix.from_detections(predictions=predictions, targets=targets, classes=classes)` generates a confusion matrix for detection results.
 
 ### sv.CSVSink and sv.JSONSink
 

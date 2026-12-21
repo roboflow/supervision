@@ -9,7 +9,7 @@ date_modified: 2026-12-21
 
 A movement coach reviews photos of her athletes in a side lunge. The question is simple: how deep is the front knee, and is the arm really straight? She has a skeleton for every photo, but a skeleton is only a set of points. To answer her question she needs the angle at a joint, and the first numbers she computes look fine until one photo gives her nothing at all.
 
-A joint angle is the angle at one joint between the lines to the two joints beside it, such as the knee between the hip and the ankle. `sv.joint_angles` measures it for every skeleton in a [sv.KeyPoints][supervision.key_points.core.KeyPoints] in one vectorized call, and [sv.JointAngleAnnotator][supervision.key_points.annotators.JointAngleAnnotator] draws it on the image. Both need `supervision` `0.33.0` or newer. To load a `KeyPoints` from a model, see [Draw Key Point Skeletons on Images](key_points.md).
+A joint angle is the angle at one joint between the lines to the two joints beside it, such as the knee between the hip and the ankle. `sv.joint_angles` measures it for every skeleton in a [sv.KeyPoints][supervision.key_points.core.KeyPoints] in one vectorized call, and [sv.JointAngleAnnotator][supervision.key_points.annotators.JointAngleAnnotator] draws it on the image. Both need `supervision` `v0.33.0` or newer. To load a `KeyPoints` from a model, see [Draw Key Point Skeletons on Images](key_points.md).
 
 ![An animated knee: a thigh and a shin, with an arc and a number showing the angle falling from 180 to 45 degrees and rising again](../assets/learn/measure_joint_angles.svg){ align=center width="640" }
 
@@ -90,7 +90,7 @@ _The two front people of a group class. The four knees and one elbow are `NaN` a
 
 The annotator skips a joint whose angle is `NaN`, and a joint narrower than one degree gets no arc, only its label. It applies no confidence filter of its own. To draw the skeleton under the angles, annotate with the edge and vertex annotators first and pass that image on.
 
-Options: `show_value=False` draws the arc without the number; `radius` and `thickness` size the arc in pixels and must be positive; `text_scale`, `text_thickness` and `text_padding` size the label. `color` and `text_color` take one `sv.Color` or a `sv.ColorPalette`, with defaults `sv.Color.ROBOFLOW` and `sv.Color.WHITE`. `color_lookup` picks the palette color by skeleton (`sv.ColorLookup.INDEX`), class (`sv.ColorLookup.CLASS`, the default) or joint (`sv.ColorLookup.KEYPOINT`, which uses the `joint` point and needs `0.32.0` or newer). `sv.ColorLookup.TRACK` raises `ValueError`.
+Options: `show_value=False` draws the arc without the number; `radius` and `thickness` size the arc in pixels and must be positive; `text_scale`, `text_thickness` and `text_padding` size the label. `color` and `text_color` take one `sv.Color` or a `sv.ColorPalette`, with defaults `sv.Color.ROBOFLOW` and `sv.Color.WHITE`. `color_lookup` picks the palette color by skeleton (`sv.ColorLookup.INDEX`), class (`sv.ColorLookup.CLASS`, the default) or joint (`sv.ColorLookup.KEYPOINT`, which uses the `joint` point and needs `v0.32.0` or newer). `sv.ColorLookup.TRACK` raises `ValueError`.
 
 ## What the camera hides
 
