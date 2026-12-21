@@ -15,6 +15,7 @@ import os
 import threading
 from collections.abc import Callable
 from contextlib import suppress
+from itertools import islice
 from queue import Full, Queue
 
 import numpy as np
@@ -150,12 +151,10 @@ def process_video(
     if max_frames is not None:
         total_frames = min(video_total_frames, max_frames)
 
-    # `max_frames` is a cap, not an exact count: a value larger than the video
-    # must process the whole video. `get_video_frames_generator` raises when
-    # `end` exceeds the frame count, so clamp it whenever the count is known.
-    frames_end: int | None = max_frames
-    if max_frames is not None and video_total_frames > 0:
-        frames_end = total_frames
+    # `max_frames` is a cap, not an exact count, so the reader counts the frames
+    # itself. Passing it as `end` would check it against OpenCV's frame count,
+    # which can be lower than the number of frames the video holds.
+    frame_limit = None if max_frames is None else max(max_frames, 0)
 
     frame_read_queue: Queue[tuple[int, npt.NDArray[np.uint8]] | None] = Queue(
         maxsize=prefetch
@@ -173,14 +172,12 @@ def process_video(
         nonlocal reader_exception
         frame_generator = None
         try:
-            frame_generator = get_video_frames_generator(
-                source_path=source_path,
-                end=frames_end,
-            )
+            frame_generator = get_video_frames_generator(source_path=source_path)
+            frames = islice(frame_generator, frame_limit)
             frame_index = 0
             while not stop_reader.is_set():
                 try:
-                    frame = next(frame_generator)
+                    frame = next(frames)
                 except StopIteration:
                     break
                 while not stop_reader.is_set():
