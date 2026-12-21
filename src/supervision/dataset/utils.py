@@ -96,7 +96,7 @@ def _validate_flip_idx(flip_idx: object, keypoint_count: int) -> list[int]:
 
 if TYPE_CHECKING:
     from scipy.spatial import cKDTree
-    
+
     from supervision.dataset.core import DetectionDataset, KeyPointsDataset
     from supervision.key_points.core import KeyPoints
 
@@ -196,7 +196,7 @@ def _is_segment_inside_mask(
 def _seam_candidates(
     points: npt.NDArray[np.number],
     hole: npt.NDArray[np.intp],
-    tree: "cKDTree",
+    tree: cKDTree,
     members: npt.NDArray[np.intp],
     recent: list[int],
     neighbour_count: int,
@@ -232,7 +232,7 @@ def _find_seam(
     mask: npt.NDArray[np.bool_],
     points: npt.NDArray[np.number],
     hole: npt.NDArray[np.intp],
-    tree: "cKDTree",
+    tree: cKDTree,
     members: npt.NDArray[np.intp],
     recent: list[int],
 ) -> tuple[int, int]:
