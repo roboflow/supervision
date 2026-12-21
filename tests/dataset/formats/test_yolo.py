@@ -13,7 +13,11 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
+from supervision.config import (
+    CLASS_NAME_DATA_FIELD,
+    ISCROWD_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+)
 from supervision.dataset.core import DetectionDataset
 from supervision.dataset.formats.yolo import (
     _extract_class_names,
@@ -1024,23 +1028,47 @@ class TestFromYoloPoseLabels:
         detections = DetectionDataset.from_yolo(*paths, pose_predictions=True)[0][2]
 
         np.testing.assert_allclose(detections.xyxy, [[40, 24, 60, 56]])
+        np.testing.assert_array_equal(detections.class_id, [0])
         assert detections.mask is None
+        assert detections.confidence is None
+        assert detections.tracker_id is None
+        assert set(detections.data) == {CLASS_NAME_DATA_FIELD}
+        np.testing.assert_array_equal(
+            detections.data[CLASS_NAME_DATA_FIELD], ["person"]
+        )
 
-    def test_prediction_or_polygon(self, tmp_path: Path) -> None:
-        """Only an explicit prediction import changes an ambiguous polygon row."""
+    @pytest.mark.parametrize(
+        ("load", "expected_box", "has_mask"),
+        [
+            pytest.param(
+                DetectionDataset.from_yolo, [10, 16, 80, 72], True, id="default-polygon"
+            ),
+            pytest.param(
+                partial(DetectionDataset.from_yolo, pose_predictions=True),
+                [40, 24, 60, 56],
+                False,
+                id="prediction-box",
+            ),
+        ],
+    )
+    def test_prediction_or_polygon(
+        self,
+        tmp_path: Path,
+        load: Callable[[str, str, str], DetectionDataset],
+        expected_box: list[int],
+        has_mask: bool,
+    ) -> None:
+        """Check how the selected import mode interprets an ambiguous polygon row."""
         paths = _write_pose_dataset(
             tmp_path,
             label="0 0.5 0.5 0.2 0.4 0.1 0.2 0.8 0.9 0.75\n",
             kpt_shape="[2, 2]",
         )
 
-        polygon = DetectionDataset.from_yolo(*paths)[0][2]
-        box = DetectionDataset.from_yolo(*paths, pose_predictions=True)[0][2]
+        detections = load(*paths)[0][2]
 
-        np.testing.assert_allclose(polygon.xyxy, [[10, 16, 80, 72]])
-        assert polygon.mask is not None
-        np.testing.assert_allclose(box.xyxy, [[40, 24, 60, 56]])
-        assert box.mask is None
+        np.testing.assert_allclose(detections.xyxy, [expected_box])
+        assert (detections.mask is not None) == has_mask
 
     @pytest.mark.parametrize(
         "suffix",

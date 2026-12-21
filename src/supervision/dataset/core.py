@@ -1084,7 +1084,8 @@ class DetectionDataset(BaseDataset):
             pose_predictions: Read only Ultralytics pose predictions. Each box
                 must be followed by the declared keypoints, then optionally
                 confidence, track id or both, as written by `Results.save_txt`.
-                Only the class and box are retained. Defaults to False.
+                Only the class and box are retained. The loader checks that discarded
+                values are finite numbers, without interpreting them. Defaults to False.
 
         Returns:
             A DetectionDataset instance
@@ -1092,7 +1093,8 @@ class DetectionDataset(BaseDataset):
 
         Raises:
             ValueError: If `pose_predictions=True` without `kpt_shape`, with
-                `is_obb=True`, or with an invalid prediction row.
+                `is_obb=True`, or if a prediction row has the wrong field count or a
+                discarded field is nonnumeric or nonfinite.
             ValueError: If `data.yaml` is not a mapping.
             ValueError: If `data.yaml` `names` is missing, not a list or dict, a
                 dict mixing numeric and non-numeric keys, declared twice, or a

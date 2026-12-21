@@ -902,7 +902,8 @@ def load_yolo_annotations(
             OBB annotations. Each mask is rasterized full-frame before encoding.
         pose_predictions: Read every row as a pose box with the declared
             keypoints and optional trailing confidence and/or track id from
-            Ultralytics `save_txt`. Only the class and box are retained.
+            Ultralytics `save_txt`. Only the class and box are retained. Discarded
+            values must be finite numbers. Their meaning is not validated.
 
     Returns:
         A tuple containing class names, image file paths in sorted order, and a
@@ -913,7 +914,8 @@ def load_yolo_annotations(
 
     Raises:
         ValueError: If `pose_predictions=True` without `kpt_shape`, with
-            `is_obb=True`, or with a row that does not fit the prediction format.
+            `is_obb=True`, or if a prediction row has the wrong field count or a
+            discarded field is nonnumeric or nonfinite.
         ValueError: If `data.yaml` is not a mapping.
         ValueError: If `data.yaml` `names` is missing, not a list or dict, or a
             dict mixing numeric and non-numeric keys.
