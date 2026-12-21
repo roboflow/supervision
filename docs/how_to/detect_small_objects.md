@@ -5,7 +5,7 @@ authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
     github: https://github.com/SkalskiP
-date_modified: 2026-12-18
+date_modified: 2026-12-21
 ---
 
 # Detect Small Objects
@@ -433,9 +433,13 @@ Non-maximum suppression (the default) and non-maximum merging require a confiden
 
 For native oriented-box results, every tile, including empty ones, must report the same `class_heading` map, so use one model for all tiles.
 
+### Why does InferenceSlicer run out of memory with a segmentation model?
+
+By default, each mask is a full-image `(H, W)` boolean array, so memory grows with the image size times the number of objects. On large images with many objects, this can exhaust RAM. Pass `compact_masks=True` to keep masks in run-length-encoded form through merging and annotation. See [Use Compact Masks](use_compact_masks.md).
+
 ## Related
 
-- Guides: [Fuse Detections](fuse_detections.md), [Filter Detections](filter_detections.md)
+- Guides: [Fuse Detections](fuse_detections.md), [Filter Detections](filter_detections.md), [Use Compact Masks](use_compact_masks.md)
 - Cookbook: [Small Object Detection with SAHI](../notebooks/small-object-detection-with-sahi.ipynb)
 - API reference: [InferenceSlicer](../detection/tools/inference_slicer.md)
 
