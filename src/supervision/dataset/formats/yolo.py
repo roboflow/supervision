@@ -20,6 +20,7 @@ from supervision.dataset.utils import (
     approximate_mask_with_polygons,
     check_no_basename_collisions,
 )
+from supervision.detection._data import get_data_item
 from supervision.detection.core import Detections
 from supervision.detection.shapes._typing import _DetectionDataType
 from supervision.detection.shapes.boxes import _sort_box_corners
@@ -51,30 +52,83 @@ if TYPE_CHECKING:
 _YOLO_MISSING_CLASS_ID = "Class ID is required for YOLO annotations."
 
 
-def _all_rows_crowd(detections: Detections) -> bool:
-    """Whether the label writer skips every row in ``detections`` as crowd."""
-    data = detections.data
-    iscrowd = data.get(ISCROWD_DATA_FIELD) if data is not None else None
-    return iscrowd is not None and bool(np.asarray(iscrowd).astype(bool).all())
+def _is_yolo_crowd_row(data: _DetectionDataType | None) -> bool:
+    """Check whether row metadata marks a YOLO annotation as crowd.
+
+    Args:
+        data: Metadata selected for one detection row.
+
+    Returns:
+        Whether the row has a truthy crowd flag.
+
+    Examples:
+        ```pycon
+        >>> from supervision.config import ISCROWD_DATA_FIELD
+        >>> from supervision.dataset.formats.yolo import _is_yolo_crowd_row
+        >>> _is_yolo_crowd_row({ISCROWD_DATA_FIELD: [1]})
+        True
+        >>> _is_yolo_crowd_row({ISCROWD_DATA_FIELD: [0]})
+        False
+
+        ```
+    """
+    if data is None:
+        return False
+    iscrowd = data.get(ISCROWD_DATA_FIELD)
+    if iscrowd is None:
+        return False
+    return bool(np.asarray(iscrowd))
 
 
 def _annotations_requiring_class_id(
     annotations: dict[str, Detections], ignore_crowd: bool
 ) -> dict[str, Detections]:
-    """Drop all-crowd sets while ``ignore_crowd`` leaves the writer nothing to check.
+    """Select annotation sets for YOLO class-ID validation.
 
-    Used by :meth:`~supervision.dataset.core.DetectionDataset.as_yolo` alongside
-    the shared pre-export class ID check: rows skipped as crowd never reach the
-    label writer's ``class_id`` check, so a set whose every row is crowd exports
-    without ``class_id``.
+    Args:
+        annotations: Detection sets keyed by image path.
+        ignore_crowd: Whether the label writer skips crowd rows.
+
+    Returns:
+        Annotation sets to validate. When crowd rows are skipped, sets with
+        class IDs and sets with only crowd rows are excluded.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.config import ISCROWD_DATA_FIELD
+        >>> from supervision.detection.core import Detections
+        >>> from supervision.dataset.formats.yolo import _annotations_requiring_class_id
+        >>> crowd = Detections(
+        ...     xyxy=np.array([[0, 0, 2, 2]]),
+        ...     data={ISCROWD_DATA_FIELD: np.array([1])},
+        ... )
+        >>> annotations = {"crowd.jpg": crowd}
+        >>> _annotations_requiring_class_id(annotations, ignore_crowd=True)
+        {}
+        >>> list(_annotations_requiring_class_id(annotations, ignore_crowd=False))
+        ['crowd.jpg']
+
+        ```
     """
     if not ignore_crowd:
         return annotations
-    return {
-        path: detections
-        for path, detections in annotations.items()
-        if not _all_rows_crowd(detections)
-    }
+    requiring_class_id = {}
+    for path, detections in annotations.items():
+        if detections.class_id is not None:
+            continue
+        crowd_flags = detections.data.get(ISCROWD_DATA_FIELD)
+        if crowd_flags is not None:
+            crowd_data = {ISCROWD_DATA_FIELD: crowd_flags}
+            # Index before converting to bool, as the writer does for subclass
+            # arrays and list-valued metadata.
+            if all(
+                _is_yolo_crowd_row(get_data_item(crowd_data, index))
+                for index in range(len(detections))
+            ):
+                continue
+        requiring_class_id[path] = detections
+    return requiring_class_id
 
 
 #: Image file extensions the YOLO detection and pose loaders list from the images
@@ -1178,10 +1232,8 @@ def detections_to_yolo_annotations(
 
     annotation: list[str] = []
     for xyxy, mask, _, class_id, _, data in detections:
-        if ignore_crowd and data is not None:
-            iscrowd = data.get(ISCROWD_DATA_FIELD)
-            if iscrowd is not None and bool(np.asarray(iscrowd)):
-                continue
+        if ignore_crowd and _is_yolo_crowd_row(data):
+            continue
 
         if class_id is None:
             raise ValueError(_YOLO_MISSING_CLASS_ID)

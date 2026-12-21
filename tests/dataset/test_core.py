@@ -1430,15 +1430,22 @@ class TestDetectionDatasetExportValidation:
         assert (output / source.name).is_file()
         assert annotation.exists() is not images_only
 
+    @pytest.mark.parametrize(
+        "iscrowd",
+        [
+            pytest.param(np.array([1, 1]), id="numeric-crowd"),
+            pytest.param([1, [1]], id="mixed-shape-crowd"),
+        ],
+    )
     def test_yolo_all_crowd_annotations_do_not_need_class_id(
-        self, tmp_path: Path
+        self, tmp_path: Path, iscrowd: np.ndarray | list[int | list[int]]
     ) -> None:
         """All-crowd sets export empty labels without ``class_id``."""
         source = tmp_path / "image.jpg"
         Image.fromarray(_create_image(0)).save(source)
         detections = Detections(
-            xyxy=np.array([[0, 0, 2, 2]]),
-            data={ISCROWD_DATA_FIELD: np.array([1])},
+            xyxy=np.array([[0, 0, 2, 2], [0, 0, 1, 1]]),
+            data={ISCROWD_DATA_FIELD: iscrowd},
         )
         dataset = DetectionDataset(
             classes=["cat"],
@@ -1460,6 +1467,16 @@ class TestDetectionDatasetExportValidation:
         [
             pytest.param(np.array([1, 1]), False, id="crowd-rows-without-ignore"),
             pytest.param(np.array([0, 1]), True, id="mixed-crowd"),
+            pytest.param(
+                np.ma.array([1, 1], mask=[True, False]),
+                True,
+                id="masked-non-crowd-row",
+            ),
+            pytest.param(
+                np.array([[0], 1], dtype=object),
+                True,
+                id="object-non-crowd-row",
+            ),
         ],
     )
     def test_yolo_crowd_annotations_still_require_class_id(

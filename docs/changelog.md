@@ -23,7 +23,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Fixed false `sv.DetectionsSmoother` metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. ([#3387](https://github.com/roboflow/supervision/pull/3387))
 
-- **Datasets and metrics**: `sv.DetectionDataset.as_yolo` now rejects non-empty detections missing `class_id` before saving images and labels, sharing the `Class ID is required for YOLO annotations.` error raised by the label writer — including for path-like `str` subclasses whose truth value changes when a directory is created. An export rejected for a missing `class_id` no longer leaves orphaned images and partial label files behind. All-crowd sets still export without `class_id` while `ignore_crowd` is on, and image-only exports keep working without class IDs. ([#3396](https://github.com/roboflow/supervision/pull/3396))
+- **Datasets and metrics**: `sv.DetectionDataset.as_yolo` now rejects non-empty detections missing `class_id` before saving images and labels, sharing the `Class ID is required for YOLO annotations.` error raised by the label writer — including for path-like `str` subclasses whose truth value changes when a directory is created. An export rejected for a missing `class_id` no longer leaves orphaned images and partial label files behind. Preflight uses the same per-row crowd flags as the label writer, so all-crowd sets still export without `class_id` while `ignore_crowd` is on. Image-only exports keep working without class IDs. ([#3396](https://github.com/roboflow/supervision/pull/3396))
 
 ## Releases
 
