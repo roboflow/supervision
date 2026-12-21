@@ -9,6 +9,14 @@ from supervision.draw.color import Color, ColorPalette, unify_to_bgr
 from tests.helpers import run_python_source
 
 
+class _HexWithOverriddenStrip(str):
+    """Track a string subclass that supplies its own stripping behavior."""
+
+    def strip(self, chars: str | None = None, /) -> str:
+        """Return a different valid hex color regardless of the stored text."""
+        return "#00ff00"
+
+
 @pytest.mark.parametrize(
     ("color_hex", "expected_result", "exception"),
     [
@@ -66,6 +74,30 @@ from tests.helpers import run_python_source
             None,
             pytest.raises(ValueError, match="Invalid characters in color"),
             id="multiple-hashes-short",
+        ),
+        pytest.param(
+            " #ff00ff ",
+            Color(r=255, g=0, b=255),
+            DoesNotRaise(),
+            id="surrounding-spaces",
+        ),
+        pytest.param(
+            "\tf0f\n",
+            Color(r=255, g=0, b=255),
+            DoesNotRaise(),
+            id="surrounding-tab-newline",
+        ),
+        pytest.param(
+            _HexWithOverriddenStrip("#ff0000"),
+            Color(r=255, g=0, b=0),
+            DoesNotRaise(),
+            id="string-subclass-parses-stored-text",
+        ),
+        pytest.param(
+            "#ff 00ff",
+            None,
+            pytest.raises(ValueError, match="Invalid characters in color"),
+            id="inner-space",
         ),
     ],
 )
