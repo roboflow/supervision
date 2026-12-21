@@ -481,7 +481,11 @@ def _class_ids_to_indices(
     Raises:
         ValueError: If a class id is not declared in data.yaml ``names``.
     """
-    declared = np.asarray(declared_class_ids, dtype=int)
+    try:
+        declared = np.asarray(declared_class_ids, dtype=int)
+    except OverflowError:
+        # Keep wide YAML IDs in sorted order so they still occupy their class positions.
+        declared = np.asarray(declared_class_ids, dtype=object)
     unknown = class_id[~np.isin(class_id, declared)]
     if unknown.size:
         raise ValueError(
@@ -642,6 +646,40 @@ def _drop_keypoints(
             continue
         kept.append(" ".join(values[:5]))
     return kept
+
+
+def _obb_prediction_to_label(line: str) -> str:
+    """Keep the class and four corners of an Ultralytics OBB prediction.
+
+    Args:
+        line: A class ID and four corner pairs, with up to two trailing fields.
+
+    Returns:
+        The first nine fields joined by single spaces.
+
+    Raises:
+        ValueError: If the row has fewer than nine or more than eleven fields, the
+            class ID is not a whole number that fits a NumPy integer, or any corner
+            or trailing field is not a finite number.
+
+    Example:
+        ```pycon
+        >>> _obb_prediction_to_label("1 0 0 1 0 1 1 0 1 0.9 12")
+        '1 0 0 1 0 1 1 0 1'
+
+        ```
+    """
+    values = line.split()
+    if not 9 <= len(values) <= 11:
+        raise ValueError(
+            f"Expected 9 OBB values and up to two extra fields, got {len(values)}."
+        )
+    limits = np.iinfo(int)
+    if not limits.min <= _parse_class_id(values[0]) <= limits.max:
+        raise ValueError(f"OBB class id {values[0]!r} does not fit a NumPy integer.")
+    if not all(math.isfinite(float(value)) for value in values[1:]):
+        raise ValueError("Expected finite OBB corners and prediction fields.")
+    return " ".join(values[:9])
 
 
 def _image_name_to_annotation_name(image_name: str) -> str:
@@ -957,6 +995,7 @@ def load_yolo_annotations(
     *,
     compact_masks: bool = False,
     pose_predictions: bool = False,
+    obb_predictions: bool = False,
 ) -> tuple[list[str], list[str], dict[str, Detections]]:
     """Loads YOLO annotations and returns class names, images, and their corresponding
     detections.
@@ -995,6 +1034,12 @@ def load_yolo_annotations(
             keypoints and optional trailing confidence and/or track id from
             Ultralytics `save_txt`. Only the class and box are retained. Discarded
             values must be finite numbers. Their meaning is not validated.
+        obb_predictions: With `is_obb=True`, accept four corner pairs followed
+            by up to two optional fields from Ultralytics `Results.save_txt`
+            (confidence, track id or both). Only the class and corners are
+            retained. A single extra value is ambiguous, so the loader checks
+            for finite numbers without interpreting the extra fields. By
+            default OBB rows must contain exactly nine values.
 
     Returns:
         A tuple containing class names, image file paths in sorted order, and a
@@ -1007,6 +1052,9 @@ def load_yolo_annotations(
         ValueError: If `pose_predictions=True` without `kpt_shape`, with
             `is_obb=True`, or if a prediction row has the wrong field count or a
             discarded field is nonnumeric or nonfinite.
+        ValueError: If `obb_predictions=True` without `is_obb=True`, or if an
+            OBB prediction has the wrong field count or contains a nonnumeric
+            or nonfinite value.
         ValueError: If `data.yaml` is not a mapping.
         ValueError: If `data.yaml` `names` is missing, not a list or dict, or a
             dict mixing numeric and non-numeric keys.
@@ -1050,6 +1098,8 @@ def load_yolo_annotations(
     pose_value_count = _extract_pose_value_count(file_path=data_yaml_path)
     if pose_predictions and is_obb:
         raise ValueError("pose_predictions and is_obb cannot both be True.")
+    if obb_predictions and not is_obb:
+        raise ValueError("obb_predictions requires is_obb=True.")
     if pose_predictions and not pose_value_count:
         raise ValueError("pose_predictions requires kpt_shape in data.yaml.")
     if is_obb:
@@ -1106,6 +1156,8 @@ def load_yolo_annotations(
                     pose_value_count=pose_value_count,
                     pose_predictions=pose_predictions,
                 )
+            elif obb_predictions:
+                lines = [_obb_prediction_to_label(line) for line in lines]
             # Remove pose fields before checking for polygon masks.
             with_masks = not is_obb and (force_masks or _with_seg_mask(lines=lines))
             annotation = yolo_annotations_to_detections(
