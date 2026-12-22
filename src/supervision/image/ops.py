@@ -14,6 +14,7 @@ primitives.
 from __future__ import annotations
 
 import math
+import numbers
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any, cast
@@ -1153,7 +1154,8 @@ def tint_image(
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If opacity is outside range [0.0, 1.0].
+        ValueError: If opacity is boolean, complex, non-real, non-finite, or outside
+            range [0.0, 1.0].
 
     Examples:
         ```pycon
@@ -1172,7 +1174,17 @@ def tint_image(
 
     ![tint-image](https://media.roboflow.com/supervision-docs/supervision-docs-tint-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    if not 0.0 <= opacity <= 1.0:
+    if isinstance(opacity, (bool, np.bool_)) or not isinstance(
+        opacity, (numbers.Real, Decimal)
+    ):
+        raise ValueError("opacity must be a real number between 0.0 and 1.0")
+    if isinstance(opacity, Decimal):
+        is_valid_opacity = opacity.is_finite() and 0 <= opacity <= 1
+    elif isinstance(opacity, (float, np.floating)):
+        is_valid_opacity = bool(np.isfinite(opacity)) and bool(0.0 <= opacity <= 1.0)
+    else:
+        is_valid_opacity = bool(0 <= opacity <= 1)
+    if not is_valid_opacity:
         raise ValueError("opacity must be between 0.0 and 1.0")
 
     assert isinstance(image, np.ndarray)

@@ -1008,6 +1008,34 @@ def test_tint_image_accepts_grayscale_pillow_image(image: Image.Image) -> None:
     assert result.getpixel((0, 0)) == (128, 128, 128)
 
 
+@pytest.mark.parametrize(
+    "opacity",
+    [
+        pytest.param(True, id="bool-true"),
+        pytest.param(False, id="bool-false"),
+        pytest.param(np.bool_(True), id="numpy-bool"),
+        pytest.param(0.5 + 0j, id="complex"),
+        pytest.param(np.complex64(0.5), id="numpy-complex"),
+        pytest.param("0.5", id="string"),
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="pos-inf"),
+        pytest.param(float("-inf"), id="neg-inf"),
+        pytest.param(Decimal("NaN"), id="decimal-nan"),
+        pytest.param(Decimal("sNaN"), id="decimal-snan"),
+        pytest.param(Decimal("Infinity"), id="decimal-inf"),
+        pytest.param(Decimal("1.5"), id="decimal-above-one"),
+        pytest.param(-0.1, id="negative"),
+        pytest.param(1.1, id="above-one"),
+    ],
+)
+def test_tint_image_rejects_invalid_opacity(opacity: Any) -> None:
+    """Boolean, complex, non-real, non-finite, and out-of-range opacities raise."""
+    image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+    with pytest.raises(ValueError, match="opacity must be"):
+        tint_image(image=image, color=Color.RED, opacity=opacity)
+
+
 def test_grayscale_image_accepts_grayscale_array() -> None:
     """A single-channel array is broadcast to three channels instead of being fed to
     ``COLOR_BGR2GRAY``."""
