@@ -1,3 +1,5 @@
+from typing import cast
+
 import numpy as np
 import numpy.typing as npt
 from PIL import Image
@@ -6,6 +8,36 @@ from supervision import _cv2 as cv2
 from supervision.image.conversion import pillow_to_cv2
 from supervision.image.ops import _is_single_channel
 from supervision.image.types import ImageType
+
+
+def _to_matplotlib_image(image: ImageType) -> npt.NDArray[np.uint8]:
+    """Convert an image to the RGB/RGBA layout Matplotlib expects.
+
+    Args:
+        image: A NumPy BGR/BGRA image or a Pillow image.
+
+    Returns:
+        A contiguous grayscale, RGB, or RGBA image with alpha preserved.
+
+    Example:
+        ```pycon
+        >>> image = np.array([[[1, 2, 3, 4]]], dtype=np.uint8)
+        >>> _to_matplotlib_image(image).tolist()
+        [[[3, 2, 1, 4]]]
+
+        ```
+    """
+    if isinstance(image, Image.Image):
+        if "A" in image.getbands():
+            return np.asarray(image.convert("RGBA"), dtype=np.uint8)
+        image_np = pillow_to_cv2(image)
+    else:
+        image_np = image
+    if _is_single_channel(image_np):
+        return image_np
+    if image_np.ndim == 3 and image_np.shape[2] == 4:
+        return np.ascontiguousarray(image_np[..., [2, 1, 0, 3]])
+    return cast(npt.NDArray[np.uint8], cv2.cvtColor(image_np, cv2.COLOR_BGR2RGB))
 
 
 def plot_image(
@@ -32,10 +64,7 @@ def plot_image(
 
         ```
     """
-    if isinstance(image, Image.Image):
-        image_np = pillow_to_cv2(image)
-    else:
-        image_np = image
+    image_np = _to_matplotlib_image(image)
 
     # Keep pyplot lazy so importing notebook helpers does not import matplotlib.
     import matplotlib.pyplot as plt
@@ -47,7 +76,7 @@ def plot_image(
         # channels, so drop the channel axis and draw it with the colormap.
         plt.imshow(image_np.reshape(image_np.shape[:2]), cmap=cmap)
     else:
-        plt.imshow(cv2.cvtColor(image_np, cv2.COLOR_BGR2RGB))
+        plt.imshow(image_np)
 
     plt.axis("off")
     plt.show()
@@ -97,7 +126,7 @@ def plot_images_grid(
     nrows, ncols = grid_size
 
     images_np: list[npt.NDArray[np.uint8]] = [
-        pillow_to_cv2(img) if isinstance(img, Image.Image) else img for img in images
+        _to_matplotlib_image(img) for img in images
     ]
 
     if len(images_np) > nrows * ncols:
@@ -117,7 +146,7 @@ def plot_images_grid(
             if _is_single_channel(images_np[idx]):
                 ax.imshow(images_np[idx].reshape(images_np[idx].shape[:2]), cmap=cmap)
             else:
-                ax.imshow(cv2.cvtColor(images_np[idx], cv2.COLOR_BGR2RGB))
+                ax.imshow(images_np[idx])
 
             if titles is not None and idx < len(titles):
                 ax.set_title(titles[idx])

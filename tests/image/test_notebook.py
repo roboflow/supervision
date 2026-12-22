@@ -2,8 +2,10 @@
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from supervision.image.notebook import plot_image, plot_images_grid
+from supervision.image.types import ImageType
 from tests.helpers import run_python_source
 
 
@@ -53,6 +55,45 @@ def test_plot_images_grid_draws_each_image_in_its_own_cell(
     assert drawn[:count] == [[10 * (i + 1)] for i in range(count)]
     assert drawn_titles == titles
     assert all(not cell for cell in drawn[count:])
+
+
+@pytest.mark.parametrize(
+    ("image", "grid"),
+    [
+        pytest.param(
+            np.array([[[0, 0, 255, 0], [0, 255, 0, 128]]], dtype=np.uint8),
+            False,
+            id="numpy-bgra-single",
+        ),
+        pytest.param(
+            Image.fromarray(
+                np.array([[[255, 0, 0, 0], [0, 255, 0, 128]]], dtype=np.uint8),
+                mode="RGBA",
+            ),
+            True,
+            id="pillow-rgba-grid",
+        ),
+    ],
+)
+def test_plot_preserves_alpha_channel(
+    monkeypatch: pytest.MonkeyPatch, image: ImageType, grid: bool
+) -> None:
+    """RGBA plotting keeps channel order and alpha values for single and grid plots."""
+    import matplotlib.pyplot as plt
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    if grid:
+        plot_images_grid(images=[image], grid_size=(1, 1))
+    else:
+        plot_image(image=image)
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    actual = np.asarray(drawn.get_array())
+    plt.close(figure)
+
+    expected = np.array([[[255, 0, 0, 0], [0, 255, 0, 128]]], dtype=np.uint8)
+    np.testing.assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize(
