@@ -180,7 +180,7 @@ class VideoProcessor:
 def main(
     source_weights_path: str,
     source_video_path: str,
-    target_video_path: str,
+    target_video_path: str | None = None,
     confidence_threshold: float = 0.3,
     iou_threshold: float = 0.7,
 ) -> None:
