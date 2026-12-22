@@ -1929,7 +1929,8 @@ class TestMeanAveragePrecisionSizeBucketParity:
 
 
 def test_mask_map_treats_masked_array_entries_as_background() -> None:
-    """Masked entries in a numpy MaskedArray mask must not count as foreground pixels."""
+    """Masked entries in a numpy MaskedArray mask must not count as foreground
+    pixels."""
     pixels = np.ones((1, 100, 100), dtype=bool)
     hidden = np.zeros_like(pixels)
     hidden[:, 10:90, 10:90] = True
