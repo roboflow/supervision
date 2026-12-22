@@ -37,7 +37,7 @@ from supervision.annotators.utils import (
     snap_boxes,
     wrap_text,
 )
-from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.config import HEADING_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes._footprints import _detections_to_union_mask
 from supervision.detection.shapes.boxes import clip_boxes, spread_out_boxes
@@ -478,6 +478,42 @@ class BoxAnnotator(BaseAnnotator):
             )
 
 
+def _oriented_box_arrows(
+    boxes: npt.NDArray[np.float64], heading: npt.ArrayLike
+) -> npt.NDArray[np.int32]:
+    """Build filled arrows from the ordered front or the undirected long axis.
+
+    Args:
+        boxes: Ordered corners with shape `(N, 4, 2)`.
+        heading: Whether each box has a labeled front, or `False` for all.
+
+    Returns:
+        Seven polygon vertices per arrow, starting at the base of the shaft.
+    """
+    width = boxes[:, 1] - boxes[:, 0]
+    height = boxes[:, 3] - boxes[:, 0]
+    use_width = np.linalg.norm(width, axis=1) >= np.linalg.norm(height, axis=1)
+    axis = np.where(use_width[:, None], width, height)
+    # Choose the upper end (right for horizontal boxes) regardless of winding.
+    flip = (axis[:, 1] > 0) | ((axis[:, 1] == 0) & (axis[:, 0] < 0))
+    axis[flip] *= -1
+    # A labeled front follows the first edge even when it is shorter.
+    axis = np.where(np.asarray(heading, dtype=bool).reshape(-1, 1), width, axis)
+
+    base = boxes.mean(axis=1) + axis * 0.5
+    shaft = axis * 0.3
+    normal = np.stack((-shaft[:, 1], shaft[:, 0]), axis=1)
+    # Offsets along and across the shaft, in fractions of the arrow length.
+    along = np.array([0, 0.5, 0.5, 1, 0.5, 0.5, 0])
+    across = np.array([-0.05, -0.05, -0.2, 0, 0.2, 0.05, 0.05])
+    vertices = (
+        base[:, None, :]
+        + shaft[:, None, :] * along[:, None]
+        + normal[:, None, :] * across[:, None]
+    )
+    return np.asarray(np.rint(vertices), dtype=np.int32)
+
+
 class OrientedBoxAnnotator(BaseAnnotator):
     """A class for drawing oriented bounding boxes on an image using provided
     detections."""
@@ -487,18 +523,27 @@ class OrientedBoxAnnotator(BaseAnnotator):
         color: Color | ColorPalette | str = ColorPalette.DEFAULT,
         thickness: int = 2,
         color_lookup: ColorLookup = ColorLookup.CLASS,
+        show_arrow: bool = False,
     ):
-        """
+        """Configure the outline and optional orientation arrow.
+
         Args:
             color: The color or color palette to use for
                 annotating detections.
             thickness: Thickness of the bounding box lines.
             color_lookup: Strategy for mapping colors to annotations.
                 Options are `INDEX`, `CLASS`, `TRACK`.
+            show_arrow: Draw an arrow in the box color from the midpoint of
+                the facing edge. For boxes with `heading=True`, the arrow
+                points from corner 0 toward corner 1. Otherwise it follows
+                the long axis toward the top of the image (right for a
+                horizontal axis). Its length is 30% of the box dimension
+                along that axis. Defaults to `False`.
         """
         self.color: Color | ColorPalette = _normalize_color_input(color)
         self.thickness: int = thickness
         self.color_lookup: ColorLookup = color_lookup
+        self.show_arrow = show_arrow
 
     @ensure_cv2_image_for_class_method
     def annotate(
@@ -552,7 +597,7 @@ class OrientedBoxAnnotator(BaseAnnotator):
             ...     class_id=np.array([0]),
             ...     data={ORIENTED_BOX_COORDINATES: obb},
             ... )
-            >>> oriented_box_annotator = sv.OrientedBoxAnnotator()
+            >>> oriented_box_annotator = sv.OrientedBoxAnnotator(show_arrow=True)
             >>> annotated_frame = oriented_box_annotator.annotate(
             ...     scene=image.copy(),
             ...     detections=detections
@@ -564,23 +609,30 @@ class OrientedBoxAnnotator(BaseAnnotator):
             return scene
         if detections.data is None or ORIENTED_BOX_COORDINATES not in detections.data:
             return scene
-        obb_boxes = np.array(detections.data[ORIENTED_BOX_COORDINATES]).astype(int)
+        corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+        obb_boxes = corners.astype(int)
+        arrows = None
+        if self.show_arrow and corners.size:
+            arrows = _oriented_box_arrows(
+                boxes=corners.astype(np.float64, copy=False),
+                heading=detections.data.get(HEADING_DATA_FIELD, False),
+            )
+        coverage = _annotation_coverage_for(scene)
 
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
         ):
             obb = obb_boxes[detection_idx]
 
-            cv2.drawContours(
-                scene,
-                [obb],
-                0,
-                _color_for_canvas(color.as_bgr(), scene),
-                self.thickness,
-            )
-            coverage = _annotation_coverage_for(scene)
+            bgr = _color_for_canvas(color.as_bgr(), scene)
+            cv2.drawContours(scene, [obb], 0, bgr, self.thickness)
             if coverage is not None:
                 cv2.drawContours(coverage, [obb], 0, 255, self.thickness)
+            if arrows is not None:
+                arrow = arrows[detection_idx]
+                cv2.fillPoly(scene, [arrow], bgr)
+                if coverage is not None:
+                    cv2.fillPoly(coverage, [arrow], 255)
 
         return scene
 
