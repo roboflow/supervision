@@ -271,6 +271,9 @@ def from_paligemma(
     """Parse bounding boxes from paligemma-formatted text, scale them to the specified
     resolution, and optionally filter by classes.
 
+    Boxes whose coordinates overflow during scaling are skipped while keeping valid
+    siblings from the same response.
+
     Args:
         result: String containing paligemma-formatted locations and labels.
         resolution_wh: tuple (width, height) to which we scale the box coordinates.
@@ -297,8 +300,22 @@ def from_paligemma(
         return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty(0, dtype=str)
 
     xyxy_arr = np.array(matches_arr[:, [1, 0, 3, 2]], dtype=float)
-    xyxy_arr = xyxy_arr.astype(int) / 1024 * np.array([w, h, w, h])
+    scale = np.array(
+        [int.__float__(w), int.__float__(h), int.__float__(w), int.__float__(h)],
+        dtype=np.float64,
+    )
+    with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+        xyxy_arr = xyxy_arr.astype(int) / 1024 * scale
     class_name = np.char.strip(matches_arr[:, 4].astype(str))
+
+    # Scaling large `<locXXXX>` values at wide resolutions can overflow float64.
+    finite = np.isfinite(xyxy_arr).all(axis=1)
+    if not finite.all():
+        if not finite.any():
+            return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty(0, dtype=str)
+        xyxy_arr = xyxy_arr[finite]
+        class_name = class_name[finite]
+
     class_id: npt.NDArray[Any] | None = None
 
     if classes is not None:
@@ -924,7 +941,8 @@ def _florence_2_segmentation_parts(
     `int32` range after rounding are skipped.
 
     Args:
-        polygons_of_instance: Raw list of polygon parts for one instance.
+        polygons_of_instance: Polygon parts as flat coordinates, `(k, 2)`
+            point pairs, or `(k, 1, 2)` OpenCV contours.
 
     Returns:
         List of `(k, 2)` `int32` vertex arrays ready for mask rasterization.
@@ -957,6 +975,8 @@ def _florence_2_segmentation_parts(
             if coords.size % 2 != 0:
                 continue
             coords = coords.reshape(-1, 2)
+        elif coords.shape[1:] == (1, 2):
+            coords = coords.squeeze(axis=1)
         elif coords.ndim != 2 or coords.shape[1] != 2:
             continue
         # Reject too-short or non-finite parts before rounding/casting to int32 so

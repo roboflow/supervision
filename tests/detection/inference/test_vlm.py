@@ -879,6 +879,7 @@ class TestFromFlorence2Segmentation:
             pytest.param("not-a-polygon", id="string-part"),
             pytest.param(np.array(0.5), id="zero-dim-array-part"),
             pytest.param([[[1, 1], [3, 1], [3, 3]]], id="three-dim-part"),
+            pytest.param(np.zeros((3, 2, 2)), id="multiple-points-per-row"),
             pytest.param(["a", "b", "c", "d", "e", "f"], id="non-numeric-part"),
         ],
     )
@@ -887,7 +888,7 @@ class TestFromFlorence2Segmentation:
         bad_part: Any,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Invalid segmentation parts are skipped without warning or wrapping."""
+        """Invalid polygon shapes and coordinates are skipped without warnings."""
         florence_result = {
             "<REFERRING_EXPRESSION_SEGMENTATION>": {
                 "polygons": [[bad_part], [[1, 1, 3, 1, 3, 3, 1, 3]]],
@@ -927,11 +928,22 @@ class TestFromFlorence2Segmentation:
         assert masks is not None
         assert masks.shape == (1, 10, 10)
 
-    def test_accepts_2d_polygon_part_shape(self) -> None:
-        """A polygon already shaped `(k, 2)` is rasterized identically."""
+    @pytest.mark.parametrize(
+        "part",
+        [
+            pytest.param([1, 1, 3, 1, 3, 3, 1, 3], id="flat-coordinates"),
+            pytest.param([[1, 1], [3, 1], [3, 3], [1, 3]], id="point-pairs"),
+            pytest.param(
+                np.array([[[1, 1]], [[3, 1]], [[3, 3]], [[1, 3]]], dtype=np.int32),
+                id="opencv-contour",
+            ),
+        ],
+    )
+    def test_accepts_polygon_part_shapes(self, part: Any) -> None:
+        """All supported polygon layouts yield the same box and mask."""
         florence_result = {
             "<REFERRING_EXPRESSION_SEGMENTATION>": {
-                "polygons": [[[[1, 1], [3, 1], [3, 3], [1, 3]]]],
+                "polygons": [[part]],
                 "labels": [""],
             }
         }
@@ -1988,3 +2000,57 @@ class TestPaliGemmaPunctuatedLabels:
         np.testing.assert_array_equal(boxes, [[0, 0, 50, 50], [0, 0, 25, 25]])
         assert class_ids is None
         np.testing.assert_array_equal(names, ["cat/dog", "person (left)"])
+
+
+class TestPaliGemmaScalingOverflow:
+    """Drop overflowing PaliGemma boxes without a NumPy scaling warning."""
+
+    def test_keeps_valid_sibling_when_box_overflows(
+        self, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """An overflowing `<locXXXX>` box is skipped while keeping its valid sibling."""
+        response = (
+            "<loc0256><loc0000><loc0768><loc9999> dog; "
+            "<loc0128><loc0256><loc0512><loc0768> cat"
+        )
+
+        boxes, class_ids, names = from_paligemma(response, (10**308, 1024))
+
+        np.testing.assert_allclose(boxes, [[2.5e307, 128.0, 7.5e307, 512.0]])
+        assert class_ids is None
+        np.testing.assert_array_equal(names, ["cat"])
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_returns_empty_when_all_boxes_overflow(
+        self, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """When every box overflows scaling, return empty `(0, 4)` and `int` ids."""
+        response = "<loc9999><loc9999><loc9999><loc9999> dog"
+
+        boxes, class_ids, names = from_paligemma(
+            response, (10**308, 10**308), classes=["dog"]
+        )
+
+        assert boxes.shape == (0, 4)
+        assert class_ids is not None
+        assert class_ids.shape == (0,)
+        assert class_ids.dtype == int
+        assert names.shape == (0,)
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_accepts_int_subclass_without_float(self) -> None:
+        """`int` subclasses blocking `__float__` still scale PaliGemma boxes."""
+
+        class _FloatlessInt(int):
+            def __float__(self) -> float:
+                raise TypeError("float conversion is not supported")
+
+        response = "<loc0000><loc0000><loc0512><loc0512> cat"
+
+        boxes, class_ids, names = from_paligemma(
+            response, (_FloatlessInt(1024), _FloatlessInt(1024))
+        )
+
+        np.testing.assert_array_equal(boxes, [[0.0, 0.0, 512.0, 512.0]])
+        assert class_ids is None
+        np.testing.assert_array_equal(names, ["cat"])

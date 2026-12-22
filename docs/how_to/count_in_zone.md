@@ -188,8 +188,8 @@ Yes. Use `sv.LineZone` — define a start and end point. `zone.trigger(detection
 If the totals are swapped, check the order of the endpoints:
 
 - For a horizontal line drawn from left to right, a confirmed upward crossing increments `in_count`.
-- Reversing the endpoints swaps the directions when no anchor lies exactly on the line in either observation.
-- An anchor on the line counts as being on one fixed side, so a crossing can count in only one orientation.
+- Reversing the endpoints swaps the directions when floating-point rounding leaves the side tests consistent.
+- A frame with an anchor classified as on the line adds no count. An in-limit touch still clears pending endpoint observations.
 - The [LineZone example](../detection/tools/line_zone.md#supervision.detection.zones.line_zone.LineZone) shows both orientations with the same detections.
 
 If the total number of crossings differs, compare the tracker IDs on both sides of the line:

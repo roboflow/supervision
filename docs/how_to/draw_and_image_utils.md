@@ -112,6 +112,14 @@ Each trap comes with the shortest fix that works today.
 | Zero-size input to `resize_image(..., keep_aspect_ratio=True)` or `letterbox_image` raises `ValueError`. | Skip empty frames, NumPy or Pillow: `if 0 in sv.get_image_resolution_wh(image): continue`.  |
 | `keep_aspect_ratio=True` returns a smaller side than asked.                                              | Pad to the exact size with `sv.letterbox_image(resized, (width, height))`.                  |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- A helper that maps boxes back from a letterboxed image
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).

@@ -14,6 +14,7 @@ primitives.
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any, cast
 
@@ -30,6 +31,7 @@ from supervision.image.conversion import (
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
+from supervision.utils.internal import warn_deprecated
 
 
 def _color_for_canvas(
@@ -522,10 +524,16 @@ def crop_image(
         image: The image to crop.
         xyxy:
             Bounding box coordinates in `(x_min, y_min, x_max, y_max)` format.
+            Arrays are flattened in row-major order.
 
     Returns:
         Cropped image matching input
             type.
+
+    Raises:
+        TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
+        ValueError: If ``xyxy`` cannot be interpreted as exactly four real numeric
+            coordinates or contains NaN.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -533,6 +541,10 @@ def crop_image(
         negative-index wrap-around on NumPy arrays.
         A box with no pixels inside the image (outside it, or with no area)
         returns an empty image of the input type.
+
+        Infinite coordinates clip to the image edges. Passing them is deprecated
+        in `0.34.2` and will raise `ValueError` from `0.37.0`. Pass finite
+        coordinates instead.
 
     Examples:
         ```pycon
@@ -561,8 +573,40 @@ def crop_image(
 
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    xyxy_arr = np.asarray(xyxy, dtype=np.float64).round()
-    x_min, y_min, x_max, y_max = xyxy_arr.flatten()
+    try:
+        raw_xyxy = np.asarray(xyxy)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "xyxy must contain exactly four finite numeric values."
+        ) from exc
+    if raw_xyxy.size != 4:
+        raise ValueError(
+            f"xyxy must contain exactly four values; got shape {raw_xyxy.shape}."
+        )
+    if np.iscomplexobj(raw_xyxy) or (
+        raw_xyxy.dtype == object
+        and any(isinstance(v, (complex, np.complexfloating)) for v in raw_xyxy.flat)
+    ):
+        raise ValueError("xyxy must contain only finite real numeric values.")
+    try:
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            xyxy_arr = np.asarray(raw_xyxy, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            "xyxy must contain exactly four finite numeric values."
+        ) from exc
+    # Check floating inputs in their source dtype so a finite value that
+    # overflows during narrowing still clips to the image edge.
+    coordinates = raw_xyxy if np.issubdtype(raw_xyxy.dtype, np.floating) else xyxy_arr
+    if np.isnan(coordinates).any():
+        raise ValueError("xyxy must not contain NaN.")
+    if np.isinf(coordinates).any():
+        warn_deprecated(
+            "Passing infinite coordinates to `crop_image` is deprecated in `0.34.2` "
+            "and will raise `ValueError` from `0.37.0`. "
+            "Pass finite coordinates instead."
+        )
+    x_min, y_min, x_max, y_max = xyxy_arr.round().flatten()
     rounded_xyxy = (x_min, y_min, x_max, y_max)
 
     if isinstance(image, np.ndarray):
@@ -681,6 +725,35 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     return max(1, int(scaled))
 
 
+def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
+    """Return whether ``scale_factor`` is a positive, finite real number.
+
+    Uses type-aware checks for arbitrary-precision ``int``, ``Fraction``, and
+    ``Decimal`` values so huge finite factors do not overflow a ``float`` cast.
+
+    Example:
+        ```pycon
+        >>> from decimal import Decimal
+        >>> _is_positive_finite_scale_factor(Decimal("1e10000"))
+        True
+
+        ```
+    """
+    if isinstance(scale_factor, (bool, np.bool_, complex, np.complexfloating)):
+        return False
+    if isinstance(scale_factor, (int, np.integer, Fraction)):
+        return bool(scale_factor > 0)
+    if isinstance(scale_factor, Decimal):
+        return scale_factor.is_finite() and scale_factor > 0
+    if isinstance(scale_factor, (float, np.floating)):
+        return bool(np.isfinite(scale_factor)) and bool(scale_factor > 0)
+    try:
+        is_finite = bool(math.isfinite(scale_factor))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return is_finite and bool(scale_factor > 0)
+
+
 @ensure_cv2_image_for_standalone_function
 def scale_image(image: ImageType, scale_factor: float) -> ImageType:
     """Scale image by given factor. Scale factor > 1.0 zooms in, < 1.0 zooms out.
@@ -695,7 +768,8 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If scale factor is non-positive.
+        ValueError: If scale factor is boolean, complex, non-numeric, non-finite,
+            or non-positive.
 
     Note:
         Each axis is truncated to at least one pixel. A fractional binary64
@@ -731,8 +805,8 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     ![scale-image](https://media.roboflow.com/supervision-docs/supervision-docs-scale-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    if scale_factor <= 0:
-        raise ValueError("Scale factor must be positive.")
+    if not _is_positive_finite_scale_factor(scale_factor):
+        raise ValueError("Scale factor must be a positive finite real number.")
 
     width_old, height_old = image.shape[1], image.shape[0]
     width_new = _scaled_image_dimension(width_old, scale_factor)

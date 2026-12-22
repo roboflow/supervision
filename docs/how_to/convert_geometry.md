@@ -65,7 +65,7 @@ The first line prints `uint8 (8, 10) 24 [2, 3, 7, 6]` and the second `15`. Three
 
 **Dtypes differ between the two ends of a round trip.**
 
-- `polygon_to_mask` returns a `uint8` mask with `1` inside and `0` outside.
+- `polygon_to_mask` returns a `uint8` mask with `1` inside and `0` outside. A finite polygon lying wholly left of or above the image paints nothing.
 - `xyxy_to_mask` returns a boolean `(N, H, W)` array.
 - `mask_to_polygons` expects a boolean mask and returns one `(M, 2)` `int32` array per outline. Polygons that end up with fewer than three points are dropped.
 - So call `mask.astype(bool)` between `polygon_to_mask` and `mask_to_polygons`.
@@ -181,6 +181,15 @@ Every limit below has a quick fix. The fixes were run against this version of `s
 | Corner order after a round trip can differ from the original                           | Compare shapes through `sv.polygon_to_xyxy(polygon)`, which gives the same box for either order                |
 | `contains_multiple_segments` is false for a ring; a hole needs `contains_holes`        | Check both: `sv.contains_multiple_segments(mask) or sv.contains_holes(mask)`                                   |
 | Approximating a polygon changes the outline                                            | Compare pixel counts as in the circle example, and raise the share of points you keep by lowering `percentage` |
+
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- Widen the `mask_to_polygons` type hint to accept `uint8` masks
+- A helper that builds a COCO RLE dictionary with `size` as `[height, width]`
+-->
 
 !!! note "We are on it"
 

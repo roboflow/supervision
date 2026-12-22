@@ -5,7 +5,7 @@ authors:
   - name: Borda
     role: Open Source Engineer, Roboflow
     github: https://github.com/borda
-date_modified: 2026-12-16
+date_modified: 2026-12-21
 ---
 
 # Use Compact Masks for Memory-Efficient Segmentation
@@ -498,6 +498,6 @@ Filtering is timed without a comparison.
 
 ## Related
 
-- Guides: [Load Semantic Segmentation](semantic_segmentation.md), [Convert Between Masks, Boxes and Polygons](convert_geometry.md)
+- Guides: [Load Semantic Segmentation](semantic_segmentation.md), [Convert Between Masks, Boxes and Polygons](convert_geometry.md), [Detect Small Objects](detect_small_objects.md)
 - Cookbook: [Compact Masks with SAM 3](../notebooks/compact-mask-sam3.ipynb)
 - API reference: [CompactMask](../detection/compact_mask.md)

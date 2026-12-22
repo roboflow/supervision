@@ -62,7 +62,7 @@ The three metrics report the whole `0.50:0.95` IoU range in steps of `0.05`, so 
 For `Precision`, `Recall` and `F1Score`, confidence does not decide which prediction claims a target; `MeanAverageRecall` differs:
 
 - `Precision`, `Recall` and `F1Score` pair targets and predictions of the same class by descending IoU, so a lower-confidence exact box can win over a higher-confidence partial overlap.
-- Those three match ignored and crowd targets last, from the predictions left over, in order of confidence.
+- Those three metrics match ignored and crowd targets last, in order of confidence. `ConfusionMatrix` also applies ignore matching after ordinary assignment, including cross-class matches.
 - `MeanAverageRecall` matches in order of confidence, because the cap on boxes per image is the point of the metric.
 
 At an IoU of 0.5 the toy case is 2 true positives, 1 false positive and 1 false negative. This is the setup:
@@ -157,7 +157,7 @@ print(cm.matrix.astype(int).tolist())
 The car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing.
 
 - `from_detections()` takes a `conf_threshold` and an `iou_threshold` (default `0.5`).
-- A box matches only when its IoU is strictly above `iou_threshold`, whereas `Precision`, `Recall` and `F1Score` accept an IoU equal to the threshold.
+- A box is eligible to match when it overlaps a target and its computed IoU is at least `iou_threshold`. The confusion matrix converts box coordinates to `float32` before computing IoU, so boundary results can differ from `Precision`, `Recall` and `F1Score`.
 - `plot(normalize=True)` draws a heatmap.
 - The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep.
 - See [Benchmark a Model](benchmark_a_model.md#visual-benchmarking) for `ConfusionMatrix.benchmark()`, which also saves per-image grids.
@@ -230,7 +230,7 @@ For those three metrics the size buckets split on object area:
 Matching uses IoU, with one exception in `Precision`, `Recall` and `F1Score`: a crowd target divides the intersection by the prediction's own area. So a small prediction inside a large crowd region counts as matched however low its IoU.
 
 - `MeanAverageRecall` removes crowd and ignored targets before matching.
-- `ConfusionMatrix` uses ordinary IoU.
+- `ConfusionMatrix.from_detections()` and `benchmark()` likewise omit ignored and crowd targets and the predictions they absorb. The matrix still uses float32 box coordinates for ordinary matching and can record cross-class matches, so its counts can differ from the other metrics. `from_tensors()` has no ignore flags and counts every target.
 
 The Intersection over Smaller option, `sv.OverlapMetric.IOS`, belongs to the overlap filters such as [sv.Detections.with_nms][supervision.detection.core.Detections.with_nms], not to evaluation.
 
@@ -243,7 +243,7 @@ All of them take `sv.Detections`, one pair of predictions and targets per image.
 - That includes a background image with no targets, where each prediction counts as a false positive.
 - `MeanAverageRecall` needs the same two fields on non-empty predictions whenever the image has targets to score, and skips those checks on an image with no targets.
 - An empty prediction can omit both, because it simply misses every target.
-- [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] is stricter: `from_detections()` needs `class_id` on predictions and targets and `confidence` on predictions, even when they are empty.
+- [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] asks the same: `from_detections()` needs `class_id` on non-empty targets, and `class_id` and `confidence` on non-empty predictions.
 
 ## What to keep
 
@@ -256,8 +256,17 @@ Each trap below comes with the shortest fix that works today.
 | `matched_classes` is read as "classes with targets". For `Precision`, `Recall` and `F1Score` it holds the class ids that appear in either the predictions or the targets, so a class seen only in predictions scores `0.0`. | Keep the rows of classes that have targets: `np.isin(result.matched_classes, np.unique(target_class_ids))`. `MeanAverageRecall` already lists only those. |
 | A class that appears only in ignored entries, such as a crowd target and the prediction that matches it, is excluded from scoring and can be missing.                                                                       | No workaround; this is how ignored entries are treated.                                                                                                   |
 | The confusion matrix has no IoU sweep and does not share the result interface of the other four metrics.                                                                                                                    | Call `from_detections(..., iou_threshold=t)` once per threshold and compare the `.matrix` arrays.                                                         |
-| `ConfusionMatrix.from_detections()` needs `class_id` and `confidence` even for empty predictions.                                                                                                                           | Pass `sv.Detections.empty()` for an image with no predictions.                                                                                            |
 | `metric_target=MASKS` or `ORIENTED_BOUNDING_BOXES` is used with detections that do not carry that geometry.                                                                                                                 | No workaround: have the model produce that geometry, or score with the default `MetricTarget.BOXES`.                                                      |
+
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- An optional confidence threshold on `Precision`, `Recall` and `F1Score`, default unchanged
+- Macro recall skips classes that have no targets
+- A `ConfusionMatrix` result object in line with the other metrics
+-->
 
 !!! note "We are on it"
 

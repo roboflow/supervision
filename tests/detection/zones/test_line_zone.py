@@ -1,3 +1,4 @@
+import sys
 import warnings
 from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
@@ -86,9 +87,24 @@ def _oriented_label_pixels(
     return np.asarray((labeled != bare).any(axis=2))
 
 
+def _descending_vector(dtype: type = np.uint16, offset: int = 0) -> Vector:
+    """Build a line whose two coordinate differences are negative."""
+    start, end = np.array([[400, 500], [100, 100]], dtype=dtype) + offset
+    return Vector(Point(*start), Point(*end))
+
+
 @pytest.mark.parametrize(
     ("vector", "expected_result", "exception"),
     [
+        pytest.param(
+            _descending_vector(),
+            (
+                Vector(Point(400, 500), Point(400.8, 499.4)),
+                Vector(Point(100, 100), Point(99.2, 100.6)),
+            ),
+            DoesNotRaise(),
+            id="uint16-descending-unit-perpendiculars",
+        ),
         (
             Vector(start=Point(x=0.0, y=0.0), end=Point(x=0.0, y=0.0)),
             None,
@@ -173,6 +189,14 @@ def test_calculate_region_of_interest_limits(
             [False, False, True, False],
             [False, True, False, True],
             id="vertical-line-simple-crossing",
+        ),
+        pytest.param(
+            _descending_vector(),
+            {"triggering_anchors": (Position.CENTER,)},
+            [[245, 285, 255, 295], [245, 305, 255, 315], [245, 285, 255, 295]],
+            [False, True, False],
+            [False, False, True],
+            id="uint16-descending-crossing-both-directions",
         ),
         pytest.param(
             Vector(Point(0, 10), Point(0, 0)),
@@ -2417,6 +2441,53 @@ def test_cross_product_no_deprecation_warning() -> None:
             1,
             id="offset-start",
         ),
+        pytest.param(
+            np.array([[[250.0, 290.0]]]),
+            _descending_vector(),
+            1,
+            id="uint16-descending-positive-side",
+        ),
+        pytest.param(
+            np.array([[[250, 310]]], dtype=np.uint16),
+            _descending_vector(),
+            -1,
+            id="uint16-anchor-before-line-origin",
+        ),
+        pytest.param(
+            np.array([[[250, 310]]], dtype=np.uint64) + 2**63,
+            _descending_vector(np.uint64, offset=2**63),
+            -1,
+            id="uint64-anchor-at-large-origin",
+        ),
+        pytest.param(
+            np.array([[[2**53, 2**53 + 1]]], dtype=np.uint64),
+            Vector(
+                Point(*np.zeros(2, dtype=np.uint64)),
+                Point(*np.ones(2, dtype=np.uint64)),
+            ),
+            1,
+            id="uint64-nearly-collinear",
+        ),
+        pytest.param(
+            np.array(
+                [[[2**53, 2**53 + 1]]], dtype=np.dtype(np.uint64).newbyteorder("S")
+            ),
+            Vector(
+                Point(*np.zeros(2, dtype=np.uint16)),
+                Point(*np.ones(2, dtype=np.uint16)),
+            ),
+            1,
+            id="uint64-anchor-with-uint16-line",
+        ),
+        pytest.param(
+            np.array([[[0, 2**32 - 1]]], dtype=np.uint32),
+            Vector(
+                Point(*np.zeros(2, dtype=np.uint32)),
+                Point(*np.array([2**32 - 1, 0], dtype=np.uint32)),
+            ),
+            1,
+            id="uint32-determinant-above-int64",
+        ),
     ],
 )
 def test_cross_product_sign(
@@ -2425,3 +2496,337 @@ def test_cross_product_sign(
     """Verify cross_product returns correct sign for known anchor/vector pairs."""
     result = cross_product(anchors, vector)
     assert int(np.sign(result[0, 0])) == expected_sign
+
+
+@pytest.mark.parametrize(
+    ("anchors", "vector", "expected"),
+    [
+        pytest.param(
+            np.array([[[0, 2**53 + 1]]], dtype=np.uint64),
+            Vector(
+                Point(np.uint64(0), np.uint64(0)),
+                Point(np.uint64(1), np.uint64(0)),
+            ),
+            2**53 + 1,
+            id="uint64-exact-value-above-float64-precision",
+        ),
+        pytest.param(
+            np.array([[[1, 1]]], dtype=np.uint16),
+            Vector(
+                Point(np.uint16(0), np.uint16(0)),
+                Point(np.uint64(2**63 + 1), np.uint64(2**63)),
+            ),
+            1,
+            id="wide-unsigned-endpoint-with-narrow-origin-and-anchors",
+        ),
+        pytest.param(
+            np.array([[[0, 2**32 - 1]]], dtype=np.uint32),
+            Vector(
+                Point(np.uint32(0), np.uint32(0)),
+                Point(np.uint32(2**32 - 1), np.uint32(0)),
+            ),
+            (2**32 - 1) ** 2,
+            id="uint32-product-above-int64-range",
+        ),
+        pytest.param(
+            np.array([[[0, 2**53 + 1]]], dtype=np.uint64),
+            Vector(
+                Point(np.uint64(0), np.uint64(2**53)),
+                Point(-1.0, np.uint64(2**53)),
+            ),
+            -1,
+            id="float-endpoint-with-nearby-large-unsigned-anchor",
+        ),
+        pytest.param(
+            np.array([[[1, 0]]], dtype=np.int64),
+            Vector(Point(0, 10**200), Point(10**200, 10**200)),
+            -(10**400),
+            id="signed-determinant-above-float64-range",
+        ),
+    ],
+)
+def test_cross_product_exact_values(
+    anchors: np.ndarray, vector: Vector, expected: int
+) -> None:
+    """Preserve exact determinants across integer coordinate ranges."""
+    result = cross_product(anchors, vector)
+    assert result.item() == expected
+
+
+@pytest.mark.parametrize(
+    ("anchor_dtype", "line_dtype", "x", "y", "expected_dtype"),
+    [
+        pytest.param(np.uint64, int, 3, 5, np.float64, id="small-unsigned"),
+        pytest.param(np.uint64, int, 2**53, 0, np.float64, id="negative-exact-limit"),
+        pytest.param(np.uint64, int, 0, 2**53, np.float64, id="positive-exact-limit"),
+        pytest.param(
+            np.uint64, int, 2**53, 2**53 + 1, np.float64, id="large-cancellation"
+        ),
+        pytest.param(np.uint64, int, 0, 2**53 + 1, np.int64, id="beyond-exact-limit"),
+        pytest.param(np.uint32, int, 3, 5, np.int64, id="narrow-unsigned"),
+        pytest.param(np.int64, int, 3, 5, np.int64, id="signed"),
+        pytest.param(np.int64, np.uint64, 3, 5, np.float64, id="unsigned-line"),
+        pytest.param(np.int16, np.uint64, 3, 5, np.float64, id="narrow-signed-anchor"),
+    ],
+)
+def test_cross_product_integer_line_dtype(
+    anchor_dtype: type[np.integer],
+    line_dtype: type[int] | type[np.integer],
+    x: int,
+    y: int,
+    expected_dtype: type[np.number],
+) -> None:
+    """Keep float promotion for unsigned anchors or endpoints when exact."""
+    anchors = np.array([[[x, y]]], dtype=anchor_dtype)
+    vector = Vector(
+        Point(line_dtype(0), line_dtype(0)), Point(line_dtype(1), line_dtype(1))
+    )
+
+    result = cross_product(anchors, vector)
+
+    assert result.dtype == expected_dtype
+    assert result.item() == y - x
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).minexp >= -1100,
+    reason="longdouble must represent a value below float64 range",
+)
+def test_cross_product_preserves_longdouble_sign() -> None:
+    """Keep the side of a line with an extended-precision endpoint."""
+    delta = np.ldexp(np.longdouble(1), -1100)
+    vector = Vector(Point(0, 1), Point(delta, 0))
+    anchors = np.array([[[0, 0]]], dtype=np.uint32)
+
+    result = cross_product(anchors, vector)
+
+    assert result.item() == -delta
+
+
+def _count_boxes_at(
+    positions: list[tuple[int, int]], minimum_crossing_threshold: int = 1
+) -> tuple[int, int]:
+    """Count one tracked 10 px box centered at each position, on a 200 px line."""
+    zone = LineZone(
+        start=Point(0, 100),
+        end=Point(200, 100),
+        minimum_crossing_threshold=minimum_crossing_threshold,
+    )
+    for x, y in positions:
+        box = np.array([[x - 5, y - 5, x + 5, y + 5]], dtype=float)
+        zone.trigger(Detections(xyxy=box, tracker_id=np.array([1])))
+    return zone.in_count, zone.out_count
+
+
+class TestLineZoneAroundEndpoint:
+    """A track that passes an endpoint does not cross the segment."""
+
+    @pytest.mark.parametrize("minimum_crossing_threshold", [1, 3])
+    @pytest.mark.parametrize(
+        "beyond_x", [pytest.param(300, id="end"), pytest.param(-100, id="start")]
+    )
+    def test_walk_around_is_not_counted(
+        self, beyond_x: int, minimum_crossing_threshold: int
+    ) -> None:
+        """Passing an endpoint to the other side counts nothing."""
+        path = [(100, 150), (beyond_x, 150), (beyond_x, 50), (100, 50)]
+        positions = [position for position in path for _ in range(4)]
+
+        assert _count_boxes_at(positions, minimum_crossing_threshold) == (0, 0)
+
+    @pytest.mark.parametrize("minimum_crossing_threshold", [1, 3])
+    def test_crossing_after_walk_around_counts(
+        self, minimum_crossing_threshold: int
+    ) -> None:
+        """The side reached around the end is where the next crossing starts."""
+        path = [(100, 150), (300, 150), (300, 50), (100, 50), (100, 150)]
+        positions = [position for position in path for _ in range(4)]
+
+        assert _count_boxes_at(positions, minimum_crossing_threshold) == (0, 1)
+
+    def test_stray_frame_past_endpoint_adds_no_count(self) -> None:
+        """One frame past an endpoint on the other side leaves the side unchanged."""
+        positions = [(100, 150), (300, 50), (100, 150), (100, 150)]
+
+        assert _count_boxes_at(positions) == (0, 0)
+
+    def test_stray_frame_past_endpoint_keeps_real_crossing(self) -> None:
+        """One frame past an endpoint between both sides does not hide a crossing."""
+        positions = [(100, 150), (300, 50), (100, 50)]
+
+        assert _count_boxes_at(positions) == (1, 0)
+
+    def test_visit_past_other_endpoint_keeps_walk_around(self) -> None:
+        """Passing the far endpoint does not erase what was seen past the near one."""
+        positions = [(100, 150), (300, 150), (-100, 150), (300, 50), (100, 50)]
+
+        assert _count_boxes_at(positions, minimum_crossing_threshold=1) == (0, 0)
+
+    def test_history_read_after_eviction_does_not_raise(self) -> None:
+        """Reading the public history of an evicted track leaves counting usable."""
+        zone = LineZone(Point(0, 100), Point(200, 100), max_absent_frames=1)
+        seen = Detections(
+            xyxy=np.array([[95.0, 145, 105, 155]]), tracker_id=np.array([1])
+        )
+        zone.trigger(seen)
+        zone.trigger(Detections.empty())
+        assert not zone.crossing_state_history[1]
+
+        for y in (150, 50):
+            box = np.array([[295, y - 5, 305, y + 5]], dtype=float)
+            zone.trigger(Detections(xyxy=box, tracker_id=np.array([1])))
+
+        assert (zone.in_count, zone.out_count) == (0, 0)
+
+    def test_walk_around_with_huge_threshold_stays_small(self) -> None:
+        """Taking over a side does not allocate memory for the whole threshold."""
+        positions = [(100, 150), (300, 150), (300, 50)]
+
+        # A list this long cannot be built at all, so a regression fails at once.
+        counts = _count_boxes_at(positions, minimum_crossing_threshold=sys.maxsize - 1)
+
+        assert counts == (0, 0)
+
+    @pytest.mark.parametrize(
+        ("start", "end", "positions", "dtype", "expected"),
+        [
+            pytest.param(
+                Point(0, 100),
+                Point(4_000_000_000, 100),
+                [(100, 150), (-100, 150), (-100, 50), (100, 50)],
+                np.float64,
+                (0, 0),
+                id="long-integer-line",
+            ),
+            pytest.param(
+                Point(np.uint16(200), np.uint16(100)),
+                Point(np.uint16(100), np.uint16(100)),
+                [(150, 150), (250, 150), (250, 50), (150, 50)],
+                np.float64,
+                (0, 0),
+                id="descending-unsigned-line",
+            ),
+            pytest.param(
+                Point(np.uint16(100), np.uint16(100)),
+                Point(np.uint16(200), np.uint16(100)),
+                [(150, 150), (50, 150), (250, 50), (150, 50)],
+                np.uint16,
+                (1, 0),
+                id="unsigned-anchors-at-opposite-endpoints",
+            ),
+            pytest.param(
+                Point(0, 100),
+                Point(np.uint64(2**53), 100),
+                [(100, 150), (2**53 + 1, 150), (2**53 + 1, 50), (100, 50)],
+                np.uint64,
+                (0, 0),
+                id="wide-unsigned-anchor-beyond-end",
+            ),
+            pytest.param(
+                Point(0.0, 100.0),
+                Point(1e200, 100.0),
+                [(1e199, 150), (2e200, 150), (2e200, 50), (1e199, 50)],
+                np.float64,
+                (0, 0),
+                id="large-finite-float-line",
+            ),
+            pytest.param(
+                Point(2**52 + 100, 2**52 + 100),
+                Point(2**52 + 104, 2**52 + 103),
+                [
+                    (2**52 + 100, 2**52 + 101),
+                    (2**52 + 99, 2**52 + 100),
+                    (2**52 + 130, 2**52 + 69),
+                    (2**52 + 101, 2**52 + 100),
+                ],
+                np.float64,
+                (1, 0),
+                id="large-offset-diagonal-opposite-endpoints",
+            ),
+        ],
+    )
+    def test_endpoint_observations_preserve_counts_across_dtypes(
+        self,
+        start: Point,
+        end: Point,
+        positions: list[tuple[float, float]],
+        dtype: type[np.generic],
+        expected: tuple[int, int],
+    ) -> None:
+        """Only observations past the same endpoint can suppress a crossing."""
+        zone = LineZone(start, end, triggering_anchors=[Position.TOP_LEFT])
+        initial, first_outside, second_outside, final = (
+            Detections(
+                xyxy=np.array([[x, y, x + 1, y + 1]], dtype=dtype),
+                tracker_id=np.array([1]),
+            )
+            for x, y in positions
+        )
+        zone.trigger(initial)
+        zone.trigger(first_outside)
+        zone.trigger(second_outside)
+
+        zone.trigger(final)
+
+        assert (zone.in_count, zone.out_count) == expected
+
+    def test_crossing_started_within_limits_still_counts(self) -> None:
+        """Going round an endpoint does not discard a crossing under way."""
+        around = [(300, 50), (300, 150), (300, 50)]
+        positions = [(100, 150)] * 4 + [(100, 50)] + around + [(100, 50)] * 2
+
+        assert _count_boxes_at(positions, minimum_crossing_threshold=3) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    ("ys", "expected"),
+    [
+        pytest.param([99, 100, 99], (0, 0), id="touch-from-above"),
+        pytest.param([101, 100, 101], (0, 0), id="touch-from-below"),
+        pytest.param([99, 100, 101], (0, 1), id="pause-going-down"),
+        pytest.param([101, 100, 99], (1, 0), id="pause-going-up"),
+    ],
+)
+def test_line_zone_anchor_on_line_is_on_neither_side(
+    ys: list[int], expected: tuple[int, int]
+) -> None:
+    """Touching the line counts nothing, and pausing on it counts one crossing."""
+    zone = LineZone(
+        start=Point(0, 100),
+        end=Point(200, 100),
+        triggering_anchors=[Position.BOTTOM_CENTER],
+    )
+
+    for y in ys:
+        box = np.array([[50, y - 10, 60, y]], dtype=float)
+        zone.trigger(Detections(xyxy=box, tracker_id=np.array([1])))
+
+    assert (zone.in_count, zone.out_count) == expected
+
+
+@pytest.mark.parametrize(
+    ("y", "expected_out"),
+    [
+        pytest.param(2**32, 1, id="signed-determinant-overflow"),
+        pytest.param(0, 0, id="true-zero"),
+    ],
+)
+def test_line_zone_distinguishes_large_signed_offset_from_touch(
+    y: int, expected_out: int
+) -> None:
+    """A signed anchor determinant that wraps to zero still has a side."""
+    zone = LineZone(
+        Point(0, 0), Point(2**32, 0), triggering_anchors=[Position.TOP_LEFT]
+    )
+    before = Detections(
+        xyxy=np.array([[1, -1, 2, 0]], dtype=np.int64), tracker_id=np.array([1])
+    )
+    after = Detections(
+        xyxy=np.array([[1, y, 2, y + 1]], dtype=np.int64), tracker_id=np.array([1])
+    )
+    zone.trigger(before)
+
+    _, crossed_out = zone.trigger(after)
+
+    assert crossed_out.tolist() == [bool(expected_out)]
+    assert zone.out_count == expected_out
