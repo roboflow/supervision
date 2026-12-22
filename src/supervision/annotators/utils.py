@@ -698,9 +698,11 @@ class Trace:
         self.current_frame_id += 1
 
     def get(self, tracker_id: int) -> npt.NDArray[np.float32]:
-        xy: npt.NDArray[np.float32] = np.asarray(
-            self.xy[self.tracker_id == tracker_id], dtype=np.float32
-        )
+        rows = np.flatnonzero(self.tracker_id == tracker_id)
+        # One point per frame, the first one: two boxes sharing an id in a frame
+        # are not two positions in time, so no line joins them.
+        _, first = np.unique(self.frame_id[rows], return_index=True)
+        xy: npt.NDArray[np.float32] = np.asarray(self.xy[rows[first]], dtype=np.float32)
         return xy
 
     def reset(self) -> None:

@@ -1059,6 +1059,19 @@ class TestSpreadOutBoxes:
 
         np.testing.assert_array_equal(result, xyxy)
 
+    @pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+    def test_separates_boxes_with_distant_centers(self, dtype: type) -> None:
+        """Separate overlapping boxes even when the squared distance exceeds float16."""
+        boxes: npt.NDArray[np.floating] = np.array(
+            [[0, 0, 400, 100], [300, 0, 700, 100]], dtype=dtype
+        )
+
+        with np.errstate(over="raise"):
+            result = spread_out_boxes(boxes)
+
+        assert result.dtype == boxes.dtype
+        assert result[0, 2] <= result[1, 0]
+
     def test_float16_boxes_remain_inside_frame(self) -> None:
         """Float16 padding does not move frame-edge boxes outside the frame."""
         xyxy = np.array([[2000, 10, 2050, 30]] * 2, dtype=np.float16)
@@ -1168,3 +1181,53 @@ class TestScaleBoxesWideFloatingSpans:
 
         np.testing.assert_allclose(result[0, 0], 0.24 * limit, rtol=1e-12)
         assert result[0, 2] == np.inf
+
+    @pytest.mark.parametrize(
+        ("boxes", "factor", "error"),
+        [
+            pytest.param(
+                np.array([[8e307, 0, 1.6e308, 1]], dtype=np.float64),
+                2.0,
+                "overflow encountered in add",
+                id="direct-corner-overflow",
+            ),
+            pytest.param(
+                np.array([[0, 0, np.inf, 1]], dtype=np.float64),
+                1.0,
+                "invalid value encountered in subtract",
+                id="direct-corner-invalid",
+            ),
+        ],
+    )
+    def test_direct_corner_errors_follow_numpy_settings(
+        self, boxes: npt.NDArray[np.float64], factor: float, error: str
+    ) -> None:
+        """Direct corner errors propagate when NumPy is configured to raise."""
+        with (
+            np.errstate(over="raise", invalid="raise"),
+            pytest.raises(FloatingPointError, match=error),
+        ):
+            scale_boxes(boxes, factor)
+
+    @pytest.mark.parametrize(
+        ("dtype", "value", "factor"),
+        [
+            pytest.param(np.float16, 60000.0, 10.0, id="float16-cast-overflow"),
+            pytest.param(np.float32, 1e38, 10.0, id="float32-cast-overflow"),
+        ],
+    )
+    def test_overflow_cast_emits_no_runtime_warning(
+        self,
+        dtype: type[np.floating],
+        value: float,
+        factor: float,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Casting promoted overflow corners back to narrow floats emits no warning."""
+        boxes: npt.NDArray[np.floating] = np.array([[0, 0, value, value]], dtype=dtype)
+
+        result = scale_boxes(boxes, factor)
+
+        assert result.dtype == dtype
+        np.testing.assert_array_equal(result, [[-np.inf, -np.inf, np.inf, np.inf]])
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]

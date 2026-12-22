@@ -1,7 +1,7 @@
 site_name: Supervision
 site_url: https://supervision.roboflow.com/
 site_author: Roboflow
-site_description: "Model-agnostic Python library for computer vision. Annotate, track, filter, and export detections from supported model outputs including RF-DETR, Roboflow Inference, Transformers, SAM, Detectron2, MMDetection, Ultralytics, and VLM parsers."
+site_description: "Model-agnostic Python library for computer vision. Annotate detections, key points, depth maps and masks, then count, filter, fuse, and export detections from supported model outputs including RF-DETR, Roboflow Inference, Transformers, SAM, Detectron2, MMDetection, Ultralytics, and VLM parsers; tracking comes from the external trackers package."
 repo_name: roboflow/supervision
 edit_uri: https://github.com/roboflow/supervision/edit/develop/docs
 copyright: Roboflow 2026. All rights reserved.
@@ -51,20 +51,38 @@ nav:
       - Contact: contact.md
       - License: license.md
   - Learn:
-      - Detect and Annotate: how_to/detect_and_annotate.md
-      - Save Detections: how_to/save_detections.md
-      - Filter Detections: how_to/filter_detections.md
-      - Fuse Detections: how_to/fuse_detections.md
-      - Detect Small Objects: how_to/detect_small_objects.md
-      - Track Objects on Video: how_to/track_objects.md
-      - Process Datasets: how_to/process_datasets.md
-      - Benchmark a Model: how_to/benchmark_a_model.md
-      - Count in Zone: how_to/count_in_zone.md
-      - Use Compact Masks: how_to/use_compact_masks.md
-      - Load Semantic Segmentation: how_to/semantic_segmentation.md
-      - Visualize Depth Maps: how_to/visualize_depth.md
-      - Classify Images: how_to/classify_images.md
-      - OpenCV Migration: how_to/opencv_migration.md
+      - Overview: how_to/index.md
+      - Get Started:
+          - Detect and Annotate: how_to/detect_and_annotate.md
+          - Filter Detections: how_to/filter_detections.md
+          - Choose Annotators: how_to/choose_annotators.md
+          - Detect Small Objects: how_to/detect_small_objects.md
+          - Save Detections: how_to/save_detections.md
+      - Video and Analytics:
+          - Read and Write Frames: how_to/process_video.md
+          - Track Objects: how_to/track_objects.md
+          - Count in Zone: how_to/count_in_zone.md
+          - Count Line Crossings: how_to/count_line_crossings.md
+      - Segmentation and Geometry:
+          - Load Per-Pixel Classes: how_to/semantic_segmentation.md
+          - Use Compact Masks: how_to/use_compact_masks.md
+          - Use Oriented Boxes: how_to/oriented_boxes.md
+          - Convert Masks and Polygons: how_to/convert_geometry.md
+          - Fuse Detections: how_to/fuse_detections.md
+      - Other Model Outputs:
+          - Draw Key Point Skeletons: how_to/key_points.md
+          - Measure Joint Angles: how_to/measure_joint_angles.md
+          - Visualize Depth Maps: how_to/visualize_depth.md
+          - Classify Images: how_to/classify_images.md
+          - Parse VLM Responses: how_to/vlm_output.md
+      - Data and Evaluation:
+          - Process Datasets: how_to/process_datasets.md
+          - Benchmark a Model: how_to/benchmark_a_model.md
+          - Compute More Metrics: how_to/metrics_beyond_map.md
+      - Customize and Migrate:
+          - Choose Colors and Palettes: how_to/colors_and_palettes.md
+          - Draw and Resize Images: how_to/draw_and_image_utils.md
+          - OpenCV Migration: how_to/opencv_migration.md
   - Cookbooks: cookbooks.md
   - Examples: examples/index.md
   - API Reference:

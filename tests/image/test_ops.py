@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from decimal import Decimal
+from fractions import Fraction
 from functools import partial
 from inspect import unwrap
 from typing import Any, cast
@@ -581,6 +583,64 @@ class TestScaleImage:
 
         # then
         assert result.shape == (1, 1, 3)
+
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(True, id="bool-true"),
+            pytest.param(False, id="bool-false"),
+            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(1 + 1j, id="complex"),
+            pytest.param(np.complex64(1), id="numpy-complex"),
+            pytest.param("2.0", id="string"),
+            pytest.param(float("nan"), id="nan"),
+            pytest.param(float("inf"), id="pos-inf"),
+            pytest.param(float("-inf"), id="neg-inf"),
+            pytest.param(Decimal("NaN"), id="decimal-nan"),
+            pytest.param(Decimal("sNaN"), id="decimal-snan"),
+            pytest.param(Decimal("Infinity"), id="decimal-inf"),
+            pytest.param(Decimal("-1"), id="decimal-negative"),
+            pytest.param(0.0, id="zero"),
+            pytest.param(-1.0, id="negative"),
+        ],
+    )
+    def test_rejects_invalid_scale_factor(self, scale_factor: Any) -> None:
+        """Non-real, boolean, non-finite, and non-positive factors raise ValueError."""
+        image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="Scale factor must be"):
+            scale_image(image=image, scale_factor=scale_factor)
+
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(Decimal("0.5"), id="decimal-half"),
+            pytest.param(Fraction(1, 2), id="fraction-half"),
+        ],
+    )
+    def test_accepts_exact_real_scale_factors(self, scale_factor: Any) -> None:
+        """Positive finite Decimal and Fraction factors scale cleanly."""
+        image = np.zeros((8, 6, 3), dtype=np.uint8)
+
+        result = scale_image(image=image, scale_factor=scale_factor)
+
+        assert result.shape == (4, 3, 3)
+
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(10**1000, id="huge-int"),
+            pytest.param(Decimal("1e10000"), id="huge-decimal"),
+            pytest.param(Fraction(10**1000, 1), id="huge-fraction"),
+        ],
+    )
+    def test_huge_finite_arbitrary_precision_factor_passes_validation(
+        self, scale_factor: Any
+    ) -> None:
+        """Large finite int, Decimal, and Fraction factors are not rejected as inf."""
+        from supervision.image.ops import _is_positive_finite_scale_factor
+
+        assert _is_positive_finite_scale_factor(scale_factor)
 
 
 def test_letterbox_image_for_extreme_aspect_ratio() -> None:
@@ -1187,6 +1247,7 @@ def test_crop_image(
         assert cropped_image.size == expected_size
 
 
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
 @pytest.mark.parametrize(
     ("xyxy", "expected_yx"),
     [
@@ -1195,6 +1256,37 @@ def test_crop_image(
         pytest.param((2, 1, 9, 7), (slice(1, 4), slice(2, 6)), id="beyond-edge"),
         pytest.param(
             (1.5, 0.5, 3.5, 2.5), (slice(0, 2), slice(2, 4)), id="half-integer"
+        ),
+        pytest.param(
+            np.array([[[1, 1, 3, 2]]]), (slice(1, 2), slice(1, 3)), id="rank-three"
+        ),
+        pytest.param(
+            (2, 1, np.inf, 3), (slice(1, 3), slice(2, 6)), id="positive-infinity"
+        ),
+        pytest.param(
+            (-np.inf, 1, 4, 3), (slice(1, 3), slice(0, 4)), id="negative-infinity"
+        ),
+        pytest.param(
+            np.array([1, -np.inf, 4, np.inf], dtype=np.longdouble),
+            (slice(0, 4), slice(1, 4)),
+            id="longdouble-infinity",
+        ),
+        pytest.param(
+            (np.inf, 1, -np.inf, 3),
+            (slice(1, 3), slice(6, 0)),
+            id="inverted-infinite-bounds",
+        ),
+        pytest.param(
+            np.array(
+                [np.finfo(np.longdouble).min, 1, np.finfo(np.longdouble).max, 3],
+                dtype=np.longdouble,
+            ),
+            (slice(1, 3), slice(0, 6)),
+            id="finite-wide-bounds",
+            marks=pytest.mark.skipif(
+                np.finfo(np.longdouble).max <= np.finfo(np.float64).max,
+                reason="np.longdouble has the float64 range on this platform",
+            ),
         ),
         pytest.param((7, 1, 9, 3), (slice(1, 3), slice(6, 6)), id="outside-empty"),
     ],
@@ -1208,12 +1300,12 @@ def test_crop_image(
     ],
 )
 def test_crop_image_clips_coordinates(
-    xyxy: tuple[int | float, ...],
+    xyxy: npt.NDArray[np.number] | tuple[int | float, ...],
     expected_yx: tuple[slice, slice],
     make_image: Callable[[npt.NDArray[np.uint8]], Image.Image | npt.NDArray[np.uint8]],
     crop: Callable[..., Image.Image | npt.NDArray[np.uint8]],
 ) -> None:
-    """Match the pixels and shape of the clipped coordinate slice."""
+    """Clip finite and infinite bounds to the same pixels and shape as a slice."""
     # given
     image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
     image = make_image(image_np)
@@ -1338,6 +1430,45 @@ def test_clips_before_converting_to_integer(
         cropped = crop_image(image=pixels, xyxy=box)
 
     np.testing.assert_array_equal(cropped, pixels)
+
+
+@pytest.mark.parametrize(
+    ("xyxy", "match"),
+    [
+        pytest.param([0, 0, 10], "exactly four values", id="three-coords"),
+        pytest.param([0, 0, 10, 10, 20], "exactly four values", id="five-coords"),
+        pytest.param([[0, 0], [10]], "exactly four", id="ragged-sequence"),
+        pytest.param(
+            [0, 0, 10 + 2j, 10], "finite real numeric values", id="complex-array"
+        ),
+        pytest.param(
+            np.array([0, 0, 10 + 0j, 10], dtype=object),
+            "finite real numeric values",
+            id="object-array-complex-scalar",
+        ),
+        pytest.param(
+            np.array([0, 0, np.complex64(10), 10], dtype=object),
+            "finite real numeric values",
+            id="object-array-numpy-complex-scalar",
+        ),
+        pytest.param([0, 0, "bad", 10], "exactly four finite", id="non-numeric"),
+        pytest.param([0, 0, 10**400, 10], "exactly four finite", id="float64-overflow"),
+        pytest.param([np.nan, 0, 10, 10], "NaN", id="nan-coord"),
+        pytest.param([np.nan, 0, np.inf, 10], "NaN", id="nan-with-infinity"),
+    ],
+)
+def test_crop_image_rejects_invalid_xyxy(
+    xyxy: Any,
+    match: str,
+    recwarn: pytest.WarningsRecorder,
+) -> None:
+    """Reject malformed boxes and NaN coordinates even when infinity is present."""
+    image = np.zeros((10, 10, 3), dtype=np.uint8)
+
+    with pytest.raises(ValueError, match=match):
+        crop_image(image=image, xyxy=xyxy)
+
+    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
 
 
 @pytest.mark.parametrize(
