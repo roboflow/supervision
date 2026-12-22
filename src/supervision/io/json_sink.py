@@ -257,21 +257,23 @@ class JSONSink:
             return np.where(
                 missing, np.array(None), np.datetime_as_string(dates)
             ).tolist()
-        if value.dtype.names is None:
+        if not value.dtype.names:
             return value.tolist()
-        if isinstance(value, np.ndarray) and value.ndim:
-            return [JSONSink._to_python(records) for records in value]
-        record: Any = value
-        # A record of a masked array is a zero-dimensional array that rejects `[()]`.
-        if isinstance(value, np.ndarray) and not isinstance(value, np.ma.mvoid):
-            record = value[()]
-        return tuple(
-            # An object field yields the stored object, which need not be from NumPy.
-            record[name]
-            if value.dtype[name].kind == "O"
-            else JSONSink._to_python(record[name])
-            for name in value.dtype.names
-        )
+        if not value.ndim:
+            # A lone record, read through an array so masked fields keep their mask.
+            return JSONSink._to_python(value.reshape(1))[0]
+        fields = [JSONSink._to_python(value[name]) for name in value.dtype.names]
+        return JSONSink._zip_records(fields, value.ndim)
+
+    @staticmethod
+    def _zip_records(fields: Sequence[Any], depth: int) -> Any:
+        """Regroup the per-field nested lists of a structured array into records."""
+        if depth == 0:
+            return tuple(fields)
+        return [
+            JSONSink._zip_records(record, depth - 1)
+            for record in zip(*fields, strict=True)
+        ]
 
     @staticmethod
     def _replace_non_finite(value: Any, snapshots: _SnapshotCache | None = None) -> Any:
