@@ -141,6 +141,19 @@ def test_get_polygon_center(polygon: np.ndarray, expected_result: Point) -> None
             Point(x=0.0, y=0.0),
             id="float64-shoelace-underflow",
         ),
+        pytest.param(
+            np.array(
+                [
+                    [0.0, 0.0],
+                    [5e-324, 0.0],
+                    [5e-324, 5e-324],
+                    [0.0, 5e-324],
+                ],
+                dtype=np.float64,
+            ),
+            Point(x=0.0, y=0.0),
+            id="float64-subnormal-backscale-underflow",
+        ),
     ],
 )
 def test_get_polygon_center_with_large_coordinates(

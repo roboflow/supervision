@@ -65,7 +65,7 @@ def get_polygon_center(polygon: npt.NDArray[np.number]) -> Point:
         safe_scale = np.where(local_scale > 0, local_scale, 1.0)
         with np.errstate(under="ignore"):
             scaled_local = local / safe_scale
-        local_center = _centroid_offset(scaled_local) * safe_scale
+            local_center = _centroid_offset(scaled_local) * safe_scale
     else:
         local_center = _centroid_offset(local)
     center = (local_center + origin).round()
@@ -74,7 +74,23 @@ def get_polygon_center(polygon: npt.NDArray[np.number]) -> Point:
 
 
 def _centroid_offset(local: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-    """Compute the centroid of a polygon already shifted to a local origin."""
+    """Compute the centroid of a polygon already shifted to a local origin.
+
+    Args:
+        local: Polygon vertices with shape `(n, 2)` shifted relative to an origin.
+
+    Returns:
+        The `(x, y)` centroid offset as a `float64` ndarray of shape `(2,)`.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> local = np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]])
+        >>> _centroid_offset(local)
+        array([1., 1.])
+
+        ```
+    """
     shift_polygon = np.roll(local, -1, axis=0)
     signed_areas = (
         local[..., 0] * shift_polygon[..., 1] - local[..., 1] * shift_polygon[..., 0]
