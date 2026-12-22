@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4682,7 +4682,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>The builder's first bug is orange boxes that come out blue. <code>sv.Color</code> stores red, green, blue and alpha as integers from 0 to 255, with alpha defaulting to 255 (opaque). A channel outside that range raises <code>ValueError</code>.</p>
 <p>Build one from <code>sv.Color(r, g, b)</code>, from a hex string with <code>sv.Color.from_hex</code>, or from RGB, BGR, RGBA or BGRA tuples. Eight named colours are class attributes: <code>sv.Color.WHITE</code>, <code>BLACK</code>, <code>GREY</code>, <code>RED</code>, <code>GREEN</code>, <code>BLUE</code>, <code>YELLOW</code> and <code>ROBOFLOW</code>.</p>
 <h3 id="channel-order-and-hex-strings">Channel order and hex strings<a class="headerlink" href="#channel-order-and-hex-strings" title="Permanent link">&para;</a></h3>
-<p>OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use red, green, blue. <strong>Pass a <code>sv.Color</code> or a hex string and let the annotator handle the channel order; convert only at the edge.</strong></p>
+<p>OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use red, green, blue. Pass a <code>sv.Color</code> to let the annotator handle the channel order. Detection annotators such as <code>sv.BoxAnnotator</code> also accept hex strings directly.</p>
 <ul>
 <li>The converters are <code>as_rgb</code>, <code>as_bgr</code> and <code>as_hex</code>.</li>
 <li>The RGBA and BGRA variants keep alpha.</li>
@@ -4733,8 +4733,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Next the builder groups the legend colours into a list. Three palettes ship with the library: <code>sv.ColorPalette.DEFAULT</code> with 21 colours, <code>sv.ColorPalette.ROBOFLOW</code> and <code>sv.ColorPalette.LEGACY</code>. Build your own with <code>sv.ColorPalette.from_hex([...])</code>, or sample a smooth range from a Matplotlib colormap with <code>sv.ColorPalette.from_matplotlib(name, color_count)</code>.</p>
 <p><code>by_idx</code> wraps around: index 4 in a palette of 3 is index 1, and -1 is the last colour. <strong>A non-empty palette with fewer colours than objects repeats colours and does not fail, so two classes can share a colour.</strong> An empty palette raises <code>ValueError</code> on <code>by_idx</code>.</p>
 <h2 id="a-lookup-picks-the-entry">A lookup picks the entry<a class="headerlink" href="#a-lookup-picks-the-entry" title="Permanent link">&para;</a></h2>
-<p>Most annotators accept a <code>sv.Color</code>, a <code>sv.ColorPalette</code> or a hex string as <code>color</code>; the exceptions are <code>sv.BackgroundOverlayAnnotator</code>, which accepts only a <code>sv.Color</code>, and <code>sv.LabelMapAnnotator</code>, which accepts only a <code>sv.ColorPalette</code>.</p>
-<p>A single colour or a hex string paints everything the same. A palette is indexed per detection, and the annotator's <code>color_lookup</code> argument picks the index:</p>
+<p>Most detection annotators accept a <code>sv.Color</code>, a <code>sv.ColorPalette</code> or a hex string as <code>color</code>. Use a <code>sv.Color</code> for <code>sv.BackgroundOverlayAnnotator</code> and a <code>sv.ColorPalette</code> for <code>sv.LabelMapAnnotator</code>.</p>
+<p>For key points, <code>sv.VertexAnnotator</code> and <code>sv.EdgeAnnotator</code> take a <code>sv.Color</code> or <code>sv.ColorPalette</code>. Convert hex strings with <code>sv.Color.from_hex</code>.</p>
+<ul>
+<li>A single <code>sv.Color</code> bypasses colour lookup. Class-specific edge maps still need <code>class_id</code> to choose the edges.</li>
+<li>With a palette, choose <code>CLASS</code>, <code>INDEX</code> or <code>KEYPOINT</code>. Key points have no tracker IDs, so these annotators reject <code>TRACK</code>.</li>
+</ul>
+<p>The annotator's <code>color_lookup</code> argument picks the palette index:</p>
 <table>
 <thead>
 <tr>
@@ -4761,8 +4766,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 <tr>
 <td><code>KEYPOINT</code></td>
-<td>Key point index; only for key point annotators</td>
-<td>colouring joints within each skeleton</td>
+<td>Joint index (first endpoint for edges)</td>
+<td>colouring joints or edges within each skeleton</td>
 </tr>
 </tbody>
 </table>
@@ -4787,18 +4792,19 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>track [[255, 0, 0], [0, 0, 255], [0, 255, 0]]
 </span></code></pre></div>
 <p><code>index</code> gives the three boxes red, green and blue in order. <code>class</code> gives both class 0 boxes red and the class 1 box green. <code>track</code> uses ids 5, 6 and 7, which wrap to palette indexes 2, 0 and 1: blue, red, green.</p>
-<p>Four consequences follow from how the lookup works:</p>
+<p>For boxes, the lookup has four consequences:</p>
 <ul>
 <li>With <code>CLASS</code>, ids beyond the palette size wrap, so a 3-colour palette gives class 3 the colour of class 0.</li>
 <li>A confirmed tracked object keeps its colour across frames under <code>TRACK</code>; a pending track with id <code>-1</code> is drawn grey, even when <code>color</code> is a single colour.</li>
 <li>With <code>INDEX</code> the colour follows row order, which can change from frame to frame.</li>
-<li>A single colour gives every box the same colour whatever the lookup picks, but the lookup is still resolved first. Detections without <code>class_id</code> raise <code>ValueError</code> under the default <code>CLASS</code> lookup even then.</li>
+<li>Even with a single colour, <code>sv.BoxAnnotator</code> resolves the lookup first. With the default <code>CLASS</code> lookup, nonempty detections without <code>class_id</code> raise <code>ValueError</code>.</li>
 </ul>
 <h2 id="fixing-the-legend-then-following-one-car">Fixing the legend, then following one car<a class="headerlink" href="#fixing-the-legend-then-following-one-car" title="Permanent link">&para;</a></h2>
 <p>The builder builds one <code>sv.ColorPalette.from_hex</code> from the hex codes the legend already uses, passes it to every annotator and keeps the default <code>CLASS</code> lookup, so the box colour for a class equals its legend swatch by construction. Choose the palette once, near the top, and reuse it so boxes, labels and traces agree; keep the class order stable.</p>
 <h3 id="following-one-person">Following one person<a class="headerlink" href="#following-one-person" title="Permanent link">&para;</a></h3>
 <p>Tracking brings the next demand: reviewers want to follow single people. Switching every annotator to <code>TRACK</code> gives each person an entry but breaks the legend, because colour no longer names the class.</p>
-<p><strong>Let colour carry one meaning per view.</strong> A workable split keeps <code>CLASS</code> for boxes and uses <code>TRACK</code> only for the trace annotator. The picture shows the cost when a palette is shorter than the ids in view: with five colours, ids 2, 7, 12, 17, 22 and 37 are all yellow.</p>
+<p><strong>Let colour carry one meaning per view.</strong> A workable split keeps <code>CLASS</code> for boxes and uses <code>TRACK</code> for paths. <code>sv.TraceAnnotator</code> skips every negative tracker ID, including <code>-1</code>, before recording positions or drawing paths.</p>
+<p>The picture shows the cost when a palette is shorter than the ids in view: with five colours, ids 2, 7, 12, 17, 22 and 37 are all yellow.</p>
 <p><img align="center" alt="A busy walkway where each tracked person has a box and a numbered label; ids that differ by five share a colour" src="../../assets/learn/colors_and_palettes-1.webp" width="900" /></p>
 <p><em>A real run: DETR ResNet-50 person detections tracked with <code>trackers.ByteTrackTracker</code> on a frame of the <code>people-walking.mp4</code> sample asset, boxes and labels coloured with <code>ColorLookup.TRACK</code> over a five-colour palette.</em></p>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
@@ -4813,7 +4819,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tbody>
 <tr>
 <td>Reversing channels by hand turns orange into blue.</td>
-<td>Pass a <code>sv.Color</code> or hex string; use <code>Color.as_bgr()</code> only when you draw with OpenCV directly.</td>
+<td>Pass a <code>sv.Color</code>. Use <code>Color.as_bgr()</code> only when you draw with OpenCV directly.</td>
 </tr>
 <tr>
 <td><code>#f80</code> means <code>#ff8800</code>, and <code>sv.is_valid_hex</code> rejects it.</td>
@@ -4828,12 +4834,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>Use <code>color_lookup=sv.ColorLookup.TRACK</code> once detections carry <code>tracker_id</code>.</td>
 </tr>
 <tr>
-<td>A single colour still resolves the lookup, so missing <code>class_id</code> raises.</td>
-<td>Add <code>color_lookup=sv.ColorLookup.INDEX</code> to the annotator.</td>
+<td><code>sv.BoxAnnotator</code> still resolves the lookup for a single colour.</td>
+<td>Without <code>class_id</code>, set <code>color_lookup=sv.ColorLookup.INDEX</code>.</td>
 </tr>
 <tr>
-<td>Pending tracks (id <code>-1</code>) are grey under <code>TRACK</code>; other negative ids get a palette colour.</td>
-<td>Drop them first: <code>detections[detections.tracker_id &gt;= 0]</code>.</td>
+<td>Under <code>TRACK</code>, boxes with ID <code>-1</code> are grey and other negative IDs get palette colours.</td>
+<td>Filter with <code>detections[detections.tracker_id &gt;= 0]</code> to match the tracks that <code>sv.TraceAnnotator</code> keeps.</td>
 </tr>
 </tbody>
 </table>
@@ -4878,7 +4884,7 @@ Planned for this page:
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:03:08 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 22:37:51 UTC">December 21, 2026</span>
   </span>
 
     

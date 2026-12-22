@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -243,7 +243,7 @@
       "name": "How do I benchmark a model?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Use supervision.metrics.mean_average_precision.MeanAveragePrecision for mAP and sv.ConfusionMatrix for confusion matrices. Accumulate predictions and ground-truth Detections, then call compute() to calculate metrics."
+        "text": "The base package supports both mAP and confusion matrices. For mAP, call update() on a supervision.metrics.MeanAveragePrecision instance with each batch of predictions and ground truth, then call compute(). For class counts, pass the predictions, targets and class names to sv.ConfusionMatrix.from_detections(). Read the counts directly from the returned object's .matrix or call .plot()."
       }
     },
     {
@@ -4746,7 +4746,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p>Install the base package with:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>supervision
 </span></code></pre></div>
-<p>Use the <code>metrics</code> extra when you need optional metric dependencies:</p>
+<p>Install the <code>metrics</code> extra to export metric results to pandas with <code>to_pandas()</code>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;supervision[metrics]&quot;</span>
 </span></code></pre></div>
 <p>Sample asset utilities are part of the base package under <code>supervision.assets</code>.</p>
@@ -4774,7 +4774,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="how-do-i-count-objects-in-a-zone">How do I count objects in a zone?<a class="headerlink" href="#how-do-i-count-objects-in-a-zone" title="Permanent link">&para;</a></h2>
 <p>Use <code>sv.PolygonZone</code> for arbitrary polygon regions and <code>sv.LineZone</code> for line-crossing counts. Line crossing requires <code>detections.tracker_id</code>, so run a tracker before calling the line zone trigger.</p>
 <h2 id="how-do-i-benchmark-a-model">How do I benchmark a model?<a class="headerlink" href="#how-do-i-benchmark-a-model" title="Permanent link">&para;</a></h2>
-<p>Install <code>supervision[metrics]</code>, then use <code>supervision.metrics.mean_average_precision.MeanAveragePrecision</code> for mAP and <code>sv.ConfusionMatrix</code> for confusion matrices. Accumulate predictions and ground-truth <code>Detections</code>, then call <code>compute()</code> to calculate metrics.</p>
+<p>The base package supports both mAP and confusion matrices.</p>
+<ul>
+<li>For mAP, call <code>update()</code> on a <code>supervision.metrics.MeanAveragePrecision</code> instance with each batch of predictions and ground truth, then call <code>compute()</code>.</li>
+<li>For class counts, pass the predictions, targets and class names to <code>sv.ConfusionMatrix.from_detections()</code>. Read the counts directly from the returned object's <code>.matrix</code> or call <code>.plot()</code>.</li>
+</ul>
 <h2 id="is-supervision-free-to-use">Is Supervision free to use?<a class="headerlink" href="#is-supervision-free-to-use" title="Permanent link">&para;</a></h2>
 <p>Yes. Supervision is free and open source under the MIT license.</p>
 <h2 id="how-do-i-process-frames-from-a-webcam-with-supervision">How do I process frames from a webcam with supervision?<a class="headerlink" href="#how-do-i-process-frames-from-a-webcam-with-supervision" title="Permanent link">&para;</a></h2>
@@ -4820,7 +4824,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 14, 2026 22:12:58 UTC">December 14, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 22:37:51 UTC">December 21, 2026</span>
   </span>
 
     

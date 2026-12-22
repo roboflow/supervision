@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4674,8 +4674,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </thead>
 <tbody>
 <tr>
-<td>Roboflow Inference</td>
-<td><code>sv.KeyPoints.from_inference(result)</code></td>
+<td>Roboflow Inference (COCO pose)</td>
+<td><code>sv.KeyPoints.from_inference(result, num_keypoints=17)</code></td>
 </tr>
 <tr>
 <td>Hugging Face Transformers (ViTPose)</td>
@@ -4817,6 +4817,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><code>EdgeAnnotator</code> needs to know which joints connect:</p>
 <ul>
 <li>With <code>edges=None</code> it looks up a built-in skeleton by the number of joints: 17 joints draw the COCO skeleton, and a hand with 21 joints also resolves to a built-in one.</li>
+<li>For COCO poses from Inference, set <code>num_keypoints=17</code>. If every prediction omits the last joints, the inferred layout is too short for automatic COCO edges. The connector fills missing slots with <code>[0, 0]</code>.</li>
 <li>A layout without a built-in skeleton draws no lines until you pass <code>edges</code> as pairs of <strong>one-based</strong> joint numbers. A zero or a number above the joint count raises <code>ValueError</code>. Joint angles use zero-based positions, so the two conventions differ.</li>
 <li>The built-in definitions live in <code>supervision.key_points.skeletons.Skeleton</code> (<code>COCO</code>, <code>HAND</code>, <code>GHUM</code>, <code>FACEMESH_TESSELATION</code> and <code>FACEMESH_TESSELATION_NO_IRIS</code>).</li>
 <li>To mix skeleton types in one <code>KeyPoints</code>, pass <code>edges</code> as a dictionary from <code>class_id</code> to edges.</li>
@@ -4968,7 +4969,7 @@ Planned for this page:
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:03:08 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 22:37:51 UTC">December 21, 2026</span>
   </span>
 
     

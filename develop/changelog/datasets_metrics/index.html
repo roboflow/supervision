@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4303,6 +4303,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0342" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0341" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4894,6 +4905,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0342" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0341" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5428,6 +5450,18 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-datasets-and-metrics">Changelog: Datasets and metrics<a class="headerlink" href="#changelog-datasets-and-metrics" title="Permanent link">&para;</a></h1>
 <p>Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0342">0.34.2<a class="headerlink" href="#0342" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: Use <code>sv.DetectionDataset.from_yolo(..., is_obb=True, obb_predictions=True)</code> for Ultralytics oriented boxes saved with confidence, track id or both. The loader keeps the class and four corners and discards the extra fields. Ordinary OBB labels still require exactly nine values. Sparse YOLO class maps preserve class positions when unused IDs exceed NumPy's native integer range. (<a href="https://github.com/roboflow/supervision/pull/3414">#3414</a>)</li>
+<li><strong>Fixed</strong>: <code>labelme_shapes_to_detections</code> now rejects non-numeric, non-finite, NaT, complex points with a non-zero imaginary part, and <code>float32</code>-overflowing point coordinates with descriptive <code>ValueError</code>s. Boolean points, complex points with a zero imaginary part and date or time points (read as their stored count, whatever the unit) still convert as in <code>0.34.1</code>, and are deprecated and will raise <code>ValueError</code> from <code>0.37.0</code>. Masked points raise <code>ValueError</code> instead of using their hidden data. It also passes rounded float vertices to <code>polygon_to_mask</code> so large finite polygon coordinates clip cleanly without <code>RuntimeWarning</code> or <code>INT32_MIN</code> wraparound. (<a href="https://github.com/roboflow/supervision/pull/3418">#3418</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: CreateML import raises a coordinate-specific <code>ValueError</code> for non-finite or unconvertible coordinates. Previously, non-finite coordinates reached generic detection validation, and Python float conversion could raise <code>OverflowError</code>. Boolean coordinates and NumPy complex coordinates with a zero imaginary part still convert to their real value, and are deprecated and will raise <code>ValueError</code> from <code>0.37.0</code>. Masked coordinates raise <code>ValueError</code> instead of using their hidden data. Boxes whose computed corners overflow <code>float32</code> now raise <code>ValueError</code> without a cast warning. An extent larger than the <code>float32</code> range still works when its computed corners fit, such as a width of <code>4e38</code> centered at zero. (<a href="https://github.com/roboflow/supervision/pull/3411">#3411</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Added</strong>: Use <code>sv.DetectionDataset.from_yolo(..., pose_predictions=True)</code> for Ultralytics pose predictions with confidence or track IDs when <code>data.yaml</code> declares <code>kpt_shape</code>. Previously the extra fields turned boxes into polygons. The default still accepts mixed label formats. (<a href="https://github.com/roboflow/supervision/pull/3391">#3391</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.DetectionDataset.as_yolo</code> now rejects non-empty detections missing <code>class_id</code> before saving images and labels, sharing the <code>Class ID is required for YOLO annotations.</code> error raised by the label writer — including for path-like <code>str</code> subclasses whose truth value changes when a directory is created. An export rejected for a missing <code>class_id</code> no longer leaves orphaned images and partial label files behind. Preflight uses the same per-row crowd flags as the label writer, so all-crowd sets still export without <code>class_id</code> while <code>ignore_crowd</code> is on. Image-only exports keep working without class IDs. (<a href="https://github.com/roboflow/supervision/pull/3396">#3396</a>)</li>
+<li><strong>Changed</strong>: In <code>sv.DetectionDataset.from_yolo</code>, warn for each image or annotation directory that is missing or is not a directory at the time of the check, including paths whose parent is a regular file. Individual missing label files still load as background without a warning. (<a href="https://github.com/roboflow/supervision/pull/3393">#3393</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.ConfusionMatrix</code> now allows overlapping pairs whose computed IoU equals <code>iou_threshold</code> to match, and accepts empty detections without <code>class_id</code> or <code>confidence</code>. Previously an exact tie was counted as a miss, so this correction changes those counts without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3404">#3404</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.ConfusionMatrix.from_detections()</code>, <code>benchmark()</code> and the validation panels no longer count crowd and ignored targets as misses. They are now skipped, along with the predictions they absorb after ordinary matching. The matrix retains its own ordinary box precision and cross-class assignment. The old counts were wrong, so they change without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3408">#3408</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.metrics.Precision</code>, <code>Recall</code>, <code>F1Score</code> and <code>MeanAverageRecall</code> now accept <code>ignore</code> and <code>iscrowd</code> target flags shaped <code>(N, 1)</code>. Previously they raised a NumPy broadcasting <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3408">#3408</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+</ul>
 <h3 id="0341">0.34.1<a class="headerlink" href="#0341" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Fixed</strong>: <code>sv.metrics.MeanAveragePrecision</code> now counts a box IoU that lands exactly on an IoU threshold as a match at it, as pycocotools does, also for normalized and other small boxes. <code>sv.box_iou_batch_with_jaccard</code> added <code>np.spacing(1)</code> to every union, so a prediction <code>[0, 0, 0.65, 0.1]</code> on a target <code>[0, 0, 1, 0.1]</code> got an IoU of 0.6499999999999986 instead of 0.65 and scored mAP@[.50:.95] 0.3 instead of 0.4. The IoU now uses pycocotools' arithmetic, areas from <code>w * h</code> and no epsilon, clipped to [0, 1]; as in pycocotools, a box compared with itself can score slightly below 1.0. A box whose far edge lies more than <code>2**26</code> sides from the origin still takes that side from <code>x + w - x</code>, as in <code>0.34.0</code>, to keep the area calculation consistent with the rounded edge. Boxes that do not overlap keep an IoU of 0, and NaN coordinates still give NaN. IoU values from <code>sv.box_iou_batch_with_jaccard</code> can differ from <code>0.34.0</code>, mostly in their last digits and by more for tiny unions, which the epsilon distorted, with no deprecation, because the old values made mAP wrong. (<a href="https://github.com/roboflow/supervision/pull/3356">#3356</a>)</li>
@@ -5955,7 +5989,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 20:21:45 UTC">December 18, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:42:19 UTC">December 21, 2026</span>
   </span>
 
     

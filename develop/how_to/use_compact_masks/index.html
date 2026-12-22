@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4898,12 +4898,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="use-compact-masks-for-memory-efficient-segmentation">Use Compact Masks for Memory-Efficient Segmentation<a class="headerlink" href="#use-compact-masks-for-memory-efficient-segmentation" title="Permanent link">&para;</a></h1>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.shapes.compact_mask.CompactMask&lt;/code&gt;" href="../../detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask">CompactMask</a> stores each instance mask as a run-length encoding of a <strong>crop</strong>, usually the object's bounding box. It takes the place of the dense <code>(N, H, W)</code> array in <code>sv.Detections</code>. Supervision's operations accept it, memory falls by orders of magnitude and most mask operations get much faster. Code that calls NumPy array methods such as <code>detections.mask.astype(...)</code> raises <code>AttributeError</code> on a <code>CompactMask</code>. Pass <code>detections.mask.to_dense()</code> to that code.</p>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.detection.shapes.compact_mask.CompactMask&lt;/code&gt;" href="../../detection/compact_mask/#supervision.detection.shapes.compact_mask.CompactMask">CompactMask</a> stores each instance mask as a run-length encoding of a <strong>crop</strong>, usually the object's bounding box. It takes the place of the dense <code>(N, H, W)</code> array in <code>sv.Detections</code>. For small objects in large frames, working on crops can cut memory use and speed up mask operations. Code that calls NumPy array methods such as <code>detections.mask.astype(...)</code> raises <code>AttributeError</code> on a <code>CompactMask</code>. Pass <code>detections.mask.to_dense()</code> to that code.</p>
 <h2 id="why-use-compact-masks">Why Use Compact Masks<a class="headerlink" href="#why-use-compact-masks" title="Permanent link">&para;</a></h2>
 <p>Instance segmentation models return one boolean mask per object, and <code>sv.Detections</code> stores them as a stacked <code>(N, H, W)</code> array. That array scales with the <strong>whole image</strong> for every object, however small the object is. Many pipelines fail with <code>MemoryError</code> before the first frame is annotated. Aerial and satellite tiles, crowd scenes and sliced inference all hit this wall.</p>
 <p><img align="center" alt="Dense masks store one full frame per object, mostly empty. CompactMask stores a run-length encoded crop around each object plus the crop offset" src="../../assets/learn/use_compact_masks.svg" width="640" /></p>
 <p><em>Dense storage grows with the frame. Compact storage follows the objects.</em></p>
-<p><code>CompactMask</code> stores only what each object needs: the run-length encoding of a crop around its mask plus the crop offset. Because operations work on crops instead of full frames, they get faster as well.</p>
+<p>For this estimate, assume 80×80 pixel crops averaging 240 run lengths per mask. Each run length takes 4 bytes, and the crop shape and offset take another 16 bytes per mask. The figures exclude Python object overhead and optional cached crops.</p>
 <table>
 <thead>
 <tr>
@@ -4916,15 +4916,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td>Stores</td>
 <td><code>(N, H, W)</code> full frames</td>
-<td>RLE crop + offset</td>
+<td>RLE counts + shape + offset</td>
 </tr>
 <tr>
 <td>Memory</td>
 <td><code>1000 × 3840 × 2160</code> bytes, about 8.3 GB</td>
-<td>roughly <strong>2 MB</strong></td>
+<td><code>1000 × (240 × 4 + 16)</code> bytes, about <strong>0.98 MB</strong></td>
 </tr>
 </tbody>
 </table>
+<p>The number of runs depends on the mask pattern. A fragmented mask can take more space to encode than the uncompressed crop.</p>
 <p>Which box bounds the crop depends on how you create the compact mask:</p>
 <ul>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;to_compact_masks&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;()&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.to_compact_masks">Detections.to_compact_masks</a> bounds each crop by the mask's foreground, so pixels outside <code>Detections.xyxy</code> are kept.</li>
@@ -5342,8 +5343,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span></code></pre></div>
 <hr />
 <h2 id="skip-unnecessary-materialisation">Skip Unnecessary Materialisation<a class="headerlink" href="#skip-unnecessary-materialisation" title="Permanent link">&para;</a></h2>
-<p>Annotators expose <code>requires_mask</code>, set to <code>True</code> for those that need <code>Detections.mask</code>. An integration can read it to decide whether to ask a model or decoder for masks at all.</p>
-<p>Once <code>Detections</code> holds compact masks, pass it to every annotator unchanged. A copy built from a few fields loses <code>tracker_id</code> and <code>data</code> such as class names, and some annotators with <code>requires_mask = False</code> still use the mask when present, such as <code>sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)</code>.</p>
+<p><strong>Check <code>requires_mask</code> and the configured anchor before skipping mask generation.</strong></p>
+<ul>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.MaskAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.MaskAnnotator">MaskAnnotator</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.PolygonAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.PolygonAnnotator">PolygonAnnotator</a> and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.HaloAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.HaloAnnotator">HaloAnnotator</a> set <code>requires_mask = True</code>.</li>
+<li><code>sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)</code> reports <code>requires_mask = False</code>, but needs masks to locate the centroids. Nonempty detections without masks raise <code>ValueError</code>. Use <code>sv.Position.CENTER</code> for box centres when masks are unavailable.</li>
+</ul>
+<p>Pass the original <code>Detections</code> with compact masks to each annotator. Rebuilding it from a few fields can lose <code>tracker_id</code> and <code>data</code> such as class names.</p>
 <!--phmdoctest-skip-->
 
 <div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">supervision</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">sv</span>
@@ -5354,7 +5359,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="k">for</span> <span class="n">annotator</span> <span class="ow">in</span> <span class="n">annotators</span><span class="p">:</span>
 </span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">scene</span> <span class="o">=</span> <span class="n">annotator</span><span class="o">.</span><span class="n">annotate</span><span class="p">(</span><span class="n">scene</span><span class="p">,</span> <span class="n">detections</span><span class="p">)</span>
 </span></code></pre></div>
-<p>Annotators that set <code>requires_mask = True</code>: <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.MaskAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.MaskAnnotator">MaskAnnotator</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.PolygonAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.PolygonAnnotator">PolygonAnnotator</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.HaloAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.HaloAnnotator">HaloAnnotator</a>. All others default to <code>requires_mask = False</code>.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p><code>PolygonAnnotator</code> and <code>MaskAnnotator</code> both operate directly on <code>CompactMask</code> without materialising the full <code>(N, H, W)</code> frame — passing compact detections to them is already efficient.</p>
@@ -5647,7 +5651,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 17:34:34 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 22:37:51 UTC">December 21, 2026</span>
   </span>
 
     
@@ -5675,6 +5679,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+        </a>
+      
         <a href="https://github.com/aymanaboghonim" class="md-author" title="@aymanaboghonim">
           
           <img src="https://avatars.githubusercontent.com/u/62246708?v=4&size=72" alt="aymanaboghonim">
@@ -5683,11 +5692,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
           
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
-        </a>
-      
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
-          
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/iurisilvio" class="md-author" title="@iurisilvio">

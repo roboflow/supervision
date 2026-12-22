@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4446,83 +4446,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="pending">Pending<a class="headerlink" href="#pending" title="Permanent link">&para;</a></h2>
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-<ul>
-<li>
-<p><strong>Datasets and metrics</strong>: Use <code>sv.DetectionDataset.from_yolo(..., is_obb=True, obb_predictions=True)</code> for Ultralytics oriented boxes saved with confidence, track id or both. The loader keeps the class and four corners and discards the extra fields. Ordinary OBB labels still require exactly nine values. Sparse YOLO class maps preserve class positions when unused IDs exceed NumPy's native integer range. (<a href="https://github.com/roboflow/supervision/pull/3414">#3414</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: <code>labelme_shapes_to_detections</code> now rejects boolean, complex, non-numeric, non-finite, and <code>float32</code>-overflowing point coordinates with descriptive <code>ValueError</code>s, and passes rounded float vertices to <code>polygon_to_mask</code> so large finite polygon coordinates clip cleanly without <code>RuntimeWarning</code> or <code>INT32_MIN</code> wraparound. (<a href="https://github.com/roboflow/supervision/pull/3418">#3418</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>sv.scale_boxes</code> no longer emits <code>RuntimeWarning</code> when promoted overflow corners are cast back to <code>float16</code> or <code>float32</code> as infinite values. (<a href="https://github.com/roboflow/supervision/pull/3416">#3416</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>sv.scale_image</code> now raises a descriptive <code>ValueError</code> for boolean, complex, non-numeric, non-finite (<code>NaN</code>, <code>inf</code>, <code>-inf</code>), and non-positive <code>scale_factor</code> values instead of silently accepting booleans or raising raw <code>OverflowError</code> / ratio-conversion errors. (<a href="https://github.com/roboflow/supervision/pull/3417">#3417</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>sv.crop_image</code> now raises a descriptive <code>ValueError</code> for boxes with the wrong number of coordinates, complex or NaN bounds, and values that cannot be converted to real coordinates. Four-value arrays are still flattened, and floating-point bounds outside the image, including infinite ones, still clip to its edges. Passing infinite bounds is deprecated and will raise <code>ValueError</code> from <code>0.37.0</code>. (<a href="https://github.com/roboflow/supervision/pull/3412">#3412</a>, <a href="https://github.com/roboflow/supervision/pull/3419">#3419</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: CreateML import raises a coordinate-specific <code>ValueError</code> for Boolean, non-finite, or unconvertible coordinates. Previously, Boolean values were coerced, non-finite coordinates reached generic detection validation, and Python float conversion could raise <code>OverflowError</code>. Boxes whose computed corners overflow <code>float32</code> now raise <code>ValueError</code> without a cast warning. An extent larger than the <code>float32</code> range still works when its computed corners fit, such as a width of <code>4e38</code> centered at zero. (<a href="https://github.com/roboflow/supervision/pull/3411">#3411</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>sv.Detections.from_vlm</code> with <code>sv.VLM.PALIGEMMA</code> and <code>supervision.detection.inference.vlm.from_paligemma</code> now skip boxes whose scaled coordinates overflow <code>float64</code>, suppressing NumPy scaling warnings and keeping valid siblings aligned with their labels. (<a href="https://github.com/roboflow/supervision/pull/3410">#3410</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Fixed incorrect <code>Detections.box_aspect_ratio</code> results for finite <code>float16</code> and <code>float32</code> boxes when a width, height or ratio overflowed. Only affected rows are recomputed in <code>float64</code>. (<a href="https://github.com/roboflow/supervision/pull/3394">#3394</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: Use <code>sv.DetectionDataset.from_yolo(..., pose_predictions=True)</code> for Ultralytics pose predictions with confidence or track IDs when <code>data.yaml</code> declares <code>kpt_shape</code>. Previously the extra fields turned boxes into polygons. The default still accepts mixed label formats. (<a href="https://github.com/roboflow/supervision/pull/3391">#3391</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>supervision.detection.inference.vlm.from_florence_2</code> now returns <code>(0, 4)</code> (and <code>(0, 4, 2)</code> for OCR quads) on empty payloads, skips malformed, complex-valued, non-finite, and overflowing boxes, OCR quads, and segmentation polygon parts without warnings, and raises <code>ValueError</code> when required labels are null or box and label counts differ. <code>sv.Detections.from_vlm</code> with <code>sv.VLM.FLORENCE_2</code> inherits the malformed/overflow filtering, while <code>sv.VLM.GOOGLE_GEMINI_3_6</code> and <code>sv.VLM.GOOGLE_GEMINI_3_7</code> now degrade polygon masks that overflow during conversion or scaling to all-false masks without warnings. (<a href="https://github.com/roboflow/supervision/pull/3389">#3389</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Fixed <code>float16</code> overflow in the norm of summed center differences when <code>spread_out_boxes</code> runs without frame bounds. (<a href="https://github.com/roboflow/supervision/pull/3388">#3388</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Fixed false <code>sv.DetectionsSmoother</code> metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. (<a href="https://github.com/roboflow/supervision/pull/3387">#3387</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.as_yolo</code> now rejects non-empty detections missing <code>class_id</code> before saving images and labels, sharing the <code>Class ID is required for YOLO annotations.</code> error raised by the label writer — including for path-like <code>str</code> subclasses whose truth value changes when a directory is created. An export rejected for a missing <code>class_id</code> no longer leaves orphaned images and partial label files behind. Preflight uses the same per-row crowd flags as the label writer, so all-crowd sets still export without <code>class_id</code> while <code>ignore_crowd</code> is on. Image-only exports keep working without class IDs. (<a href="https://github.com/roboflow/supervision/pull/3396">#3396</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: In <code>sv.DetectionDataset.from_yolo</code>, warn for each image or annotation directory missing at the time of the check, including paths whose parent is a regular file. Individual missing label files still load as background without a warning. (<a href="https://github.com/roboflow/supervision/pull/3393">#3393</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: Fixed <code>Vector.magnitude</code> returning incorrect lengths or raising an overflow error for extreme distances and NumPy scalar coordinates. (<a href="https://github.com/roboflow/supervision/pull/3390">#3390</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Fixed <code>LineZone</code> missing crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. <code>cross_product</code> promotes narrow integer origins to <code>int64</code> in the regular integer path. For integer inputs with <code>uint32</code> or <code>uint64</code> anchors or endpoints, it computes exact determinants and returns <code>int64</code> or <code>uint64</code> when the entire result fits, falling back to <code>float64</code> otherwise; <code>uint64</code> results that <code>float64</code> already represented exactly stay <code>float64</code>. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. (<a href="https://github.com/roboflow/supervision/pull/3390">#3390</a>, <a href="https://github.com/roboflow/supervision/pull/3419">#3419</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: Fixed <code>sv.process_video(max_frames=...)</code> stopping early or raising "Requested frames are outbound" when a video holds more frames than OpenCV reports. (<a href="https://github.com/roboflow/supervision/pull/3409">#3409</a>)</p>
-</li>
-<li>
-<p><strong>Masks and key points</strong>: Fixed <code>sv.polygon_to_mask()</code> painting the first column or row for a finite polygon lying wholly left of or above the image. Such a polygon now gives an empty mask, including numeric object coordinates that support conversion without ordering. (<a href="https://github.com/roboflow/supervision/pull/3409">#3409</a>)</p>
-</li>
-<li>
-<p><strong>Annotators</strong>: Fixed <code>sv.TraceAnnotator</code> joining two boxes that share a <code>tracker_id</code> in one frame with a line. The rendered path uses the first anchor per tracker per frame. (<a href="https://github.com/roboflow/supervision/pull/3409">#3409</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Fixed <code>sv.LineZone</code> counting objects that never crossed the line: an anchor on the line adds no count. A track with a reference side can adopt the opposite side without counting after detections wholly past the same endpoint on both sides, provided no in-limit detection intervened and no crossing was already under way. Endpoint checks use the same geometry as the segment limits, and large integer determinants preserve their sign when they would otherwise overflow. The old counts were wrong, so they change without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3406">#3406</a>)</p>
-</li>
-<li>
-<p><strong>Annotators</strong>: Fixed <code>sv.Color.from_hex</code> rejecting surrounding whitespace that <code>sv.is_valid_hex</code> accepts. Parsing uses the supplied hex text even when a string subclass overrides <code>strip()</code>. (<a href="https://github.com/roboflow/supervision/pull/3405">#3405</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: <code>sv.ConfusionMatrix</code> now allows overlapping pairs whose computed IoU equals <code>iou_threshold</code> to match, and accepts empty detections without <code>class_id</code> or <code>confidence</code>. Previously an exact tie was counted as a miss, so this correction changes those counts without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3404">#3404</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: Fixed <code>sv.ConfusionMatrix.from_detections()</code>, <code>benchmark()</code> and the validation panels counting crowd and ignored targets as misses. They are now skipped, along with the predictions they absorb after ordinary matching. The matrix retains its own ordinary box precision and cross-class assignment. The old counts were wrong, so they change without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3408">#3408</a>)</p>
-</li>
-</ul>
 <h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
 <p>Each release links to its GitHub release page.</p>
 <ul>
 <li><a id="0340-dec-16-2026"></a><a href="https://github.com/roboflow/supervision/releases/tag/0.34.0">0.34.0</a> · <em>Dec 16, 2026</em> · <strong>Key point conversion, background annotation and faster masks and annotators</strong><ul>
 <li><strong>Deprecations</strong>: Pillow tiles and non-integer slice sizes in <code>sv.InferenceSlicer</code>, <code>bool</code> resolutions, boolean row indexing and non-finite polygon vertices now warn and change in <code>0.37.0</code>.</li>
 <li><a id="0341-dec-18-2026"></a><a href="https://github.com/roboflow/supervision/releases/tag/0.34.1">0.34.1</a> · <em>Dec 18, 2026</em> · <strong>Slicer key points, pycocotools-exact IoU and input-ordered smoothing</strong></li>
+<li><a id="0342-dec-22-2026"></a><a href="https://github.com/roboflow/supervision/releases/tag/0.34.2">0.34.2</a> · <em>Dec 22, 2026</em> · <strong>Checked inputs, exact <code>LineZone</code> counts and YOLO prediction loading</strong><ul>
+<li><strong>Deprecations</strong>: Boolean, complex and date or time values accepted by <code>sv.crop_image</code>, <code>sv.scale_image</code>, <code>labelme_shapes_to_detections</code>, CreateML import and <code>from_florence_2</code> now warn and raise <code>ValueError</code> from <code>0.37.0</code>.</li>
+</ul>
+</li>
 </ul>
 </li>
 <li><a id="0330-dec-5-2026"></a><a href="https://github.com/roboflow/supervision/releases/tag/0.33.0">0.33.0</a> · <em>Dec 5, 2026</em> · <strong>Detection fusion and faster Inference parsing</strong><ul>
@@ -4641,7 +4574,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 23:45:41 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:42:19 UTC">December 21, 2026</span>
   </span>
 
     
@@ -4669,6 +4602,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+        </a>
+      
         <a href="https://github.com/voropaevv" class="md-author" title="@voropaevv">
           
           <img src="https://avatars.githubusercontent.com/u/43608848?v=4&size=72" alt="voropaevv">
@@ -4682,11 +4620,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
         <a href="https://github.com/Pranav-Vinodh" class="md-author" title="@Pranav-Vinodh">
           
           <img src="https://avatars.githubusercontent.com/u/144201810?v=4&size=72" alt="Pranav-Vinodh">
-        </a>
-      
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
-          
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
       

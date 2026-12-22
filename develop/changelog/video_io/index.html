@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4251,6 +4251,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0342" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0341" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4826,6 +4837,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0342" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0341" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5316,6 +5338,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-video-images-and-utilities">Changelog: Video, images and utilities<a class="headerlink" href="#changelog-video-images-and-utilities" title="Permanent link">&para;</a></h1>
 <p>Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0342">0.34.2<a class="headerlink" href="#0342" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Deprecated</strong>: <code>sv.crop_image</code> (infinite bounds, complex bounds with a zero imaginary part), <code>sv.scale_image</code> (<code>True</code>, NumPy complex factors with a zero imaginary part, integer-count <code>numpy.timedelta64</code>), <code>labelme_shapes_to_detections</code> and <code>sv.DetectionDataset.from_labelme</code> (Boolean points, complex points with a zero imaginary part, date or time points), <code>sv.DetectionDataset.from_createml</code> (Boolean coordinates, NumPy complex coordinates with a zero imaginary part) and <code>sv.Detections.from_vlm</code> with <code>sv.VLM.FLORENCE_2</code> (NumPy complex coordinates with a zero imaginary part) keep their <code>0.34.1</code> result and now warn. From <code>0.37.0</code> they raise <code>ValueError</code>, and Florence-2 skips the box. Pass real numbers instead. (<a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.crop_image</code> now raises a descriptive <code>ValueError</code> for boxes with the wrong number of coordinates, complex bounds with a non-zero imaginary part, NaN or NaT bounds, and values that cannot be converted to real coordinates. Four-value arrays are still flattened, and floating-point bounds outside the image, including infinite ones, still clip to its edges. Passing infinite bounds, or complex bounds with a zero imaginary part, is deprecated and will raise <code>ValueError</code> from <code>0.37.0</code>. (<a href="https://github.com/roboflow/supervision/pull/3412">#3412</a>, <a href="https://github.com/roboflow/supervision/pull/3419">#3419</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.scale_image</code> now raises a descriptive <code>ValueError</code> for non-finite (<code>NaN</code>, <code>inf</code>, <code>-inf</code>), non-positive and non-numeric <code>scale_factor</code> values. This replaces the raw <code>OverflowError</code> and ratio-conversion errors, the <code>TypeError</code> that text, <code>None</code>, lists and other time units raised, and the <code>ComplexWarning</code> that dropped the imaginary part of a NumPy complex factor and scaled by its real part, which was a wrong result. <code>True</code> and a <code>numpy.timedelta64</code> whose stored count is an integer (such as nanoseconds, scaled by that count) still scale as in <code>0.34.1</code>, and are deprecated and will raise <code>ValueError</code> from <code>0.37.0</code>. A NumPy complex factor with a zero imaginary part scales like its real part and is deprecated the same way. Week-to-microsecond <code>numpy.timedelta64</code> factors raised <code>TypeError</code> in <code>0.34.1</code> and now raise <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3417">#3417</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: <code>Vector.magnitude</code> no longer returns incorrect lengths or raises an overflow error for extreme distances and NumPy scalar coordinates. (<a href="https://github.com/roboflow/supervision/pull/3390">#3390</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.process_video(max_frames=...)</code> no longer stops early or raises "Requested frames are outbound" when a video holds more frames than OpenCV reports. (<a href="https://github.com/roboflow/supervision/pull/3409">#3409</a>)</li>
+</ul>
 <h3 id="0341">0.34.1<a class="headerlink" href="#0341" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Fixed</strong>: <code>sv.resize_image(..., keep_aspect_ratio=True)</code> and <code>sv.letterbox_image</code> now raise <code>ValueError</code> when the source image has zero width or height. Before, an image with both dimensions zero raised <code>ZeroDivisionError</code>, and with OpenCV an image with one zero dimension raised <code>cv2.error</code>; code that catches either exception here must now catch <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3373">#3373</a>)</li>
@@ -5768,7 +5798,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 20:21:45 UTC">December 18, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:42:19 UTC">December 21, 2026</span>
   </span>
 
     

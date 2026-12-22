@@ -125,7 +125,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -5802,7 +5802,7 @@ Dense footprint: 56700.0 KB
     <span class="n">image_shape</span><span class="o">=</span><span class="p">(</span><span class="n">H</span><span class="p">,</span> <span class="n">W</span><span class="p">),</span>
 <span class="p">)</span>
 
-<span class="c1"># Measure compact size via uncompressed crop booleans (upper bound; RLE &lt; this).</span>
+<span class="c1"># Measure cropping alone. Four-byte RLE counts can exceed the decoded crop size.</span>
 <span class="n">crop_bytes</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">compact</span><span class="o">.</span><span class="n">crop</span><span class="p">(</span><span class="n">i</span><span class="p">)</span><span class="o">.</span><span class="n">nbytes</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">compact</span><span class="p">)))</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Crop size (est.):   </span><span class="si">{</span><span class="n">crop_bytes</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1024</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> KB  (uncompressed crops)"</span><span class="p">)</span>
@@ -5824,7 +5824,7 @@ compact = sv.CompactMask.from_dense(
     image_shape=(H, W),
 )
 
-# Measure compact size via uncompressed crop booleans (upper bound; RLE &lt; this).
+# Measure cropping alone. Four-byte RLE counts can exceed the decoded crop size.
 crop_bytes = sum(compact.crop(i).nbytes for i in range(len(compact)))
 
 print(f"Crop size (est.):   {crop_bytes / 1024:.1f} KB  (uncompressed crops)")
@@ -6073,7 +6073,8 @@ plt.show()</div>
 <span class="n">bbox</span> <span class="o">=</span> <span class="n">detections</span><span class="o">.</span><span class="n">mask</span><span class="o">.</span><span class="n">bbox_xyxy</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">)</span>
 
 <span class="n">fig</span><span class="p">,</span> <span class="n">axes</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">4</span><span class="p">))</span>
-<span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">imshow</span><span class="p">(</span><span class="n">image_rgb</span><span class="p">[</span><span class="n">bbox</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="p">:</span> <span class="n">bbox</span><span class="p">[</span><span class="mi">3</span><span class="p">],</span> <span class="n">bbox</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="p">:</span> <span class="n">bbox</span><span class="p">[</span><span class="mi">2</span><span class="p">]])</span>
+<span class="c1"># Include the last row and column of the mask's inclusive bounding box.</span>
+<span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">imshow</span><span class="p">(</span><span class="n">image_rgb</span><span class="p">[</span><span class="n">bbox</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="p">:</span> <span class="n">bbox</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">bbox</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="p">:</span> <span class="n">bbox</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span><span class="p">])</span>
 <span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">set_title</span><span class="p">(</span><span class="s2">"Image crop  (instance 0)"</span><span class="p">)</span>
 <span class="n">axes</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">axis</span><span class="p">(</span><span class="s2">"off"</span><span class="p">)</span>
 
@@ -6095,7 +6096,8 @@ crop = detections.mask.crop(0)
 bbox = detections.mask.bbox_xyxy[0].astype(int)
 
 fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-axes[0].imshow(image_rgb[bbox[1] : bbox[3], bbox[0] : bbox[2]])
+# Include the last row and column of the mask's inclusive bounding box.
+axes[0].imshow(image_rgb[bbox[1] : bbox[3] + 1, bbox[0] : bbox[2] + 1])
 axes[0].set_title("Image crop  (instance 0)")
 axes[0].axis("off")
 
@@ -6409,7 +6411,7 @@ plt.show()</div>
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 6, 2026 14:31:53 UTC">December 6, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 22:37:51 UTC">December 21, 2026</span>
   </span>
 
     

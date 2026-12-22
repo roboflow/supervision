@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4656,8 +4656,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><img align="center" alt="Animated: a fill, a box and a label are drawn over one person in that order, and the later ones cover the earlier ones" src="../../assets/learn/choose_annotators.svg" width="640" /></p>
 <p><em>Three annotators layered in the order that keeps the label readable.</em></p>
 <h2 id="first-choose-by-what-the-detections-hold">First, choose by what the detections hold<a class="headerlink" href="#first-choose-by-what-the-detections-hold" title="Permanent link">&para;</a></h2>
-<p>The analyst's model returns boxes and no masks, so the choice is already narrowed. supervision splits drawing into small annotator classes, and the choice of annotator is really a choice about data. A box annotator needs only <code>xyxy</code>, a mask annotator needs <code>mask</code>, a trace needs <code>tracker_id</code> and a history of earlier frames.</p>
-<p><strong>Pick the annotator by what your <code>Detections</code> holds and by what the viewer should learn, and the rest of the pipeline survives a model swap.</strong></p>
+<p>The analyst's model returns boxes without masks. With only <code>xyxy</code>, use <code>sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)</code>. For paths, supply <code>tracker_id</code> and reuse <code>sv.TraceAnnotator(color_lookup=sv.ColorLookup.TRACK)</code> across frames.</p>
+<p><strong>Check the colour lookup as well as the geometry.</strong> Annotators that use the default <code>CLASS</code> lookup also need <code>class_id</code> to colour nonempty detections, even with a single colour.</p>
 <h3 id="the-annotator-table">The annotator table<a class="headerlink" href="#the-annotator-table" title="Permanent link">&para;</a></h3>
 <p>Most annotators are classes with an <code>annotate(scene, detections)</code> method. Two differ: <code>sv.ComparisonAnnotator</code> takes two <code>Detections</code> objects, and <code>sv.LabelMapAnnotator</code> takes a class-id map instead of <code>Detections</code>. Rows list the options that change the look the most; each class has more, see the <a href="../../detection/annotators/">annotators reference</a>.</p>
 <table>
@@ -4673,7 +4673,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td>Boxes</td>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.BoxAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.BoxAnnotator">sv.BoxAnnotator</a></td>
-<td><code>xyxy</code></td>
+<td><code>xyxy</code> and, by default, <code>class_id</code></td>
 <td><code>thickness</code>, <code>color</code>, <code>color_lookup</code></td>
 </tr>
 <tr>
@@ -4745,13 +4745,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td>Text labels</td>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.LabelAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.LabelAnnotator">sv.LabelAnnotator</a></td>
-<td><code>xyxy</code>; the label text comes from the <code>labels</code> argument</td>
+<td><code>xyxy</code> for placement. Text uses <code>labels</code>, then <code>data["class_name"]</code>, <code>class_id</code> or row index</td>
 <td><code>text_position</code>, <code>text_scale</code>, <code>smart_position</code></td>
 </tr>
 <tr>
 <td>Labels in any font or script</td>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.RichLabelAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.RichLabelAnnotator">sv.RichLabelAnnotator</a></td>
-<td><code>xyxy</code>; the label text comes from the <code>labels</code> argument</td>
+<td><code>xyxy</code> for placement. Text uses <code>labels</code>, then <code>data["class_name"]</code>, <code>class_id</code> or row index</td>
 <td><code>font_path</code>, <code>font_size</code></td>
 </tr>
 <tr>
@@ -4787,7 +4787,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <tr>
 <td>Paths over time</td>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;code&gt;supervision.annotators.core.TraceAnnotator&lt;/code&gt;" href="../../detection/annotators/#supervision.annotators.core.TraceAnnotator">sv.TraceAnnotator</a></td>
-<td>confirmed <code>tracker_id</code> (not <code>-1</code>), one call per frame</td>
+<td><code>xyxy</code>, nonnegative <code>tracker_id</code> and, by default, <code>class_id</code>. Call once per frame</td>
 <td><code>trace_length</code>, <code>smooth</code>, <code>position</code></td>
 </tr>
 <tr>
@@ -4816,6 +4816,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </tr>
 </tbody>
 </table>
+<p>Every annotator in the table that takes a <code>color_lookup</code> option also reads <code>class_id</code> under its default <code>CLASS</code> lookup. Without <code>class_id</code>, pass <code>color_lookup=sv.ColorLookup.INDEX</code>.</p>
 <h2 id="then-the-labels-vanished">Then the labels vanished<a class="headerlink" href="#then-the-labels-vanished" title="Permanent link">&para;</a></h2>
 <p>The analyst stacks three annotators and the labels turn into smudges. A fill, a box and a label touch the same pixels around each person, and a later call paints over an earlier one. In the left panel the fill came last and dims the text; in the right panel it came first.</p>
 <p><img align="center" alt="Two crops of the same detections with a coloured fill, a box and a label, drawn in two orders: with the fill last the label text is dimmed, with the fill first it stays crisp" src="../../assets/learn/choose_annotators-1.webp" width="900" /></p>
@@ -4829,7 +4830,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>Some annotators copy part of the image while they draw, and a PIL image is converted and copied internally, but the object you get back is the one you passed in.</li>
 </ul>
 </li>
-<li><strong>Annotators that need <code>mask</code> fail silently.</strong> With <code>Detections.mask</code> set to <code>None</code> they return the scene unchanged and raise nothing. Most annotators also leave the image as it was for empty <code>Detections</code>, but not all: <code>sv.BackgroundOverlayAnnotator</code> still paints the whole background and <code>sv.HeatMapAnnotator</code> redraws the heat it has accumulated.</li>
+<li><strong>Check the mask and the anchor.</strong> <code>sv.MaskAnnotator</code>, <code>sv.PolygonAnnotator</code> and <code>sv.HaloAnnotator</code> leave the scene unchanged when <code>Detections.mask</code> is <code>None</code>. A label positioned at <code>sv.Position.CENTER_OF_MASS</code> raises <code>ValueError</code> for nonempty detections without masks.<ul>
+<li>With empty detections, most annotators leave the image unchanged. <code>sv.BackgroundOverlayAnnotator</code> still paints the whole background and <code>sv.HeatMapAnnotator</code> redraws the heat it has accumulated.</li>
+</ul>
+</li>
 <li><strong>Some annotators carry state.</strong> <code>sv.TraceAnnotator</code> keeps the recent positions of each <code>tracker_id</code> between calls, so use one instance for the whole video and call it once per frame. The first call has one point per track and draws nothing. Detections with a negative <code>tracker_id</code> (pending tracks) are left out of the history.</li>
 </ul>
 <h2 id="then-two-people-shared-a-colour">Then two people shared a colour<a class="headerlink" href="#then-two-people-shared-a-colour" title="Permanent link">&para;</a></h2>
@@ -4878,10 +4882,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>CLASS [251, 81, 163] [251, 81, 163]
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>TRACK [51, 182, 255] [64, 150, 27]
 </span></code></pre></div>
-<p>A pending track with <code>tracker_id</code> <code>-1</code> is drawn grey under <code>TRACK</code>, even when <code>color</code> is a single colour. Ids beyond the palette size wrap, so two people can share a colour. A lookup whose field is missing raises a <code>ValueError</code> that names the field, so a default <code>CLASS</code> lookup on detections without <code>class_id</code> fails until you set <code>INDEX</code> or <code>TRACK</code>. For colour construction and palettes, see <a href="../colors_and_palettes/">Choose Colors and Palettes</a>.</p>
+<p>A box with <code>tracker_id</code> <code>-1</code> is drawn grey under <code>TRACK</code>, even when <code>color</code> is a single colour. Ids beyond the palette size wrap, so two people can share a colour. A lookup whose field is missing raises a <code>ValueError</code> that names the field, so a default <code>CLASS</code> lookup on detections without <code>class_id</code> fails until you set <code>INDEX</code> or <code>TRACK</code>. For colour construction and palettes, see <a href="../colors_and_palettes/">Choose Colors and Palettes</a>.</p>
 <h2 id="last-hide-the-surroundings-instead">Last, hide the surroundings instead<a class="headerlink" href="#last-hide-the-surroundings-instead" title="Permanent link">&para;</a></h2>
-<p>For a public report the analyst must hide the surroundings and keep the people sharp. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;complement&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;resolution_wh&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.complement">Detections.complement</a> returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space.</p>
-<p><strong>Acting on the complement turns "mark the objects" into "protect everything else".</strong> <code>sv.BlurAnnotator</code> and <code>sv.PixelateAnnotator</code> need <code>use_mask=True</code> for that, and with it an explicit <code>kernel_size</code> or <code>pixel_size</code>, otherwise they raise <code>ValueError</code>. The objects themselves stay untouched.</p>
+<p>For a public report the analyst wants to blur the surroundings while keeping people sharp. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;code class=&quot;highlight language-python&quot;&gt;&lt;span class=&quot;n&quot;&gt;complement&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;n&quot;&gt;resolution_wh&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;tuple&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;nb&quot;&gt;int&lt;/span&gt;&lt;span class=&quot;p&quot;&gt;])&lt;/span&gt; &lt;span class=&quot;o&quot;&gt;-&amp;gt;&lt;/span&gt; &lt;span class=&quot;n&quot;&gt;Detections&lt;/span&gt;&lt;/code&gt;" href="../../detection/core/#supervision.detection.core.Detections.complement">Detections.complement</a> returns a single mask covering the pixels outside the detections. With boxes alone, every pixel inside each rectangle stays sharp, including background details between a person's arms and body.</p>
+<p><strong>Use accurate instance masks to follow silhouettes.</strong> Apply <code>sv.BlurAnnotator</code> or <code>sv.PixelateAnnotator</code> to the complement with <code>use_mask=True</code> and an explicit <code>kernel_size</code> or <code>pixel_size</code>, respectively. Check the result for identifying details before publishing. Mask errors can leave sensitive areas exposed.</p>
 <h2 id="what-to-keep">What to keep<a class="headerlink" href="#what-to-keep" title="Permanent link">&para;</a></h2>
 <p>Each trap comes with the shortest fix that works today.</p>
 <table>
@@ -4913,8 +4917,8 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <td>Create it once before the loop and call <code>annotate</code> once per frame.</td>
 </tr>
 <tr>
-<td>Pending tracks (<code>tracker_id</code> of <code>-1</code>) show up grey under <code>TRACK</code>; other negative ids get a palette colour.</td>
-<td>Keep the confirmed ones: <code>detections[detections.tracker_id &gt;= 0]</code>.</td>
+<td>Under <code>TRACK</code>, boxes with ID <code>-1</code> are grey and other negative IDs get palette colours.</td>
+<td><code>sv.TraceAnnotator</code> skips all negative IDs. To match it, use <code>detections[detections.tracker_id &gt;= 0]</code>.</td>
 </tr>
 <tr>
 <td><code>sv.BlurAnnotator(use_mask=True)</code> raises <code>ValueError</code> without a size.</td>
@@ -4979,7 +4983,7 @@ Planned for this page:
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:03:08 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 22:37:51 UTC">December 21, 2026</span>
   </span>
 
     

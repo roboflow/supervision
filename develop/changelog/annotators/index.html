@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4223,6 +4223,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0342" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0340" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4782,6 +4793,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0342" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0340" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5228,6 +5250,11 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-annotators-and-drawing">Changelog: Annotators and drawing<a class="headerlink" href="#changelog-annotators-and-drawing" title="Permanent link">&para;</a></h1>
 <p>Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0342">0.34.2<a class="headerlink" href="#0342" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.TraceAnnotator</code> no longer joins two boxes that share a <code>tracker_id</code> in one frame with a line. The rendered path uses the first anchor per tracker per frame, in that detection's color. (<a href="https://github.com/roboflow/supervision/pull/3409">#3409</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Color.from_hex</code> no longer rejects surrounding whitespace that <code>sv.is_valid_hex</code> accepts. Parsing uses the supplied hex text even when a string subclass overrides <code>strip()</code>. (<a href="https://github.com/roboflow/supervision/pull/3405">#3405</a>)</li>
+</ul>
 <h3 id="0340">0.34.0<a class="headerlink" href="#0340" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Added</strong>: <code>sv.BlurAnnotator</code> and <code>sv.PixelateAnnotator</code> take <code>use_mask=True</code> to filter the pixels inside <code>detections.mask</code> instead of the box, using only pixels inside the mask, so you can blur or pixelate the background by passing <code>detections.complement(resolution_wh)</code>. <code>kernel_size</code> or <code>pixel_size</code> is required with it. Hidden entries of a masked array mask count as background, hidden scene channels stay unchanged, and a very large <code>kernel_size</code> does not allocate padded images in proportion to its area. (<a href="https://github.com/roboflow/supervision/pull/3295">#3295</a>, <a href="https://github.com/roboflow/supervision/pull/3343">#3343</a>)</li>
@@ -5709,7 +5736,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 20:21:45 UTC">December 18, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:42:19 UTC">December 21, 2026</span>
   </span>
 
     

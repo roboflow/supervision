@@ -129,7 +129,7 @@
   "interactionStatistic": {
     "@type": "InteractionCounter",
     "interactionType": "https://schema.org/LikeAction",
-    "userInteractionCount": 49848
+    "userInteractionCount": 52229
   },
   "offers": {
     "@type": "Offer",
@@ -4167,6 +4167,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0342" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0341" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5002,6 +5013,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0342" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.2
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0341" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5668,6 +5690,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-detections-tracking-and-zones">Changelog: Detections, tracking and zones<a class="headerlink" href="#changelog-detections-tracking-and-zones" title="Permanent link">&para;</a></h1>
 <p><code>Detections</code>, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0342">0.34.2<a class="headerlink" href="#0342" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.scale_boxes</code> no longer emits <code>RuntimeWarning</code> when promoted overflow corners are cast back to <code>float16</code> or <code>float32</code> as infinite values. A floating-point error policy set with <code>np.seterr</code> to raise or call keeps seeing that overflow. (<a href="https://github.com/roboflow/supervision/pull/3416">#3416</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Detections.from_vlm</code> with <code>sv.VLM.PALIGEMMA</code> and <code>supervision.detection.inference.vlm.from_paligemma</code> now skip boxes whose scaled coordinates overflow <code>float64</code>, suppressing NumPy scaling warnings and keeping valid siblings aligned with their labels. (<a href="https://github.com/roboflow/supervision/pull/3410">#3410</a>)</li>
+<li><strong>Fixed</strong>: <code>Detections.box_aspect_ratio</code> no longer returns incorrect results for finite <code>float16</code> and <code>float32</code> boxes when a width, height or ratio overflowed. Only affected rows are recomputed in <code>float64</code>. (<a href="https://github.com/roboflow/supervision/pull/3394">#3394</a>)</li>
+<li><strong>Fixed</strong>: <code>supervision.detection.inference.vlm.from_florence_2</code> now returns <code>(0, 4)</code> (and <code>(0, 4, 2)</code> for OCR quads) on empty payloads, skips malformed, non-finite, and overflowing boxes, OCR quads, and segmentation polygon parts, and those with a complex coordinate that has a non-zero imaginary part, without warnings (a NumPy complex coordinate with a zero imaginary part still reads as its real part, and is deprecated and will be skipped from <code>0.37.0</code>), and raises <code>ValueError</code> when required labels are null or box and label counts differ, or labels are a mapping or contain nested sequences (0.34.1 stored a mapping as one misaligned value and kept nested lists as class names). <code>sv.Detections.from_vlm</code> with <code>sv.VLM.FLORENCE_2</code> inherits the malformed/overflow filtering, while <code>sv.VLM.GOOGLE_GEMINI_3_6</code> and <code>sv.VLM.GOOGLE_GEMINI_3_7</code> now degrade polygon masks that overflow during conversion or scaling to all-false masks without warnings when every item kept after <code>classes</code> filtering has a mask (otherwise the result carries no masks). (<a href="https://github.com/roboflow/supervision/pull/3389">#3389</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: <code>spread_out_boxes</code> no longer overflows <code>float16</code> in the norm of summed center differences when it runs without frame bounds. <code>float16</code> input comes back as <code>float64</code> only when rounding would erase a box's width or height or overflow a corner. (<a href="https://github.com/roboflow/supervision/pull/3388">#3388</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.DetectionsSmoother</code> no longer reports false metadata conflicts when tracks have the same keys and share every value object, including values such as nested arrays and NaN. An update with confirmed tracks now copies a source image stored in frame metadata once for the result. (<a href="https://github.com/roboflow/supervision/pull/3387">#3387</a>)</li>
+<li><strong>Fixed</strong>: <code>LineZone</code> no longer misses crossings when unsigned coordinate arithmetic wrapped or rounded a nonzero determinant to zero. <code>cross_product</code> promotes narrow integer origins to <code>int64</code> in the regular integer path. For integer inputs with <code>uint32</code> or <code>uint64</code> anchors or endpoints, it computes exact determinants and returns <code>int64</code> or <code>uint64</code> when the entire result fits, falling back to <code>float64</code> otherwise; <code>uint64</code> results that <code>float64</code> already represented exactly stay <code>float64</code>. A value beyond the <code>float64</code> range comes back in an object array of exact integers. Mixed inputs with wide unsigned coordinates preserve extended floating precision when supplied. NumPy <code>float16</code> and <code>float32</code> endpoints are now evaluated in <code>float64</code>, so <code>float16</code>, <code>float32</code> or narrow integer anchors with them return <code>float64</code>. (<a href="https://github.com/roboflow/supervision/pull/3390">#3390</a>, <a href="https://github.com/roboflow/supervision/pull/3419">#3419</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.LineZone</code> no longer counts objects that never crossed the line: an anchor on the line adds no count. A track with a reference side can adopt the opposite side without counting after detections wholly past the same endpoint on both sides, provided no in-limit detection intervened and no crossing was already under way. Endpoint checks use the same geometry as the segment limits, and large integer determinants preserve their sign when they would otherwise overflow. Very large finite diagonal coordinates no longer produce a false crossing when a determinant product overflows. The old counts were wrong, so they change without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3406">#3406</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+</ul>
 <h3 id="0341">0.34.1<a class="headerlink" href="#0341" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Fixed</strong>: <code>sv.oriented_box_iou_batch</code> now preserves integer offsets when signed coordinates would wrap around or when mixing signed and unsigned, or integer and <code>float32</code> or <code>float64</code>, coordinates above <code>2**53</code>. Before, overlapping boxes could score zero or distinct boxes could score as identical. (<a href="https://github.com/roboflow/supervision/pull/3371">#3371</a>, <a href="https://github.com/roboflow/supervision/pull/3375">#3375</a>)</li>
@@ -6680,7 +6713,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 18, 2026 20:21:45 UTC">December 18, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 16:42:19 UTC">December 21, 2026</span>
   </span>
 
     
