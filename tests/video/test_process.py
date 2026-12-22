@@ -939,20 +939,23 @@ def _write_slow_start_video(path: Path) -> str:
     return str(path)
 
 
-@pytest.mark.parametrize(("max_frames", "expected"), [(50, 50), (100, 62)])
+@pytest.mark.parametrize(
+    ("max_frames", "expected"),
+    [pytest.param(50, 50, id="stop-at-limit"), pytest.param(100, 62, id="stop-at-eof")],
+)
 def test_process_video_max_frames_above_opencv_count(
     tmp_path: Path, max_frames: int, expected: int
 ) -> None:
-    """`max_frames` above OpenCV's frame count processes frames instead of raising."""
+    """Process up to the limit or EOF even when OpenCV undercounts or has no count."""
     source = _write_slow_start_video(tmp_path / "slow_start.mkv")
     capture = cv2.VideoCapture(source)
     opencv_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
     capture.release()
     total_frames = VideoInfo.from_video_path(source).total_frames
     assert total_frames is not None
-    if opencv_count >= 50:
-        pytest.skip("this video backend does not undercount the file")
-    assert total_frames == 62
+    # Only positive estimates trigger packet counting for this short video.
+    undercounted = 0 < opencv_count < 50
+    assert not undercounted or total_frames == 62
     processed: list[int] = []
 
     def record(frame: npt.NDArray[np.uint8], index: int) -> npt.NDArray[np.uint8]:

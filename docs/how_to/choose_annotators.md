@@ -19,9 +19,9 @@ The first attempt looks fine on one frame and goes wrong on the next. Labels van
 
 ## First, choose by what the detections hold
 
-The analyst's model returns boxes and no masks, so the choice is already narrowed. supervision splits drawing into small annotator classes, and the choice of annotator is really a choice about data. A box annotator needs only `xyxy`, a mask annotator needs `mask`, a trace needs `tracker_id` and a history of earlier frames.
+The analyst's model returns boxes without masks. With only `xyxy`, use `sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)`. For paths, supply `tracker_id` and reuse `sv.TraceAnnotator(color_lookup=sv.ColorLookup.TRACK)` across frames.
 
-**Pick the annotator by what your `Detections` holds and by what the viewer should learn, and the rest of the pipeline survives a model swap.**
+**Check the colour lookup as well as the geometry.** Annotators that use the default `CLASS` lookup also need `class_id` to colour nonempty detections, even with a single colour.
 
 ### The annotator table
 
@@ -29,7 +29,7 @@ Most annotators are classes with an `annotate(scene, detections)` method. Two di
 
 | To show                                   | Annotator                                                                               | Reads from `Detections`                                                                       | Key options                                     |
 | ----------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Boxes                                     | [sv.BoxAnnotator][supervision.annotators.core.BoxAnnotator]                             | `xyxy`                                                                                        | `thickness`, `color`, `color_lookup`            |
+| Boxes                                     | [sv.BoxAnnotator][supervision.annotators.core.BoxAnnotator]                             | `xyxy` and, by default, `class_id`                                                            | `thickness`, `color`, `color_lookup`            |
 | Rounded boxes                             | [sv.RoundBoxAnnotator][supervision.annotators.core.RoundBoxAnnotator]                   | `xyxy`                                                                                        | `roundness` (above 0, at most 1)                |
 | Corner brackets                           | [sv.BoxCornerAnnotator][supervision.annotators.core.BoxCornerAnnotator]                 | `xyxy`                                                                                        | `corner_length`, `thickness`                    |
 | Rotated boxes                             | [sv.OrientedBoxAnnotator][supervision.annotators.core.OrientedBoxAnnotator]             | the oriented-box corners stored under `supervision.config.ORIENTED_BOX_COORDINATES` in `data` | `thickness`, `color`                            |
@@ -41,18 +41,20 @@ Most annotators are classes with an `annotate(scene, detections)` method. Two di
 | Filled boxes                              | [sv.ColorAnnotator][supervision.annotators.core.ColorAnnotator]                         | `xyxy`                                                                                        | `opacity`                                       |
 | Blurred objects                           | [sv.BlurAnnotator][supervision.annotators.core.BlurAnnotator]                           | `xyxy`, or `mask` with `use_mask=True`                                                        | `kernel_size`, `use_mask`                       |
 | Pixelated objects                         | [sv.PixelateAnnotator][supervision.annotators.core.PixelateAnnotator]                   | `xyxy`, or `mask` with `use_mask=True`                                                        | `pixel_size`, `use_mask`                        |
-| Text labels                               | [sv.LabelAnnotator][supervision.annotators.core.LabelAnnotator]                         | `xyxy`; the label text comes from the `labels` argument                                       | `text_position`, `text_scale`, `smart_position` |
-| Labels in any font or script              | [sv.RichLabelAnnotator][supervision.annotators.core.RichLabelAnnotator]                 | `xyxy`; the label text comes from the `labels` argument                                       | `font_path`, `font_size`                        |
+| Text labels                               | [sv.LabelAnnotator][supervision.annotators.core.LabelAnnotator]                         | `xyxy` for placement. Text uses `labels`, then `data["class_name"]`, `class_id` or row index  | `text_position`, `text_scale`, `smart_position` |
+| Labels in any font or script              | [sv.RichLabelAnnotator][supervision.annotators.core.RichLabelAnnotator]                 | `xyxy` for placement. Text uses `labels`, then `data["class_name"]`, `class_id` or row index  | `font_path`, `font_size`                        |
 | Icon images above objects                 | [sv.IconAnnotator][supervision.annotators.core.IconAnnotator]                           | `xyxy`; the image file comes from the `icon_path` argument                                    | `icon_resolution_wh`, `icon_position`           |
 | Enlarged crops of objects                 | [sv.CropAnnotator][supervision.annotators.core.CropAnnotator]                           | `xyxy`, plus `class_id` for the default border colours                                        | `scale_factor`, `position`, `border_color`      |
 | Confidence bars                           | [sv.PercentageBarAnnotator][supervision.annotators.core.PercentageBarAnnotator]         | `confidence`, or the `custom_values` argument                                                 | `width`, `height`, `position`                   |
 | Dot markers                               | [sv.DotAnnotator][supervision.annotators.core.DotAnnotator]                             | `xyxy`                                                                                        | `radius`, `position`, `outline_thickness`       |
 | Triangle markers                          | [sv.TriangleAnnotator][supervision.annotators.core.TriangleAnnotator]                   | `xyxy`                                                                                        | `base`, `height`, `position`                    |
-| Paths over time                           | [sv.TraceAnnotator][supervision.annotators.core.TraceAnnotator]                         | confirmed `tracker_id` (not `-1`), one call per frame                                         | `trace_length`, `smooth`, `position`            |
+| Paths over time                           | [sv.TraceAnnotator][supervision.annotators.core.TraceAnnotator]                         | `xyxy`, nonnegative `tracker_id` and, by default, `class_id`. Call once per frame             | `trace_length`, `smooth`, `position`            |
 | Heat map of positions                     | [sv.HeatMapAnnotator][supervision.annotators.core.HeatMapAnnotator]                     | `xyxy`, one call per frame                                                                    | `radius`, `opacity`                             |
 | Dim or tint the background                | [sv.BackgroundOverlayAnnotator][supervision.annotators.core.BackgroundOverlayAnnotator] | `xyxy`, or `mask` when present                                                                | `color`, `opacity`, `force_box`                 |
 | Two result sets compared in one overlay   | [sv.ComparisonAnnotator][supervision.annotators.core.ComparisonAnnotator]               | two `Detections`; oriented boxes first, then `mask`, then `xyxy`                              | `color_1`, `color_2`, `color_overlap`           |
 | A class-id map from semantic segmentation | [sv.LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator]              | none: it takes an `(H, W)` class-id array, not `Detections`                                   | `opacity`, `background_id`                      |
+
+Every annotator in the table that takes a `color_lookup` option also reads `class_id` under its default `CLASS` lookup. Without `class_id`, pass `color_lookup=sv.ColorLookup.INDEX`.
 
 ## Then the labels vanished
 
@@ -72,7 +74,8 @@ A second model returns no masks, and `sv.MaskAnnotator` returns the scene as it 
 
 - **Annotators draw in place and return the same object.** `annotate` draws on the `scene` you pass and returns that same object, not a copy, whatever the type: a NumPy array in gives a NumPy array out, a `PIL.Image.Image` in gives a `PIL.Image.Image` out. Pass `scene.copy()` when you need the original.
     - Some annotators copy part of the image while they draw, and a PIL image is converted and copied internally, but the object you get back is the one you passed in.
-- **Annotators that need `mask` fail silently.** With `Detections.mask` set to `None` they return the scene unchanged and raise nothing. Most annotators also leave the image as it was for empty `Detections`, but not all: `sv.BackgroundOverlayAnnotator` still paints the whole background and `sv.HeatMapAnnotator` redraws the heat it has accumulated.
+- **Check the mask and the anchor.** `sv.MaskAnnotator`, `sv.PolygonAnnotator` and `sv.HaloAnnotator` leave the scene unchanged when `Detections.mask` is `None`. A label positioned at `sv.Position.CENTER_OF_MASS` raises `ValueError` for nonempty detections without masks.
+    - With empty detections, most annotators leave the image unchanged. `sv.BackgroundOverlayAnnotator` still paints the whole background and `sv.HeatMapAnnotator` redraws the heat it has accumulated.
 - **Some annotators carry state.** `sv.TraceAnnotator` keeps the recent positions of each `tracker_id` between calls, so use one instance for the whole video and call it once per frame. The first call has one point per track and draws nothing. Detections with a negative `tracker_id` (pending tracks) are left out of the history.
 
 ## Then two people shared a colour
@@ -109,28 +112,28 @@ CLASS [251, 81, 163] [251, 81, 163]
 TRACK [51, 182, 255] [64, 150, 27]
 ```
 
-A pending track with `tracker_id` `-1` is drawn grey under `TRACK`, even when `color` is a single colour. Ids beyond the palette size wrap, so two people can share a colour. A lookup whose field is missing raises a `ValueError` that names the field, so a default `CLASS` lookup on detections without `class_id` fails until you set `INDEX` or `TRACK`. For colour construction and palettes, see [Choose Colors and Palettes](colors_and_palettes.md).
+A box with `tracker_id` `-1` is drawn grey under `TRACK`, even when `color` is a single colour. Ids beyond the palette size wrap, so two people can share a colour. A lookup whose field is missing raises a `ValueError` that names the field, so a default `CLASS` lookup on detections without `class_id` fails until you set `INDEX` or `TRACK`. For colour construction and palettes, see [Choose Colors and Palettes](colors_and_palettes.md).
 
 ## Last, hide the surroundings instead
 
-For a public report the analyst must hide the surroundings and keep the people sharp. [Detections.complement][supervision.detection.core.Detections.complement] returns one detection covering every pixel the others do not. Annotate it to blur, pixelate or tint the negative space.
+For a public report the analyst wants to blur the surroundings while keeping people sharp. [Detections.complement][supervision.detection.core.Detections.complement] returns a single mask covering the pixels outside the detections. With boxes alone, every pixel inside each rectangle stays sharp, including background details between a person's arms and body.
 
-**Acting on the complement turns "mark the objects" into "protect everything else".** `sv.BlurAnnotator` and `sv.PixelateAnnotator` need `use_mask=True` for that, and with it an explicit `kernel_size` or `pixel_size`, otherwise they raise `ValueError`. The objects themselves stay untouched.
+**Use accurate instance masks to follow silhouettes.** Apply `sv.BlurAnnotator` or `sv.PixelateAnnotator` to the complement with `use_mask=True` and an explicit `kernel_size` or `pixel_size`, respectively. Check the result for identifying details before publishing. Mask errors can leave sensitive areas exposed.
 
 ## What to keep
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                                                       | Quick fix                                                                                                                             |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| A mask annotator on detections without masks is a silent no-op.                                            | Test `detections.mask is None` first, and fall back to `sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)`, which needs only `xyxy`. |
-| An annotator leaves the image unchanged.                                                                   | Check that `Detections` has the field it reads and is not empty.                                                                      |
-| The default `CLASS` lookup raises `ValueError` on detections without `class_id`.                           | Pass `color_lookup=sv.ColorLookup.INDEX`, or `TRACK` after a tracker ran.                                                             |
-| Reusing the original array annotates the already annotated image.                                          | Pass `scene.copy()`.                                                                                                                  |
-| A new `sv.TraceAnnotator` per frame never builds a history and draws nothing.                              | Create it once before the loop and call `annotate` once per frame.                                                                    |
-| Pending tracks (`tracker_id` of `-1`) show up grey under `TRACK`; other negative ids get a palette colour. | Keep the confirmed ones: `detections[detections.tracker_id >= 0]`.                                                                    |
-| `sv.BlurAnnotator(use_mask=True)` raises `ValueError` without a size.                                      | Give one: `sv.BlurAnnotator(use_mask=True, kernel_size=25)`.                                                                          |
-| Ids beyond the palette size repeat colours, so two people can share one.                                   | Use a longer palette, see [Choose Colors and Palettes](colors_and_palettes.md).                                                       |
+| Trap                                                                                   | Quick fix                                                                                                                             |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A mask annotator on detections without masks is a silent no-op.                        | Test `detections.mask is None` first, and fall back to `sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)`, which needs only `xyxy`. |
+| An annotator leaves the image unchanged.                                               | Check that `Detections` has the field it reads and is not empty.                                                                      |
+| The default `CLASS` lookup raises `ValueError` on detections without `class_id`.       | Pass `color_lookup=sv.ColorLookup.INDEX`, or `TRACK` after a tracker ran.                                                             |
+| Reusing the original array annotates the already annotated image.                      | Pass `scene.copy()`.                                                                                                                  |
+| A new `sv.TraceAnnotator` per frame never builds a history and draws nothing.          | Create it once before the loop and call `annotate` once per frame.                                                                    |
+| Under `TRACK`, boxes with ID `-1` are grey and other negative IDs get palette colours. | `sv.TraceAnnotator` skips all negative IDs. To match it, use `detections[detections.tracker_id >= 0]`.                                |
+| `sv.BlurAnnotator(use_mask=True)` raises `ValueError` without a size.                  | Give one: `sv.BlurAnnotator(use_mask=True, kernel_size=25)`.                                                                          |
+| Ids beyond the palette size repeat colours, so two people can share one.               | Use a longer palette, see [Choose Colors and Palettes](colors_and_palettes.md).                                                       |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
 A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
