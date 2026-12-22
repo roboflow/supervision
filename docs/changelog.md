@@ -19,6 +19,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Video and utilities**: Fixed `sv.ImageSink` and other image writes losing the alpha channel of BGRA images saved as BMP when OpenCV is not installed. The file now declares its alpha channel, as OpenCV's does, instead of reading back as an opaque BGR image. ([#3420](https://github.com/roboflow/supervision/pull/3420))
 
+- **Video and utilities**: `sv.JSONSink` now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously, these values raised `TypeError`; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. `NaT` values remain `null` and keys remain `"null"`. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. ([#3398](https://github.com/roboflow/supervision/pull/3398))
+
 ## Releases
 
 Each release links to its GitHub release page.
