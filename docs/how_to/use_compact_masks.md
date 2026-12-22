@@ -10,7 +10,7 @@ date_modified: 2026-12-21
 
 # Use Compact Masks for Memory-Efficient Segmentation
 
-[CompactMask][supervision.detection.shapes.compact_mask.CompactMask] stores each instance mask as a run-length encoding of a **crop**, usually the object's bounding box. It takes the place of the dense `(N, H, W)` array in `sv.Detections`. Supervision's operations accept it, memory falls by orders of magnitude and most mask operations get much faster. Code that calls NumPy array methods such as `detections.mask.astype(...)` raises `AttributeError` on a `CompactMask`. Pass `detections.mask.to_dense()` to that code.
+[CompactMask][supervision.detection.shapes.compact_mask.CompactMask] stores each instance mask as a run-length encoding of a **crop**, usually the object's bounding box. It takes the place of the dense `(N, H, W)` array in `sv.Detections`. For small objects in large frames, working on crops can cut memory use and speed up mask operations. Code that calls NumPy array methods such as `detections.mask.astype(...)` raises `AttributeError` on a `CompactMask`. Pass `detections.mask.to_dense()` to that code.
 
 ## Why Use Compact Masks
 
@@ -20,12 +20,14 @@ Instance segmentation models return one boolean mask per object, and `sv.Detecti
 
 _Dense storage grows with the frame. Compact storage follows the objects._
 
-`CompactMask` stores only what each object needs: the run-length encoding of a crop around its mask plus the crop offset. Because operations work on crops instead of full frames, they get faster as well.
+For this estimate, assume 80×80 pixel crops averaging 240 run lengths per mask. Each run length takes 4 bytes, and the crop shape and offset take another 16 bytes per mask. The figures exclude Python object overhead and optional cached crops.
 
-| 4K frame, 1,000 detections | Dense masks                              | `CompactMask`     |
-| -------------------------- | ---------------------------------------- | ----------------- |
-| Stores                     | `(N, H, W)` full frames                  | RLE crop + offset |
-| Memory                     | `1000 × 3840 × 2160` bytes, about 8.3 GB | roughly **2 MB**  |
+| 4K frame, 1,000 detections | Dense masks                              | `CompactMask`                                    |
+| -------------------------- | ---------------------------------------- | ------------------------------------------------ |
+| Stores                     | `(N, H, W)` full frames                  | RLE counts + shape + offset                      |
+| Memory                     | `1000 × 3840 × 2160` bytes, about 8.3 GB | `1000 × (240 × 4 + 16)` bytes, about **0.98 MB** |
+
+The number of runs depends on the mask pattern. A fragmented mask can take more space to encode than the uncompressed crop.
 
 Which box bounds the crop depends on how you create the compact mask:
 
@@ -292,9 +294,12 @@ detections_compact = detections.to_compact_masks()
 
 ## Skip Unnecessary Materialisation
 
-Annotators expose `requires_mask`, set to `True` for those that need `Detections.mask`. An integration can read it to decide whether to ask a model or decoder for masks at all.
+**Check `requires_mask` and the configured anchor before skipping mask generation.**
 
-Once `Detections` holds compact masks, pass it to every annotator unchanged. A copy built from a few fields loses `tracker_id` and `data` such as class names, and some annotators with `requires_mask = False` still use the mask when present, such as `sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)`.
+- [MaskAnnotator][supervision.annotators.core.MaskAnnotator], [PolygonAnnotator][supervision.annotators.core.PolygonAnnotator] and [HaloAnnotator][supervision.annotators.core.HaloAnnotator] set `requires_mask = True`.
+- `sv.LabelAnnotator(text_position=sv.Position.CENTER_OF_MASS)` reports `requires_mask = False`, but needs masks to locate the centroids. Nonempty detections without masks raise `ValueError`. Use `sv.Position.CENTER` for box centres when masks are unavailable.
+
+Pass the original `Detections` with compact masks to each annotator. Rebuilding it from a few fields can lose `tracker_id` and `data` such as class names.
 
 <!--phmdoctest-skip-->
 
@@ -307,8 +312,6 @@ detections = sv.Detections.from_inference(result, compact_masks=True)
 for annotator in annotators:
     scene = annotator.annotate(scene, detections)
 ```
-
-Annotators that set `requires_mask = True`: [MaskAnnotator][supervision.annotators.core.MaskAnnotator], [PolygonAnnotator][supervision.annotators.core.PolygonAnnotator], [HaloAnnotator][supervision.annotators.core.HaloAnnotator]. All others default to `requires_mask = False`.
 
 !!! Note
 

@@ -1,11 +1,19 @@
 ---
 description: Release notes for video, images and utilities in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-18
+date_modified: 2026-12-22
 ---
 
 # Changelog: Video, images and utilities
 
 Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.2
+
+- **Deprecated**: `sv.crop_image` (infinite bounds, complex bounds with a zero imaginary part), `sv.scale_image` (`True`, NumPy complex factors with a zero imaginary part, integer-count `numpy.timedelta64`), `labelme_shapes_to_detections` and `sv.DetectionDataset.from_labelme` (Boolean points, complex points with a zero imaginary part, date or time points), `sv.DetectionDataset.from_createml` (Boolean coordinates, NumPy complex coordinates with a zero imaginary part) and `sv.Detections.from_vlm` with `sv.VLM.FLORENCE_2` (NumPy complex coordinates with a zero imaginary part) keep their `0.34.1` result and now warn. From `0.37.0` they raise `ValueError`, and Florence-2 skips the box. Pass real numbers instead. ([#3428](https://github.com/roboflow/supervision/pull/3428))
+- **Fixed**: `sv.crop_image` now raises a descriptive `ValueError` for boxes with the wrong number of coordinates, complex bounds with a non-zero imaginary part, NaN or NaT bounds, and values that cannot be converted to real coordinates. Four-value arrays are still flattened, and floating-point bounds outside the image, including infinite ones, still clip to its edges. Passing infinite bounds, or complex bounds with a zero imaginary part, is deprecated and will raise `ValueError` from `0.37.0`. ([#3412](https://github.com/roboflow/supervision/pull/3412), [#3419](https://github.com/roboflow/supervision/pull/3419), [#3428](https://github.com/roboflow/supervision/pull/3428))
+- **Fixed**: `sv.scale_image` now raises a descriptive `ValueError` for non-finite (`NaN`, `inf`, `-inf`), non-positive and non-numeric `scale_factor` values. This replaces the raw `OverflowError` and ratio-conversion errors, the `TypeError` that text, `None`, lists and other time units raised, and the `ComplexWarning` that dropped the imaginary part of a NumPy complex factor and scaled by its real part, which was a wrong result. `True` and a `numpy.timedelta64` whose stored count is an integer (such as nanoseconds, scaled by that count) still scale as in `0.34.1`, and are deprecated and will raise `ValueError` from `0.37.0`. A NumPy complex factor with a zero imaginary part scales like its real part and is deprecated the same way. Week-to-microsecond `numpy.timedelta64` factors raised `TypeError` in `0.34.1` and now raise `ValueError`. ([#3417](https://github.com/roboflow/supervision/pull/3417), [#3428](https://github.com/roboflow/supervision/pull/3428))
+- **Fixed**: `Vector.magnitude` no longer returns incorrect lengths or raises an overflow error for extreme distances and NumPy scalar coordinates. ([#3390](https://github.com/roboflow/supervision/pull/3390))
+- **Fixed**: `sv.process_video(max_frames=...)` no longer stops early or raises "Requested frames are outbound" when a video holds more frames than OpenCV reports. ([#3409](https://github.com/roboflow/supervision/pull/3409))
 
 ### 0.34.1
 
