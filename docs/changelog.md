@@ -1,6 +1,6 @@
 ---
 description: Pending changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-18
+date_modified: 2026-12-22
 ---
 
 # Changelog
@@ -16,6 +16,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 ## Pending
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+
+- **Detections**: `sv.PolygonZone.occupancy_ratio` and detection footprint rasterization now accept oriented box coordinates in both `(N, 4, 2)` and flat `(N, 8)` layouts. ([#3430](https://github.com/roboflow/supervision/pull/3430))
 
 - **Datasets and metrics**: Use `sv.DetectionDataset.from_yolo(..., is_obb=True, obb_predictions=True)` for Ultralytics oriented boxes saved with confidence, track id or both. The loader keeps the class and four corners and discards the extra fields. Ordinary OBB labels still require exactly nine values. Sparse YOLO class maps preserve class positions when unused IDs exceed NumPy's native integer range. ([#3414](https://github.com/roboflow/supervision/pull/3414))
 
