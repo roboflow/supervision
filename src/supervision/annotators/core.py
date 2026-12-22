@@ -1016,12 +1016,43 @@ def _paint_masks_by_area(
     return union
 
 
+def _mask_areas(
+    masks: npt.NDArray[Any],
+    boxes: list[tuple[int, int, int, int] | None],
+) -> npt.NDArray[np.int64]:
+    """Count foreground pixels inside each dense mask's tight bounds.
+
+    Args:
+        masks: Dense boolean masks in detection order.
+        boxes: Matching exclusive bounds, with None for empty masks.
+
+    Returns:
+        Pixel counts in detection order, including zeros for empty masks.
+
+    Example:
+        ```pycon
+        >>> masks = np.zeros((2, 4, 6), dtype=bool)
+        >>> masks[0, 1:3, 2:5] = True
+        >>> _mask_areas(masks, _mask_boxes(masks, (4, 6))).tolist()
+        [6, 0]
+
+        ```
+    """
+    areas = np.zeros(len(masks), dtype=np.int64)
+    for i, box in enumerate(boxes):
+        if box is not None:
+            left, top, right, bottom = box
+            areas[i] = np.count_nonzero(masks[i, top:bottom, left:right])
+    return areas
+
+
 def _blend_sparse_masks(
     scene: npt.NDArray[np.uint8],
     detections: Detections,
     color: Color | ColorPalette,
     color_lookup: ColorLookup | npt.NDArray[np.int_],
     opacity: float,
+    boxes: list[tuple[int, int, int, int] | None] | None = None,
 ) -> bool:
     """Blend separated BGR crops against the original pixels on the NumPy backend.
 
@@ -1031,6 +1062,7 @@ def _blend_sparse_masks(
         color: Overlay color or palette.
         color_lookup: Per-detection color selection.
         opacity: Weight of the overlay.
+        boxes: Dense foreground bounds shared with the general blend.
 
     Returns:
         True if the overlay was applied. False leaves the scene untouched for
@@ -1068,7 +1100,8 @@ def _blend_sparse_masks(
     else:
         if masks.dtype != np.bool_:
             return False
-        boxes = _mask_boxes(masks, scene.shape[:2])
+        if boxes is None:
+            boxes = _mask_boxes(masks, scene.shape[:2])
         bounds = np.asarray([box or (0, 0, 0, 0) for box in boxes], dtype=np.int64)
         active = bounds[bounds[:, 2] > 0]
 
@@ -1098,16 +1131,8 @@ def _blend_sparse_masks(
     # Outside the masks the ordinary blend combines identical values.
     if not np.array_equal(table.diagonal(), np.arange(256)):
         return False
-    if not isinstance(masks, CompactMask):
-        # Only count accepted crops. A full-frame scan for each area is costly
-        # on sparse masks, and the fallback already computes its own ordering.
-        areas = np.asarray(
-            [
-                np.count_nonzero(mask[y1:y2, x1:x2])
-                for mask, (x1, y1, x2, y2) in zip(masks, bounds)
-            ],
-            dtype=np.int64,
-        )
+    if not isinstance(masks, CompactMask) and boxes is not None:
+        areas = _mask_areas(masks, boxes)
     output = region.copy()
     for index in np.flip(np.argsort(areas)):
         ink = _resolve_detection_color(
@@ -1133,6 +1158,45 @@ def _blend_sparse_masks(
             )
     region[...] = output
     return True
+
+
+def _can_reuse_mask_bounds(
+    detections: Detections,
+    masks: CompactMask | npt.NDArray[Any],
+    shape: tuple[int, int],
+) -> bool:
+    """Check whether tight bounds can serve both cropping and painting.
+
+    Args:
+        detections: Detections to annotate.
+        masks: Their instance masks.
+        shape: Scene height and width.
+
+    Returns:
+        Whether ordinary dense masks can share their foreground bounds.
+
+    Example:
+        ```pycon
+        >>> _can_reuse_mask_bounds(Detections.empty(), np.empty((0, 3, 4)), (3, 4))
+        False
+
+        ```
+    """
+    # Reuse bounds only for large, aligned stacks with ordinary area semantics.
+    return (
+        # Subclasses can override area or indexing, and compact masks store bounds.
+        type(detections) is Detections
+        and type(masks) is np.ndarray
+        and masks.dtype == np.bool_
+        and type(detections.xyxy) is np.ndarray
+        # The bounds must correspond to the same rows and scene coordinates.
+        and masks.shape == (len(detections), *shape)
+        and detections.xyxy.shape == (len(masks), 4)
+        # Match the sparse blend's 256**2 cutoff to amortize per-mask indexing.
+        and masks.size >= 256**2
+        # Masks spanning both corners have no smaller crop to count or paint.
+        and not (masks[:, 0, 0].all() and masks[:, -1, -1].all())
+    )
 
 
 class MaskAnnotator(BaseAnnotator):
@@ -1226,6 +1290,10 @@ class MaskAnnotator(BaseAnnotator):
                 detection_idx=0,
                 color_lookup=effective_lookup,
             )
+        masks = detections.mask
+        boxes = None
+        if _can_reuse_mask_bounds(detections, masks, image_shape):
+            boxes = _mask_boxes(masks, image_shape)
         # NumPy crop blend; False means scene untouched, so the ROI blend runs instead.
         if (
             # Crop blend matches the NumPy backend only; OpenCV takes the ROI blend.
@@ -1250,11 +1318,12 @@ class MaskAnnotator(BaseAnnotator):
                 color=self.color,
                 color_lookup=effective_lookup,
                 opacity=self.opacity,
+                boxes=boxes,
             )
         ):
             return scene
 
-        roi = _masks_to_roi(detections.mask, image_shape, detections.xyxy)
+        roi = _masks_to_roi(masks, image_shape, detections.xyxy, boxes)
         if roi is None:
             return scene
 
@@ -1269,6 +1338,10 @@ class MaskAnnotator(BaseAnnotator):
             # Preserve conversion errors for other dtypes and the background for BGR.
             colored_mask = np.array(scene_roi, copy=True, dtype=np.uint8)
         coverage = _annotation_coverage_for(scene)
+        order = None
+        # Narrow masks for mypy, which cannot infer their type from boxes.
+        if boxes is not None and isinstance(masks, np.ndarray):
+            order = np.flip(np.argsort(_mask_areas(masks, boxes)))
         mask_union = _paint_masks_by_area(
             colored_mask,
             detections,
@@ -1276,6 +1349,8 @@ class MaskAnnotator(BaseAnnotator):
             effective_lookup,
             collect_union=is_bgra or coverage is not None,
             canvas_origin=(x1, y1),
+            mask_boxes=boxes,
+            order=order,
         )
         if is_bgra:
             assert mask_union is not None
