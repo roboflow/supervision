@@ -7,7 +7,7 @@ import json
 import math
 import operator
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from copy import deepcopy
 from types import TracebackType
 from typing import Any, TypeAlias
@@ -259,7 +259,7 @@ class JSONSink:
             ).tolist()
         if not value.dtype.names:
             return value.tolist()
-        if not value.ndim:
+        if not isinstance(value, np.ndarray) or not value.ndim:
             # A lone record, read through an array so masked fields keep their mask.
             return JSONSink._to_python(value.reshape(1))[0]
         fields = [JSONSink._to_python(value[name]) for name in value.dtype.names]

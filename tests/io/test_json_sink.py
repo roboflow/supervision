@@ -1130,7 +1130,19 @@ class TestJSONSinkDates:
                     )
                 },
                 {"seen": [["2026-01-02", None]]},
+                id="numpy-masked-records",
+            ),
+            pytest.param(
+                np.ma.array(
+                    np.array([("2026-01-02", 1)], dtype=[("t", "M8[D]"), ("v", "i4")]),
+                    mask=[(False, True)],
+                ),
+                ["2026-01-02", None],
                 id="numpy-masked-record",
+                marks=pytest.mark.skipif(
+                    np.lib.NumpyVersion(np.__version__) < "1.25.0",
+                    reason="older NumPy cannot deepcopy a masked record",
+                ),
             ),
             pytest.param(
                 {"seen": np.array([[("NaT", 1)], [("2026-01-02", 2)]], "M8[ns],i4")},
