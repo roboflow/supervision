@@ -2,6 +2,7 @@ import math
 import warnings
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterable
+from fractions import Fraction
 from functools import lru_cache
 from itertools import islice
 from typing import Literal, cast
@@ -53,7 +54,7 @@ def cross_product(
         detections). Positive = anchor is to the left of the vector direction;
         negative = to the right; zero = on the line. For integer inputs with
         `uint64` anchors or endpoints, NumPy's `float64` promotion is preserved when
-        all determinant magnitudes are at most `2**53`. Larger determinants
+        every determinant is exactly representable. Otherwise, determinants
         keep an integer dtype when they fit to avoid rounding.
 
     Examples:
@@ -139,21 +140,27 @@ def _cross_product_from_origin(
             minimum = determinant.min(initial=0)
             maximum = determinant.max(initial=0)
             magnitude = max(abs(minimum), maximum)
-            # Cast only the final result so large offsets can cancel exactly.
-            if wide_unsigned and magnitude <= 2**53:
-                # Either the anchors or the line can introduce unsigned scalars.
-                if _uint64_cross_product_promotes_to_float(
+            # Preserve Python integers outside the range of float64.
+            if magnitude > int(np.finfo(np.float64).max):
+                return cast(npt.NDArray[np.number], determinant)
+            # Preserve NumPy promotion only when every exact determinant survives.
+            if (
+                # Only wide unsigned inputs can promote integer arithmetic to float.
+                wide_unsigned
+                # All-unsigned inputs can instead have an integer result.
+                and _uint64_cross_product_promotes_to_float(
                     anchors.dtype.type, origin, other_endpoint
-                ):
-                    return np.asarray(determinant, dtype=np.float64)
+                )
+            ):
+                promoted = np.asarray(determinant, dtype=np.float64)
+                # Object comparisons use Python's exact integer-to-float equality.
+                if np.array_equal(determinant, promoted):
+                    return promoted
             signed = np.iinfo(np.int64)
             if signed.min <= minimum and maximum <= signed.max:
                 return np.asarray(determinant, dtype=np.int64)
             if 0 <= minimum and maximum <= np.iinfo(np.uint64).max:
                 return np.asarray(determinant, dtype=np.uint64)
-            # Preserve the exact Python integer when even float64 would overflow.
-            if magnitude > int(np.finfo(np.float64).max):
-                return cast(npt.NDArray[np.number], determinant)
             return np.asarray(determinant, dtype=np.float64)
 
         dtype = np.result_type(anchors.dtype, type(dx), type(dy), np.float64)
@@ -163,12 +170,88 @@ def _cross_product_from_origin(
         # Narrow integer anchors can wrap when they precede the line origin.
         if vector_start.dtype.kind in "iu" and vector_start.dtype.itemsize < 8:
             vector_start = vector_start.astype(np.int64)
-        diff = anchors - vector_start
+        if "f" in (anchors.dtype.kind, vector_start.dtype.kind):
+            # Offsets of narrow floats must share the precision of the direction,
+            # or an anchor exactly on the line gets a small nonzero determinant.
+            wide_dtype = np.result_type(anchors.dtype, vector_start.dtype, np.float64)
+            diff = anchors.astype(wide_dtype, copy=False) - vector_start.astype(
+                wide_dtype, copy=False
+            )
+        else:
+            diff = anchors - vector_start
     vector_at_zero = np.array([dx, dy])
+    if "f" in (diff.dtype.kind, vector_at_zero.dtype.kind):
+        # NumPy 1.x value-based promotion can keep float32 or float16 endpoints
+        # narrow, while NumPy 2 widens them. Evaluate both in float64 or wider.
+        wide_dtype = np.result_type(diff.dtype, vector_at_zero.dtype, np.float64)
+        diff = diff.astype(wide_dtype, copy=False)
+        vector_at_zero = vector_at_zero.astype(wide_dtype, copy=False)
     return cast(
         npt.NDArray[np.number],
         vector_at_zero[0] * diff[..., 1] - vector_at_zero[1] * diff[..., 0],
     )
+
+
+def _exact_fraction(value: object) -> Fraction:
+    """Convert a finite real scalar to the exact rational it stores.
+
+    Example:
+        ```pycon
+        >>> _exact_fraction(0.75), _exact_fraction(np.float32(0.5)), _exact_fraction(3)
+        (Fraction(3, 4), Fraction(1, 2), Fraction(3, 1))
+
+        ```
+    """
+    if isinstance(value, (int, np.integer)):
+        return Fraction(int(value))
+    ratio = getattr(value, "as_integer_ratio", None)
+    if ratio is not None:
+        return Fraction(*ratio())
+    return Fraction(float(cast(float, value)))
+
+
+def _exact_cross_product_sign(
+    anchors: npt.NDArray[np.number], start: Point, end: Point
+) -> npt.NDArray[np.float64] | None:
+    """Return the exact side of each anchor for a line whose float math overflowed.
+
+    Floating-point coordinates are exact dyadic rationals, so the determinant of
+    the original values has a definite sign. Rounding offsets or the direction
+    first can turn an anchor that lies exactly on the line into a crossing.
+
+    Args:
+        anchors: Anchors with shape `(n, 2)`.
+        start: Start of the line.
+        end: End of the line.
+
+    Returns:
+        `1.0`, `-1.0` or `0.0` per anchor, or `None` when any coordinate is not
+        finite or has no exact rational value.
+
+    Example:
+        ```pycon
+        >>> anchors = np.array([[1.0, 1.0], [1.0, -1.0], [2.0, 0.0]])
+        >>> _exact_cross_product_sign(anchors, Point(0.0, 0.0), Point(1.0, 0.0))
+        array([ 1., -1.,  0.])
+
+        ```
+    """
+    values = (start.x, start.y, end.x, end.y, *anchors.ravel().tolist())
+    try:
+        if not all(math.isfinite(float(cast(float, value))) for value in values):
+            return None
+        origin_x, origin_y = _exact_fraction(start.x), _exact_fraction(start.y)
+        dx = _exact_fraction(end.x) - origin_x
+        dy = _exact_fraction(end.y) - origin_y
+        signs = []
+        for anchor in anchors:
+            offset_x = _exact_fraction(anchor[0]) - origin_x
+            offset_y = _exact_fraction(anchor[1]) - origin_y
+            determinant = dx * offset_y - dy * offset_x
+            signs.append((determinant > 0) - (determinant < 0))
+    except (OverflowError, TypeError, ValueError):
+        return None
+    return np.asarray(signs, dtype=np.float64)
 
 
 def _uint64_cross_product_promotes_to_float(
@@ -647,8 +730,10 @@ class LineZone:
         npt.NDArray[np.bool_],
         npt.NDArray[np.int8],
     ]:
-        """Find if detections' anchors are within the limit of the line zone and which
-        anchors are on its left and right side.
+        """Classify anchors against the segment limits and each side of the line.
+
+        Decide floating-point determinants that overflow to NaN from the exact
+        values of the original coordinates, so an anchor on the line stays on it.
 
         Assumes:
             * At least 1 detection is provided
@@ -721,23 +806,49 @@ class LineZone:
 
         # Use the original perpendicular direction. Adding it to a large
         # endpoint can round away its components before the determinant runs.
-        before_start = (
-            _cross_product_from_origin(all_anchors, start, end, -limit_dy, limit_dx) > 0
-        )
-        after_end = (
-            _cross_product_from_origin(all_anchors, end, start, limit_dy, -limit_dx) > 0
-        )
+        # An infinite projection still has the correct sign. Scaling every
+        # projection further would erase tiny slopes near an endpoint.
+        with np.errstate(over="ignore"):
+            before_start = (
+                _cross_product_from_origin(all_anchors, start, end, -limit_dy, limit_dx)
+                > 0
+            )
+            after_end = (
+                _cross_product_from_origin(all_anchors, end, start, limit_dy, -limit_dx)
+                > 0
+            )
 
         # An eligible detection has no anchor beyond either perpendicular limit.
         in_limits = ~np.any(before_start | after_end, axis=0)
         if is_mapped_finite is not None:
             in_limits &= is_mapped_finite
 
-        # An anchor on the line belongs to neither side, so it counts on both and
-        # the detection is skipped like a straddling one.
-        sides = _cross_product_from_origin(all_anchors, start, end, dx, dy)
-        has_any_left_trigger = np.any(sides <= 0, axis=0)
-        has_any_right_trigger = np.any(sides >= 0, axis=0)
+        # Scaling every direction can erase a tiny slope. Retry only inf - inf.
+        with np.errstate(over="ignore", invalid="ignore"):
+            sides = _cross_product_from_origin(all_anchors, start, end, dx, dy)
+            if sides.dtype.kind == "f":
+                indeterminate = np.isnan(sides)
+                if indeterminate.any():
+                    exact_signs = _exact_cross_product_sign(
+                        all_anchors[indeterminate], start, end
+                    )
+                    if exact_signs is not None:
+                        sides[indeterminate] = exact_signs
+                    else:
+                        # Non-finite coordinates have no exact value. The
+                        # normalized components are below two in magnitude, so
+                        # quarter them to fit even two maximal finite offsets.
+                        sides[indeterminate] = _cross_product_from_origin(
+                            all_anchors[indeterminate],
+                            start,
+                            end,
+                            limit_dx / 4,
+                            limit_dy / 4,
+                        )
+
+        # Treat touches and any remaining indeterminate sides as straddling.
+        has_any_left_trigger = np.any(~(sides > 0), axis=0)
+        has_any_right_trigger = np.any(~(sides < 0), axis=0)
 
         # Reuse the limit tests so rounding cannot disagree about the same endpoint.
         past_start = np.all(before_start, axis=0).astype(np.int8)
