@@ -1,5 +1,6 @@
 """Tests for writing detection data to JSON."""
 
+import datetime
 import json
 import os
 import sys
@@ -1046,6 +1047,209 @@ class TestJSONSinkListSubclasses:
             _buffer_row(sink, shared)
 
         assert [row["v"] for row in _load_strict(file_name)] == [[1, 2, 3]] * 2
+
+
+class TestJSONSinkDates:
+    """Date metadata retains its supported JSON representations."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(datetime.date(2026, 1, 2), "2026-01-02", id="date"),
+            pytest.param(datetime.time(3, 4, 5), "03:04:05", id="time"),
+            pytest.param(
+                datetime.datetime(2026, 1, 2, 3, 4, 5),
+                "2026-01-02T03:04:05",
+                id="datetime",
+            ),
+            pytest.param(
+                datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc),
+                "2026-01-02T03:04:05+00:00",
+                id="aware-datetime",
+            ),
+            pytest.param(
+                np.datetime64("2026-01-02", "D"), "2026-01-02", id="numpy-days"
+            ),
+            pytest.param(
+                np.datetime64("2026-01-02T03:04:05", "s"),
+                "2026-01-02T03:04:05",
+                id="numpy-seconds",
+            ),
+            pytest.param(
+                np.datetime64("1970-01-01T00:00:00.123456789", "ns"),
+                123456789,
+                id="numpy-nanoseconds",
+            ),
+            pytest.param(np.datetime64(1, "ps"), 1, id="numpy-picoseconds"),
+            pytest.param(np.datetime64(1, "fs"), 1, id="numpy-femtoseconds"),
+            pytest.param(np.datetime64(1, "as"), 1, id="numpy-attoseconds"),
+            pytest.param(np.datetime64("NaT", "D"), None, id="numpy-nat"),
+            pytest.param(np.datetime64("NaT", "ns"), None, id="numpy-nanosecond-nat"),
+            pytest.param(
+                np.array("2026-01-02", dtype="datetime64[D]"),
+                "2026-01-02",
+                id="numpy-zero-dimensional",
+            ),
+            pytest.param(
+                {"seen": [datetime.date(2026, 1, 2)]},
+                {"seen": ["2026-01-02"]},
+                id="nested",
+            ),
+            pytest.param(
+                {datetime.date(2026, 1, 2): 5}, {"2026-01-02": 5}, id="date-key"
+            ),
+            pytest.param(
+                {np.datetime64("2026-01-02T03", "ns"): 5},
+                {"1767322800000000000": 5},
+                id="numpy-nanosecond-key",
+            ),
+            pytest.param(
+                {np.datetime64("2026", "Y"): 1, 2026.0: 2},
+                {"2026": 1, "2026.0": 2},
+                id="distinct-year-and-float-names",
+            ),
+            pytest.param(
+                {"seen": np.array(["2026-01-02", "10000-01-01", "NaT"], "M8[D]")},
+                {"seen": ["2026-01-02", 2932897, None]},
+                id="out-of-range-date",
+            ),
+            pytest.param(
+                np.array([("2026-01-02", 1.0)], dtype=[("t", "M8[ns]"), ("v", "f8")]),
+                [1767312000000000000, 1.0],
+                id="numpy-nanosecond-record-field",
+            ),
+            pytest.param(
+                np.array([("NaT", np.nan)], dtype=[("t", "M8[ns]"), ("v", "f8")]),
+                [None, None],
+                id="numpy-record-nat-and-nan",
+            ),
+            pytest.param(
+                {"seen": np.array(["2026-01-02", "NaT"], dtype=">M8[D]")},
+                {"seen": ["2026-01-02", None]},
+                id="numpy-big-endian",
+            ),
+            pytest.param(
+                {"seen": np.ma.array(["2026-01-02"] * 2, "M8[D]", mask=[False, True])},
+                {"seen": ["2026-01-02", None]},
+                id="numpy-masked",
+            ),
+            pytest.param(
+                {
+                    "seen": np.ma.array(
+                        np.array(
+                            [("2026-01-02", 1)], dtype=[("t", "M8[D]"), ("v", "i4")]
+                        ),
+                        mask=[(False, True)],
+                    )
+                },
+                {"seen": [["2026-01-02", None]]},
+                id="numpy-masked-records",
+            ),
+            pytest.param(
+                np.ma.array(
+                    np.array([("2026-01-02", 1)], dtype=[("t", "M8[D]"), ("v", "i4")]),
+                    mask=[(False, True)],
+                ),
+                ["2026-01-02", None],
+                id="numpy-masked-record",
+                marks=pytest.mark.skipif(
+                    np.lib.NumpyVersion(np.__version__) < "1.25.0",
+                    reason="older NumPy cannot deepcopy a masked record",
+                ),
+            ),
+            pytest.param(
+                {"seen": np.array([[("NaT", 1)], [("2026-01-02", 2)]], "M8[ns],i4")},
+                {"seen": [[[None, 1]], [[1767312000000000000, 2]]]},
+                id="numpy-two-dimensional-records",
+            ),
+        ],
+    )
+    def test_custom_data_dates_are_serialized(
+        self, tmp_path: Path, value: Any, expected: Any
+    ) -> None:
+        """Write custom date values and missing timestamps in their JSON forms."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"captured": value})
+
+        assert _load_strict(file_name)[0]["captured"] == expected
+
+    @pytest.mark.parametrize(
+        ("unit", "first"),
+        [
+            pytest.param("D", "2026-01-02", id="day-iso-text"),
+            pytest.param("ns", 1767312000123456789, id="nanosecond-ticks"),
+        ],
+    )
+    def test_array_rows_preserve_dates(
+        self, tmp_path: Path, unit: str, first: str | int
+    ) -> None:
+        """Per-detection and nested date arrays keep each date, with NaT as null."""
+        file_name = str(tmp_path / "output.json")
+        dates = np.array(
+            ["2026-01-02T00:00:00.123456789", "NaT"], dtype=f"datetime64[{unit}]"
+        )
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10], [0, 0, 20, 20]], dtype=np.float32),
+            data={"captured": dates, "span": np.stack([dates, dates])},
+        )
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections)
+
+        rows = _load_strict(file_name)
+        assert [row["captured"] for row in rows] == [first, None]
+        assert [row["span"] for row in rows] == [[first, None], [first, None]]
+
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            pytest.param(
+                {datetime.date(2026, 1, 2): 1, "2026-01-02": 2}, id="date-key-first"
+            ),
+            pytest.param(
+                {"2026-01-02": 2, np.datetime64("2026-01-02"): 1},
+                id="string-key-first",
+            ),
+            pytest.param({np.datetime64("2026", "Y"): 1, 2026: 2}, id="year-key-first"),
+            pytest.param(
+                {2026: 2, np.datetime64("2026", "Y"): 1}, id="integer-key-first"
+            ),
+        ],
+    )
+    def test_colliding_date_keys_raise(
+        self, tmp_path: Path, counts: dict[Any, int]
+    ) -> None:
+        """Reject date keys that share an encoded name with another key."""
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        sink = sv.JSONSink(str(tmp_path / "output.json"))
+        sink.open()
+        sink.append(detections, custom_data={"counts": counts})
+
+        with pytest.raises(ValueError, match="collision"):
+            sink.write_and_close()
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(np.int64(7), 7, id="integer"),
+            pytest.param(np.datetime64("2026-01-02"), "2026-01-02", id="date"),
+        ],
+    )
+    def test_boxed_numpy_scalar_is_serialized(
+        self, tmp_path: Path, value: Any, expected: Any
+    ) -> None:
+        """Write a NumPy scalar held in a zero-dimensional object array."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]]))
+        boxed = np.empty((), dtype=object)
+        boxed[()] = value
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"value": boxed})
+
+        assert _load_strict(file_name)[0]["value"] == expected
 
 
 class TestJSONSinkNonFiniteValues:

@@ -39,17 +39,67 @@ def get_polygon_center(polygon: npt.NDArray[np.number]) -> Point:
     if len(polygon) == 0:
         raise ValueError("Polygon must have at least one vertex.")
 
-    origin = polygon[0].astype(np.float64, copy=False)
-    polygon = polygon.astype(np.float64, copy=False) - origin
-    shift_polygon = np.roll(polygon, -1, axis=0)
-    signed_areas = (
-        polygon[..., 0] * shift_polygon[..., 1]
-        - polygon[..., 1] * shift_polygon[..., 0]
-    ) / 2
-    if signed_areas.sum() == 0:
-        center = (np.mean(polygon, axis=0) + origin).round()
+    coords = polygon.astype(np.float64, copy=False)
+    origin = coords[0]
+    with np.errstate(over="ignore"):
+        local = coords - origin
+
+    if not np.isfinite(local).all() and np.isfinite(coords).all():
+        # Subtraction overflowed near opposite float64 extremes; scale each axis
+        # independently before shifting so unequal spans are preserved.
+        raw_scale = np.max(np.abs(coords), axis=0)
+        safe_raw_scale = np.where(raw_scale > 0, raw_scale, 1.0)
+        with np.errstate(under="ignore"):
+            scaled_coords = coords / safe_raw_scale
+        scaled_origin = scaled_coords[0]
+        local = scaled_coords - scaled_origin
+        local_center = _centroid_offset(local)
+        # Back-scaling a subnormal axis may underflow before the final rounding.
+        with np.errstate(under="ignore"):
+            center = ((local_center + scaled_origin) * safe_raw_scale).round()
         return Point(x=center[0], y=center[1])
-    centroids = (polygon + shift_polygon) / 3.0
-    center = (np.average(centroids, axis=0, weights=signed_areas) + origin).round()
+
+    local_scale = np.max(np.abs(local), axis=0)
+    # Rescale extreme finite spans per axis so shoelace products neither
+    # overflow nor underflow while keeping unequal axes accurate.
+    extreme_axis = (local_scale > 1e100) | ((local_scale > 0) & (local_scale < 1e-100))
+    if np.isfinite(local_scale).all() and np.any(extreme_axis):
+        safe_scale = np.where(local_scale > 0, local_scale, 1.0)
+        with np.errstate(under="ignore"):
+            scaled_local = local / safe_scale
+            local_center = _centroid_offset(scaled_local) * safe_scale
+    else:
+        local_center = _centroid_offset(local)
+    center = (local_center + origin).round()
 
     return Point(x=center[0], y=center[1])
+
+
+def _centroid_offset(local: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    """Compute the centroid of a polygon already shifted to a local origin.
+
+    Args:
+        local: Polygon vertices with shape `(n, 2)` shifted relative to an origin.
+
+    Returns:
+        The `(x, y)` centroid offset as a `float64` ndarray of shape `(2,)`.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> local = np.array([[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]])
+        >>> _centroid_offset(local)
+        array([1., 1.])
+
+        ```
+    """
+    shift_polygon = np.roll(local, -1, axis=0)
+    signed_areas = (
+        local[..., 0] * shift_polygon[..., 1] - local[..., 1] * shift_polygon[..., 0]
+    ) / 2
+    if signed_areas.sum() == 0:
+        return np.asarray(np.mean(local, axis=0), dtype=np.float64)
+    centroids = (local + shift_polygon) / 3.0
+    return np.asarray(
+        np.average(centroids, axis=0, weights=signed_areas), dtype=np.float64
+    )
