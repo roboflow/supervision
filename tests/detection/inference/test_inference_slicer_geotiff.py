@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 
 from supervision.config import SOURCE_IMAGE_METADATA_FIELD
-from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.core import Detections
 from supervision.detection.inference.inference_slicer import InferenceSlicer
+from supervision.detection.shapes.compact_mask import CompactMask
 
 TileCallback = Callable[[np.ndarray], Detections]
 RecordingCallbackFactory = Callable[[list[np.ndarray]], TileCallback]
