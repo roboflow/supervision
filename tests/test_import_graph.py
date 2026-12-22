@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import supervision
+from tests.helpers import run_python_source
 
 PACKAGE_ROOT = Path(supervision.__file__).parent
 THEME_PACKAGES = ("image", "io", "draw", "video")
@@ -158,3 +159,15 @@ class TestThemePackageImportGraph:
             "supervision.image.ops",
             "supervision.draw.color",
         ]
+
+
+def test_import_sv_lazy_load_scipy_submodule() -> None:
+    src = (
+        "import supervision, sys;"
+        "assert 'scipy.interpolate' not in sys.modules;"
+        "assert 'scipy.spatial' not in sys.modules;"
+        "assert 'scipy.optimize' not in sys.modules;"
+    )
+
+    result = run_python_source(src)
+    assert result.returncode == 0
