@@ -845,7 +845,13 @@ def scale_boxes(
                     corners[unresolved] = (first + second)[unresolved] + (
                         sign * half_spans
                     )
-        with np.errstate(over="ignore", invalid="ignore"):
+        # Silence only the default warning, so a caller's `np.seterr` choice of
+        # raising or calling keeps seeing the overflow as in 0.34.1.
+        error_policy = np.geterr()
+        with np.errstate(
+            over="ignore" if error_policy["over"] == "warn" else None,
+            invalid="ignore" if error_policy["invalid"] == "warn" else None,
+        ):
             lower[overflow] = new_lower
             upper[overflow] = new_upper
     return cast(npt.NDArray[np.floating], np.concatenate((lower, upper), axis=1))
@@ -860,6 +866,9 @@ def spread_out_boxes(
 
     Overlapping boxes are pushed away from each other's centers. Boxes that share
     a center are pushed apart vertically, the earlier box upward.
+    Without frame bounds, float16 boxes keep their dtype unless rounding would
+    erase a positive width or height or overflow a corner. In those cases the
+    result is float64.
 
     Args:
         xyxy: Numpy array of shape (N, 4) where N is the number of boxes.
@@ -896,6 +905,12 @@ def spread_out_boxes(
         # Keep padding and movement precise enough for ordinary frame coordinates.
         xyxy = xyxy.astype(np.result_type(xyxy.dtype, np.float64), copy=False)
 
+    # Keep the original float16 force calculation. Record its pushes separately
+    # so we can recover the corners if independent rounding erases an extent.
+    displacement = None
+    if xyxy.dtype.type is np.float16:
+        displacement = np.zeros((len(xyxy), 2), dtype=np.float64)
+
     if resolution_wh is not None:
         # Test visibility before padding so a gap of one pixel cannot bring a
         # hidden label into contact with a visible one.
@@ -918,25 +933,41 @@ def spread_out_boxes(
         centers = _box_midpoint(xyxy_padded[:, :2], xyxy_padded[:, 2:])
 
         # NxNx2
-        delta_centers = centers[:, np.newaxis, :] - centers[np.newaxis, :, :]
+        # Subtract only overlapping pairs. Distant float16 centers can overflow
+        # even though they exert no force on each other.
+        delta_centers = np.zeros((*overlap_mask.shape, 2), dtype=centers.dtype)
+        np.subtract(
+            centers[:, np.newaxis, :],
+            centers[np.newaxis, :, :],
+            out=delta_centers,
+            where=overlap_mask[:, :, np.newaxis],
+        )
         # Boxes that share a center give no direction to push along, so they would
         # never move apart. Push them apart vertically, in index order, instead.
-        shared_center = np.all(delta_centers == 0, axis=2)
+        shared_center = overlap_mask & np.all(delta_centers == 0, axis=2)
         indices = np.arange(len(centers))
         index_order = np.sign(indices[:, np.newaxis] - indices[np.newaxis, :])
         delta_centers[..., 1] = np.where(
             shared_center, index_order, delta_centers[..., 1]
         )
-        delta_centers *= overlap_mask[:, :, np.newaxis]
 
-        # The norm squares each component, so even a 256 px gap overflows float16.
-        sum_dtype = np.result_type(delta_centers.dtype, np.float32)
-        delta_sum = np.sum(delta_centers, axis=1, dtype=sum_dtype)
-        delta_magnitude = np.linalg.norm(delta_sum, axis=1, keepdims=True)
+        # Preserve half-precision rounding except where the sum or its squared
+        # length overflows. Those rows would otherwise get a zero or NaN push.
+        with np.errstate(over="ignore" if displacement is not None else None):
+            delta_sum = np.sum(delta_centers, axis=1)
+            delta_magnitude = np.linalg.norm(delta_sum, axis=1, keepdims=True)
+        if displacement is not None and np.isinf(delta_magnitude).any():
+            overflow = np.isinf(delta_magnitude[:, 0])
+            delta_sum = delta_sum.astype(np.float64)
+            delta_sum[overflow] = np.sum(
+                delta_centers[overflow], axis=1, dtype=np.float64
+            )
+            delta_magnitude = delta_magnitude.astype(np.float64)
+            delta_magnitude[overflow, 0] = np.linalg.norm(delta_sum[overflow], axis=1)
         direction_vectors = np.divide(
             delta_sum,
             delta_magnitude,
-            out=np.zeros_like(delta_sum),
+            out=np.zeros_like(centers),
             where=delta_magnitude != 0,
         )
 
@@ -962,7 +993,19 @@ def spread_out_boxes(
             # Clamping a zero push would snap unrelated boxes into the frame.
             force_vectors[~overlap_mask.any(axis=1)] = 0
 
-        xyxy_padded[:, [0, 1]] += force_vectors
-        xyxy_padded[:, [2, 3]] += force_vectors
+        with np.errstate(over="ignore" if displacement is not None else None):
+            xyxy_padded[:, [0, 1]] += force_vectors
+            xyxy_padded[:, [2, 3]] += force_vectors
+        if displacement is not None:
+            displacement += force_vectors
+            # Once a push exceeds float16, continue from the exact moved corners.
+            if not np.isfinite(xyxy_padded).all():
+                xyxy_padded = pad_boxes(xyxy + np.tile(displacement, (1, 2)), px=1)
+                displacement = None
 
-    return pad_boxes(xyxy_padded, px=-1)
+    result = pad_boxes(xyxy_padded, px=-1)
+    if displacement is not None:
+        positive = xyxy[:, 2:] > xyxy[:, :2]
+        if np.any(positive & (result[:, 2:] <= result[:, :2])):
+            return xyxy + np.tile(displacement, (1, 2))
+    return result

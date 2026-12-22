@@ -1,3 +1,4 @@
+import array
 from collections import UserList
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -6,6 +7,7 @@ from contextlib import nullcontext as does_not_raise
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
 import supervision.detection.core as detection_core
@@ -629,6 +631,17 @@ def test_florence_2_invalid_payloads_raise_value_error(
         from_florence_2(florence_result, (10, 10))
 
 
+_LONGDOUBLE_MAX = np.finfo(np.longdouble).max
+_REQUIRES_WIDER_LONGDOUBLE = pytest.mark.skipif(
+    np.finfo(np.longdouble).maxexp <= np.finfo(np.float64).maxexp,
+    reason="longdouble has no extra exponent range beyond float64",
+)
+
+
+#: Corners of the square `(1, 2)` to `(5, 4)` as flat x, y pairs.
+_SQUARE_COORDINATES = np.array([1, 2, 5, 2, 5, 4, 1, 4])
+
+
 class TestFromFlorence2Segmentation:
     """`from_florence_2` over segmentation tasks whose instances hold polygon lists."""
 
@@ -873,13 +886,23 @@ class TestFromFlorence2Segmentation:
             pytest.param([0, 0, 10**400, 0, 0, 10], id="float64-overflow"),
             pytest.param(np.array([0, 0, 5 + 2j, 0, 0, 5]), id="complex-vertices"),
             pytest.param(
-                np.array([0, 0, "1e400", 0, 0, 10], dtype=np.longdouble),
+                np.array(
+                    [
+                        [[np.array(np.complex128(1 + 1j), dtype=object), 1]],
+                        [[5, 1]],
+                        [[5, 5]],
+                    ],
+                    dtype=object,
+                ),
+                id="object-wrapped-complex-contour",
+            ),
+            pytest.param(
+                np.array([0, 0, _LONGDOUBLE_MAX, 0, 0, 10], dtype=np.longdouble),
+                marks=_REQUIRES_WIDER_LONGDOUBLE,
                 id="longdouble-float64-overflow",
             ),
             pytest.param("not-a-polygon", id="string-part"),
             pytest.param(np.array(0.5), id="zero-dim-array-part"),
-            pytest.param([[[1, 1], [3, 1], [3, 3]]], id="three-dim-part"),
-            pytest.param(np.zeros((3, 2, 2)), id="multiple-points-per-row"),
             pytest.param(["a", "b", "c", "d", "e", "f"], id="non-numeric-part"),
         ],
     )
@@ -903,7 +926,7 @@ class TestFromFlorence2Segmentation:
 
         np.testing.assert_array_equal(xyxy, np.array([[1, 1, 3, 3]], dtype=np.float32))
         np.testing.assert_array_equal(masks, expected_mask)
-        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert list(recwarn) == []
 
     @pytest.mark.parametrize(
         "bad_instance",
@@ -931,11 +954,36 @@ class TestFromFlorence2Segmentation:
     @pytest.mark.parametrize(
         "part",
         [
-            pytest.param([1, 1, 3, 1, 3, 3, 1, 3], id="flat-coordinates"),
-            pytest.param([[1, 1], [3, 1], [3, 3], [1, 3]], id="point-pairs"),
+            pytest.param([1, 2, 5, 2, 5, 4, 1, 4], id="flat-coordinates"),
+            pytest.param([[1, 2], [5, 2], [5, 4], [1, 4]], id="point-pairs"),
             pytest.param(
-                np.array([[[1, 1]], [[3, 1]], [[3, 3]], [[1, 3]]], dtype=np.int32),
-                id="opencv-contour",
+                np.array([[[1, 2]], [[5, 2]], [[5, 4]], [[1, 4]]], dtype=np.int32),
+                id="opencv-column-contour",
+            ),
+            pytest.param(
+                np.array([[[1, 2], [5, 2], [5, 4], [1, 4]]], dtype=np.int32),
+                id="opencv-row-contour",
+            ),
+            pytest.param(
+                np.array([[1, 2, 5, 2, 5, 4, 1, 4]]), id="flat-coordinates-in-one-row"
+            ),
+            pytest.param(
+                np.array([[1, 2], [5, 2], [5, 4], [1, 4]]).reshape(2, 2, 2),
+                id="grouped-point-pairs",
+            ),
+            pytest.param(_SQUARE_COORDINATES.reshape(2, 4), id="2x4"),
+            pytest.param(_SQUARE_COORDINATES.reshape(8, 1), id="8x1"),
+            pytest.param(_SQUARE_COORDINATES.reshape(4, 2, 1), id="4x2x1"),
+            pytest.param(_SQUARE_COORDINATES.reshape(1, 1, 8), id="1x1x8"),
+            pytest.param(_SQUARE_COORDINATES.reshape(2, 1, 4), id="2x1x4"),
+            pytest.param(_SQUARE_COORDINATES.reshape(1, 2, 4), id="1x2x4"),
+            pytest.param([[1, 2, 5, 2], [5, 4, 1, 4]], id="nested-lists"),
+            pytest.param(
+                np.array(
+                    [[[np.array(1, dtype=object), 2]], [[5, 2]], [[5, 4]], [[1, 4]]],
+                    dtype=object,
+                ),
+                id="object-wrapped-real-contour",
             ),
         ],
     )
@@ -948,16 +996,151 @@ class TestFromFlorence2Segmentation:
             }
         }
         expected_mask = np.zeros((1, 10, 10), dtype=bool)
-        expected_mask[0, 1:4, 1:4] = True
+        expected_mask[0, 2:5, 1:6] = True
 
         xyxy, _, masks, _ = from_florence_2(florence_result, (10, 10))
 
-        np.testing.assert_array_equal(xyxy, np.array([[1, 1, 3, 3]], dtype=np.float32))
+        np.testing.assert_array_equal(xyxy, np.array([[1, 2, 5, 4]], dtype=np.float32))
         np.testing.assert_array_equal(masks, expected_mask)
 
 
 class TestFromFlorence2Validation:
     """Validation and finite-value filtering across Florence-2 box and OCR tasks."""
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "box",
+        [
+            pytest.param([np.array(1 + 0j), 2, 5, 7], id="wrapped-complex-element"),
+            pytest.param(np.array([1, 2, 5, 7], dtype=complex), id="complex-array"),
+            pytest.param([np.complex64(1), 2, 5, 7], id="numpy-complex-element"),
+        ],
+    )
+    def test_keeps_zero_imaginary_complex_box(self, box: Any) -> None:
+        """A complex box with zero imaginary part keeps its detection as in 0.34.1."""
+        florence_result = {"<OD>": {"bboxes": [box], "labels": ["cat"]}}
+
+        xyxy, labels, _, _ = from_florence_2(florence_result, (10, 10))
+
+        np.testing.assert_array_equal(xyxy, np.array([[1, 2, 5, 7]], dtype=np.float32))
+        np.testing.assert_array_equal(labels, np.array(["cat"]))
+
+    @pytest.mark.parametrize(
+        "labels",
+        [
+            pytest.param(array.array("Q", [1, 2**63 + 1]), id="typed-buffer"),
+            pytest.param(np.array([1, 2**63 + 1], dtype=np.uint64), id="uint64-array"),
+        ],
+    )
+    def test_keeps_exact_integer_label_values(self, labels: Any) -> None:
+        """Typed label containers keep their integer dtype and exact values."""
+        florence_result = {
+            "<OD>": {"bboxes": [[0, 0, 2, 2], [3, 3, 5, 5]], "labels": labels}
+        }
+
+        _, class_names, _, _ = from_florence_2(florence_result, (10, 10))
+
+        assert class_names is not None
+        assert class_names.tolist() == [1, 2**63 + 1]
+
+    def test_keeps_tuple_entries_of_object_label_array(self) -> None:
+        """A one-dimensional object array of tuples stays aligned with its boxes."""
+        labels = np.empty(1, dtype=object)
+        labels[0] = ("car", "red")
+        florence_result = {"<OD>": {"bboxes": [[0, 0, 2, 2]], "labels": labels}}
+
+        _, class_names, _, _ = from_florence_2(florence_result, (10, 10))
+
+        assert class_names is not None
+        assert class_names.tolist() == [("car", "red")]
+
+    @pytest.mark.parametrize(
+        "labels",
+        [
+            pytest.param([None], id="null-entry"),
+            pytest.param((3,), id="numeric-tuple"),
+            pytest.param(np.array([""]), id="empty-string"),
+            pytest.param([np.array("cat")], id="scalar-array"),
+            pytest.param(np.array(["cat", 7], dtype=object), id="mixed-object-array"),
+            pytest.param(np.array(["cat"], dtype="U32"), id="fixed-width-unicode"),
+            pytest.param(["cat", 7], id="mixed-list"),
+            pytest.param([{"name": "cat"}], id="mapping-entry"),
+            pytest.param(np.ma.array(["cat"], mask=[True]), id="masked-array"),
+            pytest.param(
+                np.array(["cat "]).view(np.char.chararray),
+                id="trailing-space-chararray",
+            ),
+        ],
+    )
+    def test_preserves_one_dimensional_labels(self, labels: Any) -> None:
+        """Keep scalar label entries, including a missing label in a valid sequence."""
+        boxes = [[1, 2, 3, 4]] * len(labels)
+        result = {"<OD>": {"bboxes": boxes, "labels": labels}}
+        expected = np.asarray(labels)
+
+        _, actual, _, _ = from_florence_2(result, (10, 10))
+
+        assert actual is not None
+        # Array subclasses compare and mask differently from the released plain array.
+        assert type(actual) is np.ndarray
+        assert actual.dtype == expected.dtype
+        np.testing.assert_array_equal(actual, expected)
+
+    @pytest.mark.parametrize(
+        ("task", "box_key", "label_key", "box"),
+        [
+            pytest.param("<OD>", "bboxes", "labels", [1, 2, 3, 4], id="od"),
+            pytest.param(
+                "<OPEN_VOCABULARY_DETECTION>",
+                "bboxes",
+                "bboxes_labels",
+                [1, 2, 3, 4],
+                id="open-vocabulary",
+            ),
+            pytest.param(
+                "<OCR_WITH_REGION>",
+                "quad_boxes",
+                "labels",
+                [1, 2, 3, 2, 3, 4, 1, 4],
+                id="ocr",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("labels", "expected"),
+        [
+            pytest.param(
+                np.array(["cat", 7], dtype=object),
+                np.array([7], dtype=object),
+                id="object",
+            ),
+            pytest.param(
+                np.array(["cat", "dog"], dtype="U32"),
+                np.array(["dog"], dtype="U32"),
+                id="unicode",
+            ),
+            pytest.param(["cat", 7], np.array([7]), id="mixed-list"),
+        ],
+    )
+    def test_keeps_label_dtype_after_filtering(
+        self,
+        task: str,
+        box_key: str,
+        label_key: str,
+        box: list[int],
+        labels: npt.NDArray[Any] | list[Any],
+        expected: npt.NDArray[Any],
+    ) -> None:
+        """Skipping an invalid box preserves the remaining label's value and dtype."""
+        result = {task: {box_key: [[], box], label_key: labels}}
+
+        _, actual, _, _ = from_florence_2(result, (10, 10))
+
+        assert actual is not None
+        assert actual.dtype == expected.dtype
+        np.testing.assert_array_equal(actual, expected)
 
     @pytest.mark.parametrize(
         ("florence_result", "expect_obb"),
@@ -1023,7 +1206,8 @@ class TestFromFlorence2Validation:
                 [0, "0", np.complex128(2 + 1j), 4], id="mixed-text-and-complex-box"
             ),
             pytest.param(
-                np.array([0, 0, "1e400", 4], dtype=np.longdouble),
+                np.array([0, 0, _LONGDOUBLE_MAX, 4], dtype=np.longdouble),
+                marks=_REQUIRES_WIDER_LONGDOUBLE,
                 id="longdouble-float64-overflow",
             ),
         ],
@@ -1046,7 +1230,7 @@ class TestFromFlorence2Validation:
 
         np.testing.assert_array_equal(xyxy, np.array([[2, 3, 6, 7]], dtype=np.float32))
         np.testing.assert_array_equal(labels, np.array(["cat"]))
-        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert list(recwarn) == []
 
     @pytest.mark.parametrize(
         "bad_quad",
@@ -1060,7 +1244,8 @@ class TestFromFlorence2Validation:
             pytest.param([0, 0, 10**400, 0, 1, 1, 0, 1], id="float64-overflow"),
             pytest.param(np.array([0, 0, 2 + 1j, 0, 2, 1, 0, 1]), id="complex-quad"),
             pytest.param(
-                np.array([0, 0, "1e400", 0, 1, 1, 0, 1], dtype=np.longdouble),
+                np.array([0, 0, _LONGDOUBLE_MAX, 0, 1, 1, 0, 1], dtype=np.longdouble),
+                marks=_REQUIRES_WIDER_LONGDOUBLE,
                 id="longdouble-float64-overflow",
             ),
             pytest.param([0, 0, "bad", 0, 1, 1, 0, 1], id="non-numeric"),
@@ -1088,7 +1273,7 @@ class TestFromFlorence2Validation:
         np.testing.assert_array_equal(
             obb, np.array([[[2, 2], [6, 4], [5, 6], [1, 5]]], dtype=np.float32)
         )
-        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert list(recwarn) == []
 
     def test_all_invalid_ocr_quads_return_empty_shapes(self) -> None:
         """When every OCR quad is invalid, return `(0, 4)` and `(0, 4, 2)` arrays."""
@@ -1142,6 +1327,31 @@ class TestFromFlorence2Validation:
                 id="null-od-labels",
             ),
             pytest.param(
+                {"<OD>": {"bboxes": [[1, 2, 3, 4]], "labels": {"0": "cat"}}},
+                "Expected labels to be a sequence",
+                id="mapping-od-labels",
+            ),
+            pytest.param(
+                {
+                    "<OCR_WITH_REGION>": {
+                        "quad_boxes": [[0, 0, 1, 0, 1, 1, 0, 1]],
+                        "labels": [["text"]],
+                    }
+                },
+                "Expected labels to be a sequence",
+                id="nested-ocr-labels",
+            ),
+            pytest.param(
+                {
+                    "<OPEN_VOCABULARY_DETECTION>": {
+                        "bboxes": [[1, 2, 3, 4]],
+                        "bboxes_labels": np.array([["cat"]]),
+                    }
+                },
+                "Expected bboxes_labels to be a sequence",
+                id="nested-open-vocab-labels",
+            ),
+            pytest.param(
                 {
                     "<OPEN_VOCABULARY_DETECTION>": {
                         "bboxes": [[1, 2, 3, 4]],
@@ -1156,7 +1366,7 @@ class TestFromFlorence2Validation:
     def test_mismatched_or_non_sequence_fields_raise_value_error(
         self, florence_result: dict[str, Any], match: str
     ) -> None:
-        """Malformed Florence-2 box/label containers raise `ValueError`."""
+        """Reject mismatched counts, malformed containers and nested labels."""
         with pytest.raises(ValueError, match=match):
             from_florence_2(florence_result, (10, 10))
 
@@ -1176,7 +1386,7 @@ class TestFromFlorence2Validation:
         assert xyxy.shape == (0, 4)
         assert labels is not None
         assert labels.shape == (0,)
-        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert list(recwarn) == []
 
     def test_region_tasks_accept_int_subclass_without_float(self) -> None:
         """`int` subclasses blocking `__float__` still scale Florence-2 region tags."""
@@ -1446,7 +1656,7 @@ def test_from_deepseek_vl_2_keeps_boxes_that_stay_finite_after_scaling(
     np.testing.assert_allclose(detections.xyxy, [[500.0, 250.0, 1000.0, 1500.0]])
     np.testing.assert_array_equal(detections.class_id, [0])
     np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["huge"])
-    assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+    assert list(recwarn) == []
 
 
 def test_from_deepseek_vl_2_all_boxes_overflow_returns_empty_detections() -> None:
@@ -1952,7 +2162,7 @@ class TestFromKosmos2:
         np.testing.assert_allclose(detections.xyxy, [[100.0, 200.0, 300.0, 400.0]])
         np.testing.assert_array_equal(detections.class_id, [0])
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["a cat"])
-        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert list(recwarn) == []
 
     def test_all_boxes_overflow_returns_empty_detections(self) -> None:
         """When every Kosmos-2 box overflows scaling, return empty integer-id result."""
@@ -2019,7 +2229,7 @@ class TestPaliGemmaScalingOverflow:
         np.testing.assert_allclose(boxes, [[2.5e307, 128.0, 7.5e307, 512.0]])
         assert class_ids is None
         np.testing.assert_array_equal(names, ["cat"])
-        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert list(recwarn) == []
 
     def test_returns_empty_when_all_boxes_overflow(
         self, recwarn: pytest.WarningsRecorder
@@ -2036,7 +2246,7 @@ class TestPaliGemmaScalingOverflow:
         assert class_ids.shape == (0,)
         assert class_ids.dtype == int
         assert names.shape == (0,)
-        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        assert list(recwarn) == []
 
     def test_accepts_int_subclass_without_float(self) -> None:
         """`int` subclasses blocking `__float__` still scale PaliGemma boxes."""
