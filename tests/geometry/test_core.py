@@ -66,6 +66,21 @@ def test_vector_cross_product(
         (Vector(start=Point(x=4, y=3), end=Point(x=0, y=0)), 5.0),
         pytest.param(Vector(Point(0, 0), Point(1e200, 0)), 1e200, id="large-float"),
         pytest.param(Vector(Point(0, 0), Point(0, 1e-200)), 1e-200, id="tiny-float"),
+        pytest.param(
+            Vector(Point(np.uint64(2**63 + 1), 0), Point(np.float64(2**63), 0)),
+            1.0,
+            id="unit-step-from-large-unsigned-to-float",
+        ),
+        pytest.param(
+            Vector(Point(np.longdouble(2**63), 0), Point(np.uint64(2**63 + 1), 0)),
+            1.0,
+            id="unit-step-from-longdouble-to-large-unsigned",
+        ),
+        pytest.param(
+            Vector(Point(np.uint64(2**63 + 1), 0), Point(np.longdouble(2**63), 0)),
+            1.0,
+            id="unit-step-from-large-unsigned-to-longdouble",
+        ),
     ],
 )
 def test_vector_magnitude(vector: Vector, expected_result: float) -> None:
