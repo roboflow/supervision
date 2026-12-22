@@ -180,7 +180,7 @@ class VideoProcessor:
 def main(
     source_weights_path: str,
     source_video_path: str,
-    target_video_path: str,
+    target_video_path: str | None = None,
     confidence_threshold: float = 0.3,
     iou_threshold: float = 0.7,
 ) -> None:
@@ -189,7 +189,8 @@ def main(
     Args:
         source_weights_path: Path to the source weights file
         source_video_path: Path to the source video file
-        target_video_path: Path to the target video file (output)
+        target_video_path: Optional path to save the annotated video. When omitted,
+            the processed video is displayed in a live window.
         confidence_threshold: Confidence threshold for the model
         iou_threshold: IOU threshold for the model
     """
