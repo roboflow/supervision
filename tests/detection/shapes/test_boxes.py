@@ -347,6 +347,18 @@ def test_scale_boxes_does_not_overflow_integer_dtypes(
     np.testing.assert_allclose(result, expected_result)
 
 
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(np.__version__) < "1.24.0",
+    reason="NumPy before 1.24 does not signal overflow in casts.",
+)
+def test_scale_boxes_keeps_caller_overflow_policy() -> None:
+    """A caller who asked NumPy to raise on overflow still sees the error."""
+    xyxy = np.array([[0, 0, 60000, 60000]], dtype=np.float16)
+
+    with np.errstate(over="raise"), pytest.raises(FloatingPointError):
+        scale_boxes(xyxy=xyxy, factor=10.0)
+
+
 @pytest.mark.parametrize(
     "xyxy",
     [
@@ -1071,6 +1083,80 @@ class TestSpreadOutBoxes:
 
         assert result.dtype == boxes.dtype
         assert result[0, 2] <= result[1, 0]
+
+    @pytest.mark.parametrize(
+        ("coordinates", "expected"),
+        [
+            pytest.param(
+                [[0, 0, 15, 10], [3, 0, 18, 10]],
+                [[-7, 0, 8, 10], [10, 0, 25, 10]],
+                id="force-rounds-to-seven",
+            ),
+            pytest.param(
+                [[10.3, 10.3, 20.7, 20.7], [12.1, 12.1, 22.9, 22.9]],
+                [
+                    [3.296875, 3.296875, 13.703125, 13.703125],
+                    [19.09375, 19.09375, 29.90625, 29.90625],
+                ],
+                id="fractional-corners",
+            ),
+        ],
+    )
+    def test_unbounded_float16_keeps_rounding(
+        self, coordinates: list[list[float]], expected: list[list[float]]
+    ) -> None:
+        """Preserve float16 forces and rounded corners while boxes retain extent."""
+        boxes = np.array(coordinates, dtype=np.float16)
+
+        result = spread_out_boxes(boxes)
+
+        assert result.dtype == np.float16
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        ("coordinates", "expected", "dtype"),
+        [
+            pytest.param(
+                [[3500, 0, 4208, 10], [4204, 0, 4208, 10]],
+                [[3498, 0, 4206, 10], [4206, 0, 4210, 10]],
+                np.float64,
+                id="collapsed-width",
+            ),
+            pytest.param(
+                [[0, 0, 10, 65504]] * 3,
+                [[0, -20, 10, 65484], [0, 0, 10, 65504], [0, 20, 10, 65524]],
+                np.float64,
+                id="corner-beyond-float16",
+            ),
+            pytest.param(
+                [[-65504, 0, -64992, 10], [64992, 0, 65504, 10], [64992, 0, 65504, 10]],
+                [
+                    [-65504, 0, -64992, 10],
+                    [64992, -10, 65504, 0],
+                    [64992, 10, 65504, 20],
+                ],
+                np.float16,
+                id="distant-nonoverlapping-neighbor",
+            ),
+            pytest.param(
+                [[-60000, 0, 10, 10], [0, 0, 60000, 10], [0, 0, 60000, 10]],
+                [[-60000, 0, 8, 10], [10, -2, 60000, 8], [10, 2, 60000, 12]],
+                np.float16,
+                id="overflowing-center-sum",
+            ),
+        ],
+    )
+    def test_float16_push_preserves_extent(
+        self, coordinates: list[list[int]], expected: list[list[int]], dtype: type
+    ) -> None:
+        """A push must keep finite, distinct corners even at four-pixel spacing."""
+        boxes = np.array(coordinates, dtype=np.float16)
+
+        with np.errstate(over="raise", invalid="raise"):
+            result = spread_out_boxes(boxes, max_iterations=1)
+
+        assert result.dtype == dtype
+        np.testing.assert_array_equal(result, expected)
 
     def test_float16_boxes_remain_inside_frame(self) -> None:
         """Float16 padding does not move frame-edge boxes outside the frame."""
