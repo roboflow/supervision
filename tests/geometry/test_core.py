@@ -140,6 +140,17 @@ def test_vector_cross_product_numpy_coordinates(
         assert result == expected_result
 
 
+def test_vector_cross_product_preserves_float64_result() -> None:
+    """Preserve the NumPy scalar type of a float64 determinant."""
+    start, end, point = np.array([[0, 0], [2, 0], [0, 3]], dtype=np.float64)
+    vector = Vector(Point(*start), Point(*end))
+
+    result = vector.cross_product(Point(*point))
+
+    assert isinstance(result, np.float64)
+    assert result == 6.0
+
+
 @pytest.mark.skipif(
     np.finfo(np.longdouble).minexp >= -1100,
     reason="longdouble must represent a value below float64 range",

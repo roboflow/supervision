@@ -71,9 +71,9 @@ class Point:
 
 
 def _unbox_coordinate(value: float) -> float:
-    """Unbox NumPy integer and float64-or-narrower scalars to Python numbers.
+    """Unbox NumPy integers and narrow floating-point scalars to Python numbers.
 
-    Extended-precision floats, booleans, and temporal scalars are left intact.
+    Float64 and wider floats, booleans, and temporal scalars are left intact.
 
     Example:
         ```pycon
@@ -88,8 +88,8 @@ def _unbox_coordinate(value: float) -> float:
         return value
     if isinstance(value, np.integer):
         return int(value)
-    # Leave wider floating types intact so unboxing cannot drop precision.
-    if isinstance(value, np.floating) and value.dtype.itemsize <= 8:
+    # Keep NumPy arithmetic for double precision and wider input types.
+    if isinstance(value, np.floating) and value.dtype.itemsize < 8:
         return float(value)
     return value
 
