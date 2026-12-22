@@ -24,7 +24,7 @@ extra:
   version:
     provider: mike
     default: latest
-  # Snapshot from the GitHub API's stargazers_count field on 2026-09-02.
+  # Snapshot from the GitHub API's stargazers_count field on 2026-12-22.
   # Refresh this value together with the rounded adoption claims in the docs.
   github_stars: 52229
   # Version label mike is deploying, used to gate the outdated-version banner at build

@@ -101,7 +101,12 @@ def _mask_iou_batch_for_matching(
     if target_masks.dtype != bool or prediction_masks.dtype != bool:
         return mask_iou_batch(target_masks, prediction_masks)
 
-    # Masked arrays need filling below.
+    # Hidden entries count as background, and a plain array takes the packed or
+    # boxed kernels that masked arrays would otherwise skip.
+    if isinstance(target_masks, np.ma.MaskedArray):
+        target_masks = np.ma.filled(target_masks, False)
+    if isinstance(prediction_masks, np.ma.MaskedArray):
+        prediction_masks = np.ma.filled(prediction_masks, False)
     if type(target_masks) is np.ndarray and type(prediction_masks) is np.ndarray:
         pixels = target_masks.shape[1] * target_masks.shape[2]
         # The float matrix product is the faster kernel, as in `mask_iou_batch`.

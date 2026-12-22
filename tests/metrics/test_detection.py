@@ -2477,6 +2477,35 @@ class TestConfusionMatrixIgnoredTargets:
 
         np.testing.assert_array_equal(result.matrix, [[0, 0], [expected_fp, 0]])
 
+    def test_masked_array_masks_match_filled_masks(self) -> None:
+        """Hidden entries of masked boolean masks count as background."""
+        pixels = np.zeros((1, 4, 4), dtype=bool)
+        pixels[0, :2, :2] = True
+        hidden = np.zeros_like(pixels)
+        hidden[0, 0, 0] = True
+        xyxy = np.array([[0, 0, 2, 2]], dtype=np.float32)
+        predictions = Detections(
+            xyxy=xyxy, mask=pixels, class_id=np.array([0]), confidence=np.array([0.9])
+        )
+        masked_targets = Detections(
+            xyxy=xyxy, mask=np.ma.array(pixels, mask=hidden), class_id=np.array([0])
+        )
+        filled_targets = Detections(
+            xyxy=xyxy, mask=pixels & ~hidden, class_id=np.array([0])
+        )
+
+        def matrix(targets: Detections) -> np.ndarray:
+            """Return the mask confusion matrix at an IoU the hidden pixel breaks."""
+            return ConfusionMatrix.from_detections(
+                [predictions],
+                [targets],
+                ["a"],
+                iou_threshold=0.9,
+                metric_target=MetricTarget.MASKS,
+            ).matrix
+
+        np.testing.assert_array_equal(matrix(masked_targets), matrix(filled_targets))
+
     def test_crowd_keeps_ordinary_cross_class_match(self) -> None:
         """An ordinary target claims a misclassification before crowd absorption."""
         box = [0, 0, 10, 10]

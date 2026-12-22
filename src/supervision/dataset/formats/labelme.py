@@ -71,10 +71,10 @@ def _xyxy_to_polygon(xyxy: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
 def _real_labelme_coordinate(value: Any, description: str) -> tuple[Any, bool]:
     """Unwrap one point coordinate and report whether its type is deprecated.
 
-    Booleans and complex numbers with zero imaginary part converted to their
-    real value in 0.34.1. Both are deprecated in `0.34.2` and raise `ValueError`
-    from `0.37.0`. A nonzero imaginary part or a date or time value never was a
-    coordinate, so it raises now.
+    Booleans, complex numbers with zero imaginary part and date or time values
+    converted to a number in 0.34.1 (the count for date and time values). All are
+    deprecated in `0.34.2` and raise `ValueError` from `0.37.0`. A nonzero
+    imaginary part or a NaT never was a coordinate, so it raises now.
 
     Example:
         ```pycon
@@ -93,9 +93,12 @@ def _real_labelme_coordinate(value: Any, description: str) -> tuple[Any, bool]:
         seen.add(id(value))
         value = value.flat[0]
     if isinstance(value, (np.datetime64, np.timedelta64)):
-        raise ValueError(
-            f"{description} has temporal point coordinates; expected real numbers."
-        )
+        # NaT would convert to the minimum integer, which is no coordinate.
+        if np.isnat(value):
+            raise ValueError(
+                f"{description} has a NaT point coordinate; expected real numbers."
+            )
+        return int(value.astype(np.int64)), True
     if isinstance(value, (bool, np.bool_)):
         return float(value), True
     if isinstance(value, (complex, np.complexfloating)):
@@ -123,13 +126,13 @@ def _validate_labelme_points(
     Raises:
         ValueError: If ``points_raw`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains complex values with a nonzero imaginary part, date or time
-            values, or non-finite / ``float32``-overflowing coordinates.
+            contains complex values with a nonzero imaginary part, NaT values, or
+            non-finite / ``float32``-overflowing coordinates.
 
     Note:
-        Boolean points and complex points with zero imaginary part still convert
-        to their real value. Both are deprecated in `0.34.2` and raise
-        `ValueError` from `0.37.0`.
+        Boolean points, complex points with zero imaginary part and date or time
+        points still convert to their real value or count. All are deprecated in
+        `0.34.2` and raise `ValueError` from `0.37.0`.
 
     Example:
         ```pycon
@@ -153,15 +156,31 @@ def _validate_labelme_points(
             f"{raw_points.shape}."
         )
     description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
-    if raw_points.dtype.kind in "mM":
-        # Object conversion turns dates into `datetime` values and NaT into `None`.
-        raise ValueError(
-            f"{description} has temporal point coordinates; expected real numbers."
+    is_temporal = raw_points.dtype.kind in "mM"
+    if is_temporal:
+        # NaT converts to the minimum integer, which is no coordinate.
+        if np.isnat(raw_points).any():
+            raise ValueError(f"{description} has a NaT point coordinate.")
+        warn_deprecated(
+            "Date and time LabelMe point coordinates are deprecated in `0.34.2` "
+            "and will raise `ValueError` from `0.37.0`. Pass real numbers instead."
         )
+    # Plain numbers cannot hide a deprecated element type, so skip the slow scan.
+    is_plain_list = isinstance(points_raw, (list, tuple)) and all(
+        type(coordinate) in (int, float) for point in points_raw for coordinate in point
+    )
     # Promotion hides the real element types: `np.asarray([[True, False], [5, 5]])`
     # is an int array and mixed text turns every number into text. Convert the
     # original elements one by one instead, as `np.array(..., dtype=float32)` did.
-    if raw_points.dtype.kind not in "iuf" or isinstance(points_raw, (list, tuple)):
+    # Object conversion would turn dates into `datetime` values, so a temporal
+    # array goes straight to the float cast, as in 0.34.1.
+    if (
+        not is_temporal
+        and not is_plain_list
+        and (
+            raw_points.dtype.kind not in "iuf" or isinstance(points_raw, (list, tuple))
+        )
+    ):
         elements: list[Any] = []
         needs_deprecation = False
         for element in np.asarray(points_raw, dtype=object).flat:
@@ -170,8 +189,8 @@ def _validate_labelme_points(
             needs_deprecation = needs_deprecation or deprecated
         if needs_deprecation:
             warn_deprecated(
-                "Boolean or complex LabelMe point coordinates are deprecated in "
-                "`0.34.2` and will raise `ValueError` from `0.37.0`. "
+                "Boolean, complex or date and time LabelMe point coordinates are "
+                "deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`. "
                 "Pass real numbers instead."
             )
         source = np.empty(len(elements), dtype=object)
@@ -220,10 +239,15 @@ def labelme_shapes_to_detections(
         ValueError: If a shape is missing its ``label`` or ``points`` field.
         ValueError: If ``points`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains boolean, complex, non-finite, or ``float32``-overflowing
-            coordinates.
+            contains complex values with a nonzero imaginary part, NaT values,
+            or non-finite or ``float32``-overflowing coordinates.
         ValueError: If a ``polygon`` has fewer than 3 points.
         ValueError: If a ``rectangle`` has fewer than 2 points.
+
+    Note:
+        Boolean points, complex points with zero imaginary part and date or time
+        points still convert to their real value or count. All are deprecated in
+        `0.34.2` and raise ``ValueError`` from `0.37.0`.
 
     Warns:
         UserWarning: When unsupported shape types are encountered and skipped.

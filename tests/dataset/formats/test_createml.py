@@ -538,41 +538,6 @@ class TestCreatemlBoxExtent:
         ("coordinates", "match"),
         [
             pytest.param(
-                {"x": True, "y": 10, "width": 5, "height": 10},
-                "must be a real number",
-                id="bool-x",
-            ),
-            pytest.param(
-                {"x": 10, "y": 10, "width": np.bool_(True), "height": 10},
-                "must be a real number",
-                id="numpy-bool-width",
-            ),
-            pytest.param(
-                {"x": np.array(True), "y": 10, "width": 5, "height": 10},
-                "must be a real number",
-                id="scalar-bool-array",
-            ),
-            pytest.param(
-                {"x": np.array(True, dtype=object), "y": 10, "width": 5, "height": 10},
-                "must be a real number",
-                id="object-scalar-bool-array",
-            ),
-            pytest.param(
-                {"x": np.array([True]), "y": 10, "width": 5, "height": 10},
-                "must be a real number",
-                id="single-element-bool-array",
-            ),
-            pytest.param(
-                {
-                    "x": _object_scalar(np.array(True)),
-                    "y": 10,
-                    "width": 5,
-                    "height": 10,
-                },
-                "must be a real number",
-                id="nested-scalar-bool-array",
-            ),
-            pytest.param(
                 {
                     "x": np.complex128(complex(10, float("inf"))),
                     "y": 10,
@@ -625,7 +590,7 @@ class TestCreatemlBoxExtent:
         match: str,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Reject invalid coordinates and wrapped Booleans without warnings."""
+        """Reject invalid coordinates without warnings."""
         annotations = [{"label": "thing", "coordinates": coordinates}]
 
         with pytest.raises(ValueError, match=match):
@@ -634,6 +599,35 @@ class TestCreatemlBoxExtent:
             )
 
         assert list(recwarn) == []
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "x",
+        [
+            pytest.param(True, id="bool"),
+            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(np.array(True), id="scalar-bool-array"),
+            pytest.param(np.array(True, dtype=object), id="object-scalar-bool-array"),
+            pytest.param(np.array([True]), id="single-element-bool-array"),
+            pytest.param(_object_scalar(np.array(True)), id="nested-scalar-bool-array"),
+        ],
+    )
+    def test_deprecated_boolean_coordinate_keeps_its_value(self, x: Any) -> None:
+        """A Boolean coordinate converts to 1.0 as in 0.34.1."""
+        annotations = [
+            {
+                "label": "thing",
+                "coordinates": {"x": x, "y": 10, "width": 2, "height": 10},
+            }
+        ]
+
+        result = createml_annotations_to_detections(
+            image_annotations=annotations, class_to_index={"thing": 0}
+        )
+
+        np.testing.assert_array_equal(result.xyxy, [[0, 5, 2, 15]])
 
     @pytest.mark.parametrize(
         "x",

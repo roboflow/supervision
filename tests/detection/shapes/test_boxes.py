@@ -347,6 +347,18 @@ def test_scale_boxes_does_not_overflow_integer_dtypes(
     np.testing.assert_allclose(result, expected_result)
 
 
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(np.__version__) < "1.24.0",
+    reason="NumPy before 1.24 does not signal overflow in casts.",
+)
+def test_scale_boxes_keeps_caller_overflow_policy() -> None:
+    """A caller who asked NumPy to raise on overflow still sees the error."""
+    xyxy = np.array([[0, 0, 60000, 60000]], dtype=np.float16)
+
+    with np.errstate(over="raise"), pytest.raises(FloatingPointError):
+        scale_boxes(xyxy=xyxy, factor=10.0)
+
+
 @pytest.mark.parametrize(
     "xyxy",
     [

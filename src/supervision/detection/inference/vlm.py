@@ -748,7 +748,7 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
 
     Raises:
         ValueError: If `value` is a string, bytes, a mapping, or not iterable,
-            or if a label contains a nested sequence or mapping.
+            or if a label contains a nested sequence.
 
     Example:
         ```pycon
@@ -1012,18 +1012,11 @@ def _florence_2_segmentation_parts(
         coords = _as_florence_2_coordinates(part)
         if coords is None:
             continue
-        if coords.ndim == 1:
-            if coords.size % 2 != 0:
-                continue
-            coords = coords.reshape(-1, 2)
-        elif coords.ndim >= 3 and coords.shape[-1] == 2:
-            # OpenCV contours may wrap the points in a row, column or groups of pairs.
-            coords = coords.reshape(-1, 2)
-        elif coords.ndim == 2 and coords.shape[0] == 1 and coords.shape[1] % 2 == 0:
-            # A flat coordinate list wrapped in one row keeps its point order.
-            coords = coords.reshape(-1, 2)
-        if coords.ndim != 2 or coords.shape[1] != 2:
+        # Every layout is read row-major as x, y pairs (flat lists, `(k, 2)` pairs,
+        # OpenCV contours), as 0.34.1 did; an odd count has no pairing.
+        if coords.size % 2 != 0:
             continue
+        coords = coords.reshape(-1, 2)
         # Reject too-short or non-finite parts before rounding/casting to int32 so
         # malformed coordinates never emit RuntimeWarning or wrap to INT32_MIN.
         if len(coords) < MIN_POLYGON_POINT_COUNT or not np.isfinite(coords).all():

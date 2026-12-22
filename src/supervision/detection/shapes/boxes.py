@@ -845,7 +845,13 @@ def scale_boxes(
                     corners[unresolved] = (first + second)[unresolved] + (
                         sign * half_spans
                     )
-        with np.errstate(over="ignore", invalid="ignore"):
+        # Silence only the default warning, so a caller's `np.seterr` choice of
+        # raising or calling keeps seeing the overflow as in 0.34.1.
+        error_policy = np.geterr()
+        with np.errstate(
+            over="ignore" if error_policy["over"] == "warn" else None,
+            invalid="ignore" if error_policy["invalid"] == "warn" else None,
+        ):
             lower[overflow] = new_lower
             upper[overflow] = new_upper
     return cast(npt.NDArray[np.floating], np.concatenate((lower, upper), axis=1))

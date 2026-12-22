@@ -594,7 +594,9 @@ class TestScaleImage:
             pytest.param("2.0", id="string"),
             pytest.param(np.array("2"), id="text-array"),
             pytest.param(np.timedelta64(1, "s"), id="timedelta-seconds"),
-            pytest.param(np.timedelta64(1, "ns"), id="timedelta-nanoseconds"),
+            pytest.param(np.timedelta64("NaT", "ns"), id="timedelta-nat"),
+            pytest.param(np.ma.masked, id="masked-constant"),
+            pytest.param(np.ma.array(2.0, mask=True), id="masked-scalar"),
             pytest.param(float("nan"), id="nan"),
             pytest.param(float("inf"), id="pos-inf"),
             pytest.param(float("-inf"), id="neg-inf"),
@@ -624,12 +626,14 @@ class TestScaleImage:
             pytest.param(np.array(True), id="zero-dim-bool-array"),
             pytest.param(np.array([True]), id="one-element-bool-array"),
             pytest.param(np.complex64(1), id="numpy-complex"),
+            pytest.param(np.timedelta64(1, "ns"), id="timedelta-nanosecond"),
+            pytest.param(np.array(np.timedelta64(1, "ns")), id="timedelta-array"),
         ],
     )
     def test_deprecated_scale_factors_keep_scaling_like_one(
         self, scale_factor: Any
     ) -> None:
-        """Boolean and real-valued NumPy complex factors still scale as in 0.34.1."""
+        """Boolean, real NumPy complex and nanosecond factors scale as in 0.34.1."""
         image = np.arange(48, dtype=np.uint8).reshape(4, 4, 3)
 
         result = scale_image(image=image, scale_factor=scale_factor)

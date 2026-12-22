@@ -1293,7 +1293,7 @@ class TestLabelMePointValidation:
             ),
             pytest.param(
                 np.array([["NaT", 0], [5, 5]], dtype="datetime64[D]"),
-                "temporal point coordinates",
+                "NaT point coordinate",
                 id="datetime-nat-point",
             ),
             pytest.param([[0, 0], ["bad", 5]], "malformed points", id="non-numeric"),
@@ -1320,8 +1320,7 @@ class TestLabelMePointValidation:
         match: str,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Imaginary, temporal, non-numeric, non-finite, and overflowing points
-        raise."""
+        """Imaginary, NaT, non-numeric, non-finite, and overflowing points raise."""
         shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
 
         with pytest.raises(ValueError, match=match):
@@ -1354,12 +1353,23 @@ class TestLabelMePointValidation:
                 np.array([[np.array(1 + 0j), 0], [5, 6]], dtype=object),
                 id="wrapped-complex-point",
             ),
+            pytest.param(
+                np.array([[1, 0], [5, 6]], dtype="timedelta64[ns]"),
+                id="timedelta-array",
+            ),
+            pytest.param(
+                np.array([[1, 0], [5, 6]], dtype="datetime64[D]"), id="datetime-array"
+            ),
+            pytest.param(
+                [[np.timedelta64(1, "ns"), 0], [5, 6]], id="timedelta-element"
+            ),
         ],
     )
     def test_deprecated_coordinate_types_keep_their_real_value(
         self, points: Any
     ) -> None:
-        """Boolean and zero-imaginary complex points convert as in 0.34.1."""
+        """Boolean, zero-imaginary complex, and date or time points convert as
+        before."""
         shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
 
         result = labelme_shapes_to_detections(
@@ -1410,5 +1420,6 @@ class TestLabelMePointValidation:
         )
 
         assert isinstance(detections.mask, np.ndarray)
+        assert detections.mask.shape == (1, 10, 10)
         assert detections.mask.all()
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]

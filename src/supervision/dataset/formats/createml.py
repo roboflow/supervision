@@ -14,6 +14,7 @@ from supervision.dataset.utils import (
 )
 from supervision.detection.core import Detections
 from supervision.io.file import read_json_file, save_json_file
+from supervision.utils.internal import warn_deprecated
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -75,8 +76,13 @@ def _as_finite_createml_coord(value: Any, name: str) -> float:
         Finite Python float coordinate value.
 
     Raises:
-        ValueError: If the coordinate is Boolean or complex, even inside
-            nested single-element arrays, non-finite, or not convertible to float.
+        ValueError: If the coordinate is complex, even inside nested
+            single-element arrays, non-finite, or not convertible to float.
+
+    Note:
+        A Boolean coordinate, also inside a nested single-element array, still
+        converts to `0.0` or `1.0`. It is deprecated in `0.34.2` and raises
+        `ValueError` from `0.37.0`.
 
     Example:
         ```pycon
@@ -97,12 +103,19 @@ def _as_finite_createml_coord(value: Any, name: str) -> float:
                 )
             seen.add(id(scalar))
             scalar = np.ndarray.item(scalar)
-    if isinstance(scalar, (bool, np.bool_, complex, np.complexfloating)):
+    if isinstance(scalar, (complex, np.complexfloating)):
         raise ValueError(
             f"Malformed CreateML annotation: coordinate {name!r} must be a real number."
         )
+    if isinstance(scalar, (bool, np.bool_)):
+        # A Boolean converted to 0.0 or 1.0 in 0.34.1.
+        warn_deprecated(
+            f"Boolean CreateML coordinate {name!r} is deprecated in `0.34.2` and "
+            "will raise `ValueError` from `0.37.0`. Pass a real number instead."
+        )
     try:
-        number = float(value)
+        # Convert the unwrapped scalar: `float` of a one-element array is deprecated.
+        number = float(scalar)
     except (TypeError, ValueError, OverflowError) as exc:
         # A raw value can fail to format for the same reason conversion failed.
         raise ValueError(
@@ -137,7 +150,7 @@ def createml_annotations_to_detections(
     Raises:
         ValueError: If an annotation is missing required keys (``"coordinates"``,
             ``"label"``, or any coordinate sub-key).
-        ValueError: If a coordinate is Boolean, complex, non-finite, or cannot
+        ValueError: If a coordinate is complex, non-finite, or cannot
             be converted to float, or if computed corners overflow ``float32``.
         ValueError: If ``"width"`` or ``"height"`` is negative. A negative
             extent would place ``x_max`` before ``x_min`` once the corners are
