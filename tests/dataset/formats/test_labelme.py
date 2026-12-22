@@ -1368,8 +1368,7 @@ class TestLabelMePointValidation:
     def test_deprecated_coordinate_types_keep_their_real_value(
         self, points: Any
     ) -> None:
-        """Boolean, zero-imaginary complex, and date or time points convert as
-        before."""
+        """Deprecated point types keep their 0.34.1 values."""
         shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
 
         result = labelme_shapes_to_detections(
@@ -1380,6 +1379,43 @@ class TestLabelMePointValidation:
         )
 
         np.testing.assert_array_equal(result.xyxy, [[1, 0, 5, 6]])
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "points",
+        [
+            pytest.param(
+                [
+                    [np.timedelta64(1, "D"), np.timedelta64(2, "h")],
+                    [np.timedelta64(3, "D"), np.timedelta64(4, "h")],
+                ],
+                id="mixed-timedelta-units",
+            ),
+            pytest.param(
+                [
+                    [np.datetime64(1, "D"), np.datetime64(2, "h")],
+                    [np.datetime64(3, "D"), np.datetime64(4, "h")],
+                ],
+                id="mixed-datetime-units",
+            ),
+        ],
+    )
+    def test_mixed_unit_temporal_points_keep_their_stored_counts(
+        self, points: Any
+    ) -> None:
+        """Each date or time point keeps its own count instead of a common unit."""
+        shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
+
+        result = labelme_shapes_to_detections(
+            shapes=shapes,
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(result.xyxy, [[1, 2, 3, 4]])
 
     def test_text_coordinate_does_not_round_neighboring_float16(self) -> None:
         """A numeric string among NumPy floats leaves the other values exact."""

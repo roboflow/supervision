@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import warnings
+from itertools import chain
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +25,7 @@ from supervision.io.file import (
     read_json_file,
     save_json_file,
 )
-from supervision.utils.internal import warn_deprecated
+from supervision.utils.internal import unwrap_legacy_real_elements, warn_deprecated
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -68,46 +69,11 @@ def _xyxy_to_polygon(xyxy: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     )
 
 
-def _real_labelme_coordinate(value: Any, description: str) -> tuple[Any, bool]:
-    """Unwrap one point coordinate and report whether its type is deprecated.
-
-    Booleans, complex numbers with zero imaginary part and date or time values
-    converted to a number in 0.34.1 (the count for date and time values). All are
-    deprecated in `0.34.2` and raise `ValueError` from `0.37.0`. A nonzero
-    imaginary part or a NaT never was a coordinate, so it raises now.
-
-    Example:
-        ```pycon
-        >>> _real_labelme_coordinate(np.array(True), "shape")
-        (1.0, True)
-        >>> _real_labelme_coordinate(7, "shape")
-        (7, False)
-
-        ```
-    """
-    seen: set[int] = set()
-    while isinstance(value, np.ndarray) and value.size == 1:
-        # A self-referential object array has no scalar coordinate.
-        if id(value) in seen:
-            raise ValueError(f"{description} has a cyclic point coordinate.")
-        seen.add(id(value))
-        value = value.flat[0]
-    if isinstance(value, (np.datetime64, np.timedelta64)):
-        # NaT would convert to the minimum integer, which is no coordinate.
-        if np.isnat(value):
-            raise ValueError(
-                f"{description} has a NaT point coordinate; expected real numbers."
-            )
-        return int(value.astype(np.int64)), True
-    if isinstance(value, (bool, np.bool_)):
-        return float(value), True
-    if isinstance(value, (complex, np.complexfloating)):
-        if value.imag != 0:
-            raise ValueError(
-                f"{description} has complex point coordinates; expected real numbers."
-            )
-        return value.real, True
-    return value, False
+#: Deprecation message for LabelMe point types that 0.34.1 still converted.
+_DEPRECATED_POINT_TYPES = (
+    "Boolean, complex or date and time LabelMe point coordinates are deprecated in "
+    "`0.34.2` and will raise `ValueError` from `0.37.0`. Pass real numbers instead."
+)
 
 
 def _validate_labelme_points(
@@ -156,46 +122,44 @@ def _validate_labelme_points(
             f"{raw_points.shape}."
         )
     description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
-    is_temporal = raw_points.dtype.kind in "mM"
-    if is_temporal:
+    # A temporal array goes straight to the float cast, as in 0.34.1, because object
+    # conversion would turn its dates into `datetime` values. Lists are promoted to
+    # one unit by `np.asarray`, so they take the element path below instead.
+    if isinstance(points_raw, np.ndarray) and raw_points.dtype.kind in "mM":
         # NaT converts to the minimum integer, which is no coordinate.
         if np.isnat(raw_points).any():
             raise ValueError(f"{description} has a NaT point coordinate.")
-        warn_deprecated(
-            "Date and time LabelMe point coordinates are deprecated in `0.34.2` "
-            "and will raise `ValueError` from `0.37.0`. Pass real numbers instead."
-        )
+        warn_deprecated(_DEPRECATED_POINT_TYPES)
     # Plain numbers cannot hide a deprecated element type, so skip the slow scan.
-    is_plain_list = isinstance(points_raw, (list, tuple)) and all(
-        type(coordinate) in (int, float) for point in points_raw for coordinate in point
-    )
+    elif isinstance(points_raw, (list, tuple)) and set(
+        map(type, chain.from_iterable(points_raw))
+    ) <= {int, float}:
+        pass
     # Promotion hides the real element types: `np.asarray([[True, False], [5, 5]])`
     # is an int array and mixed text turns every number into text. Convert the
     # original elements one by one instead, as `np.array(..., dtype=float32)` did.
-    # Object conversion would turn dates into `datetime` values, so a temporal
-    # array goes straight to the float cast, as in 0.34.1.
-    if (
-        not is_temporal
-        and not is_plain_list
-        and (
-            raw_points.dtype.kind not in "iuf" or isinstance(points_raw, (list, tuple))
-        )
-    ):
-        elements: list[Any] = []
-        needs_deprecation = False
-        for element in np.asarray(points_raw, dtype=object).flat:
-            element, deprecated = _real_labelme_coordinate(element, description)
-            elements.append(element)
-            needs_deprecation = needs_deprecation or deprecated
-        if needs_deprecation:
-            warn_deprecated(
-                "Boolean, complex or date and time LabelMe point coordinates are "
-                "deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`. "
-                "Pass real numbers instead."
+    elif raw_points.dtype.kind not in "iuf" or isinstance(points_raw, (list, tuple)):
+        try:
+            elements, deprecated = unwrap_legacy_real_elements(
+                points_raw, temporal="any", python_complex=True
             )
-        source = np.empty(len(elements), dtype=object)
-        source[:] = elements
-        raw_points = source.reshape(raw_points.shape)
+        except ValueError as exc:
+            raise ValueError(
+                f"{description} has masked or self-referential point coordinates."
+            ) from exc
+        for element in elements.flat:
+            # A complex value with a nonzero imaginary part never was a coordinate.
+            if isinstance(element, (complex, np.complexfloating)):
+                raise ValueError(
+                    f"{description} has complex point coordinates; "
+                    "expected real numbers."
+                )
+            # NaT converts to the minimum integer, which is no coordinate.
+            if isinstance(element, (np.datetime64, np.timedelta64)):
+                raise ValueError(f"{description} has a NaT point coordinate.")
+        if deprecated:
+            warn_deprecated(_DEPRECATED_POINT_TYPES)
+        raw_points = elements
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             points = np.asarray(raw_points, dtype=np.float32)

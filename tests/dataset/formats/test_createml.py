@@ -548,6 +548,31 @@ class TestCreatemlBoxExtent:
                 id="non-finite-complex-coordinate",
             ),
             pytest.param(
+                {"x": np.ma.masked, "y": 10, "width": 5, "height": 10},
+                "masked value",
+                id="masked-constant",
+            ),
+            pytest.param(
+                {"x": np.ma.array(3.0, mask=True), "y": 10, "width": 5, "height": 10},
+                "masked value",
+                id="masked-scalar",
+            ),
+            pytest.param(
+                {
+                    "x": np.ma.array([3.0], mask=[True]),
+                    "y": 10,
+                    "width": 5,
+                    "height": 10,
+                },
+                "masked value",
+                id="masked-one-element-array",
+            ),
+            pytest.param(
+                {"x": _object_scalar(np.ma.masked), "y": 10, "width": 5, "height": 10},
+                "masked value",
+                id="wrapped-masked-constant",
+            ),
+            pytest.param(
                 {"x": "bad", "y": 10, "width": 5, "height": 10},
                 "coordinate 'x'.*cannot convert",
                 id="non-numeric-x",
@@ -612,10 +637,13 @@ class TestCreatemlBoxExtent:
             pytest.param(np.array(True, dtype=object), id="object-scalar-bool-array"),
             pytest.param(np.array([True]), id="single-element-bool-array"),
             pytest.param(_object_scalar(np.array(True)), id="nested-scalar-bool-array"),
+            pytest.param(np.complex128(1), id="numpy-complex"),
+            pytest.param(np.complex64(1), id="numpy-complex-single"),
+            pytest.param(_object_scalar(np.complex128(1)), id="wrapped-complex"),
         ],
     )
-    def test_deprecated_boolean_coordinate_keeps_its_value(self, x: Any) -> None:
-        """A Boolean coordinate converts to 1.0 as in 0.34.1."""
+    def test_deprecated_coordinate_types_keep_their_value(self, x: Any) -> None:
+        """Boolean and real NumPy complex coordinates convert to 1.0 as in 0.34.1."""
         annotations = [
             {
                 "label": "thing",

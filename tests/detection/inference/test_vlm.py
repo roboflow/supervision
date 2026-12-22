@@ -1,3 +1,4 @@
+import array
 from collections import UserList
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -1005,6 +1006,55 @@ class TestFromFlorence2Segmentation:
 
 class TestFromFlorence2Validation:
     """Validation and finite-value filtering across Florence-2 box and OCR tasks."""
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "box",
+        [
+            pytest.param([np.array(1 + 0j), 2, 5, 7], id="wrapped-complex-element"),
+            pytest.param(np.array([1, 2, 5, 7], dtype=complex), id="complex-array"),
+            pytest.param([np.complex64(1), 2, 5, 7], id="numpy-complex-element"),
+        ],
+    )
+    def test_keeps_zero_imaginary_complex_box(self, box: Any) -> None:
+        """A complex box with zero imaginary part keeps its detection as in 0.34.1."""
+        florence_result = {"<OD>": {"bboxes": [box], "labels": ["cat"]}}
+
+        xyxy, labels, _, _ = from_florence_2(florence_result, (10, 10))
+
+        np.testing.assert_array_equal(xyxy, np.array([[1, 2, 5, 7]], dtype=np.float32))
+        np.testing.assert_array_equal(labels, np.array(["cat"]))
+
+    @pytest.mark.parametrize(
+        "labels",
+        [
+            pytest.param(array.array("Q", [1, 2**63 + 1]), id="typed-buffer"),
+            pytest.param(np.array([1, 2**63 + 1], dtype=np.uint64), id="uint64-array"),
+        ],
+    )
+    def test_keeps_exact_integer_label_values(self, labels: Any) -> None:
+        """Typed label containers keep their integer dtype and exact values."""
+        florence_result = {
+            "<OD>": {"bboxes": [[0, 0, 2, 2], [3, 3, 5, 5]], "labels": labels}
+        }
+
+        _, class_names, _, _ = from_florence_2(florence_result, (10, 10))
+
+        assert class_names is not None
+        assert class_names.tolist() == [1, 2**63 + 1]
+
+    def test_keeps_tuple_entries_of_object_label_array(self) -> None:
+        """A one-dimensional object array of tuples stays aligned with its boxes."""
+        labels = np.empty(1, dtype=object)
+        labels[0] = ("car", "red")
+        florence_result = {"<OD>": {"bboxes": [[0, 0, 2, 2]], "labels": labels}}
+
+        _, class_names, _, _ = from_florence_2(florence_result, (10, 10))
+
+        assert class_names is not None
+        assert class_names.tolist() == [("car", "red")]
 
     @pytest.mark.parametrize(
         "labels",

@@ -170,7 +170,15 @@ def _cross_product_from_origin(
         # Narrow integer anchors can wrap when they precede the line origin.
         if vector_start.dtype.kind in "iu" and vector_start.dtype.itemsize < 8:
             vector_start = vector_start.astype(np.int64)
-        diff = anchors - vector_start
+        if "f" in (anchors.dtype.kind, vector_start.dtype.kind):
+            # Offsets of narrow floats must share the precision of the direction,
+            # or an anchor exactly on the line gets a small nonzero determinant.
+            wide_dtype = np.result_type(anchors.dtype, vector_start.dtype, np.float64)
+            diff = anchors.astype(wide_dtype, copy=False) - vector_start.astype(
+                wide_dtype, copy=False
+            )
+        else:
+            diff = anchors - vector_start
     vector_at_zero = np.array([dx, dy])
     if "f" in (diff.dtype.kind, vector_at_zero.dtype.kind):
         # NumPy 1.x value-based promotion can keep float32 or float16 endpoints

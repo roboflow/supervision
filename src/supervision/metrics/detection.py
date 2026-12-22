@@ -102,12 +102,30 @@ def _mask_iou_batch_for_matching(
         return mask_iou_batch(target_masks, prediction_masks)
 
     # Hidden entries count as background, and a plain array takes the packed or
-    # boxed kernels that masked arrays would otherwise skip.
+    # boxed kernels that masked arrays and other subclasses would otherwise skip.
+    # Each filled copy that owns its memory counts against the float budget.
+    filled_bytes = 0
     if isinstance(target_masks, np.ma.MaskedArray):
-        target_masks = np.ma.filled(target_masks, False)
+        original = target_masks
+        target_masks = np.ma.filled(original, False)
+        filled_bytes += (
+            0 if np.shares_memory(target_masks, original) else target_masks.nbytes
+        )
     if isinstance(prediction_masks, np.ma.MaskedArray):
-        prediction_masks = np.ma.filled(prediction_masks, False)
-    if type(target_masks) is np.ndarray and type(prediction_masks) is np.ndarray:
+        original = prediction_masks
+        prediction_masks = np.ma.filled(original, False)
+        filled_bytes += (
+            0
+            if np.shares_memory(prediction_masks, original)
+            else prediction_masks.nbytes
+        )
+    if isinstance(target_masks, np.ndarray) and isinstance(
+        prediction_masks, np.ndarray
+    ):
+        # Memory maps and other subclasses lose their wrapper without a copy.
+        target_masks = np.asarray(target_masks)
+        prediction_masks = np.asarray(prediction_masks)
+        budget_bytes = max(_MASK_MATCHING_MEMORY_MIB * 1024**2 - filled_bytes, 0)
         pixels = target_masks.shape[1] * target_masks.shape[2]
         # The float matrix product is the faster kernel, as in `mask_iou_batch`.
         # Count bits only when the float copies exceed the budget, or a small
@@ -115,10 +133,7 @@ def _mask_iou_batch_for_matching(
         itemsize = np.dtype(_count_dtype(pixels)).itemsize
         fixed_bytes = len(prediction_masks) * pixels * itemsize
         per_target_row = pixels * itemsize + 3 * len(prediction_masks) * 8
-        float_fits = (
-            fixed_bytes + len(target_masks) * per_target_row
-            <= _MASK_MATCHING_MEMORY_MIB * 1024**2
-        )
+        float_fits = fixed_bytes + len(target_masks) * per_target_row <= budget_bytes
         small_batch = max(len(target_masks), len(prediction_masks)) <= 32
         packed_available = _use_packed(target_masks, prediction_masks)
         # Compare masks inside their boxes, as `mask_iou_batch` does; it returns
@@ -143,7 +158,7 @@ def _mask_iou_batch_for_matching(
                 masks_true=target_masks,
                 masks_detection=prediction_masks,
                 overlap_metric=OverlapMetric.IOU,
-                memory_limit=_MASK_MATCHING_MEMORY_MIB,
+                memory_limit=max(1, budget_bytes // 1024**2),
                 float64_overlap=True,
             )
         # Without popcount, use tight crops for small batches as in mask_iou_batch.

@@ -31,7 +31,7 @@ from supervision.image.conversion import (
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
-from supervision.utils.internal import warn_deprecated
+from supervision.utils.internal import unwrap_legacy_real_scalar, warn_deprecated
 
 
 def _color_for_canvas(
@@ -795,15 +795,9 @@ def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
 
         ```
     """
+    # One-element arrays were unwrapped by the caller; anything left is no scalar.
     if isinstance(scale_factor, np.ndarray):
-        # Only a single numeric element can act as a factor.
-        if scale_factor.size != 1 or scale_factor.dtype.kind in "mMUS":
-            return False
-        element = scale_factor.flat[0]
-        # A masked element comes back as an array again and has no value to test.
-        if isinstance(element, np.ndarray):
-            return False
-        return _is_positive_finite_scale_factor(element)
+        return False
     non_real_types = (bool, np.bool_, complex, np.complexfloating, str, bytes)
     if isinstance(scale_factor, (*non_real_types, np.datetime64, np.timedelta64)):
         return False
@@ -818,55 +812,6 @@ def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
     except (TypeError, ValueError, OverflowError):
         return False
     return is_finite and bool(scale_factor > 0)
-
-
-def _real_scale_factor(scale_factor: Any) -> Any:
-    """Return a real factor for boolean, NumPy complex or nanosecond input.
-
-    A boolean, a NumPy complex number with zero imaginary part and a nanosecond
-    `numpy.timedelta64` (scaled by its count) worked in 0.34.1. They are deprecated
-    in `0.34.2` and raise `ValueError` from `0.37.0`; any other value, including
-    other time units and NaT that failed before, is returned unchanged.
-
-    Example:
-        ```pycon
-        >>> _real_scale_factor(2.5)
-        2.5
-
-        ```
-    """
-    value = scale_factor
-    if isinstance(value, np.ndarray) and value.size == 1:
-        value = value.flat[0]
-    if isinstance(value, (bool, np.bool_)):
-        if not value:
-            # False was rejected as non-positive in 0.34.1.
-            return scale_factor
-        warn_deprecated(
-            "Passing a boolean `scale_factor` to `scale_image` is deprecated in "
-            "`0.34.2` and will raise `ValueError` from `0.37.0`. Pass `1` instead."
-        )
-        return 1
-    if isinstance(value, np.complexfloating) and value.imag == 0:
-        warn_deprecated(
-            "Passing a complex `scale_factor` to `scale_image` is deprecated in "
-            "`0.34.2` and will raise `ValueError` from `0.37.0`. "
-            "Pass its real part instead."
-        )
-        return value.real
-    if (
-        isinstance(value, np.timedelta64)
-        # Only nanosecond values converted to a count in 0.34.1.
-        and np.datetime_data(value.dtype)[0] == "ns"
-        and not np.isnat(value)
-    ):
-        warn_deprecated(
-            "Passing a `numpy.timedelta64` `scale_factor` to `scale_image` is "
-            "deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`. "
-            "Pass its number of nanoseconds as an integer instead."
-        )
-        return int(value.astype(np.int64))
-    return scale_factor
 
 
 @ensure_cv2_image_for_standalone_function
@@ -886,10 +831,10 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
         ValueError: If scale factor is non-numeric, non-finite, or non-positive.
 
     Note:
-        `True`, a NumPy complex factor with zero imaginary part and a nanosecond
-        `numpy.timedelta64` scale like `1`, their real part and their count. Passing
-        any of them is deprecated in `0.34.2` and will raise `ValueError` from
-        `0.37.0`.
+        `True`, a NumPy complex factor with zero imaginary part and a
+        `numpy.timedelta64` with an integer stored count (such as nanoseconds)
+        scale like `1`, their real part and that count. Passing any of them is
+        deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
         product immediately below an integer is corrected to that integer when
         the multiplication rounded it there, so a factor within one binary64
@@ -923,9 +868,21 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     ![scale-image](https://media.roboflow.com/supervision-docs/supervision-docs-scale-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    scale_factor = _real_scale_factor(scale_factor)
+    try:
+        scale_factor, is_deprecated_type = unwrap_legacy_real_scalar(
+            scale_factor, temporal="timedelta"
+        )
+    except ValueError as exc:
+        raise ValueError("Scale factor must be a positive finite real number.") from exc
     if not _is_positive_finite_scale_factor(scale_factor):
         raise ValueError("Scale factor must be a positive finite real number.")
+    # Warn only for a call that still succeeds until the removal.
+    if is_deprecated_type:
+        warn_deprecated(
+            "Passing a boolean, NumPy complex or `numpy.timedelta64` `scale_factor` "
+            "to `scale_image` is deprecated in `0.34.2` and will raise `ValueError` "
+            "from `0.37.0`. Pass a real number instead."
+        )
 
     width_old, height_old = image.shape[1], image.shape[0]
     width_new = _scaled_image_dimension(width_old, scale_factor)

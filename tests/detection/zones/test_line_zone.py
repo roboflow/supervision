@@ -2680,6 +2680,21 @@ def test_line_zone_exact_touch_near_float_limit_counts_nothing(ys: list[int]) ->
     assert (zone.in_count, zone.out_count) == (0, 0)
 
 
+def test_line_zone_float32_endpoint_touch_counts_nothing() -> None:
+    """A float32 anchor reaching the line end is on neither side of the line."""
+    zone = LineZone(
+        Point(np.float32(0.1), np.float32(0.2)),
+        Point(np.float32(3), np.float32(4)),
+        triggering_anchors=[Position.TOP_LEFT],
+    )
+
+    for x, y in [(1, 3), (3, 4), (1, 3)]:
+        xyxy = np.array([[x, y, x + 1, y + 1]], dtype=np.float32)
+        zone.trigger(Detections(xyxy=xyxy, tracker_id=np.array([1])))
+
+    assert (zone.in_count, zone.out_count) == (0, 0)
+
+
 @pytest.mark.parametrize("anchor_dtype", [np.float32, np.int16])
 def test_cross_product_float32_endpoints_are_evaluated_in_float64(
     anchor_dtype: type[np.generic],

@@ -44,6 +44,13 @@ from supervision.image.types import _is_bgra
 from tests.helpers import peak_traced_bytes
 
 
+def _object_wrapped(value: Any) -> npt.NDArray[np.object_]:
+    """Wrap a value in a zero-dimensional object array without NumPy unpacking it."""
+    wrapper = np.empty((), dtype=object)
+    wrapper[()] = value
+    return wrapper
+
+
 @pytest.mark.parametrize(
     ("input_shape", "result_shape", "expected_shape"),
     [
@@ -615,6 +622,25 @@ class TestScaleImage:
         with pytest.raises(ValueError, match="Scale factor must be"):
             scale_image(image=image, scale_factor=scale_factor)
 
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(np.timedelta64(0, "ns"), id="zero-nanoseconds"),
+            pytest.param(np.timedelta64(-2, "ns"), id="negative-nanoseconds"),
+            pytest.param(np.bool_(False), id="numpy-false"),
+        ],
+    )
+    def test_invalid_deprecated_type_raises_without_warning(
+        self, scale_factor: Any, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """A non-positive factor of a deprecated type fails and warns of nothing."""
+        image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="Scale factor must be"):
+            scale_image(image=image, scale_factor=scale_factor)
+
+        assert list(recwarn) == []
+
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
     )
@@ -627,6 +653,12 @@ class TestScaleImage:
             pytest.param(np.array([True]), id="one-element-bool-array"),
             pytest.param(np.complex64(1), id="numpy-complex"),
             pytest.param(np.timedelta64(1, "ns"), id="timedelta-nanosecond"),
+            pytest.param(np.timedelta64(1, "ps"), id="timedelta-picosecond"),
+            pytest.param(np.timedelta64(1, "Y"), id="timedelta-year"),
+            pytest.param(np.timedelta64(1), id="timedelta-generic"),
+            pytest.param(
+                np.timedelta64(1, cast(Any, "2ns")), id="timedelta-multiple-ticks"
+            ),
             pytest.param(np.array(np.timedelta64(1, "ns")), id="timedelta-array"),
         ],
     )
@@ -645,6 +677,7 @@ class TestScaleImage:
         [
             pytest.param(Decimal("0.5"), id="decimal-half"),
             pytest.param(Fraction(1, 2), id="fraction-half"),
+            pytest.param(_object_wrapped(np.array(0.5)), id="object-wrapped-array"),
         ],
     )
     def test_accepts_exact_real_scale_factors(self, scale_factor: Any) -> None:
