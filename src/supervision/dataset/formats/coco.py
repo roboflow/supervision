@@ -1048,7 +1048,12 @@ def _load_coco_annotations(
 
 
 def _with_seg_mask(annotation: dict[str, Any]) -> bool:
-    """Return whether an annotation carries a rasterizable polygon or RLE mask."""
+    """Return whether an annotation should be passed to the mask rasterizer.
+
+    Returns ``True`` for any RLE dict containing a ``"counts"`` key (validation of the
+    counts value itself is left to :func:`rle_to_mask`) or any polygon list accepted by
+    :func:`_has_polygon_segmentation`.
+    """
     segmentation = annotation.get("segmentation")
     if isinstance(segmentation, dict):
         return "counts" in segmentation
