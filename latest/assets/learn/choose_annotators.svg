@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" role="img" aria-labelledby="t d">
+<title id="t">Annotators draw in order</title>
+<desc id="d">A fill, then a box, then a label are drawn over one detected person. Later annotators cover earlier ones, so labels go last.</desc>
+<style>
+text{font-family:system-ui,sans-serif;fill:#f1f5f9}
+.dim{fill:#94a3b8}
+.fill{animation:a1 10s infinite} .box{animation:a2 10s infinite} .lab{animation:a3 10s infinite}
+.r1{animation:a1 10s infinite} .r2{animation:a2 10s infinite} .r3{animation:a3 10s infinite}
+@keyframes a1{0%,6%{opacity:0}16%,92%{opacity:1}100%{opacity:0}}
+@keyframes a2{0%,32%{opacity:0}42%,92%{opacity:1}100%{opacity:0}}
+@keyframes a3{0%,58%{opacity:0}68%,92%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<rect width="640" height="300" rx="10" fill="#1e2430"/>
+<rect x="30" y="30" width="330" height="240" rx="6" fill="#3b4252"/>
+<circle cx="195" cy="108" r="17" fill="#aeb7c6"/>
+<rect x="172" y="128" width="46" height="84" rx="14" fill="#aeb7c6"/>
+<rect class="fill" x="140" y="78" width="110" height="160" fill="#E4572E" fill-opacity="0.45"/>
+<rect class="box" x="140" y="78" width="110" height="160" fill="none" stroke="#E4572E" stroke-width="4"/>
+<rect class="lab" x="140" y="52" width="104" height="26" fill="#E4572E"/>
+<text class="lab" x="148" y="70" style="fill:#000;font-size:14px;font-weight:700">person 0.97</text>
+<text x="400" y="60" style="font-size:18px;font-weight:700">Draw order</text>
+<g class="r1"><text x="400" y="104" style="font-size:16px">1  fill</text><text class="dim" x="400" y="124" style="font-size:13px">sv.ColorAnnotator</text></g>
+<g class="r2"><text x="400" y="162" style="font-size:16px">2  box</text><text class="dim" x="400" y="182" style="font-size:13px">sv.BoxAnnotator</text></g>
+<g class="r3"><text x="400" y="220" style="font-size:16px">3  label</text><text class="dim" x="400" y="240" style="font-size:13px">sv.LabelAnnotator</text></g>
+<text class="dim" x="400" y="272" style="font-size:12px">later calls draw over earlier ones</text>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 260" role="img" aria-labelledby="t d">
+<title id="t">The same elbow measured from two camera directions</title>
+<desc id="d">On the left, an arm seen square on has an elbow angle of 135 degrees. On the right, the camera has swung 70 degrees around a vertical axis; the arm looks narrower and the elbow angle reads 109 degrees.</desc>
+<style>
+text{font-family:system-ui,sans-serif;fill:#f1f3f8;font-size:15px;text-anchor:middle}
+.big{font-size:34px;font-weight:700;fill:#ffb978}
+.seg{stroke:#a97bff;stroke-width:6;stroke-linecap:round;fill:none}
+.arc{stroke:#ffb978;stroke-width:4;fill:none}
+.dot{fill:#fff;stroke:#a97bff;stroke-width:3}
+</style>
+<rect width="640" height="260" rx="12" fill="#1f2430"/>
+<line x1="320" y1="24" x2="320" y2="236" stroke="#4a5164" stroke-width="2"/>
+<text x="160" y="36">Camera square to the arm</text>
+<text x="480" y="36">Camera swung 70 degrees</text>
+<polyline class="seg" points="40,190 150,190 227.8,112.2"/>
+<path class="arc" d="M120,190 A30,30 0 0 1 171.2,168.8"/>
+<circle class="dot" cx="40" cy="190" r="8"/><circle class="dot" cx="150" cy="190" r="8"/><circle class="dot" cx="227.8" cy="112.2" r="8"/>
+<text class="big" x="150" y="238">135&#176;</text>
+<polyline class="seg" points="432.4,190 470,190 496.6,112.2"/>
+<path class="arc" d="M440,190 A30,30 0 0 1 479.7,161.6"/>
+<circle class="dot" cx="432.4" cy="190" r="8"/><circle class="dot" cx="470" cy="190" r="8"/><circle class="dot" cx="496.6" cy="112.2" r="8"/>
+<text class="big" x="470" y="238">109&#176;</text>
+</svg>
