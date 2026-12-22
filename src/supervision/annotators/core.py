@@ -517,7 +517,7 @@ def _oriented_box_chevrons(
     start = boxes[rows, edge]
     face = boxes[rows, (edge + 1) % 4] - start
     midpoint = start + face * 0.5
-    # Scale both dimensions by the shorter side so a narrow box has a small tip.
+    # Cap the marker by both the chosen axis and the facing edge on skewed boxes.
     axis_length = np.linalg.norm(axis, axis=1, keepdims=True)
     face_length = np.linalg.norm(face, axis=1, keepdims=True)
     size = np.minimum(axis_length, face_length)
@@ -551,7 +551,9 @@ class OrientedBoxAnnotator(BaseAnnotator):
                 points from corner 0 toward corner 1. Otherwise it follows
                 the long axis toward the top of the image (right for a
                 horizontal axis). The base spans 40% of the shorter side
-                and the tip extends 30% of that side. Defaults to `False`.
+                of a rectangle and the tip extends 30% of that side. For
+                skewed boxes, both fractions use the shorter of the selected
+                axis and the facing edge. Defaults to `False`.
         """
         self.color: Color | ColorPalette = _normalize_color_input(color)
         self.thickness: int = thickness
