@@ -42,7 +42,7 @@ We'll use the following libraries:
 - `supervision` to evaluate the model results
 
 ```bash
-pip install roboflow inference "supervision[metrics]"
+pip install roboflow inference supervision
 ```
 
 Here's how you can download a dataset:
@@ -256,11 +256,11 @@ def remap_classes(
     detections["class_name"] = np.array(new_class_names)
 ```
 
-Let's also remove the predictions that are not in the dataset classes.
+Map the model's class IDs to positions in `test_set.classes`, then remove predictions outside those classes. Here `dataset` is the Roboflow download and `test_set` is the `sv.DetectionDataset` loaded from it.
+
+Check `test_set.classes` after loading, especially when the keys in `data.yaml` start above zero or have gaps. For example, with `names: {1: cat, 2: dog}`, the loaded ID for `cat` is `0`.
 
 === "RF-DETR"
-
-    Loaded class IDs are positions in `dataset.classes`, so map predictions to those positions. They match the `data.yaml` keys only when `names` starts at 0 without gaps; for a dict such as `{1: cat, 2: dog}`, print `dataset.classes` to see the order.
 
     RF-DETR ships with COCO class configuration, matching the mapping used below. Filter the remapped class IDs rather than model-generated class names so the benchmark remains compatible with RF-DETR versions whose sparse COCO name lookup differs.
 
@@ -298,8 +298,6 @@ Let's also remove the predictions that are not in the dataset classes.
 
 === "Inference"
 
-    Loaded class IDs are positions in `dataset.classes`, so map predictions to those positions. They match the `data.yaml` keys only when `names` starts at 0 without gaps; for a dict such as `{1: cat, 2: dog}`, print `dataset.classes` to see the order.
-
     ```python
     import supervision as sv
 
@@ -330,8 +328,6 @@ Let's also remove the predictions that are not in the dataset classes.
     ```
 
 === "Ultralytics"
-
-    Loaded class IDs are positions in `dataset.classes`, so map predictions to those positions. They match the `data.yaml` keys only when `names` starts at 0 without gaps; for a dict such as `{1: cat, 2: dog}`, print `dataset.classes` to see the order.
 
     Each model will have a different class mapping, so make sure to check the model's documentation. In this case, the model was trained on the COCO dataset, with a class configuration found [here](https://github.com/ultralytics/ultralytics/blob/main/ultralytics/cfg/datasets/coco8.yaml).
 
@@ -420,7 +416,7 @@ Grid filenames follow these rules:
 - A grid that already exists in the output directory is overwritten with a `UserWarning`.
 - Give images in different folders distinct filenames to keep every grid, since `a/frame.jpg` and `b/frame.jpg` both write `frame.jpg`.
 
-The callback below uses the RF-DETR model and class mappings from the preceding example.
+The callback uses the RF-DETR model and class mappings from the preceding example. By default, `benchmark()` keeps predictions with confidence at least `0.3`. Here `conf_threshold=0.0` keeps even low-confidence predictions for the grids and matrix so you can compare them with the F1 score below.
 
 <!--phmdoctest-skip-->
 
@@ -445,6 +441,7 @@ from supervision.metrics import MetricTarget
 confusion_matrix = sv.ConfusionMatrix.benchmark(
     dataset=test_set,
     callback=callback,
+    conf_threshold=0.0,
     metric_target=MetricTarget.MASKS,
     save_directory_path="./results",
 )
@@ -508,13 +505,14 @@ map_result.plot()
 
 ![mAP Plot](../assets/learn/examples/mAP-plot-corgi.avif)
 
-The metric also breaks down the results by object area. It follows the COCO convention with inclusive limits, so an object exactly on a limit counts in both neighbouring buckets.
+The mAP area ranges include both endpoints. A target at exactly 32² or 96² pixels counts in both neighbouring size buckets. Targets above 10¹⁰ pixels are ignored even in the overall score.
 
-| Size   | Area in pixels   |
-| ------ | ---------------- |
-| small  | area ≤ 32²       |
-| medium | 32² ≤ area ≤ 96² |
-| large  | area ≥ 96²       |
+| Size   | Area in pixels    |
+| ------ | ----------------- |
+| all    | 0 ≤ area ≤ 10¹⁰   |
+| small  | 0 ≤ area ≤ 32²    |
+| medium | 32² ≤ area ≤ 96²  |
+| large  | 96² ≤ area ≤ 10¹⁰ |
 
 A target's area is `detections.data["area"]` when present. Otherwise, and always for predictions, it is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
@@ -522,7 +520,7 @@ A target's area is `detections.data["area"]` when present. Otherwise, and always
 
 The [F1 Score](https://supervision.roboflow.com/latest/metrics/f1_score/) is another useful metric, especially when dealing with an imbalance between false positives and false negatives. It’s the harmonic mean of **precision** (how many predictions are correct) and **recall** (how many actual instances were detected).
 
-Here's how you can compute the F1 score:
+`F1Score` applies no confidence cutoff. To evaluate at a deployment threshold `t`, pass `conf_threshold=t` to `benchmark()` and filter each image's predictions to `confidence >= t` (cast `float16` scores to `float32` first, as the matrix does) before updating F1. Keep the original predictions for mAP.
 
 <!--phmdoctest-skip-->
 

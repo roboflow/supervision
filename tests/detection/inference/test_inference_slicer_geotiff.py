@@ -10,6 +10,7 @@ import pytest
 from supervision.config import SOURCE_IMAGE_METADATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.inference.inference_slicer import InferenceSlicer
+from supervision.detection.shapes.compact_mask import CompactMask
 
 TileCallback = Callable[[np.ndarray], Detections]
 RecordingCallbackFactory = Callable[[list[np.ndarray]], TileCallback]
@@ -361,7 +362,27 @@ class TestInferenceSlicerGeoTIFF:
 
         detections = slicer(dataset)
 
-        assert len(detections) > 0
+        assert len(detections) == 4
+        assert isinstance(detections.mask, CompactMask)
+        assert detections.mask.image_shape == (128, 128)
+
+        dense_masks = np.asarray(detections.mask, dtype=bool)
+        assert dense_masks.shape == (4, 128, 128)
+
+        expected_boxes = {
+            (0, 0, 32, 32),
+            (64, 0, 96, 32),
+            (0, 64, 32, 96),
+            (64, 64, 96, 96),
+        }
+        actual_boxes = {tuple(int(v) for v in box) for box in detections.xyxy}
+        assert actual_boxes == expected_boxes
+
+        for box, mask in zip(detections.xyxy, dense_masks):
+            x1, y1, x2, y2 = (int(v) for v in box)
+            expected_mask = np.zeros((128, 128), dtype=bool)
+            expected_mask[y1:y2, x1:x2] = True
+            np.testing.assert_array_equal(mask, expected_mask)
 
     def test_thread_workers_with_raster_serializes_reads(
         self, fn_fixed_detection_callback: TileCallback
