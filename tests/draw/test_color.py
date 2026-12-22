@@ -1,5 +1,6 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from typing import Any
 
 import pytest
 from matplotlib import colormaps
@@ -446,3 +447,62 @@ def test_draw_color_import_does_not_import_matplotlib_pyplot() -> None:
     result = run_python_source(code)
 
     assert result.returncode == 0, result.stderr
+
+
+class TestColorInputValidation:
+    """`Color` constructors reject non-string hex codes and non-real channels."""
+
+    @pytest.mark.parametrize(
+        "bad_hex",
+        [
+            pytest.param(123456, id="int"),
+            pytest.param(None, id="none"),
+            pytest.param(b"#ff0000", id="bytes"),
+        ],
+    )
+    def test_from_hex_rejects_non_string(self, bad_hex: Any) -> None:
+        """Non-string hex inputs raise a clear `TypeError`."""
+        with pytest.raises(TypeError, match="Expected color_hex to be a string"):
+            Color.from_hex(bad_hex)
+
+    @pytest.mark.parametrize(
+        ("factory", "bad_tuple", "match"),
+        [
+            pytest.param(
+                Color.from_rgb_tuple,
+                (True, 0, 0),
+                "RGB values must be real numbers",
+                id="rgb-bool",
+            ),
+            pytest.param(
+                Color.from_bgr_tuple,
+                (0, False, 255),
+                "BGR values must be real numbers",
+                id="bgr-bool",
+            ),
+            pytest.param(
+                Color.from_rgba_tuple,
+                (1 + 0j, 0, 0, 255),
+                "RGBA values must be real numbers",
+                id="rgba-complex",
+            ),
+            pytest.param(
+                Color.from_bgra_tuple,
+                ("10", 0, 0, 255),
+                "BGRA values must be real numbers",
+                id="bgra-string",
+            ),
+            pytest.param(
+                Color.from_rgb_tuple,
+                (float("nan"), 0, 0),
+                "RGB values must be in range 0-255",
+                id="rgb-nan",
+            ),
+        ],
+    )
+    def test_from_tuple_rejects_invalid_channels(
+        self, factory: Any, bad_tuple: tuple[Any, ...], match: str
+    ) -> None:
+        """Boolean, complex, string, and NaN channels raise `ValueError`."""
+        with pytest.raises(ValueError, match=match):
+            factory(bad_tuple)
