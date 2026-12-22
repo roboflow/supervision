@@ -832,9 +832,9 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Note:
         `True`, a NumPy complex factor with zero imaginary part and a
-        `numpy.timedelta64` with an integer stored count (such as nanoseconds)
-        scale like `1`, their real part and that count. Passing any of them is
-        deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`.
+        `numpy.timedelta64` whose `.item()` is an integer (such as nanoseconds)
+        scale like `1`, their real part and that integer count. Passing any of
+        them is deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
         product immediately below an integer is corrected to that integer when
         the multiplication rounded it there, so a factor within one binary64

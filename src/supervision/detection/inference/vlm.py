@@ -771,7 +771,9 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
         # Subclasses such as masked arrays and chararrays change values and
         # comparisons, so keep the plain array that 0.34.1 returned.
         items = np.asarray(value)
-        if items.ndim != 1:
+        if items.ndim != 1 or any(
+            not isinstance(label, tuple) and np.ndim(label) != 0 for label in items
+        ):
             raise ValueError(f"Expected {name} to be a sequence of scalar labels.")
         return items
     try:
@@ -812,6 +814,8 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             coordinates = np.asarray(value)
+            if np.ma.is_masked(value):
+                return None
             if coordinates.dtype.kind in "OSUc":
                 # Object and text inference can conceal complex scalar types, and a
                 # complex array holds them directly. Read every element on its own.
