@@ -45,6 +45,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders.
 
+- **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders. ([#3440](https://github.com/roboflow/supervision/pull/3440))
+
 ## Releases
 
 Each release links to its GitHub release page.
