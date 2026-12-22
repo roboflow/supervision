@@ -1676,7 +1676,7 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
             if np.ma.isMaskedArray(detections.mask):
                 # Filling can preserve the backing subclass and its cast override.
                 return np.asarray(np.ma.filled(detections.mask, False), dtype=bool)
-            return detections.mask.astype(bool)
+            return detections.mask.astype(bool, copy=False)
         if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
             obb = detections.data.get(ORIENTED_BOX_COORDINATES)
             if obb is None:

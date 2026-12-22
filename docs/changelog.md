@@ -15,6 +15,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
+- **Datasets and metrics**: Mean Average Precision now reuses dense boolean masks during metric preparation instead of copying each mask stack.
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Video and utilities**: `sv.scale_image` gives the `0.34.1` size again for an exact NumPy complex scalar or a plain zero-dimensional complex `ndarray` when the `scale_factor` has a zero imaginary part: a 100 px side times `np.complex128(0.58)` is 57 px, where `0.34.2` returned 58 px against its own release notes. A float `0.58` still gives 58 px. Other complex factors, including scalar and array subclasses, keep their `0.34.2` behavior. Passing a NumPy complex factor with a zero imaginary part stays deprecated. The `0.34.2` size was wrong against that promise, so it changed without a deprecation period. ([#3445](https://github.com/roboflow/supervision/pull/3445))
