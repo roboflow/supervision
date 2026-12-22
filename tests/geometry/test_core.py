@@ -232,3 +232,12 @@ def test_vector_magnitude_numpy_coordinates(dtype: type, offset: int) -> None:
         result = vector.magnitude
 
     assert result == 500.0
+
+
+def test_rect_pad_avoids_unsigned_integer_underflow() -> None:
+    """Padding a uint16 Rect near the origin must produce negative coords, not wrap."""
+    from supervision.geometry.core import Rect
+
+    coords = np.array([3, 5, 119, 102], dtype=np.uint16)
+    padded = Rect.from_xyxy(tuple(coords)).pad(10)
+    assert padded.as_xyxy_int_tuple() == (-7, -5, 129, 112)

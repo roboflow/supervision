@@ -276,11 +276,17 @@ class Rect:
 
     def pad(self, padding: int) -> Rect:
         """Return a rectangle expanded by `padding` pixels on every side."""
+        x = self.x.item() if isinstance(self.x, np.generic) else self.x
+        y = self.y.item() if isinstance(self.y, np.generic) else self.y
+        width = self.width.item() if isinstance(self.width, np.generic) else self.width
+        height = (
+            self.height.item() if isinstance(self.height, np.generic) else self.height
+        )
         return Rect(
-            x=self.x - padding,
-            y=self.y - padding,
-            width=self.width + 2 * padding,
-            height=self.height + 2 * padding,
+            x=x - padding,
+            y=y - padding,
+            width=width + 2 * padding,
+            height=height + 2 * padding,
         )
 
     def as_xyxy_int_tuple(self) -> tuple[int, int, int, int]:
