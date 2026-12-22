@@ -618,7 +618,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                 target_contents,
                 prediction_contents,
                 target_crowd,
-            ).astype(np.float32)
+            ).astype(iou.dtype, copy=False)
 
         for size_category in size_categories:
             all_sizes = size_category == ObjectSizeCategory.ANY

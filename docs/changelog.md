@@ -45,6 +45,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Compare large-canvas `float64` `CompactMask` IoUs against exact `float64` thresholds in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall` so exact threshold matches are preserved.
 
+- **Datasets and metrics**: Compare large-canvas `float64` `CompactMask` IoUs against exact `float64` thresholds in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall` so exact threshold matches are preserved. ([#3441](https://github.com/roboflow/supervision/pull/3441))
+
 ## Releases
 
 Each release links to its GitHub release page.

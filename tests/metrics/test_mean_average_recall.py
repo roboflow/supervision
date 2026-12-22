@@ -1390,54 +1390,66 @@ class TestMeanAverageRecallCocoSizeBuckets:
             ).compute()
 
 
-def test_large_canvas_compact_mask_matches_exact_iou_thresholds() -> None:
-    """Large-canvas float64 CompactMask IoU must match exact thresholds without false
-    rounding."""
+def _make_compact_rect(width: int, shape: tuple[int, int]) -> Detections:
+    """Create a single-detection rectangular CompactMask on the given canvas."""
     from supervision.detection.shapes.compact_mask import CompactMask
-    from supervision.metrics import F1Score, Precision, Recall
 
-    def make_rect(width: int, shape: tuple[int, int]) -> Detections:
-        mask = CompactMask.from_crops(
-            [np.ones((100, width), dtype=bool)],
-            np.array([[0, 0]]),
-            shape,
-        )
-        return Detections(
-            xyxy=np.array([[0, 0, width, 100]], dtype=np.float32),
-            mask=mask,
-            class_id=np.array([0]),
-            confidence=np.array([0.9]),
-        )
-
-    for shape in [(1080, 1920), (4320, 7680)]:
-        pred, gt = make_rect(60, shape), make_rect(100, shape)
-        assert MeanAverageRecall(MetricTarget.MASKS).update(
-            pred, gt
-        ).compute().mAR_at_100 == pytest.approx(0.3)
-        assert Precision(MetricTarget.MASKS).update(
-            pred, gt
-        ).compute().precision_scores[2] == pytest.approx(1.0)
-        assert Recall(MetricTarget.MASKS).update(pred, gt).compute().recall_scores[
-            2
-        ] == pytest.approx(1.0)
-        assert F1Score(MetricTarget.MASKS).update(pred, gt).compute().f1_scores[
-            2
-        ] == pytest.approx(1.0)
-
-    pred_just_below_crop = np.zeros((100, 80), dtype=bool)
-    pred_just_below_crop[:, :60] = True
-    pred_just_below_crop[0, 0] = False  # 5999 / 8000 = 0.749875 < 0.75
-    pred_just_below = Detections(
-        xyxy=np.array([[0, 0, 60, 100]], dtype=np.float32),
-        mask=CompactMask.from_crops(
-            [pred_just_below_crop],
-            np.array([[0, 0]]),
-            (4320, 7680),
-        ),
+    mask = CompactMask.from_crops(
+        [np.ones((100, width), dtype=bool)],
+        np.array([[0, 0]]),
+        shape,
+    )
+    return Detections(
+        xyxy=np.array([[0, 0, width, 100]], dtype=np.float32),
+        mask=mask,
         class_id=np.array([0]),
         confidence=np.array([0.9]),
     )
-    gt_8000 = Detections(
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [(1080, 1920), (4320, 7680)],
+    ids=["1080p", "8k"],
+)
+def test_compact_mask_matches_exact_iou_thresholds(shape: tuple[int, int]) -> None:
+    """Match exact IoU thresholds consistently on 1080p and 8K CompactMask canvases."""
+    from supervision.metrics import F1Score, Precision, Recall
+
+    pred, gt = _make_compact_rect(60, shape), _make_compact_rect(100, shape)
+    assert (
+        MeanAverageRecall(MetricTarget.MASKS).update(pred, gt).compute().mAR_at_100
+        == pytest.approx(0.3)
+    )
+    assert (
+        Precision(MetricTarget.MASKS).update(pred, gt).compute().precision_scores[2]
+        == pytest.approx(1.0)
+    )
+    assert (
+        Recall(MetricTarget.MASKS).update(pred, gt).compute().recall_scores[2]
+        == pytest.approx(1.0)
+    )
+    assert (
+        F1Score(MetricTarget.MASKS).update(pred, gt).compute().f1_scores[2]
+        == pytest.approx(1.0)
+    )
+
+
+def test_large_canvas_compact_mask_does_not_round_up_below_threshold() -> None:
+    """Keep IoUs strictly below 0.75 unmatched on 8K CompactMask canvases."""
+    from supervision.detection.shapes.compact_mask import CompactMask
+    from supervision.metrics import Precision
+
+    pred_crop = np.zeros((100, 80), dtype=bool)
+    pred_crop[:, :60] = True
+    pred_crop[0, 0] = False  # 5999 / 8000 = 0.749875 < 0.75
+    pred = Detections(
+        xyxy=np.array([[0, 0, 60, 100]], dtype=np.float32),
+        mask=CompactMask.from_crops([pred_crop], np.array([[0, 0]]), (4320, 7680)),
+        class_id=np.array([0]),
+        confidence=np.array([0.9]),
+    )
+    gt = Detections(
         xyxy=np.array([[0, 0, 80, 100]], dtype=np.float32),
         mask=CompactMask.from_crops(
             [np.ones((100, 80), dtype=bool)],
@@ -1447,9 +1459,6 @@ def test_large_canvas_compact_mask_matches_exact_iou_thresholds() -> None:
         class_id=np.array([0]),
     )
     assert (
-        Precision(MetricTarget.MASKS)
-        .update(pred_just_below, gt_8000)
-        .compute()
-        .precision_scores[5]
+        Precision(MetricTarget.MASKS).update(pred, gt).compute().precision_scores[5]
         == 0.0
     )
