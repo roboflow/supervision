@@ -4447,7 +4447,15 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 <ul>
-<li><strong>Video and utilities</strong>: <code>sv.JSONSink</code> now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously, these values raised <code>TypeError</code>; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. <code>NaT</code> values remain <code>null</code> and keys remain <code>"null"</code>. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. (<a href="https://github.com/roboflow/supervision/pull/3398">#3398</a>)</li>
+<li>
+<p><strong>Datasets and metrics</strong>: <code>parse_polygon_points</code> now raises a descriptive <code>ValueError</code> for Pascal VOC <code>&lt;polygon&gt;</code> elements with an odd number of coordinate values instead of <code>IndexError</code>, and returns an empty <code>(0, 2)</code> <code>float64</code> array instead of a 1D <code>(0,)</code> array for an empty <code>&lt;polygon/&gt;</code>. (<a href="https://github.com/roboflow/supervision/pull/3422">#3422</a>)</p>
+</li>
+<li>
+<p><strong>Video and utilities</strong>: Fixed <code>sv.ImageSink</code> and other image writes losing the alpha channel of BGRA images saved as BMP when OpenCV is not installed. The file now declares its alpha channel, as OpenCV's does, instead of reading back as an opaque BGR image. (<a href="https://github.com/roboflow/supervision/pull/3420">#3420</a>)</p>
+</li>
+<li>
+<p><strong>Video and utilities</strong>: <code>sv.JSONSink</code> now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously, these values raised <code>TypeError</code>; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. <code>NaT</code> values remain <code>null</code> and keys remain <code>"null"</code>. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. (<a href="https://github.com/roboflow/supervision/pull/3398">#3398</a>)</p>
+</li>
 </ul>
 <h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
 <p>Each release links to its GitHub release page.</p>
@@ -4577,7 +4585,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 23:09:45 UTC">December 22, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 22, 2026 23:13:00 UTC">December 22, 2026</span>
   </span>
 
     
@@ -4605,9 +4613,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/Zephyr4772" class="md-author" title="@Zephyr4772">
+        <a href="https://github.com/Uzumaki-na" class="md-author" title="@Uzumaki-na">
           
-          <img src="https://avatars.githubusercontent.com/u/159145818?v=4&size=72" alt="Zephyr4772">
+          <img src="https://avatars.githubusercontent.com/u/105093982?v=4&size=72" alt="Uzumaki-na">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4615,21 +4623,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/ved1j" class="md-author" title="@ved1j">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/203567104?v=4&size=72" alt="ved1j">
         </a>
       
-        <a href="https://github.com/voropaevv" class="md-author" title="@voropaevv">
+        <a href="https://github.com/Zephyr4772" class="md-author" title="@Zephyr4772">
           
-          <img src="https://avatars.githubusercontent.com/u/43608848?v=4&size=72" alt="voropaevv">
+          <img src="https://avatars.githubusercontent.com/u/159145818?v=4&size=72" alt="Zephyr4772">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +17
+            +19
           </a>
         
       
