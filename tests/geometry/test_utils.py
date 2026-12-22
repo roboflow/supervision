@@ -220,6 +220,16 @@ def test_get_polygon_center_preserves_unequal_axis_spans(
     assert result.y == expected_y
 
 
+def test_get_polygon_center_shift_overflow_with_subnormal_axis() -> None:
+    """Handle subnormal back-scaling when coordinate shifting overflows."""
+    polygon = np.array([[-1e308, 0.0], [1e308, 0.0], [1e308, 5e-324], [-1e308, 5e-324]])
+
+    with np.errstate(under="raise"):
+        result = get_polygon_center(polygon)
+
+    assert result == Point(x=0.0, y=0.0)
+
+
 def test_get_polygon_center_no_deprecation_warning() -> None:
     """Regression for #2384: get_polygon_center must not fire DeprecationWarning."""
     polygon = np.array([[0, 0], [0, 2], [2, 2], [2, 0]], dtype=float)

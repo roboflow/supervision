@@ -54,7 +54,9 @@ def get_polygon_center(polygon: npt.NDArray[np.number]) -> Point:
         scaled_origin = scaled_coords[0]
         local = scaled_coords - scaled_origin
         local_center = _centroid_offset(local)
-        center = ((local_center + scaled_origin) * safe_raw_scale).round()
+        # Back-scaling a subnormal axis may underflow before the final rounding.
+        with np.errstate(under="ignore"):
+            center = ((local_center + scaled_origin) * safe_raw_scale).round()
         return Point(x=center[0], y=center[1])
 
     local_scale = np.max(np.abs(local), axis=0)
