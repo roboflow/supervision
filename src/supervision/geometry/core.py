@@ -70,6 +70,22 @@ class Point:
         return self.x, self.y
 
 
+def _unbox_coordinate(value: float) -> float:
+    """Unbox NumPy integer and float64-or-narrower scalars to Python numbers.
+
+    Extended-precision floats, booleans, and temporal scalars are left intact.
+    """
+    # Exclude timedelta64 explicitly because it subclasses np.integer.
+    if isinstance(value, np.timedelta64):
+        return value
+    if isinstance(value, np.integer):
+        return int(value)
+    # Leave wider floating types intact so unboxing cannot drop precision.
+    if isinstance(value, np.floating) and value.dtype.itemsize <= 8:
+        return float(value)
+    return value
+
+
 def _coordinate_delta(end: float, start: float) -> float:
     """Unbox NumPy scalars before subtraction to keep integer pairs exact.
 
@@ -169,10 +185,12 @@ class Vector:
 
             ```
         """
-        dx_vector = self.end.x - self.start.x
-        dy_vector = self.end.y - self.start.y
-        dx_point = point.x - self.start.x
-        dy_point = point.y - self.start.y
+        start_x = _unbox_coordinate(self.start.x)
+        start_y = _unbox_coordinate(self.start.y)
+        dx_vector = _unbox_coordinate(self.end.x) - start_x
+        dy_vector = _unbox_coordinate(self.end.y) - start_y
+        dx_point = _unbox_coordinate(point.x) - start_x
+        dy_point = _unbox_coordinate(point.y) - start_y
         return (dx_vector * dy_point) - (dy_vector * dx_point)
 
 
