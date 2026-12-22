@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: `plot_image` and `plot_images_grid` now preserve alpha when displaying BGRA NumPy arrays and RGBA Pillow images.
+ - **Video and utilities**: `plot_image` and `plot_images_grid` now preserve alpha when displaying BGRA NumPy arrays and RGBA Pillow images. ([#3427](https://github.com/roboflow/supervision/pull/3427))
 
 - **Datasets and metrics**: Use `sv.DetectionDataset.from_yolo(..., is_obb=True, obb_predictions=True)` for Ultralytics oriented boxes saved with confidence, track id or both. The loader keeps the class and four corners and discards the extra fields. Ordinary OBB labels still require exactly nine values. Sparse YOLO class maps preserve class positions when unused IDs exceed NumPy's native integer range. ([#3414](https://github.com/roboflow/supervision/pull/3414))
 
