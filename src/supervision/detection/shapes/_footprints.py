@@ -160,8 +160,8 @@ def _detections_to_union_mask(
     Raises:
         ValueError: If a dense mask is not of shape ``(N, H, W)``, with ``N``
             detections.
-        ValueError: If the oriented box corners are not of shape ``(N, 4, 2)``, with
-            ``N`` detections.
+        ValueError: If the oriented box corners are not of shape ``(N, 4, 2)`` or
+            ``(N, 8)``, with ``N`` detections.
     """
     width, height = resolution_wh
     if len(detections) == 0:
@@ -201,14 +201,7 @@ def _detections_to_union_mask(
             )
         return canvas
     if ORIENTED_BOX_COORDINATES in detections.data:
-        polygons = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
-        # Oriented boxes have exactly four corners; any other count would be
-        # rasterized as a different shape, or fail inside the backend.
-        _validate_shape(
-            polygons.shape,
-            (len(detections), 4, 2),
-            f"data[{ORIENTED_BOX_COORDINATES!r}]",
-        )
+        polygons = _oriented_box_corners(detections)
         return _polygons_union_mask(polygons, resolution_wh)
     return _boxes_union_mask(detections.xyxy, resolution_wh)
 

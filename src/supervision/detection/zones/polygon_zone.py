@@ -12,6 +12,7 @@ from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.shapes._footprints import (
     _boxes_union_mask,
     _detections_to_union_mask,
+    _oriented_box_corners,
     _polygons_union_mask,
     _validate_shape,
 )
@@ -189,16 +190,11 @@ def _footprint_polygons(detections: Detections) -> npt.NDArray[np.float64]:
         Corner array of shape ``(N, 4, 2)`` as float64, one entry per detection.
 
     Raises:
-        ValueError: If the oriented box corners are not of shape ``(N, 4, 2)``.
+        ValueError: If the oriented box corners are not of shape ``(N, 4, 2)``
+            or ``(N, 8)``.
     """
     if ORIENTED_BOX_COORDINATES in detections.data:
-        polygons = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
-        _validate_shape(
-            polygons.shape,
-            (len(detections), 4, 2),
-            f"data[{ORIENTED_BOX_COORDINATES!r}]",
-        )
-        return polygons.astype(np.float64)
+        return _oriented_box_corners(detections).astype(np.float64)
     return xyxy_to_polygons(detections.xyxy).astype(np.float64)
 
 
@@ -232,7 +228,8 @@ def _transform_footprints_to_union_mask(
             `False` for empty `detections`.
 
     Raises:
-        ValueError: If oriented box corners are not of shape ``(N, 4, 2)``.
+        ValueError: If oriented box corners are not of shape ``(N, 4, 2)``
+            or ``(N, 8)``.
         ValueError: If any finite mapped oriented-box corner falls outside int32
             after truncation; mapped axis-aligned boxes are clipped instead.
         ValueError: If ``coord_transform`` does not return one point per input point.
@@ -959,8 +956,8 @@ class PolygonZone:
                 `detections` is empty.
             ValueError: If a dense detection mask is not of shape `(N, H, W)`, with
                 `N` detections.
-            ValueError: If the oriented box corners are not of shape `(N, 4, 2)`,
-                with `N` detections.
+            ValueError: If the oriented box corners are not of shape `(N, 4, 2)` or
+                `(N, 8)`, with `N` detections.
             ValueError: If the finite coordinates of the oriented box corners, mapped
                 by ``coord_transform`` when it is given, cannot be represented as
                 `int32` after truncation. Axis-aligned boxes are clipped instead,
