@@ -1,6 +1,6 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -811,6 +811,38 @@ class TestPadBoxes:
         np.testing.assert_array_equal(result, expected)
         np.testing.assert_array_equal(xyxy, original)
         assert result.dtype == expected_dtype
+
+    @pytest.mark.parametrize(
+        ("px", "py", "match"),
+        [
+            pytest.param(True, None, "px must be a finite real number", id="bool-px"),
+            pytest.param(
+                10, np.bool_(False), "py must be a finite real number", id="bool-py"
+            ),
+            pytest.param(
+                1 + 1j, None, "px must be a finite real number", id="complex-px"
+            ),
+            pytest.param("5", None, "px must be a finite real number", id="string-px"),
+            pytest.param(
+                float("nan"), None, "px must be a finite real number", id="nan-px"
+            ),
+            pytest.param(
+                10, float("inf"), "py must be a finite real number", id="inf-py"
+            ),
+            pytest.param(
+                np.longdouble("inf"),
+                None,
+                "px must be a finite real number",
+                id="longdouble-inf-px",
+            ),
+        ],
+    )
+    def test_rejects_invalid_padding_values(self, px: Any, py: Any, match: str) -> None:
+        """Boolean, complex, non-real, and non-finite padding raises ValueError."""
+        xyxy = np.array([[10, 10, 20, 20]])
+
+        with pytest.raises(ValueError, match=match):
+            pad_boxes(xyxy, px=px, py=py)
 
     @pytest.mark.parametrize("dtype", ["int64", "uint64"])
     def test_preserves_large_integer_coordinates(self, dtype: str) -> None:

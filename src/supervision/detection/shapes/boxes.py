@@ -1,3 +1,4 @@
+import numbers
 from fractions import Fraction
 from typing import Any, cast
 
@@ -118,6 +119,30 @@ def clip_boxes(
     return result
 
 
+def _validate_padding_value(value: Any, name: str) -> None:
+    """Require a finite real padding scalar (rejecting booleans and complex values).
+
+    Args:
+        value: Raw ``px`` or ``py`` padding argument.
+        name: Argument name included in error messages.
+
+    Raises:
+        ValueError: If ``value`` is a boolean, complex, non-real, or non-finite.
+
+    Example:
+        ```pycon
+        >>> _validate_padding_value(10, "px")
+
+        ```
+    """
+    if isinstance(value, (bool, np.bool_, complex, np.complexfloating)) or not (
+        isinstance(value, numbers.Real)
+    ):
+        raise ValueError(f"{name} must be a finite real number, got {value!r}.")
+    if isinstance(value, (float, np.floating)) and not np.isfinite(value):
+        raise ValueError(f"{name} must be a finite real number, got {value!r}.")
+
+
 def pad_boxes(
     xyxy: npt.NDArray[np.number],
     px: int,
@@ -149,6 +174,7 @@ def pad_boxes(
             finite float64.
         TypeError: If `xyxy` has a floating dtype and `px` or `py` is an integer
             outside `[-2**63, 2**64)`.
+        ValueError: If `px` or `py` is a boolean, complex, non-real, or non-finite.
 
     Examples:
         ```pycon
@@ -164,8 +190,11 @@ def pad_boxes(
 
         ```
     """
+    _validate_padding_value(px, "px")
     if py is None:
         py = px
+    else:
+        _validate_padding_value(py, "py")
 
     integer_input = np.issubdtype(xyxy.dtype, np.integer)
     padding: list[int] | npt.NDArray[Any] = [px, py]
