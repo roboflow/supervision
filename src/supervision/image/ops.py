@@ -799,7 +799,11 @@ def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
         # Only a single numeric element can act as a factor.
         if scale_factor.size != 1 or scale_factor.dtype.kind in "mMUS":
             return False
-        return _is_positive_finite_scale_factor(scale_factor.flat[0])
+        element = scale_factor.flat[0]
+        # A masked element comes back as an array again and has no value to test.
+        if isinstance(element, np.ndarray):
+            return False
+        return _is_positive_finite_scale_factor(element)
     non_real_types = (bool, np.bool_, complex, np.complexfloating, str, bytes)
     if isinstance(scale_factor, (*non_real_types, np.datetime64, np.timedelta64)):
         return False
@@ -817,10 +821,12 @@ def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
 
 
 def _real_scale_factor(scale_factor: Any) -> Any:
-    """Return a real factor for boolean or zero-imaginary NumPy complex input.
+    """Return a real factor for boolean, NumPy complex or nanosecond input.
 
-    Both worked as their real value in 0.34.1. They are deprecated in `0.34.2` and
-    raise `ValueError` from `0.37.0`; any other value is returned unchanged.
+    A boolean, a NumPy complex number with zero imaginary part and a nanosecond
+    `numpy.timedelta64` (scaled by its count) worked in 0.34.1. They are deprecated
+    in `0.34.2` and raise `ValueError` from `0.37.0`; any other value, including
+    other time units and NaT that failed before, is returned unchanged.
 
     Example:
         ```pycon
@@ -848,6 +854,18 @@ def _real_scale_factor(scale_factor: Any) -> Any:
             "Pass its real part instead."
         )
         return value.real
+    if (
+        isinstance(value, np.timedelta64)
+        # Only nanosecond values converted to a count in 0.34.1.
+        and np.datetime_data(value.dtype)[0] == "ns"
+        and not np.isnat(value)
+    ):
+        warn_deprecated(
+            "Passing a `numpy.timedelta64` `scale_factor` to `scale_image` is "
+            "deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`. "
+            "Pass its number of nanoseconds as an integer instead."
+        )
+        return int(value.astype(np.int64))
     return scale_factor
 
 
@@ -868,9 +886,10 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
         ValueError: If scale factor is non-numeric, non-finite, or non-positive.
 
     Note:
-        `True` and a NumPy complex factor with zero imaginary part scale like `1`
-        and their real part. Passing either is deprecated in `0.34.2` and will raise
-        `ValueError` from `0.37.0`.
+        `True`, a NumPy complex factor with zero imaginary part and a nanosecond
+        `numpy.timedelta64` scale like `1`, their real part and their count. Passing
+        any of them is deprecated in `0.34.2` and will raise `ValueError` from
+        `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
         product immediately below an integer is corrected to that integer when
         the multiplication rounded it there, so a factor within one binary64

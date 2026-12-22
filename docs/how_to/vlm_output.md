@@ -86,7 +86,7 @@ assert boxes.xyxy.tolist() == [[200, 100, 600, 400]]
 
 **Florence-2** uses two coordinate systems:
 
-- Pixel boxes, OCR corners and segmentation polygons keep the coordinates in the response. For segmentation, `resolution_wh` sets the mask canvas size only. If those pixels refer to a resized image, scale the coordinates to the original image before parsing. Scale polygon vertices too, since changing `detections.xyxy` alone leaves the masks in the wrong place.
+- Pixel boxes, OCR corners and segmentation polygons keep the coordinate system of the response, and polygon vertices are rounded to whole pixels. For segmentation, `resolution_wh` sets the mask canvas size only. If those pixels refer to a resized image, scale the coordinates to the original image before parsing. Scale polygon vertices too, since changing `detections.xyxy` alone leaves the masks in the wrong place.
 - Region-to-category and region-to-description tasks use location tokens that `from_vlm` scales to `resolution_wh`.
 
 !!! warning

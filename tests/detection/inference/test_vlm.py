@@ -637,6 +637,10 @@ _REQUIRES_WIDER_LONGDOUBLE = pytest.mark.skipif(
 )
 
 
+#: Corners of the square `(1, 2)` to `(5, 4)` as flat x, y pairs.
+_SQUARE_COORDINATES = np.array([1, 2, 5, 2, 5, 4, 1, 4])
+
+
 class TestFromFlorence2Segmentation:
     """`from_florence_2` over segmentation tasks whose instances hold polygon lists."""
 
@@ -898,7 +902,6 @@ class TestFromFlorence2Segmentation:
             ),
             pytest.param("not-a-polygon", id="string-part"),
             pytest.param(np.array(0.5), id="zero-dim-array-part"),
-            pytest.param(np.zeros((1, 4, 3)), id="three-coordinates-per-point"),
             pytest.param(["a", "b", "c", "d", "e", "f"], id="non-numeric-part"),
         ],
     )
@@ -967,6 +970,13 @@ class TestFromFlorence2Segmentation:
                 np.array([[1, 2], [5, 2], [5, 4], [1, 4]]).reshape(2, 2, 2),
                 id="grouped-point-pairs",
             ),
+            pytest.param(_SQUARE_COORDINATES.reshape(2, 4), id="2x4"),
+            pytest.param(_SQUARE_COORDINATES.reshape(8, 1), id="8x1"),
+            pytest.param(_SQUARE_COORDINATES.reshape(4, 2, 1), id="4x2x1"),
+            pytest.param(_SQUARE_COORDINATES.reshape(1, 1, 8), id="1x1x8"),
+            pytest.param(_SQUARE_COORDINATES.reshape(2, 1, 4), id="2x1x4"),
+            pytest.param(_SQUARE_COORDINATES.reshape(1, 2, 4), id="1x2x4"),
+            pytest.param([[1, 2, 5, 2], [5, 4, 1, 4]], id="nested-lists"),
             pytest.param(
                 np.array(
                     [[[np.array(1, dtype=object), 2]], [[5, 2]], [[5, 4]], [[1, 4]]],
