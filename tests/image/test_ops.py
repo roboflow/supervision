@@ -1036,6 +1036,16 @@ def test_tint_image_rejects_invalid_opacity(opacity: Any) -> None:
         tint_image(image=image, color=Color.RED, opacity=opacity)
 
 
+@pytest.mark.parametrize("opacity", [0, 1, Fraction(1, 2), Decimal("0.5")])
+def test_tint_image_accepts_exact_opacity(opacity: Any) -> None:
+    """Valid int, Fraction, and Decimal opacities in [0, 1] are accepted."""
+    image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+    result = tint_image(image=image, color=Color.WHITE, opacity=opacity)
+
+    assert result.shape == (4, 4, 3)
+
+
 def test_grayscale_image_accepts_grayscale_array() -> None:
     """A single-channel array is broadcast to three channels instead of being fed to
     ``COLOR_BGR2GRAY``."""
