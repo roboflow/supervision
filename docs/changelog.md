@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: Mean Average Precision now reuses dense boolean masks during metric preparation instead of copying each mask stack.
+
 - **Datasets and metrics**: Use `sv.DetectionDataset.from_yolo(..., is_obb=True, obb_predictions=True)` for Ultralytics oriented boxes saved with confidence, track id or both. The loader keeps the class and four corners and discards the extra fields. Ordinary OBB labels still require exactly nine values. Sparse YOLO class maps preserve class positions when unused IDs exceed NumPy's native integer range. ([#3414](https://github.com/roboflow/supervision/pull/3414))
 
 - **Datasets and metrics**: `labelme_shapes_to_detections` now rejects boolean, complex, non-numeric, non-finite, and `float32`-overflowing point coordinates with descriptive `ValueError`s, and passes rounded float vertices to `polygon_to_mask` so large finite polygon coordinates clip cleanly without `RuntimeWarning` or `INT32_MIN` wraparound. ([#3418](https://github.com/roboflow/supervision/pull/3418))

@@ -812,6 +812,19 @@ class TestMeanAveragePrecision:
 
 
 class TestMeanAveragePrecisionMasks:
+    def test_reuses_boolean_masks_during_content_preparation(self) -> None:
+        """Boolean masks are passed through without an unnecessary full copy."""
+        mask = np.ones((1, 8, 8), dtype=bool)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 8, 8]], dtype=np.float32),
+            mask=mask,
+        )
+        metric = MeanAveragePrecision(metric_target=MetricTarget.MASKS)
+
+        content = metric._detections_content(detections)
+
+        assert content is mask
+
     @pytest.mark.parametrize(
         ("metric_options", "prediction_rows", "target_rows", "expected_map50"),
         [
