@@ -1391,7 +1391,8 @@ class TestMeanAverageRecallCocoSizeBuckets:
 
 
 def test_large_canvas_compact_mask_matches_exact_iou_thresholds() -> None:
-    """Large-canvas float64 CompactMask IoU must match exact thresholds without false rounding."""
+    """Large-canvas float64 CompactMask IoU must match exact thresholds without false
+    rounding."""
     from supervision.detection.shapes.compact_mask import CompactMask
     from supervision.metrics import F1Score, Precision, Recall
 
@@ -1410,22 +1411,18 @@ def test_large_canvas_compact_mask_matches_exact_iou_thresholds() -> None:
 
     for shape in [(1080, 1920), (4320, 7680)]:
         pred, gt = make_rect(60, shape), make_rect(100, shape)
-        assert (
-            MeanAverageRecall(MetricTarget.MASKS).update(pred, gt).compute().mAR_at_100
-            == pytest.approx(0.3)
-        )
-        assert (
-            Precision(MetricTarget.MASKS).update(pred, gt).compute().precision_scores[2]
-            == pytest.approx(1.0)
-        )
-        assert (
-            Recall(MetricTarget.MASKS).update(pred, gt).compute().recall_scores[2]
-            == pytest.approx(1.0)
-        )
-        assert (
-            F1Score(MetricTarget.MASKS).update(pred, gt).compute().f1_scores[2]
-            == pytest.approx(1.0)
-        )
+        assert MeanAverageRecall(MetricTarget.MASKS).update(
+            pred, gt
+        ).compute().mAR_at_100 == pytest.approx(0.3)
+        assert Precision(MetricTarget.MASKS).update(
+            pred, gt
+        ).compute().precision_scores[2] == pytest.approx(1.0)
+        assert Recall(MetricTarget.MASKS).update(pred, gt).compute().recall_scores[
+            2
+        ] == pytest.approx(1.0)
+        assert F1Score(MetricTarget.MASKS).update(pred, gt).compute().f1_scores[
+            2
+        ] == pytest.approx(1.0)
 
     pred_just_below_crop = np.zeros((100, 80), dtype=bool)
     pred_just_below_crop[:, :60] = True
