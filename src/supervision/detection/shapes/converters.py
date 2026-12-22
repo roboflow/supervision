@@ -105,8 +105,8 @@ def _finite_vertices_to_int32(
         # A real number that is not a boolean, which would pass as 0 or 1.
         isinstance(value, numbers.Real)
         and not isinstance(value, (bool, np.bool_))
-        # Finite: integers go first, as `math.isfinite` overflows on huge ints.
-        and (isinstance(value, numbers.Integral) or math.isfinite(value))
+        # Rationals are finite even when conversion to float would overflow.
+        and (isinstance(value, numbers.Rational) or math.isfinite(value))
         for value in values
     ):
         return None
@@ -154,9 +154,10 @@ def polygon_to_mask(
 
     Finite polygons have their coordinates clipped to the signed 32-bit integer
     range and truncated toward zero. A finite polygon lying wholly left of or
-    above the image paints nothing. Non-finite vertices retain their legacy
-    rasterization and emit a deprecation warning as of `0.34.0`. They will
-    raise `ValueError` in `0.37.0`.
+    above the image paints nothing. Numeric objects can reject ordering with
+    `TypeError` or `ValueError` if they support numeric conversion.
+    Non-finite vertices retain their legacy rasterization and emit a deprecation
+    warning as of `0.34.0`. They will raise `ValueError` in `0.37.0`.
 
     Args:
         polygon: The polygon for which the mask should be generated, given as
@@ -226,7 +227,7 @@ def polygon_to_mask(
                 coordinate = polygon_arr[row, column]
                 try:
                     negative[row, column] = coordinate < 0
-                except TypeError:
+                except (TypeError, ValueError):
                     # An unsupported comparison must not make a convertible object
                     # fail. Preserve exact rational signs and NumPy float precision.
                     if isinstance(coordinate, numbers.Rational):

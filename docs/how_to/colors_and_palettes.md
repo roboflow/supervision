@@ -27,7 +27,7 @@ Build one from `sv.Color(r, g, b)`, from a hex string with `sv.Color.from_hex`, 
 
 ### Channel order and hex strings
 
-OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use red, green, blue. **Pass a `sv.Color` or a hex string and let the annotator handle the channel order; convert only at the edge.**
+OpenCV stores pixels as blue, green, red, while colour pickers and Pillow use red, green, blue. Pass a `sv.Color` to let the annotator handle the channel order. Detection annotators such as `sv.BoxAnnotator` also accept hex strings directly.
 
 - The converters are `as_rgb`, `as_bgr` and `as_hex`.
 - The RGBA and BGRA variants keep alpha.
@@ -72,16 +72,21 @@ Next the builder groups the legend colours into a list. Three palettes ship with
 
 ## A lookup picks the entry
 
-Most annotators accept a `sv.Color`, a `sv.ColorPalette` or a hex string as `color`; the exceptions are `sv.BackgroundOverlayAnnotator`, which accepts only a `sv.Color`, and `sv.LabelMapAnnotator`, which accepts only a `sv.ColorPalette`.
+Most detection annotators accept a `sv.Color`, a `sv.ColorPalette` or a hex string as `color`. Use a `sv.Color` for `sv.BackgroundOverlayAnnotator` and a `sv.ColorPalette` for `sv.LabelMapAnnotator`.
 
-A single colour or a hex string paints everything the same. A palette is indexed per detection, and the annotator's `color_lookup` argument picks the index:
+For key points, `sv.VertexAnnotator` and `sv.EdgeAnnotator` take a `sv.Color` or `sv.ColorPalette`. Convert hex strings with `sv.Color.from_hex`.
 
-| `sv.ColorLookup` | Index used for the palette                     | Choose it when                                       |
-| ---------------- | ---------------------------------------------- | ---------------------------------------------------- |
-| `CLASS`          | `class_id` of the detection (the default)      | the colour should name the category                  |
-| `TRACK`          | `tracker_id` of the detection                  | you must follow individual objects in a video        |
-| `INDEX`          | Position of the detection in `Detections`      | detections have no `class_id`, or only order matters |
-| `KEYPOINT`       | Key point index; only for key point annotators | colouring joints within each skeleton                |
+- A single `sv.Color` bypasses colour lookup. Class-specific edge maps still need `class_id` to choose the edges.
+- With a palette, choose `CLASS`, `INDEX` or `KEYPOINT`. Key points have no tracker IDs, so these annotators reject `TRACK`.
+
+The annotator's `color_lookup` argument picks the palette index:
+
+| `sv.ColorLookup` | Index used for the palette                | Choose it when                                       |
+| ---------------- | ----------------------------------------- | ---------------------------------------------------- |
+| `CLASS`          | `class_id` of the detection (the default) | the colour should name the category                  |
+| `TRACK`          | `tracker_id` of the detection             | you must follow individual objects in a video        |
+| `INDEX`          | Position of the detection in `Detections` | detections have no `class_id`, or only order matters |
+| `KEYPOINT`       | Joint index (first endpoint for edges)    | colouring joints or edges within each skeleton       |
 
 Read the three rows that matter for boxes against a palette of red, green and blue, which is `(0, 0, 255), (0, 255, 0), (255, 0, 0)` in BGR, the order OpenCV stores. Classes are `0, 0, 1` and tracker ids are `5, 6, 7`:
 
@@ -110,12 +115,12 @@ track [[255, 0, 0], [0, 0, 255], [0, 255, 0]]
 
 `index` gives the three boxes red, green and blue in order. `class` gives both class 0 boxes red and the class 1 box green. `track` uses ids 5, 6 and 7, which wrap to palette indexes 2, 0 and 1: blue, red, green.
 
-Four consequences follow from how the lookup works:
+For boxes, the lookup has four consequences:
 
 - With `CLASS`, ids beyond the palette size wrap, so a 3-colour palette gives class 3 the colour of class 0.
 - A confirmed tracked object keeps its colour across frames under `TRACK`; a pending track with id `-1` is drawn grey, even when `color` is a single colour.
 - With `INDEX` the colour follows row order, which can change from frame to frame.
-- A single colour gives every box the same colour whatever the lookup picks, but the lookup is still resolved first. Detections without `class_id` raise `ValueError` under the default `CLASS` lookup even then.
+- Even with a single colour, `sv.BoxAnnotator` resolves the lookup first. With the default `CLASS` lookup, nonempty detections without `class_id` raise `ValueError`.
 
 ## Fixing the legend, then following one car
 
@@ -125,7 +130,9 @@ The builder builds one `sv.ColorPalette.from_hex` from the hex codes the legend 
 
 Tracking brings the next demand: reviewers want to follow single people. Switching every annotator to `TRACK` gives each person an entry but breaks the legend, because colour no longer names the class.
 
-**Let colour carry one meaning per view.** A workable split keeps `CLASS` for boxes and uses `TRACK` only for the trace annotator. The picture shows the cost when a palette is shorter than the ids in view: with five colours, ids 2, 7, 12, 17, 22 and 37 are all yellow.
+**Let colour carry one meaning per view.** A workable split keeps `CLASS` for boxes and uses `TRACK` for paths. `sv.TraceAnnotator` skips every negative tracker ID, including `-1`, before recording positions or drawing paths.
+
+The picture shows the cost when a palette is shorter than the ids in view: with five colours, ids 2, 7, 12, 17, 22 and 37 are all yellow.
 
 ![A busy walkway where each tracked person has a box and a numbered label; ids that differ by five share a colour](../assets/learn/colors_and_palettes-1.webp){ align=center width="900" }
 
@@ -135,14 +142,14 @@ Tracking brings the next demand: reviewers want to follow single people. Switchi
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                                      | Quick fix                                                                                                                                                                                                                  |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reversing channels by hand turns orange into blue.                                        | Pass a `sv.Color` or hex string; use `Color.as_bgr()` only when you draw with OpenCV directly.                                                                                                                             |
-| `#f80` means `#ff8800`, and `sv.is_valid_hex` rejects it.                                 | Normalise: `sv.Color.from_hex(text).as_hex()` (`#f80` gives `#ff8800`, which passes the check).                                                                                                                            |
-| A short palette wraps and repeats colours silently.                                       | Colour is `id % length`, so ids that differ by a multiple of the length share one. Use a longer palette, for example `sv.ColorPalette.from_matplotlib("turbo", 40)` (needs Matplotlib); ids 1 and 41 still share a colour. |
-| `INDEX` follows row order, not the object, so colours change between frames.              | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                                                                                                                                                |
-| A single colour still resolves the lookup, so missing `class_id` raises.                  | Add `color_lookup=sv.ColorLookup.INDEX` to the annotator.                                                                                                                                                                  |
-| Pending tracks (id `-1`) are grey under `TRACK`; other negative ids get a palette colour. | Drop them first: `detections[detections.tracker_id >= 0]`.                                                                                                                                                                 |
+| Trap                                                                                   | Quick fix                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reversing channels by hand turns orange into blue.                                     | Pass a `sv.Color`. Use `Color.as_bgr()` only when you draw with OpenCV directly.                                                                                                                                           |
+| `#f80` means `#ff8800`, and `sv.is_valid_hex` rejects it.                              | Normalise: `sv.Color.from_hex(text).as_hex()` (`#f80` gives `#ff8800`, which passes the check).                                                                                                                            |
+| A short palette wraps and repeats colours silently.                                    | Colour is `id % length`, so ids that differ by a multiple of the length share one. Use a longer palette, for example `sv.ColorPalette.from_matplotlib("turbo", 40)` (needs Matplotlib); ids 1 and 41 still share a colour. |
+| `INDEX` follows row order, not the object, so colours change between frames.           | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                                                                                                                                                |
+| `sv.BoxAnnotator` still resolves the lookup for a single colour.                       | Without `class_id`, set `color_lookup=sv.ColorLookup.INDEX`.                                                                                                                                                               |
+| Under `TRACK`, boxes with ID `-1` are grey and other negative IDs get palette colours. | Filter with `detections[detections.tracker_id >= 0]` to match the tracks that `sv.TraceAnnotator` keeps.                                                                                                                   |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
 A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.

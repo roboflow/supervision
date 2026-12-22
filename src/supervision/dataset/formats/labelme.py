@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import warnings
+from itertools import chain
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,7 @@ from supervision.io.file import (
     read_json_file,
     save_json_file,
 )
+from supervision.utils.internal import unwrap_legacy_real_elements, warn_deprecated
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -67,6 +69,13 @@ def _xyxy_to_polygon(xyxy: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     )
 
 
+#: Deprecation message for LabelMe point types that 0.34.1 still converted.
+_DEPRECATED_POINT_TYPES = (
+    "Boolean, complex or date and time LabelMe point coordinates are deprecated in "
+    "`0.34.2` and will raise `ValueError` from `0.37.0`. Pass real numbers instead."
+)
+
+
 def _validate_labelme_points(
     points_raw: Any, shape_type: str, label: Any
 ) -> npt.NDArray[np.float32]:
@@ -83,8 +92,13 @@ def _validate_labelme_points(
     Raises:
         ValueError: If ``points_raw`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains booleans, complex values, or non-finite /
-            ``float32``-overflowing coordinates.
+            contains complex values with a nonzero imaginary part, NaT values, or
+            non-finite / ``float32``-overflowing coordinates.
+
+    Note:
+        Boolean points, complex points with zero imaginary part and date or time
+        points still convert to their real value or count. All are deprecated in
+        `0.34.2` and raise `ValueError` from `0.37.0`.
 
     Example:
         ```pycon
@@ -107,34 +121,52 @@ def _validate_labelme_points(
             f"malformed points: expected an (N, 2) array, got shape "
             f"{raw_points.shape}."
         )
-    # Inspect object view too: `np.asarray([[True, False], [5, 5]])` promotes to int.
-    values = (
-        tuple(np.asarray(points_raw, dtype=object).flat)
-        if isinstance(points_raw, (list, tuple)) or raw_points.dtype == object
-        else ()
-    )
-    if raw_points.dtype == np.bool_ or any(
-        isinstance(value, (bool, np.bool_)) for value in values
-    ):
-        raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            "boolean point coordinates; expected real numbers."
-        )
-    if np.iscomplexobj(raw_points) or any(
-        isinstance(value, (complex, np.complexfloating)) for value in values
-    ):
-        raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            "complex point coordinates; expected real numbers."
-        )
+    description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
+    # A temporal array goes straight to the float cast, as in 0.34.1, because object
+    # conversion would turn its dates into `datetime` values. Lists are promoted to
+    # one unit by `np.asarray`, so they take the element path below instead.
+    if np.ma.is_masked(points_raw):
+        raise ValueError(f"{description} has masked point coordinates.")
+    if isinstance(points_raw, np.ndarray) and raw_points.dtype.kind in "mM":
+        # NaT converts to the minimum integer, which is no coordinate.
+        if np.isnat(raw_points).any():
+            raise ValueError(f"{description} has a NaT point coordinate.")
+        warn_deprecated(_DEPRECATED_POINT_TYPES)
+    # Plain numbers cannot hide a deprecated element type, so skip the slow scan.
+    elif isinstance(points_raw, (list, tuple)) and set(
+        map(type, chain.from_iterable(points_raw))
+    ) <= {int, float}:
+        pass
+    # Promotion hides the real element types: `np.asarray([[True, False], [5, 5]])`
+    # is an int array and mixed text turns every number into text. Convert the
+    # original elements one by one instead, as `np.array(..., dtype=float32)` did.
+    elif raw_points.dtype.kind not in "iuf" or isinstance(points_raw, (list, tuple)):
+        try:
+            elements, deprecated = unwrap_legacy_real_elements(
+                points_raw, temporal="any", python_complex=True
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"{description} has masked or self-referential point coordinates."
+            ) from exc
+        for element in elements.flat:
+            # A complex value with a nonzero imaginary part never was a coordinate.
+            if isinstance(element, (complex, np.complexfloating)):
+                raise ValueError(
+                    f"{description} has complex point coordinates; "
+                    "expected real numbers."
+                )
+            # NaT converts to the minimum integer, which is no coordinate.
+            if isinstance(element, (np.datetime64, np.timedelta64)):
+                raise ValueError(f"{description} has a NaT point coordinate.")
+        if deprecated:
+            warn_deprecated(_DEPRECATED_POINT_TYPES)
+        raw_points = elements
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             points = np.asarray(raw_points, dtype=np.float32)
     except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            f"malformed points: {exc}"
-        ) from exc
+        raise ValueError(f"{description} has malformed points: {exc}") from exc
     if not np.isfinite(points).all():
         raise ValueError(
             f"LabelMe shape of type {shape_type!r} (label={label!r}) contains "
@@ -173,10 +205,15 @@ def labelme_shapes_to_detections(
         ValueError: If a shape is missing its ``label`` or ``points`` field.
         ValueError: If ``points`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains boolean, complex, non-finite, or ``float32``-overflowing
-            coordinates.
+            contains complex values with a nonzero imaginary part, NaT values,
+            or non-finite or ``float32``-overflowing coordinates.
         ValueError: If a ``polygon`` has fewer than 3 points.
         ValueError: If a ``rectangle`` has fewer than 2 points.
+
+    Note:
+        Boolean points, complex points with zero imaginary part and date or time
+        points still convert to their real value or count. All are deprecated in
+        `0.34.2` and raise ``ValueError`` from `0.37.0`.
 
     Warns:
         UserWarning: When unsupported shape types are encountered and skipped.

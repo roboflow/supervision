@@ -1751,6 +1751,14 @@ class _UnorderableCoordinate(float):
         raise TypeError("Coordinate does not support ordering")
 
 
+class _InvalidComparisonCoordinate(float):
+    """Provide a finite coordinate that rejects ordering with a value error."""
+
+    def __lt__(self, value: float, /) -> bool:
+        """Keep numeric conversions available while rejecting comparison."""
+        raise ValueError("Invalid comparison")
+
+
 class _UnorderableFraction(Fraction):
     """Provide an exact rational coordinate without an ordering operation."""
 
@@ -1763,8 +1771,12 @@ class _UnorderableFraction(Fraction):
     ("left", "right", "painted"),
     [
         pytest.param(Fraction(1), np.longdouble(5), 25, id="mixed-object-numeric"),
+        pytest.param(Fraction(-(10**400), 3), -1, 0, id="fraction-beyond-float64"),
         pytest.param(_UnorderableCoordinate(1), 5, 25, id="unorderable-inside"),
         pytest.param(-1.5, _UnorderableCoordinate(-0.5), 0, id="unorderable-left"),
+        pytest.param(
+            -1.5, _InvalidComparisonCoordinate(-0.5), 0, id="invalid-comparison-left"
+        ),
         pytest.param(
             Fraction(-1, 10**400), Fraction(-1, 10**401), 0, id="tiny-fractions"
         ),
