@@ -1583,3 +1583,21 @@ class TestPascalVocDevkitConvention:
         assert bndbox == [4, 3, 16, 11]
         assert bndbox[2] >= np.max(polygon[:, 0])
         assert bndbox[3] >= np.max(polygon[:, 1])
+
+
+def test_object_to_pascal_voc_preserves_float16_large_coordinates() -> None:
+    """Large float16 boxes should not lose precision when adding the 1-based offset."""
+    xyxy = np.array([2050, 100, 2052, 200], dtype=np.float16)
+    element = object_to_pascal_voc(xyxy=xyxy, name="box")
+    bndbox = element.find("bndbox")
+    assert bndbox is not None
+    assert bndbox.findtext("xmin") == "2051"
+    assert bndbox.findtext("ymin") == "101"
+    assert bndbox.findtext("xmax") == "2052"
+    assert bndbox.findtext("ymax") == "200"
+
+    polygon = np.array([[2050, 100], [2052, 100], [2052, 200]], dtype=np.float16)
+    poly_element = object_to_pascal_voc(xyxy=xyxy, name="box", polygon=polygon)
+    poly = poly_element.find("polygon")
+    assert poly is not None
+    assert float(poly.findtext("x1") or "0") == 2051.0
