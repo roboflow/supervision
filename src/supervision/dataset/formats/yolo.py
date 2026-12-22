@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import stat
 import warnings
 from collections.abc import Sequence
 from decimal import Decimal, InvalidOperation
@@ -1001,9 +1002,9 @@ def load_yolo_annotations(
     detections.
 
     After listing images and before reading labels, checks both directories
-    once and warns for each missing path. This check does not change the
-    image list or determine whether a label is read. Individual missing
-    labels still mean background and do not trigger this warning.
+    once and warns for each missing path or path blocked by a non-directory.
+    This check does not change the image list or suppress label read errors.
+    Individual missing labels still mean background and do not trigger this warning.
 
     Warns when two images load the same nonempty label file, identified by its
     device and inode number. A label file whose status cannot be read, or whose
@@ -1117,16 +1118,21 @@ def load_yolo_annotations(
         ),
     ):
         try:
-            Path(directory).stat()
-        except (FileNotFoundError, NotADirectoryError):
-            warnings.warn(
-                f"YOLO {argument} '{directory}' was missing when checked. {effect}",
-                UserWarning,
-                stacklevel=2,
-            )
+            mode = Path(directory).stat().st_mode
+        except FileNotFoundError:
+            issue = f"was missing when checked. {effect}"
+        except NotADirectoryError:
+            issue = "has a parent that is not a directory."
         except OSError:
             # An inconclusive probe must not change how the loader handles I/O errors.
             continue
+        else:
+            if stat.S_ISDIR(mode):
+                continue
+            issue = "is not a directory."
+        warnings.warn(
+            f"YOLO {argument} '{directory}' {issue}", UserWarning, stacklevel=2
+        )
 
     annotations = {}
     label_images: dict[tuple[int, int], list[tuple[str, str]]] = {}

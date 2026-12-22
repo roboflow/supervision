@@ -33,23 +33,21 @@ Here is how the filter looks on a real frame. The detections come from DETR (`fa
 
 [Benchmark a Model](benchmark_a_model.md) runs a model over a dataset, computes mAP and F1 and saves per-image grids; this page explains what the other metrics mean and when to trust each one.
 
-**None of the metrics applies a confidence threshold.** `ConfusionMatrix.from_detections()` is the exception: it applies its `conf_threshold` (default `0.3`). So the order of work is:
+**Use the same confidence threshold for scores and counts.** `Precision`, `Recall`, `F1Score` and `MeanAverageRecall` apply no confidence cutoff. The three `ConfusionMatrix` factory methods (`from_detections()`, `from_tensors()` and `benchmark()`) keep predictions with `confidence >= conf_threshold`. The default is `0.3`.
 
-1. Pick the threshold you will deploy.
-2. Filter the predictions before calling `update()`, for example with `detections[detections.confidence > 0.5]`.
-3. Read the metrics at that operating point.
-
-Mind the ties: `confidence > 0.5` drops a prediction at exactly 0.5, while `ConfusionMatrix` keeps it (it keeps `confidence >= conf_threshold`), so filter with `>=` when you compare the two.
+1. Pick the threshold you will deploy, for example `0.5`.
+2. Before calling `update()`, filter each image's predictions with `detections[detections.confidence >= 0.5]`. The matrix reads confidence as at least `float32`, so for `float16` scores filter on `detections.confidence.astype(np.float32)`.
+3. Pass `conf_threshold=0.5` to the matrix method so both keep predictions at exactly `0.5`.
 
 ## Counting before scoring
 
 The analyst builds a small case by hand to see the arithmetic: one image with three targets (two cars and a bike). The model finds one car and the bike, misses the other car and adds a stray car box where there is no object.
 
-**Every score starts from matching.**
+**Matching for precision, recall and F1** follows three rules when there are no ignored or crowd targets.
 
-- A prediction is a true positive when it overlaps a target of the same class by at least the IoU threshold.
-- Matching is one-to-one: each target is claimed by at most one prediction. Two predictions that overlap the same target above the threshold cannot both be true positives, and the extra one is a false positive.
-- A prediction with no such target is a false positive; a target with no such prediction is a false negative.
+- Each prediction paired with a same-class target at or above the IoU threshold is a true positive.
+- Matching is one-to-one. Two predictions cannot both claim the same target.
+- Each unmatched prediction is a false positive and each unmatched target is a false negative.
 
 | Score     | Formula                  |
 | --------- | ------------------------ |
@@ -157,7 +155,7 @@ print(cm.matrix.astype(int).tolist())
 The car row shows one car found and one car target unmatched, and the last row shows one prediction that matched nothing.
 
 - `from_detections()` takes a `conf_threshold` and an `iou_threshold` (default `0.5`).
-- A box is eligible to match when it overlaps a target and its computed IoU is at least `iou_threshold`. The confusion matrix converts box coordinates to `float32` before computing IoU, so boundary results can differ from `Precision`, `Recall` and `F1Score`.
+- A box can match an ordinary target when they overlap and their computed IoU is at least `iou_threshold`. The matrix converts box coordinates to `float32` for these matches, so boundary results can differ from `Precision`, `Recall` and `F1Score`.
 - `plot(normalize=True)` draws a heatmap.
 - The class lives in the legacy metrics module, so it does not share the interface of the metrics above and has no IoU-threshold sweep.
 - See [Benchmark a Model](benchmark_a_model.md#visual-benchmarking) for `ConfusionMatrix.benchmark()`, which also saves per-image grids.
@@ -189,7 +187,7 @@ Precision and recall tend to move in opposite directions, though not in lockstep
 Some detectors return a fixed number of boxes per image, and the analyst wonders what a lower cap would cost. **Mean average recall is a different question.** It is recall averaged over the IoU thresholds, with the cap `k` on boxes per class in each image set to 1, 10 and 100 (the COCO convention).
 
 - It has no `averaging_method`; it averages over classes by itself.
-- Its `matched_classes` lists only classes that have targets.
+- Its `matched_classes` lists only classes that have scored targets.
 - Its `recall_per_class` has shape `(len(max_detections), num_classes, num_iou_thresholds)`.
 - A score of `-1` means there were no targets to measure against.
 
@@ -227,36 +225,39 @@ For those three metrics the size buckets split on object area:
 
 `metric_target` selects the geometry used for IoU, the same switch as in [Benchmark a Model](benchmark_a_model.md): `MetricTarget.BOXES` (default), `MetricTarget.MASKS` or `MetricTarget.ORIENTED_BOUNDING_BOXES`. Predictions and targets must both carry that geometry; this works for all four metrics and for `ConfusionMatrix.from_detections()`.
 
-Matching uses IoU, with one exception in `Precision`, `Recall` and `F1Score`: a crowd target divides the intersection by the prediction's own area. So a small prediction inside a large crowd region counts as matched however low its IoU.
+After ordinary matching, `Precision`, `Recall`, `F1Score`, `ConfusionMatrix.from_detections()` and `ConfusionMatrix.benchmark()` check leftover predictions against ignored targets of the same class. An absorbed prediction contributes neither a true nor a false positive. Ignored targets never count as misses.
 
-- `MeanAverageRecall` removes crowd and ignored targets before matching.
-- `ConfusionMatrix.from_detections()` and `benchmark()` likewise omit ignored and crowd targets and the predictions they absorb. The matrix still uses float32 box coordinates for ordinary matching and can record cross-class matches, so its counts can differ from the other metrics. `from_tensors()` has no ignore flags and counts every target.
+- A non-crowd target marked `data["ignore"]` can absorb one prediction that meets the IoU threshold.
+- A crowd region marked `data["iscrowd"]` can absorb any number of predictions. Compare **intersection area divided by prediction area** with the same threshold. A small box fully inside the region scores `1.0` on this measure even when its IoU is low.
+
+`MeanAverageRecall` removes ignored and crowd targets before matching. `ConfusionMatrix.from_tensors()` has no ignore flags and counts every target.
 
 The Intersection over Smaller option, `sv.OverlapMetric.IOS`, belongs to the overlap filters such as [sv.Detections.with_nms][supervision.detection.core.Detections.with_nms], not to evaluation.
 
 ### What the metrics need as input
 
-All of them take `sv.Detections`, one pair of predictions and targets per image. Call `update()` any number of times (for example once per batch) before `compute()`; `reset()` clears what was stored.
+For `Precision`, `Recall`, `F1Score` and `MeanAverageRecall`, call `update()` once per batch with a pair of `sv.Detections` objects per image, one for predictions and one for targets. Call `compute()` for the result and `reset()` to clear the stored batches.
 
 - `Precision`, `Recall`, `F1Score` and `MeanAverageRecall` need `class_id` on non-empty targets.
 - `Precision`, `Recall` and `F1Score` also need `class_id` and `confidence` on every non-empty prediction; a missing one raises `ValueError`.
 - That includes a background image with no targets, where each prediction counts as a false positive.
 - `MeanAverageRecall` needs the same two fields on non-empty predictions whenever the image has targets to score, and skips those checks on an image with no targets.
 - An empty prediction can omit both, because it simply misses every target.
-- [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] asks the same: `from_detections()` needs `class_id` on non-empty targets, and `class_id` and `confidence` on non-empty predictions.
+
+Each [sv.ConfusionMatrix][supervision.metrics.detection.ConfusionMatrix] factory method returns an object with the counts already in `.matrix`. `from_detections()` needs `class_id` on non-empty targets and both `class_id` and `confidence` on non-empty predictions.
 
 ## What to keep
 
 Each trap below comes with the shortest fix that works today.
 
-| Trap                                                                                                                                                                                                                        | Quick fix                                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unfiltered predictions go to `update()`, and the metric does not apply your deployment threshold (only `ConfusionMatrix.from_detections()` does).                                                                           | Filter first: `detections[detections.confidence > 0.5]`.                                                                                                  |
-| A `WEIGHTED` score is compared with a `MACRO` one from another report.                                                                                                                                                      | Set `averaging_method=` explicitly and print `result.averaging_method` next to the number.                                                                |
-| `matched_classes` is read as "classes with targets". For `Precision`, `Recall` and `F1Score` it holds the class ids that appear in either the predictions or the targets, so a class seen only in predictions scores `0.0`. | Keep the rows of classes that have targets: `np.isin(result.matched_classes, np.unique(target_class_ids))`. `MeanAverageRecall` already lists only those. |
-| A class that appears only in ignored entries, such as a crowd target and the prediction that matches it, is excluded from scoring and can be missing.                                                                       | No workaround; this is how ignored entries are treated.                                                                                                   |
-| The confusion matrix has no IoU sweep and does not share the result interface of the other four metrics.                                                                                                                    | Call `from_detections(..., iou_threshold=t)` once per threshold and compare the `.matrix` arrays.                                                         |
-| `metric_target=MASKS` or `ORIENTED_BOUNDING_BOXES` is used with detections that do not carry that geometry.                                                                                                                 | No workaround: have the model produce that geometry, or score with the default `MetricTarget.BOXES`.                                                      |
+| Trap                                                                                                                                       | Quick fix                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The score and the matrix use different confidence cutoffs.                                                                                 | Filter predictions with `confidence >= t` (for `float16` scores, `confidence.astype(np.float32) >= t`) before `update()` and pass `conf_threshold=t` to the matrix method.                     |
+| A `WEIGHTED` score is compared with a `MACRO` one from another report.                                                                     | Set `averaging_method=` explicitly and print `result.averaging_method` next to the number.                                                                                                     |
+| For `Precision`, `Recall` and `F1Score`, an unmatched prediction can put a class in `matched_classes` even if all its targets are ignored. | To keep only classes with scored targets, exclude rows flagged by either `data["ignore"]` or `data["iscrowd"]` before collecting target class IDs. Keep result rows whose IDs are in that set. |
+| A class with only ignored targets and absorbed predictions is missing.                                                                     | Only scored targets and predictions contribute class IDs to these three metrics.                                                                                                               |
+| The confusion matrix has no IoU sweep and does not share the result interface of the other four metrics.                                   | Call `from_detections(..., iou_threshold=t)` once per threshold and compare the `.matrix` arrays.                                                                                              |
+| `metric_target=MASKS` or `ORIENTED_BOUNDING_BOXES` is used with detections that do not carry that geometry.                                | No workaround: have the model produce that geometry, or score with the default `MetricTarget.BOXES`.                                                                                           |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
 A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.

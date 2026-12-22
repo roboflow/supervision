@@ -2559,6 +2559,9 @@ def test_cross_product_exact_values(
         pytest.param(np.uint64, int, 3, 5, np.float64, id="small-unsigned"),
         pytest.param(np.uint64, int, 2**53, 0, np.float64, id="negative-exact-limit"),
         pytest.param(np.uint64, int, 0, 2**53, np.float64, id="positive-exact-limit"),
+        pytest.param(np.uint64, int, 0, 2**54, np.float64, id="exact-large-signed"),
+        pytest.param(np.uint64, int, 0, 2**63, np.float64, id="exact-large-unsigned"),
+        pytest.param(np.uint64, np.uint64, 0, 2**63, np.uint64, id="unsigned-only"),
         pytest.param(
             np.uint64, int, 2**53, 2**53 + 1, np.float64, id="large-cancellation"
         ),
@@ -2588,6 +2591,17 @@ def test_cross_product_integer_line_dtype(
     assert result.item() == y - x
 
 
+def test_cross_product_keeps_inexact_interior_determinant() -> None:
+    """Exactly representable extrema do not guarantee lossless float promotion."""
+    anchors = np.array([[[0, 0], [0, 2**53 + 1], [0, 2**54]]], dtype=np.uint64)
+    vector = Vector(Point(0, 0), Point(1, 0))
+
+    result = cross_product(anchors, vector)
+
+    assert result.dtype == np.int64
+    assert result.tolist() == [[0, 2**53 + 1, 2**54]]
+
+
 @pytest.mark.skipif(
     np.finfo(np.longdouble).minexp >= -1100,
     reason="longdouble must represent a value below float64 range",
@@ -2601,6 +2615,98 @@ def test_cross_product_preserves_longdouble_sign() -> None:
     result = cross_product(anchors, vector)
 
     assert result.item() == -delta
+
+
+@pytest.mark.parametrize(
+    ("end", "initial", "crossing"),
+    [
+        pytest.param(
+            1e200,
+            [2e199, 1e199, 3e199, 2e199],
+            [1e199, 2e199, 2e199, 3e199],
+            id="overflowing-products",
+        ),
+        pytest.param(
+            1.6e308,
+            [1e307, 0, 2e307, 1e307],
+            [1.1e308, 1.2e308, 1.2e308, 1.3e308],
+            id="near-float-limit",
+        ),
+    ],
+)
+def test_line_zone_large_diagonal_counts_only_changed_side(
+    end: float, initial: list[float], crossing: list[float]
+) -> None:
+    """Only the second track crosses, even when both products overflow."""
+    zone = LineZone(
+        Point(0.0, 0.0), Point(end, end), triggering_anchors=[Position.TOP_LEFT]
+    )
+    before = Detections(xyxy=np.array([initial] * 2), tracker_id=np.array([1, 2]))
+    after = Detections(
+        xyxy=np.array([[2e199, 0.0, 3e199, 1e199], crossing]),
+        tracker_id=np.array([1, 2]),
+    )
+    zone.trigger(before)
+
+    crossed_in, crossed_out = zone.trigger(after)
+
+    assert crossed_in.tolist() == [False, False]
+    assert crossed_out.tolist() == [False, True]
+    assert zone.out_count == 1
+
+
+@pytest.mark.parametrize(
+    "ys",
+    [
+        pytest.param([-10, 3], id="approach-from-above"),
+        pytest.param([3, -10], id="leave-towards-above"),
+    ],
+)
+def test_line_zone_exact_touch_near_float_limit_counts_nothing(ys: list[int]) -> None:
+    """An anchor exactly on a huge line is on neither side, whatever rounds off."""
+    scale = 2.0**600
+    offset = 2.0**53 * scale
+    # (scale, 3 * scale) lies exactly on this line, but float offsets round it away.
+    zone = LineZone(
+        Point(-offset, -3 * offset),
+        Point(2 * scale, 6 * scale),
+        triggering_anchors=[Position.TOP_LEFT],
+    )
+
+    for y in ys:
+        xyxy = np.array([[scale, y * scale, 2 * scale, (y + 1) * scale]])
+        zone.trigger(Detections(xyxy=xyxy, tracker_id=np.array([1])))
+
+    assert (zone.in_count, zone.out_count) == (0, 0)
+
+
+def test_line_zone_float32_endpoint_touch_counts_nothing() -> None:
+    """A float32 anchor reaching the line end is on neither side of the line."""
+    zone = LineZone(
+        Point(np.float32(0.1), np.float32(0.2)),
+        Point(np.float32(3), np.float32(4)),
+        triggering_anchors=[Position.TOP_LEFT],
+    )
+
+    for x, y in [(1, 3), (3, 4), (1, 3)]:
+        xyxy = np.array([[x, y, x + 1, y + 1]], dtype=np.float32)
+        zone.trigger(Detections(xyxy=xyxy, tracker_id=np.array([1])))
+
+    assert (zone.in_count, zone.out_count) == (0, 0)
+
+
+@pytest.mark.parametrize("anchor_dtype", [np.float32, np.int16])
+def test_cross_product_float32_endpoints_are_evaluated_in_float64(
+    anchor_dtype: type[np.generic],
+) -> None:
+    """Float32 endpoints give float64 on every NumPy, not only on NumPy 2."""
+    anchors = np.array([[[0, 1]]], dtype=anchor_dtype)
+    vector = Vector(Point(np.float32(0), np.float32(0)), Point(np.float32(3e30), 0))
+
+    result = cross_product(anchors, vector)
+
+    assert result.dtype == np.float64
+    assert result.item() == pytest.approx(float(np.float32(3e30)))
 
 
 def _count_boxes_at(
@@ -2729,6 +2835,14 @@ class TestLineZoneAroundEndpoint:
                 np.float64,
                 (0, 0),
                 id="large-finite-float-line",
+            ),
+            pytest.param(
+                Point(0.0, 0.0),
+                Point(1.6e308, 5e-16),
+                [(0, -1), (0, -1), (0, 1), (0, 1)],
+                np.float64,
+                (0, 0),
+                id="tiny-slope-before-start",
             ),
             pytest.param(
                 Point(2**52 + 100, 2**52 + 100),
