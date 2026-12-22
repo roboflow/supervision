@@ -1,12 +1,20 @@
+from typing import Any
+
 import numpy as np
 import pytest
 
-from supervision.geometry.core import Point, Position, Vector
+from supervision.geometry.core import Point, Position, Vector, _unbox_coordinate
 
 
 def test_position_list_returns_enum_values_in_definition_order() -> None:
     """Position.list returns stable string values for public option lists."""
     assert Position.list() == [position.value for position in Position]
+
+
+def test_unbox_coordinate_preserves_timedelta64() -> None:
+    """Leave np.timedelta64 scalars intact even though they subclass np.integer."""
+    delta: Any = np.timedelta64(5, "s")
+    assert _unbox_coordinate(delta) is delta
 
 
 @pytest.mark.parametrize(

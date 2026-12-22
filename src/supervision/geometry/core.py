@@ -74,6 +74,14 @@ def _unbox_coordinate(value: float) -> float:
     """Unbox NumPy integer and float64-or-narrower scalars to Python numbers.
 
     Extended-precision floats, booleans, and temporal scalars are left intact.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> type(_unbox_coordinate(np.int16(300))).__name__
+        'int'
+
+        ```
     """
     # Exclude timedelta64 explicitly because it subclasses np.integer.
     if isinstance(value, np.timedelta64):
