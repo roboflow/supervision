@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: `Detections.with_fusion` (including `_mask_weighted_fusion_clusters`, `_wide_mask_vote`, and `_paint_fused_masks`) now treats masked pixels in `np.ma.MaskedArray` masks as background, matching `mask_iou_batch`, `with_nms`, `with_soft_nms`, and `with_nmm`.
+- **Masks and key points**: `Detections.with_fusion` (including `_mask_weighted_fusion_clusters`, `_wide_mask_vote`, and `_paint_fused_masks`) now treats masked pixels in `np.ma.MaskedArray` masks as background, matching `mask_iou_batch`, `with_nms`, `with_soft_nms`, and `with_nmm`. ([#3442](https://github.com/roboflow/supervision/pull/3442))
 
 ## Releases
 
