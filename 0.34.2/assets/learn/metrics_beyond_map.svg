@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" role="img" aria-labelledby="t d">
+  <title id="t">Raising the confidence threshold removes a false positive, then a true positive</title>
+  <desc id="d">Three predictions sit at confidence 0.9, 0.8 and 0.6. A threshold line moves up. At 0.5 the counts are 2 true positives, 1 false positive, 1 false negative. At 0.7 the stray box is gone: precision rises to 1.00 and recall stays 0.67. At 0.85 the bike is dropped too: recall falls to 0.33.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #f1f5f9; }
+    .dim { fill: #cbd5e1; }
+    .line { animation: sweep 9s ease-in-out infinite; }
+    .s1 { animation: s1 9s linear infinite; }
+    .s2 { animation: s2 9s linear infinite; opacity: 0; }
+    .s3 { animation: s3 9s linear infinite; opacity: 0; }
+    .stray { animation: stray 9s linear infinite; }
+    .bike { animation: bike 9s linear infinite; }
+    @keyframes sweep { 0%,20% { transform: translateY(0); } 26%,55% { transform: translateY(-96px); } 61%,90% { transform: translateY(-168px); } 98%,100% { transform: translateY(0); } }
+    @keyframes s1 { 0%,24% { opacity: 1; } 26%,92% { opacity: 0; } 96%,100% { opacity: 1; } }
+    @keyframes s2 { 0%,24% { opacity: 0; } 26%,58% { opacity: 1; } 60%,100% { opacity: 0; } }
+    @keyframes s3 { 0%,58% { opacity: 0; } 62%,90% { opacity: 1; } 92%,100% { opacity: 0; } }
+    @keyframes stray { 0%,20% { opacity: 1; } 26%,90% { opacity: .25; } 98%,100% { opacity: 1; } }
+    @keyframes bike { 0%,55% { opacity: 1; } 61%,90% { opacity: .25; } 98%,100% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .line, .s1, .s2, .s3, .stray, .bike { animation: none; }
+      .line { transform: translateY(-96px); }
+      .s1 { opacity: 0; }
+      .s2 { opacity: 1; }
+      .stray { opacity: .25; }
+    }
+  </style>
+  <rect width="720" height="380" rx="12" fill="#1b2433"/>
+  <text x="24" y="34" font-size="18" font-weight="700">Predictions ranked by confidence</text>
+  <line x1="64" y1="60" x2="64" y2="300" stroke="#64748b" stroke-width="2"/>
+  <g font-size="14" class="dim">
+    <text x="22" y="64">1.0</text><text x="22" y="184">0.75</text><text x="22" y="304">0.5</text>
+  </g>
+  <g>
+    <rect x="90" y="90" width="220" height="36" rx="8" fill="#14532d" stroke="#4ade80" stroke-width="2"/>
+    <text x="102" y="114" font-size="16">car 0.90 · true positive</text>
+  </g>
+  <g class="bike">
+    <rect x="90" y="138" width="220" height="36" rx="8" fill="#14532d" stroke="#4ade80" stroke-width="2"/>
+    <text x="102" y="162" font-size="16">bike 0.80 · true positive</text>
+  </g>
+  <g class="stray">
+    <rect x="90" y="234" width="220" height="36" rx="8" fill="#7f1d1d" stroke="#f87171" stroke-width="2"/>
+    <text x="102" y="258" font-size="16">car 0.60 · false positive</text>
+  </g>
+  <rect x="90" y="320" width="220" height="36" rx="8" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 4"/>
+  <text x="102" y="344" font-size="16" class="dim">missed car · false negative</text>
+  <g class="line">
+    <line x1="64" y1="300" x2="330" y2="300" stroke="#fbbf24" stroke-width="3"/>
+    <text x="334" y="305" font-size="15" font-weight="700" style="fill:#fbbf24">threshold</text>
+  </g>
+  <rect x="440" y="60" width="260" height="226" rx="10" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+  <g class="s1">
+    <text x="460" y="96" font-size="18" class="dim">threshold 0.5</text>
+    <text x="460" y="148" font-size="26" font-weight="700">TP 2 · FP 1 · FN 1</text>
+    <text x="460" y="196" font-size="20">precision 0.67</text>
+    <text x="460" y="230" font-size="20">recall 0.67</text>
+  </g>
+  <g class="s2">
+    <text x="460" y="96" font-size="18" class="dim">threshold 0.7</text>
+    <text x="460" y="148" font-size="26" font-weight="700">TP 2 · FP 0 · FN 1</text>
+    <text x="460" y="196" font-size="20">precision 1.00</text>
+    <text x="460" y="230" font-size="20">recall 0.67</text>
+  </g>
+  <g class="s3">
+    <text x="460" y="96" font-size="18" class="dim">threshold 0.85</text>
+    <text x="460" y="148" font-size="26" font-weight="700">TP 1 · FP 0 · FN 2</text>
+    <text x="460" y="196" font-size="20">precision 1.00</text>
+    <text x="460" y="230" font-size="20">recall 0.33</text>
+  </g>
+  <text x="460" y="268" font-size="14" class="dim">false alarms fall, misses grow</text>
+  <text x="440" y="326" font-size="14" class="dim">Toy example from the guide, IoU 0.5,</text>
+  <text x="440" y="346" font-size="14" class="dim">micro average over both classes.</text>
+</svg>
