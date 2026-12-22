@@ -3596,13 +3596,48 @@ class Detections:
             predictions[:, -1] = np.unique(categories, return_inverse=True)[1]
         return cast(npt.NDArray[np.floating], predictions)
 
+    @overload
+    def with_nms(
+        self,
+        threshold: float = ...,
+        class_agnostic: bool = ...,
+        overlap_metric: OverlapMetric | str = ...,
+        overlap_on: OverlapOn | str | None = ...,
+        *,
+        return_suppressed: Literal[False] = ...,
+    ) -> Detections: ...
+
+    @overload
+    def with_nms(
+        self,
+        threshold: float = ...,
+        class_agnostic: bool = ...,
+        overlap_metric: OverlapMetric | str = ...,
+        overlap_on: OverlapOn | str | None = ...,
+        *,
+        return_suppressed: Literal[True],
+    ) -> tuple[Detections, Detections]: ...
+
+    @overload
+    def with_nms(
+        self,
+        threshold: float = ...,
+        class_agnostic: bool = ...,
+        overlap_metric: OverlapMetric | str = ...,
+        overlap_on: OverlapOn | str | None = ...,
+        *,
+        return_suppressed: bool,
+    ) -> Detections | tuple[Detections, Detections]: ...
+
     def with_nms(
         self,
         threshold: float = 0.5,
         class_agnostic: bool = False,
         overlap_metric: OverlapMetric | str = OverlapMetric.IOU,
         overlap_on: OverlapOn | str | None = None,
-    ) -> Detections:
+        *,
+        return_suppressed: bool = False,
+    ) -> Detections | tuple[Detections, Detections]:
         """Performs non-max suppression on detection set.
 
         Dispatch order: (1) if mask data present, IoU mask is used; (2) else if
@@ -3624,15 +3659,19 @@ class Detections:
                 axis-aligned box otherwise, ignoring masks (they are carried
                 through); `"mask"` uses the masks. `None` (default) picks the
                 richest geometry present: mask, then oriented box, then box.
+            return_suppressed: If True, also return the detections removed by
+                non-maximum suppression.
 
         Returns:
-            A new Detections object containing the subset of detections
-                after non-maximum suppression. Empty input is returned unchanged
-                after validating the `overlap_on` value.
+            The kept :class:`~supervision.detection.core.Detections` by default,
+            or a `(kept, suppressed)` pair when `return_suppressed=True`.
+            Both subsets preserve input order and per-detection data. Empty
+            input returns itself by default or two empty subsets on request.
 
         Raises:
-            ValueError: If `confidence` is None.
-            ValueError: If `class_id` is None and class_agnostic is False.
+            ValueError: If nonempty detections have no `confidence`.
+            ValueError: If nonempty detections have no `class_id` and
+                `class_agnostic` is False.
             ValueError: If `overlap_on` is not a valid value, or is `"mask"`
                 and nonempty detections have no mask.
 
@@ -3644,6 +3683,8 @@ class Detections:
         overlap_on = None if overlap_on is None else OverlapOn.from_value(overlap_on)
 
         if len(self) == 0:
+            if return_suppressed:
+                return self.select(slice(None)), self.select(slice(None))
             return self
 
         if self.confidence is None:
@@ -3652,11 +3693,12 @@ class Detections:
             )
 
         strategy = resolve_overlap_strategy(self, overlap_on)
-        indices = strategy.nms_keep_mask(
-            self, class_agnostic, threshold, overlap_metric
-        )
+        keep = strategy.nms_keep_mask(self, class_agnostic, threshold, overlap_metric)
 
-        return self.select(indices)
+        kept = self.select(keep)
+        if return_suppressed:
+            return kept, self.select(~keep)
+        return kept
 
     def with_soft_nms(
         self,
@@ -3672,7 +3714,7 @@ class Detections:
         then axis-aligned boxes. Pass `overlap_on` to choose the geometry explicitly.
 
         Unlike :meth:`~supervision.detection.core.Detections.with_nms`, which
-        discards overlapping detections outright,
+        discards overlapping detections by default,
         Soft-NMS keeps every detection and instead rescales its confidence by
         `score *= exp(-overlap**2 / sigma)` for each same-category detection with
         positive overlap that is selected before it. Detections are selected one
@@ -3682,8 +3724,8 @@ class Detections:
         defaults to IoU. By default (`score_threshold=None`) nothing is dropped — the
         method only rescales confidence, despite the "suppression" name; pass
         `score_threshold` to additionally filter the decayed scores into a real
-        subset, matching
-        :meth:`~supervision.detection.core.Detections.with_nms`'s return contract.
+        subset, matching the default return type of
+        :meth:`~supervision.detection.core.Detections.with_nms`.
 
         Args:
             sigma: Controls the strength of the confidence decay; must be
@@ -3986,7 +4028,7 @@ class Detections:
         Fuse overlapping detections with Weighted Box Fusion (WBF).
 
         Unlike :meth:`~supervision.detection.core.Detections.with_nms`, which
-        discards overlapping detections, and
+        discards overlapping detections by default, and
         :meth:`~supervision.detection.core.Detections.with_nmm`, which unions
         their boxes (for native oriented boxes it keeps the highest-confidence
         observed box instead), WBF replaces each cluster of
