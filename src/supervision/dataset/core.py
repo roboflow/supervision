@@ -1034,6 +1034,7 @@ class DetectionDataset(BaseDataset):
         *,
         compact_masks: bool = False,
         pose_predictions: bool = False,
+        obb_predictions: bool = False,
     ) -> DetectionDataset:
         """Creates a Dataset instance from YOLO formatted data.
 
@@ -1043,6 +1044,8 @@ class DetectionDataset(BaseDataset):
         keep their usual interpretation. Set `pose_predictions=True` to read
         pose rows with extra fields instead of mistaking them for polygons.
         The separate `is_obb=True` mode always reads oriented boxes.
+        Use `is_obb=True, obb_predictions=True` for oriented predictions
+        saved with a confidence score or track id.
 
         Loaded `class_id` values index `classes`. When `names` is a dict whose
         keys start above `0` or skip values, such as `{1: cat, 2: dog}`, each
@@ -1094,6 +1097,12 @@ class DetectionDataset(BaseDataset):
                 confidence, track id or both, as written by `Results.save_txt`.
                 Only the class and box are retained. The loader checks that discarded
                 values are finite numbers, without interpreting them. Defaults to False.
+            obb_predictions: With `is_obb=True`, accept four corner pairs followed
+                by up to two optional fields from Ultralytics `Results.save_txt`
+                (confidence, track id or both). Only the class and corners are
+                retained. A single extra value is ambiguous, so the loader checks
+                for finite numbers without interpreting the extra fields. By
+                default OBB rows must contain exactly nine values.
 
         Returns:
             A DetectionDataset instance
@@ -1103,6 +1112,9 @@ class DetectionDataset(BaseDataset):
             ValueError: If `pose_predictions=True` without `kpt_shape`, with
                 `is_obb=True`, or if a prediction row has the wrong field count or a
                 discarded field is nonnumeric or nonfinite.
+            ValueError: If `obb_predictions=True` without `is_obb=True`, or if an
+                OBB prediction has the wrong field count or contains a nonnumeric
+                or nonfinite value.
             ValueError: If `data.yaml` is not a mapping.
             ValueError: If `data.yaml` `names` is missing, not a list or dict, a
                 dict mixing numeric and non-numeric keys, declared twice, or a
@@ -1150,6 +1162,7 @@ class DetectionDataset(BaseDataset):
             show_progress=show_progress,
             compact_masks=compact_masks,
             pose_predictions=pose_predictions,
+            obb_predictions=obb_predictions,
         )
         dataset = DetectionDataset(
             classes=classes, images=image_paths, annotations=annotations
@@ -1489,6 +1502,11 @@ class DetectionDataset(BaseDataset):
         Returns:
             A DetectionDataset instance containing the loaded images and
             annotations.
+
+        Raises:
+            ValueError: If a box has a Boolean, non-finite, or unconvertible
+                coordinate, a negative extent, or computed corners that overflow
+                ``float32``.
 
         Examples:
             ```python

@@ -60,11 +60,11 @@ It prints `1 1 [ True False] [False  True]`.
 
 The report wants "going up" to be the first number, and the first run says the opposite.
 
-**Direction follows the order of `start` and `end`.** For a horizontal line drawn from left to right, a confirmed upward crossing counts as "in". Swapping the endpoints swaps the directions, and the annotator's `custom_in_text` and `custom_out_text` label the two sides so the overlay matches the report, as the "up" and "down" labels in the photo do.
+**Direction follows the order of `start` and `end`.** For a horizontal line drawn from left to right, a confirmed upward crossing counts as "in". The annotator's `custom_in_text` and `custom_out_text` label the two sides so the overlay matches the report, as the "up" and "down" labels in the photo do.
 
 !!! note "An anchor exactly on the line"
 
-    When no anchor lies exactly on the line, reversing the endpoints always swaps the directions. An anchor exactly on the line counts as being on one fixed side, so such a crossing can count in only one orientation.
+    An anchor classified as on the line is on neither side, so touching the line adds no count. Reversing the endpoints swaps the directions when the side tests agree. Floating-point rounding can change the classification for an anchor very close to the line.
 
 ## The person who straddles the line
 
@@ -130,8 +130,8 @@ A tracker that loses people briefly behind a bus or a pillar keeps its lost trac
 
 ### Two limits remain
 
-- A detection is checked only while it lies within the line's limits, the region perpendicular to the segment between its endpoints; observations beside the segment are skipped, not compared.
-- `LineZone` compares the side of each eligible observation with the last one it kept for that ID, not the whole trajectory, so an object that goes around an endpoint can still count when it re-enters the limits on the other side.
+- Only detections within the line's limits can add to a count. The limits are the perpendicular boundaries at the two endpoints. Observations past an endpoint can still update the track's reference side.
+- Once a tracker has a reference side from a detection within the limits, observations wholly past the same endpoint on opposite sides can move the reference to the new side without a count. This requires no intervening detection within the limits and no crossing already under way there. An in-limit touch clears the pending endpoint observations. A track seen past the endpoint on only one side still follows the ordinary crossing rules.
 
 ### Drawing the line and running it on video
 
@@ -149,16 +149,23 @@ In a real pipeline the detector, the tracker, `trigger` and the annotators all r
 
 Every limit below has a quick fix. The fixes were run against this version of `supervision`.
 
-| Trap                                                                                               | Quick fix                                                                                                                                                                                                                            |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| No tracker IDs, or negative ones, means no counts                                                  | Run a tracker first, and drop unconfirmed tracks with `detections = detections[detections.tracker_id >= 0]`                                                                                                                          |
-| Re-labeled IDs split one object into two histories, so a crossing is lost                          | No quick fix on the zone side: tune the tracker, for example its lost-track buffer                                                                                                                                                   |
-| Straddling boxes count late with the default corner anchors                                        | `triggering_anchors=[sv.Position.BOTTOM_CENTER]`                                                                                                                                                                                     |
-| An anchor exactly on the line counts in only one orientation                                       | Shift the line off the pixel grid, between the anchor's positions before and after the crossing: for an anchor stepping from `y=100` to `99`, a line at `y=99.5` counts it in both orientations, while `100.5` never sees a crossing |
-| A box flickering across the line counts in and out                                                 | `minimum_crossing_threshold=3`                                                                                                                                                                                                       |
-| Objects beside the line segment are never compared                                                 | Extend the endpoints past the frame, for example `sv.Point(-1000, 100)` to `sv.Point(1000, 100)`                                                                                                                                     |
-| `max_absent_frames` shorter than the tracker's lost buffer drops histories the tracker still keeps | Pass `max_absent_frames=` the tracker's buffer or more                                                                                                                                                                               |
-| Counts are labeled the other way round                                                             | Swap `start` and `end`, or set the annotator's custom texts                                                                                                                                                                          |
+| Trap                                                                                               | Quick fix                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| No tracker IDs, or negative ones, means no counts                                                  | Run a tracker first, and drop unconfirmed tracks with `detections = detections[detections.tracker_id >= 0]` |
+| Re-labeled IDs split one object into two histories, so a crossing is lost                          | No quick fix on the zone side: tune the tracker, for example its lost-track buffer                          |
+| Straddling boxes count late with the default corner anchors                                        | `triggering_anchors=[sv.Position.BOTTOM_CENTER]`                                                            |
+| A box flickering across the line counts in and out                                                 | `minimum_crossing_threshold=3`                                                                              |
+| Objects beside the line segment are never counted                                                  | Extend the endpoints past the frame, for example `sv.Point(-1000, 100)` to `sv.Point(1000, 100)`            |
+| `max_absent_frames` shorter than the tracker's lost buffer drops histories the tracker still keeps | Pass `max_absent_frames=` the tracker's buffer or more                                                      |
+| Counts are labeled the other way round                                                             | Swap `start` and `end`, or set the annotator's custom texts                                                 |
+
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- An opt-in `LineZone` line without endpoints
+-->
 
 !!! note "We are on it"
 

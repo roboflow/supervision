@@ -1272,3 +1272,91 @@ def test_preserves_dimensions_geometry_and_source_image(
         assert shape["shape_type"] == "rectangle"
         assert shape["points"] == [[3, 2], [15, 10]]
     assert image_path.read_bytes() == original_bytes
+
+
+class TestLabelMePointValidation:
+    """`labelme_shapes_to_detections` rejects invalid point arrays cleanly."""
+
+    @pytest.mark.parametrize(
+        ("points", "match"),
+        [
+            pytest.param([[0, 0], [5]], "malformed points", id="ragged-points"),
+            pytest.param(
+                [[True, False], [5, 5]],
+                "boolean point coordinates",
+                id="bool-points",
+            ),
+            pytest.param(
+                np.array([[np.bool_(True), 0], [5, 5]], dtype=object),
+                "boolean point coordinates",
+                id="object-bool-point",
+            ),
+            pytest.param(
+                [[0, 0], [5 + 1j, 5]],
+                "complex point coordinates",
+                id="complex-points",
+            ),
+            pytest.param(
+                np.array([[0, 0], [5 + 0j, 5]], dtype=object),
+                "complex point coordinates",
+                id="object-complex-point",
+            ),
+            pytest.param([[0, 0], ["bad", 5]], "malformed points", id="non-numeric"),
+            pytest.param(
+                [[float("nan"), 0], [5, 5]],
+                "non-finite or overflowing",
+                id="nan-point",
+            ),
+            pytest.param(
+                [[0, 0], [float("inf"), 5]],
+                "non-finite or overflowing",
+                id="inf-point",
+            ),
+            pytest.param(
+                [[0, 0], [1e308, 5]],
+                "non-finite or overflowing",
+                id="float32-overflow",
+            ),
+        ],
+    )
+    def test_rejects_invalid_rectangle_points(
+        self,
+        points: Any,
+        match: str,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Boolean, complex, non-numeric, non-finite, and overflowing points raise."""
+        shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
+
+        with pytest.raises(ValueError, match=match):
+            labelme_shapes_to_detections(
+                shapes=shapes,
+                class_to_index={"cat": 0},
+                resolution_wh=(10, 10),
+                with_masks=False,
+            )
+
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    def test_large_finite_polygon_mask_emits_no_cast_warning(
+        self, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """Finite vertices beyond `int32` clip safely without `RuntimeWarning`."""
+        shapes = [
+            {
+                "label": "cat",
+                "shape_type": "polygon",
+                "points": [[0, 0], [1e20, 0], [1e20, 1e20], [0, 1e20]],
+            }
+        ]
+
+        detections = labelme_shapes_to_detections(
+            shapes=shapes,
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=True,
+        )
+
+        assert isinstance(detections.mask, np.ndarray)
+        assert detections.mask.all()
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]

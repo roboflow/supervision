@@ -176,6 +176,16 @@ _After the fuzzy mapping: 3 persons, 1 water bottle, 1 bag. The flip-flops box i
 | `sv.fuzzy_match_index` returns the first match in list order, not the closest.                             | Order the candidates, or test `name in classes` before the fuzzy call.                                                                                                                |
 | `supervision` does not call the model.                                                                     | Prompt the model for the format in the model table.                                                                                                                                   |
 
+<!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
+A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
+
+Planned for this page:
+
+- Let the default colour lookup fall back to `INDEX` when `class_id` is `None` (also listed in `choose_annotators.md`)
+- Opt-in case-insensitive and closest-match class matching
+- Accept `classes` for Florence-2 tasks that return labels
+-->
+
 !!! note "We are on it"
 
     We know about these frictions and we will not leave them to gather dust. We plan to close the gaps in `supervision` in upcoming releases, while some behaviour is by design and will stay. Stay tuned and watch the [changelog](../changelog.md).
