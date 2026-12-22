@@ -17,6 +17,7 @@ from supervision.metrics import Precision, Recall
 from supervision.metrics.core import MetricTarget
 from supervision.metrics.detection import (
     ConfusionMatrix,
+    _mask_iou_batch_for_matching,
     _split_detections_by_outcome,
     _validate_input_tensors,
     detections_to_tensor,
@@ -26,6 +27,10 @@ from tests.helpers import (
     create_predictions_with_class_iou_tests,
     peak_traced_bytes,
 )
+
+
+class _MaskSubclass(np.ndarray):
+    """Plain ndarray subclass standing in for memory-mapped mask stacks."""
 
 
 def _required(values: np.ndarray | None) -> np.ndarray:
@@ -2505,6 +2510,32 @@ class TestConfusionMatrixIgnoredTargets:
             ).matrix
 
         np.testing.assert_array_equal(matrix(masked_targets), matrix(filled_targets))
+
+    @pytest.mark.skipif(
+        np.lib.NumpyVersion(np.__version__) < "2.0.0",
+        reason="Boxed and packed matching need NumPy popcount.",
+    )
+    @pytest.mark.parametrize("masks_type", [_MaskSubclass, np.ma.MaskedArray])
+    def test_mask_subclasses_skip_dense_float_matching(
+        self, masks_type: type[np.ndarray], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Subclassed and masked stacks use the cheap kernels like plain arrays."""
+
+        def fail_dense(*args: Any, **kwargs: Any) -> None:
+            """Fail the test if the memory-hungry float kernel runs."""
+            raise AssertionError("dense float matching ran")
+
+        monkeypatch.setattr(
+            "supervision.metrics.detection._mask_iou_with_jaccard", fail_dense
+        )
+        pixels = np.zeros((3, 512, 512), dtype=bool)
+        for index in range(3):
+            pixels[index, 10 * index : 10 * index + 20, :20] = True
+        wrapped = pixels.view(masks_type)
+
+        overlaps = _mask_iou_batch_for_matching(wrapped, pixels)
+
+        np.testing.assert_allclose(np.diag(overlaps), 1.0)
 
     def test_crowd_keeps_ordinary_cross_class_match(self) -> None:
         """An ordinary target claims a misclassification before crowd absorption."""

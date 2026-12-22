@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import array
 import ast
 import base64
 import io
@@ -19,6 +20,7 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )
+from supervision.utils.internal import unwrap_legacy_real_elements, warn_deprecated
 from supervision.validators import _validate_resolution
 
 
@@ -764,20 +766,20 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
         )
     is_label_field = name in ("labels", "bboxes_labels")
     items: list[Any] | npt.NDArray[Any]
-    if is_label_field and isinstance(value, np.ndarray):
+    if is_label_field and isinstance(value, (np.ndarray, array.array, memoryview)):
         # Rebuilding an array from its elements can stringify numbers or narrow text.
-        if value.ndim != 1:
-            raise ValueError(f"Expected {name} to be a sequence of scalar labels.")
         # Subclasses such as masked arrays and chararrays change values and
         # comparisons, so keep the plain array that 0.34.1 returned.
         items = np.asarray(value)
-    else:
-        try:
-            items = list(value)
-        except TypeError as exc:
-            raise ValueError(
-                f"Expected {name} to be a sequence of items, got {type(value)}."
-            ) from exc
+        if items.ndim != 1:
+            raise ValueError(f"Expected {name} to be a sequence of scalar labels.")
+        return items
+    try:
+        items = list(value)
+    except TypeError as exc:
+        raise ValueError(
+            f"Expected {name} to be a sequence of items, got {type(value)}."
+        ) from exc
     if is_label_field:
         for label in items:
             # A mapping entry is a zero-dimensional object that stays aligned.
@@ -793,8 +795,10 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
         value: Raw box, quadrilateral, or polygon coordinates from the model.
 
     Returns:
-        The converted array, or `None` if coordinates are complex or cannot
-            convert. The caller validates shape and finiteness.
+        The converted array, or `None` if coordinates have a nonzero imaginary part,
+            are masked or cannot convert. Complex values with zero imaginary part
+            convert to their real part with a deprecation warning. The caller
+            validates shape and finiteness.
 
     Example:
         ```pycon
@@ -808,22 +812,25 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             coordinates = np.asarray(value)
-            if np.iscomplexobj(coordinates):
-                return None
-            if coordinates.dtype.kind in "OSU":
-                # Object and text inference can conceal complex scalar types.
-                for coordinate in np.asarray(value, dtype=object).flat:
-                    # Singleton arrays can wrap another object or even themselves.
-                    seen: set[int] = set()
-                    while isinstance(coordinate, np.ndarray) and coordinate.size == 1:
-                        # A cycle cannot resolve to a real scalar.
-                        if id(coordinate) in seen:
-                            return None
-                        seen.add(id(coordinate))
-                        coordinate = coordinate.flat[0]
-                    # NumPy complex scalars can silently lose their imaginary part.
-                    if isinstance(coordinate, (complex, np.complexfloating)):
-                        return None
+            if coordinates.dtype.kind in "OSUc":
+                # Object and text inference can conceal complex scalar types, and a
+                # complex array holds them directly. Read every element on its own.
+                elements, is_deprecated_type = unwrap_legacy_real_elements(
+                    value, python_complex=True
+                )
+                # A complex value left over has a nonzero imaginary part.
+                if any(
+                    isinstance(element, (complex, np.complexfloating))
+                    for element in elements.flat
+                ):
+                    return None
+                if is_deprecated_type:
+                    warn_deprecated(
+                        "Complex Florence-2 coordinates with zero imaginary part are "
+                        "deprecated in `0.34.2` and will be skipped from `0.37.0`. "
+                        "Pass real numbers instead."
+                    )
+                value = elements
             # Cast the original values to preserve conversion of mixed real inputs.
             return np.asarray(value, dtype=np.float64)
     except (TypeError, ValueError, OverflowError):

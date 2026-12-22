@@ -235,3 +235,106 @@ def get_instance_variables(instance: Any, include_properties: bool = False) -> s
         fields -= properties
 
     return fields
+
+
+def unwrap_legacy_real_scalar(
+    value: Any, *, temporal: str = "none", python_complex: bool = False
+) -> tuple[Any, bool]:
+    """Unwrap one numeric value as 0.34.1 converted it and flag deprecated types.
+
+    A one-element array, also nested or object-wrapped, is unwrapped to its element.
+    A boolean, a NumPy complex number with zero imaginary part and, as `temporal`
+    selects, a non-NaT date or time value converted to a number in 0.34.1. They are
+    returned as a real number with the flag set, so the caller warns once and keeps
+    the old result until the removal. Any other value is returned unchanged for the
+    caller to validate.
+
+    Args:
+        value: Raw value, possibly wrapped in one-element arrays.
+        temporal: `"none"` leaves date and time values alone, `"timedelta"` converts
+            a `numpy.timedelta64` whose stored count is an integer, and `"any"`
+            converts every non-NaT date and time value. All use the stored count.
+        python_complex: Also convert a Python complex number with zero imaginary
+            part, which only some 0.34.1 callers converted.
+
+    Returns:
+        The unwrapped value and whether a deprecated type was converted.
+
+    Raises:
+        ValueError: If a wrapping array is masked or contains itself.
+
+    Example:
+        ```pycon
+        >>> unwrap_legacy_real_scalar(np.array(True))
+        (1, True)
+        >>> unwrap_legacy_real_scalar(7)
+        (7, False)
+
+        ```
+    """
+    seen: set[int] = set()
+    while isinstance(value, np.ndarray) and value.size == 1:
+        # A masked element has no value, and its hidden data must never stand in.
+        if np.ma.is_masked(value):
+            raise ValueError("masked value")
+        # A self-referential object array has no scalar to unwrap.
+        if id(value) in seen:
+            raise ValueError("cyclic value")
+        seen.add(id(value))
+        value = value.flat[0]
+    if isinstance(value, (bool, np.bool_)):
+        return int(value), True
+    if isinstance(value, np.complexfloating) or (
+        python_complex and isinstance(value, complex)
+    ):
+        return (value.real, True) if value.imag == 0 else (value, False)
+    is_timedelta = isinstance(value, np.timedelta64)
+    is_datetime = isinstance(value, np.datetime64)
+    if (is_timedelta or is_datetime) and temporal != "none" and not np.isnat(value):
+        # Only an integer stored count converted before in `"timedelta"` mode; days
+        # and shorter calendar-free units came back as `datetime.timedelta`.
+        if temporal == "any" or (is_timedelta and isinstance(value.item(), int)):
+            return int(value.astype(np.int64)), True
+    return value, False
+
+
+def unwrap_legacy_real_elements(
+    values: Any, *, temporal: str = "none", python_complex: bool = False
+) -> tuple[npt.NDArray[Any], bool]:
+    """Apply :func:`unwrap_legacy_real_scalar` to every element of `values`.
+
+    Elements are read from an object array, so each keeps its own type and unit
+    instead of being promoted to one common NumPy dtype.
+
+    Args:
+        values: Nested sequence or array of raw values.
+        temporal: How date and time elements convert, as for the scalar helper.
+        python_complex: Also convert Python complex numbers with zero imaginary part.
+
+    Returns:
+        An object array of the unwrapped elements in the shape of `values`, and
+        whether any element had a deprecated type.
+
+    Raises:
+        ValueError: If an element is a masked or self-referential array.
+
+    Example:
+        ```pycon
+        >>> elements, deprecated = unwrap_legacy_real_elements([[True, 2], [3, 4]])
+        >>> elements.tolist(), deprecated
+        ([[1, 2], [3, 4]], True)
+
+        ```
+    """
+    source = np.asarray(values, dtype=object)
+    elements: list[Any] = []
+    deprecated = False
+    for element in source.flat:
+        element, flagged = unwrap_legacy_real_scalar(
+            element, temporal=temporal, python_complex=python_complex
+        )
+        elements.append(element)
+        deprecated = deprecated or flagged
+    result = np.empty(len(elements), dtype=object)
+    result[:] = elements
+    return result.reshape(source.shape), deprecated
