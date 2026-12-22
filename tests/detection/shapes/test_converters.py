@@ -1465,6 +1465,23 @@ def test_counts_to_compressed_rle_matches_scalar_encoders(length: int) -> None:
     np.testing.assert_array_equal(counts, before)
 
 
+def test_mask_to_rle_counts_splits_long_foreground_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A split foreground run keeps its leading zero and trailing background."""
+    # Exercise the large-mask path without allocating a multi-gigabyte array.
+    monkeypatch.setattr(
+        "supervision.detection.shapes.converters._INT32_LIMITS", np.iinfo(np.int8)
+    )
+    mask = np.ones((3, 43), dtype=bool)
+    mask[-1, -1] = False
+
+    counts = _mask_to_rle_counts(mask)
+
+    assert counts.dtype == np.int32
+    assert counts.tolist() == [0, 127, 0, 1, 1]
+
+
 def test_mask_to_rle_splits_long_background_run() -> None:
     """A long background run keeps the last column in the foreground."""
     row = np.zeros(65537, dtype=bool)

@@ -1129,7 +1129,7 @@ def _rle_counts_int32(counts: npt.NDArray[np.int64]) -> npt.NDArray[np.int32]:
 
         ```
     """
-    limit = np.iinfo(np.int32).max
+    limit = _INT32_LIMITS.max
     oversized = np.flatnonzero(counts > limit)
     if len(oversized) == 0:
         return counts.astype(np.int32)
