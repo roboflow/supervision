@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `sv.DetectionDataset.from_coco` and `coco_annotations_to_detections` no longer treat empty polygon lists (`[[]]`) or RLE dicts missing `'counts'` as valid segmentation masks, preventing all-`False` mask allocation and preserving bbox `area` on load and `as_coco` round-trip instead of corrupting it to `0.0`.
+- **Datasets and metrics**: `sv.DetectionDataset.from_coco` and `coco_annotations_to_detections` no longer treat empty polygon lists (`[[]]`) or RLE dicts missing `'counts'` as valid segmentation masks, preventing all-`False` mask allocation and preserving bbox `area` on load and `as_coco` round-trip instead of corrupting it to `0.0`. ([#3444](https://github.com/roboflow/supervision/pull/3444))
 
 ## Releases
 
