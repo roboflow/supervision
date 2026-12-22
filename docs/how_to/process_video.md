@@ -35,7 +35,7 @@ The examples below run offline:
 1. The first block is shared setup: imports, a temporary directory and the path `source_path`.
 2. The second writes a tiny synthetic video to that path.
 
-With real footage, keep the setup block, skip the second one and set `source_path` to your own file; never let `VideoSink` write to a path that already holds something you want, because it overwrites its target.
+With real footage, keep the setup block, skip the second one and set `source_path` to your own file. Choose sample ranges that fit your clip. `VideoSink` overwrites its target, so always use a fresh output path.
 
 <!--phmdoctest-share-names-->
 
@@ -65,13 +65,13 @@ The value can be zero, negative or lower than the number of frames the file real
 
 ### Frames arrive lazily
 
-Frames arrive lazily. The generator yields one at a time and releases the file when it is exhausted or closed. `stride` keeps every n-th frame, and `start` and `end` select a half-open range of frame indices.
+The generator yields one frame at a time and releases the file when exhausted or closed. `stride` keeps every n-th frame, and `start` and `end` select a half-open range of frame indices. The example collects small samples from the first 20 frames. For a whole recording, process each frame in a loop to keep memory use bounded.
 
 <!--phmdoctest-share-names-->
 
 ```python
 info = sv.VideoInfo.from_video_path(source_path)
-every_fifth = list(sv.get_video_frames_generator(source_path, stride=5))
+every_fifth = list(sv.get_video_frames_generator(source_path, stride=5, end=20))
 middle = list(sv.get_video_frames_generator(source_path, start=5, end=10))
 print(info.resolution_wh, info.total_frames, len(every_fifth), len(middle))
 print(every_fifth[0].shape, every_fifth[0].dtype)
@@ -131,12 +131,13 @@ The output is `VideoInfo(width=64, height=48, fps=10.0, total_frames=20)`. In th
 - The callback receives the frame and its zero-based index and must return a frame of the same shape. Returning `None` raises `TypeError`.
 - The target must be a different file from the source: `process_video` compares the two paths and raises `ValueError` before it opens the writer, so the source is never touched.
 - Processing always starts at frame 0, and `max_frames=5` stops early for a quick check.
+- To copy the source audio, pass `preserve_audio=True` to `sv.process_video`. Neither the frame generator nor `VideoSink` accepts this option.
 
 ### When there is no video to write
 
 The analyst's second surprise: a count needs no video. The first version used `process_video` because it is the shortest path, and it wrote a full-size output file nobody opened.
 
-Counting, logging or saving detections belongs in `get_video_frames_generator` inside your own loop, and the writer disappears. Writing a different number of frames than you read also needs the generator plus `VideoSink`. To keep the source audio, pass `preserve_audio=True`. Counting itself is covered in [Count Objects Crossing a Line](count_line_crossings.md).
+Counting, logging or saving detections belongs in `get_video_frames_generator` inside your own loop, and the writer disappears. Writing a different number of frames than you read also needs the generator plus `VideoSink`. Counting itself is covered in [Count Objects Crossing a Line](count_line_crossings.md).
 
 ### Speed meter and frame dumps
 

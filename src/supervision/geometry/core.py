@@ -94,8 +94,22 @@ def _unbox_coordinate(value: float) -> float:
     return value
 
 
+def _is_integral(value: float) -> bool:
+    """Check that a float or NumPy longdouble is finite with no fractional part.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _is_integral(np.longdouble(2)), _is_integral(2.5), _is_integral(np.inf)
+        (True, False, False)
+
+        ```
+    """
+    return bool(np.isfinite(value) and value == np.floor(value))
+
+
 def _coordinate_delta(end: float, start: float) -> float:
-    """Unbox NumPy scalars before subtraction to keep integer pairs exact.
+    """Subtract unboxed coordinates before rounding mixed integral values.
 
     Example:
         ```pycon
@@ -109,6 +123,18 @@ def _coordinate_delta(end: float, start: float) -> float:
         end = end.item()
     if isinstance(start, np.generic):
         start = start.item()
+    # item() leaves longdouble boxed. Subtract integral values exactly before
+    # converting back to the original floating type to preserve unit steps.
+    float_types = (float, np.longdouble)
+    try:
+        # np.longdouble.is_integer needs NumPy 1.22, so test integrality directly.
+        if type(end) is int and type(start) in float_types and _is_integral(start):
+            return type(start)(end - int(start))
+        if type(start) is int and type(end) in float_types and _is_integral(end):
+            return type(end)(int(end) - start)
+    except OverflowError:
+        # Opposite extremes can subtract to infinity in floating-point arithmetic.
+        pass
     return end - start
 
 
@@ -139,7 +165,7 @@ class Vector:
 
     @property
     def magnitude(self) -> float:
-        """Calculate the magnitude (length) of the vector.
+        """Calculate the vector length, preserving small integral displacements.
 
         Returns:
             The magnitude of the vector.
