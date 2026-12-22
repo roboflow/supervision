@@ -210,7 +210,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any RGB value is outside the range 0-255.
+            ValueError: If any RGB value is a boolean, not a real number,
+                non-finite, or outside the range 0-255.
 
         Example:
             ```pycon
@@ -236,7 +237,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any BGR value is outside the range 0-255.
+            ValueError: If any BGR value is a boolean, not a real number,
+                non-finite, or outside the range 0-255.
 
         Example:
             ```pycon
@@ -262,7 +264,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any RGBA value is outside the range 0-255.
+            ValueError: If any RGBA value is a boolean, not a real number,
+                non-finite, or outside the range 0-255.
 
         Example:
             ```pycon
@@ -288,7 +291,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any BGRA value is outside the range 0-255.
+            ValueError: If any BGRA value is a boolean, not a real number,
+                non-finite, or outside the range 0-255.
 
         Example:
             ```pycon

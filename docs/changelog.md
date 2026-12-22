@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.Color.from_hex` now raises a clear `TypeError` for non-string inputs, and `Color.from_rgb_tuple`, `Color.from_bgr_tuple`, `Color.from_rgba_tuple`, and `Color.from_bgra_tuple` now reject boolean, complex, and non-real channel values with `ValueError`.
+- **Annotators**: `sv.Color.from_hex` now raises a clear `TypeError` for non-string inputs, and `Color.from_rgb_tuple`, `Color.from_bgr_tuple`, `Color.from_rgba_tuple`, and `Color.from_bgra_tuple` now reject boolean, complex, and non-real channel values with `ValueError`. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
 ## Releases
 
