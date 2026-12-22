@@ -34,33 +34,31 @@ The image helpers accept a NumPy BGR array or a `PIL.Image.Image` and **return t
 
 `sv.letterbox_image` keeps the aspect ratio and pads the rest, and `color=sv.Color.GREY` chooses a neutral grey if black confuses the model. A 1920 by 1080 frame letterboxed to 640 by 640 is scaled by 1/3 to 640 by 360 and gets 140 rows of padding above and 140 below.
 
-**The padded frame is what the model sees, so any box it returns is in letterboxed coordinates and must be mapped back before it is drawn on the original**: subtract the padding, then divide by the scale.
+If the model returns boxes in padded image coordinates, **subtract the left and top padding, then divide each axis by its actual scale**. Use the integer dimensions that `sv.resize_image(..., keep_aspect_ratio=True)` produces before padding. Any odd pixel of padding goes on the right or bottom.
 
-<!--phmdoctest-share-names-->
+For example, fitting a 320×240 frame into 160×80 gives 106×80 pixels with 27 pixels of padding on each side. The horizontal scale is `106 / 320`, the vertical scale is `80 / 240`. Using the vertical scale for both would restore a width of 318 pixels.
 
-```python
-import numpy as np
-import supervision as sv
+```pycon
+>>> import numpy as np
+>>> import supervision as sv
+>>> frame = np.zeros((240, 320, 3), dtype=np.uint8)
+>>> target = (160, 80)
+>>> fitted = sv.resize_image(frame, target, keep_aspect_ratio=True)
+>>> size = np.array(sv.get_image_resolution_wh(fitted))
+>>> padding = (target - size) // 2
+>>> sx, sy = size / sv.get_image_resolution_wh(frame)
+>>> box = np.array([[27, 0, 133, 80]])  # full frame in padded coordinates
+>>> restored = sv.move_boxes(box, -padding) / [sx, sy, sx, sy]
+>>> restored.tolist()
+[[0.0, 0.0, 320.0, 240.0]]
 
-frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
-padded = sv.letterbox_image(frame, (640, 640), color=sv.Color.GREY)
-scale, top = 640 / 1920, 140
-box = np.array([[100.0, 240.0, 200.0, 440.0]])  # found in the padded image
-restored = sv.move_boxes(box, np.array([0, -top])) / scale
-print(padded.shape, restored.round().tolist())
 ```
-
-```
-(640, 640, 3) [[300.0, 300.0, 600.0, 900.0]]
-```
-
-With `keep_aspect_ratio=True` the result can be smaller than asked on one side: a `(320, 240)` image resized to `(160, 80)` gives `(106, 80)`.
 
 `sv.resize_image(..., keep_aspect_ratio=True)` and `sv.letterbox_image` raise `ValueError` (`Resize dimensions must be positive`) when the source image has zero width or height. Earlier releases raised `ZeroDivisionError` or `cv2.error`, so code that catches those exceptions around these calls must catch `ValueError`.
 
 ![Left: a grey-padded square model input with red person boxes. Right: the original wide frame with the same boxes mapped back onto the people](../assets/learn/draw_and_image_utils-1.webp){ align=center width="900" }
 
-*A real run: DETR ResNet-50 person detections (score above 0.5) on the `people-walking.jpg` sample asset letterboxed to 640 by 640 with `color=sv.Color.GREY`, then mapped back with the scale and padding above.*
+*A real run: DETR ResNet-50 person detections (score above 0.5) on the `people-walking.jpg` sample asset letterboxed to 640 by 640 with `color=sv.Color.GREY`, then mapped back using that frame's fitted dimensions and padding.*
 
 ## Draw the extras, on a copy
 

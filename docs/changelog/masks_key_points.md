@@ -1,11 +1,15 @@
 ---
 description: Release notes for masks and key points in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-18
+date_modified: 2026-12-22
 ---
 
 # Changelog: Masks and key points
 
 Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.2
+
+- **Fixed**: `sv.polygon_to_mask()` no longer paints the first column or row for a finite polygon lying wholly left of or above the image. Such a polygon now gives an empty mask, including numeric object coordinates that support conversion without ordering. ([#3409](https://github.com/roboflow/supervision/pull/3409))
 
 ### 0.34.1
 
