@@ -1926,3 +1926,42 @@ class TestMeanAveragePrecisionSizeBucketParity:
         # Assert
         reference = evaluate_detections(predictions, targets)
         np.testing.assert_allclose(_size_bucket_scores(result), reference.stats[3:6])
+
+
+def test_mask_map_treats_masked_array_entries_as_background() -> None:
+    """Masked entries in a numpy MaskedArray mask must not count as foreground pixels."""
+    pixels = np.ones((1, 100, 100), dtype=bool)
+    hidden = np.zeros_like(pixels)
+    hidden[:, 10:90, 10:90] = True
+    masked = np.ma.array(pixels, mask=hidden)
+
+    prediction = Detections(
+        xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
+        mask=pixels,
+        class_id=np.array([0]),
+        confidence=np.array([0.9]),
+    )
+    target_masked = Detections(
+        xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
+        mask=masked,
+        class_id=np.array([0]),
+    )
+    target_filled = Detections(
+        xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
+        mask=masked.filled(False),
+        class_id=np.array([0]),
+    )
+
+    result_masked = (
+        MeanAveragePrecision(MetricTarget.MASKS)
+        .update(prediction, target_masked)
+        .compute()
+    )
+    result_filled = (
+        MeanAveragePrecision(MetricTarget.MASKS)
+        .update(prediction, target_filled)
+        .compute()
+    )
+
+    assert result_masked.map50 == pytest.approx(result_filled.map50)
+    assert result_masked.map50 == 0.0

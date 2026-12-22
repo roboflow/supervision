@@ -43,6 +43,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Annotators**: `sv.Color.from_hex` now raises a clearer `TypeError` for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with `ValueError` and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
+- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation.
+
 ## Releases
 
 Each release links to its GitHub release page.
