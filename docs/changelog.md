@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: `sv.JSONSink` now writes `datetime` dates and times and NumPy `datetime64` values of any unit as ISO 8601 strings, also inside arrays and as dictionary keys, and `NaT` as `null`. Previously, a capture timestamp in `custom_data` or `detections.data` raised `TypeError` when the sink closed and left a truncated file, except for `datetime64[ns]`, which was written as an integer such as `1767323045000000000`. ([#3398](https://github.com/roboflow/supervision/pull/3398))
+- **Video and utilities**: `sv.JSONSink` now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously, these values raised `TypeError`; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. `NaT` values remain `null` and keys remain `"null"`. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. ([#3398](https://github.com/roboflow/supervision/pull/3398))
 
 ## Releases
 

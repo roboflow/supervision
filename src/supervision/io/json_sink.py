@@ -138,9 +138,11 @@ class JSONSink:
         NumPy arrays are serialized as JSON arrays. A zero-dimensional array such
         as ``np.array(7)`` has no length, so it is broadcast to every row and
         written as its single value.
-        Dates and times from ``datetime`` or NumPy, such as a capture timestamp, are
-        written as ISO 8601 strings like ``"2026-01-02T03:04:05"``, also when used
-        as dictionary keys, and a NumPy ``NaT`` as ``null``.
+        Python dates and times and NumPy timestamps with Python date or datetime
+        equivalents are written as ISO 8601 strings. NumPy timestamps whose Python
+        equivalents are integers, including nanosecond timestamps, keep those integer
+        values. Dictionary keys use the same conversions. A NumPy ``NaT`` value is
+        ``null``; as a key it is the JSON name ``"null"``.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
         If key normalization makes distinct dictionary keys equal or gives a NumPy
@@ -210,8 +212,9 @@ class JSONSink:
 
         Used as the ``default`` hook of :func:`json.dump`. Converts
         :class:`numpy.generic` scalars and :class:`numpy.ndarray` instances to their
-        Python equivalents. Dates and times become ISO 8601 strings, whether they are
-        Python or NumPy values, and a NumPy ``NaT`` becomes ``None``.
+        Python equivalents. Python dates and times become ISO 8601 strings. NumPy
+        timestamps retain integer equivalents when NumPy supplies them, and a NumPy
+        ``NaT`` becomes ``None``.
 
         Args:
             value: NumPy scalar, NumPy array, date or time to convert.
@@ -224,20 +227,21 @@ class JSONSink:
         """
         if isinstance(value, (datetime.date, datetime.time)):
             return value.isoformat()
-        # The NumPy scalar itself comes back for types with no Python equivalent,
-        # such as `np.longdouble`, which would loop in the hook.
-        # Use a NumPy value's Python value unless it has none; the result is reused.
-        if isinstance(value, (np.generic, np.ndarray)) and not isinstance(
-            item := JSONSink._to_python(value), np.generic
-        ):
-            return item
+        if isinstance(value, np.ndarray):
+            return JSONSink._to_python(value)
+        if isinstance(value, np.generic):
+            # A scalar without a Python equivalent would otherwise loop in the hook.
+            # An object array can instead hold a different scalar for the next call.
+            item = JSONSink._to_python(value)
+            if not isinstance(item, np.generic):
+                return item
         raise TypeError(
             f"Object of type {type(value).__name__} is not JSON serializable"
         )
 
     @staticmethod
     def _to_python(value: np.generic | np.ndarray) -> Any:
-        """Return ``value.tolist()``, but with dates as ISO 8601 strings.
+        """Convert NumPy values, formatting dates where needed.
 
         ``tolist()`` returns a date, a datetime or, for nanoseconds, a bare integer,
         depending on the unit, also in the fields of a structured array.
@@ -248,15 +252,27 @@ class JSONSink:
         Returns:
             A Python scalar, string, or nested list, with a tuple per record of a
             structured array and ``None`` for ``NaT`` and masked dates.
+
+        Example:
+            ```pycon
+            >>> JSONSink._to_python(np.array(["2026-01-02", "NaT"], dtype="M8[D]"))
+            ['2026-01-02', None]
+
+            ```
         """
         if value.dtype.kind == "M":
             dates = np.asarray(value)
-            # `np.datetime_as_string` misreads dates stored in another byte order.
-            dates = dates.astype(dates.dtype.newbyteorder("="))
-            missing = np.isnat(dates) | np.ma.getmaskarray(value)
-            return np.where(
-                missing, np.array(None), np.datetime_as_string(dates)
-            ).tolist()
+            # Native byte order is required for NumPy's date formatter.
+            dates = dates.astype(dates.dtype.newbyteorder("="), copy=False)
+            result = dates.astype(object)
+            masked = np.ma.getmaskarray(value)
+            # Keep integer equivalents that were already valid JSON; only Python
+            # dates need the newly supported text representation.
+            is_date = np.frompyfunc(lambda item: isinstance(item, datetime.date), 1, 1)
+            format_as_iso = np.asarray(is_date(result), dtype=bool) & ~masked
+            result[format_as_iso] = np.datetime_as_string(dates[format_as_iso])
+            result[masked] = None
+            return result.tolist()
         if not value.dtype.names:
             return value.tolist()
         if not isinstance(value, np.ndarray) or not value.ndim:
@@ -267,7 +283,15 @@ class JSONSink:
 
     @staticmethod
     def _zip_records(fields: Sequence[Any], depth: int) -> Any:
-        """Regroup the per-field nested lists of a structured array into records."""
+        """Regroup the per-field nested lists of a structured array into records.
+
+        Example:
+            ```pycon
+            >>> JSONSink._zip_records([[1, 2], ["a", "b"]], 1)
+            [(1, 'a'), (2, 'b')]
+
+            ```
+        """
         if depth == 0:
             return tuple(fields)
         return [
@@ -336,6 +360,7 @@ class JSONSink:
     ) -> dict[Any, Any]:
         """Replace nested values and reject collisions between normalized keys."""
         replaced: dict[Any, Any] | None = None
+        datetime_names: set[str] = set()
         for index, (key, item) in enumerate(value.items()):
             new_key = JSONSink._json_key(key)
             new_item = JSONSink._replace_non_finite(item, snapshots)
@@ -357,7 +382,16 @@ class JSONSink:
                 if new_key in replaced:
                     raise ValueError("Normalized dictionary keys have a collision.")
                 replaced[new_key] = new_item
-        return value if replaced is None else replaced
+            if isinstance(key, np.datetime64) and isinstance(new_key, str):
+                datetime_names.add(new_key)
+        result = value if replaced is None else replaced
+        # A year-only date and a number can have the same encoded name even though
+        # they are distinct Python keys. Preserve existing non-date key behavior.
+        if datetime_names:
+            for key in result:
+                if isinstance(key, (int, float)) and json.dumps(key) in datetime_names:
+                    raise ValueError("Normalized dictionary keys have a collision.")
+        return result
 
     @staticmethod
     def _replace_in_sequence(
