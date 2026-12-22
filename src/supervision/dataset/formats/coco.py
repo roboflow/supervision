@@ -1048,7 +1048,11 @@ def _load_coco_annotations(
 
 
 def _with_seg_mask(annotation: dict[str, Any]) -> bool:
-    return bool(annotation.get("segmentation"))
+    """Return whether an annotation carries a rasterizable polygon or RLE mask."""
+    segmentation = annotation.get("segmentation")
+    if isinstance(segmentation, dict):
+        return "counts" in segmentation
+    return _has_polygon_segmentation(annotation)
 
 
 def _validate_coco_starting_ids(
