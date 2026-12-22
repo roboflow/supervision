@@ -1099,13 +1099,24 @@ def test_tint_image_rejects_invalid_opacity(opacity: Any) -> None:
 
 
 @pytest.mark.parametrize("opacity", [0, 1, Fraction(1, 2), Decimal("0.5")])
-def test_tint_image_accepts_exact_opacity(opacity: Any) -> None:
-    """Valid int, Fraction, and Decimal opacities in [0, 1] are accepted."""
+def test_tint_image_accepts_exact_opacity(
+    opacity: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Valid int, Fraction, and Decimal opacities are passed as float to OpenCV."""
     image = np.zeros((4, 4, 3), dtype=np.uint8)
+    original_add_weighted = cv2.addWeighted
+    seen: list[tuple[type[Any], type[Any]]] = []
+
+    def recording_add_weighted(*args: Any, **kwargs: Any) -> Any:
+        seen.append((type(kwargs["alpha"]), type(kwargs["beta"])))
+        return original_add_weighted(*args, **kwargs)
+
+    monkeypatch.setattr(cv2, "addWeighted", recording_add_weighted)
 
     result = tint_image(image=image, color=Color.WHITE, opacity=opacity)
 
     assert result.shape == (4, 4, 3)
+    assert seen == [(float, float)]
 
 
 def test_grayscale_image_accepts_grayscale_array() -> None:

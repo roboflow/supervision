@@ -1262,6 +1262,7 @@ def tint_image(
         is_valid_opacity = bool(0 <= opacity <= 1)
     if not is_valid_opacity:
         raise ValueError("opacity must be between 0.0 and 1.0")
+    opacity_float = float(opacity)
 
     assert isinstance(image, np.ndarray)
     if _is_single_channel(image):
@@ -1269,7 +1270,7 @@ def tint_image(
         image = cast(npt.NDArray[np.uint8], cv2.cvtColor(image, cv2.COLOR_GRAY2BGR))
     if _is_bgra(image):
         overlay = np.full_like(image[..., :3], fill_value=color.as_bgr())
-        alpha = _opacity_alpha(image.shape[:2], opacity)
+        alpha = _opacity_alpha(image.shape[:2], opacity_float)
         return _composite_over_bgra(image, overlay, alpha)
     overlay = np.full_like(image, fill_value=color.as_bgr(), dtype=image.dtype)
     # No `dst`: let the blend allocate its own buffer. Passing `image` there wrote
@@ -1278,7 +1279,11 @@ def tint_image(
     return cast(
         npt.NDArray[np.uint8],
         cv2.addWeighted(
-            src1=overlay, alpha=opacity, src2=image, beta=1 - opacity, gamma=0
+            src1=overlay,
+            alpha=opacity_float,
+            src2=image,
+            beta=1.0 - opacity_float,
+            gamma=0,
         ),
     )
 

@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: `sv.tint_image` now raises a descriptive `ValueError` for boolean, complex, non-real, and non-finite (`NaN`, `sNaN`, `inf`, `-inf`) `opacity` values instead of coercing booleans or raising `TypeError`.
+- **Video and utilities**: `sv.tint_image` now raises a descriptive `ValueError` for boolean, complex, non-real, and non-finite (`NaN`, `sNaN`, `inf`, `-inf`) `opacity` values instead of coercing booleans or raising `TypeError`. ([#3434](https://github.com/roboflow/supervision/pull/3434))
 
 ## Releases
 
