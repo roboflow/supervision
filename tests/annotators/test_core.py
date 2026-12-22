@@ -203,6 +203,22 @@ class TestOrientedBoxAnnotator:
         assert result[20, 50].any()
         assert not result[:, 51:].any()
 
+    def test_arrow_starts_on_skewed_edge(self) -> None:
+        """Anchor the shaft to the actual edge midpoint on an OCR trapezoid."""
+        corners = np.array([[[10, 10], [110, 10], [70, 50], [10, 50]]])
+        detections = _create_detections(
+            xyxy=[[10, 10, 110, 50]],
+            class_id=[0],
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+        scene = np.zeros((60, 150, 3), dtype=np.uint8)
+        annotator = OrientedBoxAnnotator(color=Color.RED, show_arrow=True)
+
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        assert result[30, 90:121, 2].all()
+        assert not result[30, 121:].any()
+
     def test_scales_with_each_box_and_uses_its_color(self) -> None:
         """A box twice as long gets twice the arrow length in its own color."""
         corners = np.array(

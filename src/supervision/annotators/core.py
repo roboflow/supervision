@@ -489,18 +489,32 @@ def _oriented_box_arrows(
 
     Returns:
         Seven polygon vertices per arrow, starting at the base of the shaft.
+
+    Example:
+        ```pycon
+        >>> boxes = np.array([[[0., 0.], [40., 0.], [40., 20.], [0., 20.]]])
+        >>> _oriented_box_arrows(boxes, heading=False)[0, 3].tolist()
+        [52, 10]
+
+        ```
     """
     width = boxes[:, 1] - boxes[:, 0]
     height = boxes[:, 3] - boxes[:, 0]
-    use_width = np.linalg.norm(width, axis=1) >= np.linalg.norm(height, axis=1)
+    # A labeled front follows the first edge even when it is shorter.
+    directed = np.asarray(heading, dtype=bool).reshape(-1)
+    wider = np.linalg.norm(width, axis=1) >= np.linalg.norm(height, axis=1)
+    use_width = directed | wider
     axis = np.where(use_width[:, None], width, height)
     # Choose the upper end (right for horizontal boxes) regardless of winding.
-    flip = (axis[:, 1] > 0) | ((axis[:, 1] == 0) & (axis[:, 0] < 0))
+    points_down = (axis[:, 1] > 0) | ((axis[:, 1] == 0) & (axis[:, 0] < 0))
+    flip = ~directed & points_down
     axis[flip] *= -1
-    # A labeled front follows the first edge even when it is shorter.
-    axis = np.where(np.asarray(heading, dtype=bool).reshape(-1, 1), width, axis)
 
-    base = boxes.mean(axis=1) + axis * 0.5
+    # The positive width faces edge 1-2 and the positive height faces 2-3.
+    # Use the actual edge midpoint so the arrow also meets skewed OCR boxes.
+    edge = (np.where(use_width, 1, 2) + 2 * flip) % 4
+    rows = np.arange(len(boxes))
+    base = (boxes[rows, edge] + boxes[rows, (edge + 1) % 4]) / 2
     shaft = axis * 0.3
     normal = np.stack((-shaft[:, 1], shaft[:, 0]), axis=1)
     # Offsets along and across the shaft, in fractions of the arrow length.
@@ -602,6 +616,8 @@ class OrientedBoxAnnotator(BaseAnnotator):
             ...     scene=image.copy(),
             ...     detections=detections
             ... )
+            >>> bool(annotated_frame[50, 90].any())
+            True
 
             ```
         """
