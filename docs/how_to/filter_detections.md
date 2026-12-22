@@ -5,7 +5,7 @@ authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
     github: https://github.com/SkalskiP
-date_modified: 2026-12-21
+date_modified: 2026-12-22
 ---
 
 # Filter Detections
@@ -22,303 +22,169 @@ The advanced filtering capabilities of the `Detections` class offer users a vers
 
 Allows you to select detections that belong only to one selected class.
 
-=== "After"
+<!--phmdoctest-skip-->
 
-    ```python
-    import supervision as sv
+```python
+import supervision as sv
 
-    detections = sv.Detections(...)
-    detections = detections[detections.class_id == 0]
-    ```
+detections = sv.Detections(...)
+detections = detections[detections.class_id == 0]
+```
 
-    <div class="result" markdown>
+<div class="result" markdown>
 
-    ![by-specific-class](../assets/learn/examples/supervision-detection-by-specific-class.webp){ align=center width="800" }
+![by-specific-class](../assets/learn/examples/supervision-detection-by-specific-class.webp){ align=center width="800" }
 
-    </div>
-
-=== "Before"
-
-    ```python
-    import supervision as sv
-
-    detections = sv.Detections(...)
-    detections = detections[detections.class_id == 0]
-    ```
-
-    <div class="result" markdown>
-
-    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
-
-    </div>
+</div>
 
 ### by set of classes
 
 Allows you to select detections that belong only to selected set of classes.
 
-=== "After"
+<!--phmdoctest-skip-->
 
-    ```python
-    import numpy as np
-    import supervision as sv
+```python
+import numpy as np
+import supervision as sv
 
-    selected_classes = [0, 2, 3]
-    detections = sv.Detections(...)
-    detections = detections[np.isin(detections.class_id, selected_classes)]
-    ```
+selected_classes = [0, 2, 3]
+detections = sv.Detections(...)
+detections = detections[np.isin(detections.class_id, selected_classes)]
+```
 
-    <div class="result" markdown>
+<div class="result" markdown>
 
-    ![by-set-of-classes](../assets/learn/examples/supervision-detection-by-set-of-classes.webp){ align=center width="800" }
+![by-set-of-classes](../assets/learn/examples/supervision-detection-by-set-of-classes.webp){ align=center width="800" }
 
-    </div>
-
-=== "Before"
-
-    ```python
-    import numpy as np
-    import supervision as sv
-
-    class_id = [0, 2, 3]
-    detections = sv.Detections(...)
-    detections = detections[np.isin(detections.class_id, class_id)]
-    ```
-
-    <div class="result" markdown>
-
-    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
-
-    </div>
+</div>
 
 ### by confidence
 
 Allows you to select detections with specific confidence value, for example higher than selected threshold.
 
-=== "After"
+<!--phmdoctest-skip-->
 
-    ```python
-    import supervision as sv
+```python
+import supervision as sv
 
-    detections = sv.Detections(...)
-    detections = detections[detections.confidence > 0.5]
-    ```
+detections = sv.Detections(...)
+detections = detections[detections.confidence > 0.5]
+```
 
-    <div class="result" markdown>
+<div class="result" markdown>
 
-    ![by-set-of-classes](../assets/learn/examples/supervision-detection-by-confidence.avif){ align=center width="800" }
+![by-set-of-classes](../assets/learn/examples/supervision-detection-by-confidence.avif){ align=center width="800" }
 
-    </div>
-
-=== "Before"
-
-    ```python
-    import supervision as sv
-
-    detections = sv.Detections(...)
-    detections = detections[detections.confidence > 0.5]
-    ```
-
-    <div class="result" markdown>
-
-    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
-
-    </div>
+</div>
 
 ### by area
 
-Allows you to select detections based on their size. We define the area as the number of pixels occupied by the detection in the image. In the example below, we have sifted out the detections that are too small.
+Keep detections with an area greater than 1,000 square pixels. With axis-aligned boxes alone, `detections.area` includes any part of the box outside the frame.
 
-=== "After"
+<!--phmdoctest-skip-->
 
-    ```python
-    import supervision as sv
+```python
+import supervision as sv
 
-    detections = sv.Detections(...)
-    detections = detections[detections.area > 1000]
-    ```
+detections = sv.Detections(...)
+detections = detections[detections.area > 1000]
+```
 
-    <div class="result" markdown>
+<div class="result" markdown>
 
-    ![by-area](../assets/learn/examples/supervision-detection-by-area.avif){ align=center width="800" }
+![by-area](../assets/learn/examples/supervision-detection-by-area.avif){ align=center width="800" }
 
-    </div>
-
-=== "Before"
-
-    ```python
-    import supervision as sv
-
-    detections = sv.Detections(...)
-    detections = detections[detections.area > 1000]
-    ```
-
-    <div class="result" markdown>
-
-    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
-
-    </div>
+</div>
 
 ### by relative area
 
 Allows you to select detections based on their size in relation to the size of whole image. Sometimes the concept of detection size changes depending on the image. A detection occupying 10000 square px can be large on a 1280x720 image but small on a 3840x2160 image.
 
-In such cases, we can filter out detections based on the percentage of the image area occupied by them. In the example below, we remove too large detections.
+The example below keeps detections whose area is less than 80% of the image area.
 
-=== "After"
+<!--phmdoctest-skip-->
 
-    ```python
-    import supervision as sv
+```python
+import supervision as sv
 
-    image = ...
-    height, width, channels = image.shape
-    image_area = height * width
+image = ...
+height, width, channels = image.shape
+image_area = height * width
 
-    detections = sv.Detections(...)
-    detections = detections[(detections.area / image_area) < 0.8]
-    ```
+detections = sv.Detections(...)
+detections = detections[(detections.area / image_area) < 0.8]
+```
 
-    <div class="result" markdown>
+<div class="result" markdown>
 
-    ![by-relative-area](../assets/learn/examples/supervision-detection-by-relative-area.avif){ align=center width="800" }
+![by-relative-area](../assets/learn/examples/supervision-detection-by-relative-area.avif){ align=center width="800" }
 
-    </div>
-
-=== "Before"
-
-    ```python
-    import supervision as sv
-
-    image = ...
-    height, width, channels = image.shape
-    image_area = height * width
-
-    detections = sv.Detections(...)
-    detections = detections[(detections.area / image_area) < 0.8]
-    ```
-
-    <div class="result" markdown>
-
-    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
-
-    </div>
+</div>
 
 ### by box dimensions
 
-Allows you to select detections based on their dimensions. The size of the bounding box, as well as its coordinates, can be criteria for rejecting detection. Implementing such filtering requires a bit of custom code but is relatively simple and fast.
+Given a `Detections` object named `detections`, keep boxes wider and taller than 200 pixels. `sv.xyxy_to_xywh` widens integer coordinates before subtraction to avoid overflow.
 
-=== "After"
+<!--phmdoctest-skip-->
 
-    ```python
-    import supervision as sv
+```python
+import supervision as sv
 
-    detections = sv.Detections(...)
-    w = detections.xyxy[:, 2] - detections.xyxy[:, 0]
-    h = detections.xyxy[:, 3] - detections.xyxy[:, 1]
-    detections = detections[(w > 200) & (h > 200)]
-    ```
+_, _, width, height = sv.xyxy_to_xywh(detections.xyxy).T
+detections = detections[(width > 200) & (height > 200)]
+```
 
-    <div class="result" markdown>
+<div class="result" markdown>
 
-    ![by-box-dimensions](../assets/learn/examples/supervision-detection-by-box-dimensions.avif){ align=center width="800" }
+![by-box-dimensions](../assets/learn/examples/supervision-detection-by-box-dimensions.avif){ align=center width="800" }
 
-    </div>
-
-=== "Before"
-
-    ```python
-    import supervision as sv
-
-    detections = sv.Detections(...)
-    w = detections.xyxy[:, 2] - detections.xyxy[:, 0]
-    h = detections.xyxy[:, 3] - detections.xyxy[:, 1]
-    detections = detections[(w > 200) & (h > 200)]
-    ```
-
-    <div class="result" markdown>
-
-    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
-
-    </div>
+</div>
 
 ### by `PolygonZone`
 
 Allows you to use `Detections` in combination with `PolygonZone` to weed out bounding boxes that are in and out of the zone. In the example below you can see how to filter out all detections located in the lower part of the image.
 
-=== "After"
+<!--phmdoctest-skip-->
 
-    ```python
-    import supervision as sv
+```python
+import supervision as sv
 
-    zone = sv.PolygonZone(...)
-    detections = sv.Detections(...)
-    mask = zone.trigger(detections=detections)
-    detections = detections[mask]
-    ```
+zone = sv.PolygonZone(...)
+detections = sv.Detections(...)
+mask = zone.trigger(detections=detections)
+detections = detections[mask]
+```
 
-    <div class="result" markdown>
+<div class="result" markdown>
 
-    ![by-polygon-zone](../assets/learn/examples/supervision-detection-by-polygon-zone.webp){ align=center width="800" }
+![by-polygon-zone](../assets/learn/examples/supervision-detection-by-polygon-zone.webp){ align=center width="800" }
 
-    </div>
-
-=== "Before"
-
-    ```python
-    import supervision as sv
-
-    zone = sv.PolygonZone(...)
-    detections = sv.Detections(...)
-    mask = zone.trigger(detections=detections)
-    detections = detections[mask]
-    ```
-
-    <div class="result" markdown>
-
-    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
-
-    </div>
+</div>
 
 ### by mixed conditions
 
 `Detections`' greatest strength, however, is that you can build arbitrarily complex logical conditions by simply combining separate conditions using `&` or `|`.
 
-=== "After"
+<!--phmdoctest-skip-->
 
-    ```python
-    import supervision as sv
+```python
+import supervision as sv
 
-    zone = sv.PolygonZone(...)
-    detections = sv.Detections(...)
-    mask = zone.trigger(detections=detections)
-    detections = detections[(detections.confidence > 0.7) & mask]
-    ```
+zone = sv.PolygonZone(...)
+detections = sv.Detections(...)
+mask = zone.trigger(detections=detections)
+detections = detections[(detections.confidence > 0.7) & mask]
+```
 
-    <div class="result" markdown>
+<div class="result" markdown>
 
-    ![by-mixed-conditions](../assets/learn/examples/supervision-detection-by-mixed-conditions.webp){ align=center width="800" }
+![by-mixed-conditions](../assets/learn/examples/supervision-detection-by-mixed-conditions.webp){ align=center width="800" }
 
-    </div>
-
-=== "Before"
-
-    ```python
-    import supervision as sv
-
-    zone = sv.PolygonZone(...)
-    detections = sv.Detections(...)
-    mask = zone.trigger(detections=detections)
-    detections = detections[mask]
-    ```
-
-    <div class="result" markdown>
-
-    ![original](../assets/learn/examples/supervision-detection-original.avif){ align=center width="800" }
-
-    </div>
+</div>
 
 ## Filter in Code
 
-A reviewer opens the detections from a busy hall and finds 15 people in one crop, some of them half-cut at the edge or scored 0.4. The reviewer wants only the confident, fully visible ones. Each filter above is one case of the same operation, and the story below is about that operation rather than any single filter. The scenario is an illustration; the picture is a real run.
+A reviewer wants to keep large, high-confidence detections in a busy hall. Of 15 people detected, seven have a confidence score above 0.8 and a box area above 6,000 square pixels. People cut off at the edge can still pass both filters.
 
 ![Two crops of the same detections: all 15 people with confidence labels, and the 7 left after keeping confidence above 0.8 and box area above 6000](../assets/learn/filter_detections-1.webp){ align=center width="900" }
 
@@ -330,9 +196,9 @@ A comparison on a `Detections` property gives one `True` or `False` per detectio
 
 ### Two conditions at once
 
-The reviewer wants high confidence and a large box. **Combine masks with `&`, `|` and `~`, and put each comparison in parentheses**, because `&` binds tighter than `>` and `==`.
+**Combine masks with `&`, `|` and `~`, and put each comparison in parentheses**, because `&` binds tighter than `>` and `==`.
 
-Write `(x > 0) & (y > 0)`, never `x > 0 & y > 0`. The second form parses as a chained comparison: it raises `ValueError` on arrays of several detections and silently returns a wrong one-element result for a single detection.
+Write `(x > 0) & (y > 0)`. In `x > 0 & y > 0`, Python evaluates `0 & y` first. If `y` is a floating-point confidence array, this raises `TypeError`. With integer arrays, the chained comparison raises `ValueError` for several detections and can silently give the wrong result for one.
 
 !!! warning
 
@@ -365,13 +231,13 @@ True
 
 ### Box width and area
 
-A filter on box width needs no helper: widen the coordinates and compare the difference. Narrow integer types such as `int8` would overflow in the subtraction without the widening. To filter by the share of the image a box covers, divide `detections.box_area` by the image area.
+Read the width from the third column of `sv.xyxy_to_xywh`. Casting integer corners to floats first can erase small differences above `2**53`. To compare box size with frame size, divide `detections.box_area` by the image area. This ratio includes any part of the box outside the frame.
 
 <!--phmdoctest-share-names-->
 
 ```python
-xyxy = detections.xyxy.astype(float)
-wide = detections[(xyxy[:, 2] - xyxy[:, 0]) > 30]
+width = sv.xyxy_to_xywh(detections.xyxy)[:, 2]
+wide = detections[width > 30]
 image_area = 240 * 320  # height * width of the frame
 small = detections[detections.box_area / image_area < 0.1]
 assert len(wide) == 2 and len(small) == 2
@@ -407,14 +273,14 @@ A Python `True` or `False` scalar as a row index is deprecated; use an integer.
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                                                                 | Quick fix                                                       |
-| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `x > 0 & y > 0` is wrong, since `&` binds first: `ValueError` for several detections, a silent wrong answer for one. | Write `(x > 0) & (y > 0)`.                                      |
-| A Python `True` or `False` as a row index is deprecated.                                                             | Use an integer, or a boolean array from a comparison.           |
-| A missing `data` key returns `None`, not an error.                                                                   | Test first: `"class_name" in detections.data`.                  |
-| `detections.area` is not the box area when masks are present.                                                        | Use `detections.box_area` for the box.                          |
-| An optional field such as `class_id` can be `None`, so the comparison is a scalar.                                   | Check `detections.class_id is not None` before filtering on it. |
-| A filter that matches nothing leaves an empty `Detections`.                                                          | Branch on `detections.is_empty()` before indexing a row.        |
+| Trap                                                                                              | Quick fix                                                       |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `x > 0 & y > 0` evaluates `0 & y` first. It can raise an error or silently select the wrong rows. | Write `(x > 0) & (y > 0)`.                                      |
+| A Python `True` or `False` as a row index is deprecated.                                          | Use an integer, or a boolean array from a comparison.           |
+| A missing `data` key returns `None`, not an error.                                                | Test first: `"class_name" in detections.data`.                  |
+| `detections.area` is not the box area when masks are present.                                     | Use `detections.box_area` for the box.                          |
+| An optional field such as `class_id` can be `None`, so the comparison is a scalar.                | Check `detections.class_id is not None` before filtering on it. |
+| A filter that matches nothing leaves an empty `Detections`.                                       | Branch on `detections.is_empty()` before indexing a row.        |
 
 ### Related
 
@@ -437,7 +303,7 @@ Use NumPy-style boolean indexing: `detections[detections.class_id == 0]` for cla
 
 ### Can I filter by box aspect ratio or dimensions?
 
-Yes. Use `detections.box_aspect_ratio` for aspect ratio filtering. If you need explicit box dimensions, widen the coordinates first, so narrow integer types cannot overflow: `xyxy = detections.xyxy.astype(float)`, then `width = xyxy[:, 2] - xyxy[:, 0]` and `height = xyxy[:, 3] - xyxy[:, 1]`.
+Use `detections.box_aspect_ratio` for aspect ratio. For width and height, use the last two columns of `sv.xyxy_to_xywh(detections.xyxy)`.
 
 ### How do I remove duplicate detections (NMS) from my results?
 

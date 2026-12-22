@@ -14,6 +14,7 @@ from supervision.dataset.utils import (
 )
 from supervision.detection.core import Detections
 from supervision.io.file import read_json_file, save_json_file
+from supervision.utils.internal import unwrap_legacy_real_scalar, warn_deprecated
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -75,8 +76,14 @@ def _as_finite_createml_coord(value: Any, name: str) -> float:
         Finite Python float coordinate value.
 
     Raises:
-        ValueError: If the coordinate is Boolean, complex, non-finite, or
-            cannot be converted to float.
+        ValueError: If the coordinate is complex with a nonzero imaginary part or a
+            Python complex, masked, non-finite, or not convertible to float, even
+            inside nested single-element arrays.
+
+    Note:
+        A Boolean coordinate and a NumPy complex coordinate with zero imaginary part,
+        also inside a nested single-element array, still convert to their real
+        value. Both are deprecated in `0.34.2` and raise `ValueError` from `0.37.0`.
 
     Example:
         ```pycon
@@ -85,15 +92,27 @@ def _as_finite_createml_coord(value: Any, name: str) -> float:
 
         ```
     """
-    is_scalar_array = isinstance(value, np.ndarray) and value.ndim == 0
-    # Inspect the contained type even when a scalar array uses object dtype.
-    scalar = np.ndarray.item(value) if is_scalar_array else value
-    if isinstance(scalar, (bool, np.bool_, complex, np.complexfloating)):
+    try:
+        scalar, is_deprecated_type = unwrap_legacy_real_scalar(value)
+    except ValueError as exc:
+        # A masked coordinate must never supply its hidden data as a number.
+        raise ValueError(
+            f"Malformed CreateML annotation: coordinate {name!r} has a {exc}."
+        ) from exc
+    # A complex value left over has a nonzero imaginary part or is a Python complex.
+    if isinstance(scalar, (complex, np.complexfloating)):
         raise ValueError(
             f"Malformed CreateML annotation: coordinate {name!r} must be a real number."
         )
+    if is_deprecated_type:
+        warn_deprecated(
+            f"Boolean or complex CreateML coordinate {name!r} is deprecated in "
+            "`0.34.2` and will raise `ValueError` from `0.37.0`. "
+            "Pass a real number instead."
+        )
     try:
-        number = float(value)
+        # Convert the unwrapped scalar: `float` of a one-element array is deprecated.
+        number = float(scalar)
     except (TypeError, ValueError, OverflowError) as exc:
         # A raw value can fail to format for the same reason conversion failed.
         raise ValueError(
@@ -128,8 +147,9 @@ def createml_annotations_to_detections(
     Raises:
         ValueError: If an annotation is missing required keys (``"coordinates"``,
             ``"label"``, or any coordinate sub-key).
-        ValueError: If a coordinate is Boolean, complex, non-finite, or cannot
-            be converted to float, or if computed corners overflow ``float32``.
+        ValueError: If a coordinate is complex with a nonzero imaginary part,
+            masked, non-finite, or cannot be converted to float, or if computed
+            corners overflow ``float32``.
         ValueError: If ``"width"`` or ``"height"`` is negative. A negative
             extent would place ``x_max`` before ``x_min`` once the corners are
             formed; a zero extent is accepted.
