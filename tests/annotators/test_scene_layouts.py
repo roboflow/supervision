@@ -179,10 +179,10 @@ DRAWERS = [
     pytest.param(
         _Drawer(
             lambda _=1.0: _detection_draw(
-                sv.OrientedBoxAnnotator(color=PALETTE, show_arrow=True)
+                sv.OrientedBoxAnnotator(color=PALETTE, show_chevron=True)
             )
         ),
-        id="oriented-box-arrow",
+        id="oriented-box-chevron",
     ),
     pytest.param(
         _Drawer(

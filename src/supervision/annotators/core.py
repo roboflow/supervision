@@ -478,23 +478,23 @@ class BoxAnnotator(BaseAnnotator):
             )
 
 
-def _oriented_box_arrows(
+def _oriented_box_chevrons(
     boxes: npt.NDArray[np.float64], heading: npt.ArrayLike
 ) -> npt.NDArray[np.int32]:
-    """Build filled arrows from the ordered front or the undirected long axis.
+    """Build triangular markers on the forward edges of oriented boxes.
 
     Args:
         boxes: Ordered corners with shape `(N, 4, 2)`.
         heading: Whether each box has a labeled front, or `False` for all.
 
     Returns:
-        Seven polygon vertices per arrow, starting at the base of the shaft.
+        Three vertices per chevron, with the tip last.
 
     Example:
         ```pycon
         >>> boxes = np.array([[[0., 0.], [40., 0.], [40., 20.], [0., 20.]]])
-        >>> _oriented_box_arrows(boxes, heading=False)[0, 3].tolist()
-        [52, 10]
+        >>> _oriented_box_chevrons(boxes, heading=False)[0].tolist()
+        [[40, 6], [40, 14], [46, 10]]
 
         ```
     """
@@ -511,20 +511,19 @@ def _oriented_box_arrows(
     axis[flip] *= -1
 
     # The positive width faces edge 1-2 and the positive height faces 2-3.
-    # Use the actual edge midpoint so the arrow also meets skewed OCR boxes.
+    # Use the actual edge midpoint so the chevron also meets skewed OCR boxes.
     edge = (np.where(use_width, 1, 2) + 2 * flip) % 4
     rows = np.arange(len(boxes))
-    base = (boxes[rows, edge] + boxes[rows, (edge + 1) % 4]) / 2
-    shaft = axis * 0.3
-    normal = np.stack((-shaft[:, 1], shaft[:, 0]), axis=1)
-    # Offsets along and across the shaft, in fractions of the arrow length.
-    along = np.array([0, 0.5, 0.5, 1, 0.5, 0.5, 0])
-    across = np.array([-0.05, -0.05, -0.2, 0, 0.2, 0.05, 0.05])
-    vertices = (
-        base[:, None, :]
-        + shaft[:, None, :] * along[:, None]
-        + normal[:, None, :] * across[:, None]
-    )
+    start = boxes[rows, edge]
+    face = boxes[rows, (edge + 1) % 4] - start
+    midpoint = start + face * 0.5
+    # Scale both dimensions by the shorter side so a narrow box has a small tip.
+    axis_length = np.linalg.norm(axis, axis=1, keepdims=True)
+    face_length = np.linalg.norm(face, axis=1, keepdims=True)
+    size = np.minimum(axis_length, face_length)
+    half_base = face * (0.2 * size / np.where(face_length > 0, face_length, 1))
+    tip = midpoint + axis * (0.3 * size / np.where(axis_length > 0, axis_length, 1))
+    vertices = np.stack((midpoint - half_base, midpoint + half_base, tip), axis=1)
     return np.asarray(np.rint(vertices), dtype=np.int32)
 
 
@@ -537,9 +536,9 @@ class OrientedBoxAnnotator(BaseAnnotator):
         color: Color | ColorPalette | str = ColorPalette.DEFAULT,
         thickness: int = 2,
         color_lookup: ColorLookup = ColorLookup.CLASS,
-        show_arrow: bool = False,
+        show_chevron: bool = False,
     ):
-        """Configure the outline and optional orientation arrow.
+        """Configure the outline and optional front chevron.
 
         Args:
             color: The color or color palette to use for
@@ -547,17 +546,17 @@ class OrientedBoxAnnotator(BaseAnnotator):
             thickness: Thickness of the bounding box lines.
             color_lookup: Strategy for mapping colors to annotations.
                 Options are `INDEX`, `CLASS`, `TRACK`.
-            show_arrow: Draw an arrow in the box color from the midpoint of
-                the facing edge. For boxes with `heading=True`, the arrow
+            show_chevron: Draw a filled triangle in the box color from the midpoint of
+                the facing edge. For boxes with `heading=True`, the chevron
                 points from corner 0 toward corner 1. Otherwise it follows
                 the long axis toward the top of the image (right for a
-                horizontal axis). Its length is 30% of the box dimension
-                along that axis. Defaults to `False`.
+                horizontal axis). The base spans 40% of the shorter side
+                and the tip extends 30% of that side. Defaults to `False`.
         """
         self.color: Color | ColorPalette = _normalize_color_input(color)
         self.thickness: int = thickness
         self.color_lookup: ColorLookup = color_lookup
-        self.show_arrow = show_arrow
+        self.show_chevron = show_chevron
 
     @ensure_cv2_image_for_class_method
     def annotate(
@@ -611,7 +610,7 @@ class OrientedBoxAnnotator(BaseAnnotator):
             ...     class_id=np.array([0]),
             ...     data={ORIENTED_BOX_COORDINATES: obb},
             ... )
-            >>> oriented_box_annotator = sv.OrientedBoxAnnotator(show_arrow=True)
+            >>> oriented_box_annotator = sv.OrientedBoxAnnotator(show_chevron=True)
             >>> annotated_frame = oriented_box_annotator.annotate(
             ...     scene=image.copy(),
             ...     detections=detections
@@ -627,9 +626,9 @@ class OrientedBoxAnnotator(BaseAnnotator):
             return scene
         corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
         obb_boxes = corners.astype(int)
-        arrows = None
-        if self.show_arrow and corners.size:
-            arrows = _oriented_box_arrows(
+        chevrons = None
+        if self.show_chevron and corners.size:
+            chevrons = _oriented_box_chevrons(
                 boxes=corners.astype(np.float64, copy=False),
                 heading=detections.data.get(HEADING_DATA_FIELD, False),
             )
@@ -644,11 +643,11 @@ class OrientedBoxAnnotator(BaseAnnotator):
             cv2.drawContours(scene, [obb], 0, bgr, self.thickness)
             if coverage is not None:
                 cv2.drawContours(coverage, [obb], 0, 255, self.thickness)
-            if arrows is not None:
-                arrow = arrows[detection_idx]
-                cv2.fillPoly(scene, [arrow], bgr)
+            if chevrons is not None:
+                chevron = chevrons[detection_idx]
+                cv2.fillPoly(scene, [chevron], bgr)
                 if coverage is not None:
-                    cv2.fillPoly(coverage, [arrow], 255)
+                    cv2.fillPoly(coverage, [chevron], 255)
 
         return scene
 

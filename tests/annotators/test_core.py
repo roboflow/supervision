@@ -181,7 +181,7 @@ def test_short_hex_color_matches_color_from_hex(hex_color: str) -> None:
 
 
 class TestOrientedBoxAnnotator:
-    """Check arrow direction, length and color on the rendered scene."""
+    """Check chevron direction, length and color on the rendered scene."""
 
     def test_outline_only_by_default(self) -> None:
         """Leave the area beyond the short edge untouched by default."""
@@ -203,8 +203,8 @@ class TestOrientedBoxAnnotator:
         assert result[20, 50].any()
         assert not result[:, 51:].any()
 
-    def test_arrow_starts_on_skewed_edge(self) -> None:
-        """Anchor the shaft to the actual edge midpoint on an OCR trapezoid."""
+    def test_chevron_starts_on_skewed_edge(self) -> None:
+        """Anchor the triangle to the actual edge midpoint on an OCR trapezoid."""
         corners = np.array([[[10, 10], [110, 10], [70, 50], [10, 50]]])
         detections = _create_detections(
             xyxy=[[10, 10, 110, 50]],
@@ -212,15 +212,15 @@ class TestOrientedBoxAnnotator:
             data={ORIENTED_BOX_COORDINATES: corners},
         )
         scene = np.zeros((60, 150, 3), dtype=np.uint8)
-        annotator = OrientedBoxAnnotator(color=Color.RED, show_arrow=True)
+        annotator = OrientedBoxAnnotator(color=Color.RED, show_chevron=True)
 
         result = annotator.annotate(scene=scene, detections=detections)
 
-        assert result[30, 90:121, 2].all()
-        assert not result[30, 121:].any()
+        assert result[30, 90:108, 2].all()
+        assert not result[30, 108:].any()
 
     def test_scales_with_each_box_and_uses_its_color(self) -> None:
-        """A box twice as long gets twice the arrow length in its own color."""
+        """Doubling the shorter side doubles the depth of the colored chevron."""
         corners = np.array(
             [
                 [[10, 10], [30, 10], [30, 20], [10, 20]],
@@ -234,20 +234,40 @@ class TestOrientedBoxAnnotator:
         )
         scene = np.zeros((60, 80, 3), dtype=np.uint8)
         annotator = OrientedBoxAnnotator(
-            color=ColorPalette(colors=[Color.RED, Color.BLUE]), show_arrow=True
+            color=ColorPalette(colors=[Color.RED, Color.BLUE]), show_chevron=True
         )
 
         result = annotator.annotate(scene=scene, detections=detections)
 
-        for y, tip, color in [(15, 36, Color.RED), (40, 62, Color.BLUE)]:
+        for y, tip, color in [(15, 33, Color.RED), (40, 56, Color.BLUE)]:
             assert tuple(result[y, tip]) == color.as_bgr()
             assert not result[y, tip + 1 :].any()
+
+    def test_long_narrow_box_has_a_compact_triangle(self) -> None:
+        """Keep the triangle attached and proportional to the short edge."""
+        corners = np.array([[[10, 10], [210, 10], [210, 50], [10, 50]]])
+        detections = _create_detections(
+            xyxy=[[10, 10, 210, 50]],
+            class_id=[0],
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+        scene = np.zeros((60, 260, 3), dtype=np.uint8)
+        annotator = OrientedBoxAnnotator(
+            color=Color.RED, thickness=1, show_chevron=True
+        )
+
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        assert result[24:37, 211, 2].all()
+        assert not result[24, 220].any()
+        assert result[30, 222, 2] == 255
+        assert not result[:, 223:].any()
 
     @pytest.mark.parametrize(
         ("heading", "tip", "other"),
         [
-            pytest.param(True, (54, 58), (26, 74), id="labeled-short-edge"),
-            pytest.param(False, (26, 74), (54, 58), id="undirected-long-axis"),
+            pytest.param(True, (54, 58), (30, 70), id="labeled-short-edge"),
+            pytest.param(False, (30, 70), (54, 58), id="undirected-long-axis"),
         ],
     )
     def test_rotated_box_respects_heading(
@@ -264,7 +284,7 @@ class TestOrientedBoxAnnotator:
             },
         )
         scene = np.zeros((90, 90, 3), dtype=np.uint8)
-        annotator = OrientedBoxAnnotator(color=Color.RED, show_arrow=True)
+        annotator = OrientedBoxAnnotator(color=Color.RED, show_chevron=True)
 
         result = annotator.annotate(scene=scene, detections=detections)
 
@@ -333,9 +353,9 @@ class TestBoxAnnotator:
         pytest.param(BoxAnnotator, Detections.empty(), id="box-empty"),
         pytest.param(OrientedBoxAnnotator, Detections.empty(), id="oriented-box-empty"),
         pytest.param(
-            partial(OrientedBoxAnnotator, show_arrow=True),
+            partial(OrientedBoxAnnotator, show_chevron=True),
             Detections.empty(),
-            id="oriented-box-arrow-empty",
+            id="oriented-box-chevron-empty",
         ),
         pytest.param(
             OrientedBoxAnnotator,

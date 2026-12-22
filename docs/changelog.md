@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: Use `sv.OrientedBoxAnnotator(show_arrow=True)` to draw an arrow that scales with each box and follows its heading or long axis. ([#3431](https://github.com/roboflow/supervision/pull/3431))
+- **Annotators**: Use `sv.OrientedBoxAnnotator(show_chevron=True)` to mark the heading or long axis with a small triangle that scales with the box. ([#3431](https://github.com/roboflow/supervision/pull/3431))
 
 ## Releases
 

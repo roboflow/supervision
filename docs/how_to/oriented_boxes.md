@@ -41,9 +41,9 @@ An oriented bounding box (OBB) is a rectangle that can rotate, so it hugs an obj
 
 ### Show orientation
 
-Set `sv.OrientedBoxAnnotator(show_arrow=True)` to draw an arrow from the midpoint of a box edge. The arrow matches the outline color and extends 30% of the box dimension along its direction.
+Set `sv.OrientedBoxAnnotator(show_chevron=True)` to draw a small, filled triangle at the midpoint of the facing edge. The triangle matches the box color. Its base spans 40% of the shorter side and its tip extends outward by 30% of that side.
 
-For a box with `heading=True`, the arrow follows the first edge from corner 0 toward corner 1. For other boxes it marks the long axis, pointing up or, for a horizontal axis, right. Either end of an undirected axis represents the same orientation. A square uses the first edge to break the tie.
+With `heading=True`, the chevron points in the direction of the first edge, from corner 0 toward corner 1. If heading is false or missing, the chevron marks the long axis. It points up, or right for a horizontal axis. A square uses the first edge to break the tie. Use a model trained with heading if you need to distinguish the front from the back.
 
 ## Getting rotated boxes in
 
