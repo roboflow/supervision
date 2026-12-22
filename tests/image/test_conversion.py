@@ -945,7 +945,7 @@ class TestAnnotatePillowScene:
             pytest.param(
                 20,
                 lambda scene: OrientedBoxAnnotator(
-                    color=Color.BLACK, thickness=1
+                    color=Color.BLACK, thickness=1, show_arrow=True
                 ).annotate(
                     scene,
                     _make_detections(
@@ -956,9 +956,9 @@ class TestAnnotatePillowScene:
                         }
                     ),
                 ),
-                [(2, 7)],
+                [(2, 7), (14, 7)],
                 255,
-                [(7, 7)],
+                [(7, 7), (17, 7)],
                 id="oriented-box",
             ),
             pytest.param(
