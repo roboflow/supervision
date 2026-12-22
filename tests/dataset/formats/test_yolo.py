@@ -1535,6 +1535,39 @@ def test_from_yolo_warns_for_directories_below_file(tmp_path: Path) -> None:
     assert len(dataset) == 0
 
 
+@pytest.mark.parametrize("blocked_parent", [False, True])
+def test_from_yolo_warns_for_blocked_label_path(
+    tmp_path: Path, blocked_parent: bool
+) -> None:
+    """Warn when a file blocks label reads without masking the original I/O error."""
+    _write_labelled_images(tmp_path, {"frame.png": (12, 9)})
+    blocker = tmp_path / "file"
+    blocker.touch()
+    labels = blocker / "labels" if blocked_parent else blocker
+    # Windows can report a missing file where POSIX reports a non-directory.
+    with pytest.raises((FileNotFoundError, NotADirectoryError)) as error:
+        (labels / "frame.txt").read_bytes()
+    missing = error.type is FileNotFoundError
+    expected = DoesNotRaise() if missing else pytest.raises(NotADirectoryError)
+
+    with (
+        pytest.warns(UserWarning, match="annotations_directory_path") as caught,
+        expected,
+    ):
+        DetectionDataset.from_yolo(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(labels),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+        )
+
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    assert str(labels) in message
+    missing_parent = blocked_parent and missing
+    assert missing_parent or "treated as background" not in message
+    assert missing_parent or "not a directory" in message
+
+
 def test_from_yolo_does_not_mistake_a_failed_stat_for_missing_labels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recwarn: pytest.WarningsRecorder
 ) -> None:

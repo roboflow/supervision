@@ -47,7 +47,7 @@ Each framework has one class method that takes the model's own result object. RF
 
 | Framework                           | Connector                                                   |
 | ----------------------------------- | ----------------------------------------------------------- |
-| Roboflow Inference                  | `sv.KeyPoints.from_inference(result)`                       |
+| Roboflow Inference (COCO pose)      | `sv.KeyPoints.from_inference(result, num_keypoints=17)`     |
 | Hugging Face Transformers (ViTPose) | `sv.KeyPoints.from_transformers(result, num_keypoints=...)` |
 | MediaPipe                           | `sv.KeyPoints.from_mediapipe(result, resolution_wh)`        |
 | Detectron2                          | `sv.KeyPoints.from_detectron2(result)`                      |
@@ -149,6 +149,7 @@ Drawing is the last step. Every annotator takes the image and the `KeyPoints`, d
 `EdgeAnnotator` needs to know which joints connect:
 
 - With `edges=None` it looks up a built-in skeleton by the number of joints: 17 joints draw the COCO skeleton, and a hand with 21 joints also resolves to a built-in one.
+- For COCO poses from Inference, set `num_keypoints=17`. If every prediction omits the last joints, the inferred layout is too short for automatic COCO edges. The connector fills missing slots with `[0, 0]`.
 - A layout without a built-in skeleton draws no lines until you pass `edges` as pairs of **one-based** joint numbers. A zero or a number above the joint count raises `ValueError`. Joint angles use zero-based positions, so the two conventions differ.
 - The built-in definitions live in `supervision.key_points.skeletons.Skeleton` (`COCO`, `HAND`, `GHUM`, `FACEMESH_TESSELATION` and `FACEMESH_TESSELATION_NO_IRIS`).
 - To mix skeleton types in one `KeyPoints`, pass `edges` as a dictionary from `class_id` to edges.
