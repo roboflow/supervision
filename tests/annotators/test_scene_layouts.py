@@ -178,6 +178,14 @@ DRAWERS = [
     ),
     pytest.param(
         _Drawer(
+            lambda _=1.0: _detection_draw(
+                sv.OrientedBoxAnnotator(color=PALETTE, show_chevron=True)
+            )
+        ),
+        id="oriented-box-chevron",
+    ),
+    pytest.param(
+        _Drawer(
             lambda opacity=1.0: _detection_draw(
                 sv.MaskAnnotator(color=PALETTE, opacity=opacity)
             ),
