@@ -1246,6 +1246,9 @@ def _encode_bmp_bgra(values: npt.NDArray[np.uint8]) -> bytes:
     readers treat them as padding and return an opaque image. OpenCV writes a
     `BITMAPV5HEADER` whose masks name the alpha channel; this writes the same file.
 
+    Raises:
+        ValueError: If either dimension is zero or the file exceeds the BMP size limit.
+
     Example:
         ```pycon
         >>> data = _encode_bmp_bgra(np.array([[[1, 2, 3, 4]]], dtype=np.uint8))
