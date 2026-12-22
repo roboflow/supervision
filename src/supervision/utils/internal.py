@@ -301,7 +301,8 @@ def unwrap_legacy_real_scalar(
 def unwrap_legacy_real_elements(
     values: Any, *, temporal: str = "none", python_complex: bool = False
 ) -> tuple[npt.NDArray[Any], bool]:
-    """Apply :func:`unwrap_legacy_real_scalar` to every element of `values`.
+    """Apply :func:`~supervision.utils.internal.unwrap_legacy_real_scalar` to each
+    element of `values`.
 
     Elements are read from an object array, so each keeps its own type and unit
     instead of being promoted to one common NumPy dtype.
@@ -326,6 +327,8 @@ def unwrap_legacy_real_elements(
 
         ```
     """
+    if np.ma.is_masked(values):
+        raise ValueError("masked value")
     source = np.asarray(values, dtype=object)
     elements: list[Any] = []
     deprecated = False

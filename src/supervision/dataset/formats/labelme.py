@@ -125,6 +125,8 @@ def _validate_labelme_points(
     # A temporal array goes straight to the float cast, as in 0.34.1, because object
     # conversion would turn its dates into `datetime` values. Lists are promoted to
     # one unit by `np.asarray`, so they take the element path below instead.
+    if np.ma.is_masked(points_raw):
+        raise ValueError(f"{description} has masked point coordinates.")
     if isinstance(points_raw, np.ndarray) and raw_points.dtype.kind in "mM":
         # NaT converts to the minimum integer, which is no coordinate.
         if np.isnat(raw_points).any():
