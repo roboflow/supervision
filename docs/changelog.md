@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.pad_boxes` now raises a descriptive `ValueError` for boolean, complex, non-real, and non-finite `px` or `py` padding values instead of coercing booleans or raising raw conversion errors.
+- **Detections**: `sv.pad_boxes` now raises a descriptive `ValueError` for boolean, complex, non-real, and non-finite `px` or `py` padding values instead of coercing booleans or raising raw conversion errors. ([#3433](https://github.com/roboflow/supervision/pull/3433))
 
 ## Releases
 
