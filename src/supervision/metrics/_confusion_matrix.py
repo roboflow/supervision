@@ -602,6 +602,14 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         base_pred_classes = np.asarray(predictions.class_id, dtype=np.int32)
         base_pred_conf = np.asarray(predictions.confidence, dtype=np.float32)
         iou = self._compute_iou_matrix(target_contents, prediction_contents)
+        # Large-canvas CompactMask IoU uses float64; compare against exact float64
+        # thresholds so values like 0.6 do not fall below float32(0.6) (~0.600000024)
+        # without downgrading IoU precision.
+        match_thresholds = (
+            np.round(iou_thresholds.astype(np.float64), 2)
+            if iou.dtype == np.float64
+            else iou_thresholds
+        )
         if target_crowd.any():
             # Crowd overlap uses prediction area as the denominator. Round it like
             # the float32 thresholds so exact boundary matches survive assignment.
@@ -632,7 +640,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                     base_pred_classes,
                     base_target_classes,
                     scored_iou,
-                    iou_thresholds,
+                    match_thresholds,
                 )
             )
             if not has_unscored_targets:
@@ -655,7 +663,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                 base_pred_conf,
                 base_target_classes,
                 iou,
-                iou_thresholds,
+                match_thresholds,
                 target_scored,
                 target_crowd,
             )

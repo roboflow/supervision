@@ -718,8 +718,13 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             )
 
         max_limit = int(self.max_detections.max())
-        min_threshold = float(iou_thresholds.min())
-        thresholds_list = iou_thresholds.tolist()
+        effective_thresholds = (
+            np.round(iou_thresholds.astype(np.float64), 2)
+            if sorted_iou.dtype == np.float64
+            else iou_thresholds
+        )
+        min_threshold = float(effective_thresholds.min())
+        thresholds_list = effective_thresholds.tolist()
 
         # Matching is independent per class and strictly sequential in score order,
         # so the match state for any limit K <= max_limit is the exact prefix of
