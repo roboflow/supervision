@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.Detections.from_ultralytics` avoids a second copy of eligible instance masks resized by OpenCV. Output is identical. Masks at the original resolution, the NumPy backend and other inputs keep the previous conversion. For 20 uint8 masks resized from 640×384 to 1080p, peak traced memory drops from 79 to 48 MiB with similar conversion time. ([#3360](https://github.com/roboflow/supervision/pull/3360))
+
 ## Releases
 
 Each release links to its GitHub release page.
