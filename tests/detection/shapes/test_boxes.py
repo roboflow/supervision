@@ -916,7 +916,9 @@ class TestPadBoxes:
         """A usable Boolean argument does not hide an oversized integer error."""
         xyxy = np.zeros((1, 4), dtype=np.float64)
 
-        with pytest.raises(TypeError, match="Cannot cast"):
+        with pytest.raises(
+            TypeError, match=r"ufunc 'subtract' output .*casting rule .*same_kind"
+        ):
             pad_boxes(xyxy, px=True, py=2**65)
 
     @pytest.mark.parametrize("dtype", ["int64", "uint64"])
