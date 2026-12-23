@@ -57,6 +57,22 @@ class _NoUfuncArray(np.ndarray):
     __array_ufunc__ = None  # type: ignore[assignment]
 
 
+class _EqualsComplex128(type):
+    """Metaclass whose classes compare equal to `np.complex128`."""
+
+    def __eq__(cls, other: object) -> bool:
+        """Claim equality with `np.complex128`."""
+        return other is np.complex128 or type.__eq__(cls, other)
+
+    __hash__ = type.__hash__
+
+
+class _EqualityArray(np.ndarray, metaclass=_EqualsComplex128):
+    """Array subclass whose type passes an equality test for a complex scalar."""
+
+    __array_ufunc__ = None  # type: ignore[assignment]
+
+
 @pytest.mark.parametrize(
     ("input_shape", "result_shape", "expected_shape"),
     [
@@ -567,6 +583,11 @@ class TestScaleImage:
                 np.array(0.58 + 0j).view(_NoUfuncArray),
                 (58, 116),
                 id="subclass-zero-dim",
+            ),
+            pytest.param(
+                np.array(0.58 + 0j).view(_EqualityArray),
+                (58, 116),
+                id="type-equals-complex128",
             ),
         ],
     )

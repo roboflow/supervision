@@ -767,7 +767,9 @@ def _is_plain_complex(value: Any) -> bool:
         ```
     """
     value_type = type(value)
-    if value_type in (np.complex64, np.complex128, np.clongdouble):
+    complex_types = (np.complex64, np.complex128, np.clongdouble)
+    # Compare by identity: `in` uses equality, which a metaclass can override.
+    if any(value_type is complex_type for complex_type in complex_types):
         return True
     if value_type is not np.ndarray or value.ndim:
         return False
@@ -867,10 +869,11 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
     Note:
         `True` scales like `1` and a `numpy.timedelta64` whose `.item()` is an
         integer (such as nanoseconds) scales like that integer count. A NumPy
-        complex scalar or zero-dimensional complex `numpy.ndarray` with zero
-        imaginary part truncates the real part of the product without rounding
-        correction. Any other wrapper of a NumPy complex value, such as a
-        one-element or object array, scales by the real part of its element.
+        complex scalar or plain zero-dimensional complex `numpy.ndarray` (not a
+        subclass such as a masked array) with zero imaginary part truncates the
+        real part of the product without rounding correction. Every other factor
+        is accepted or rejected as in `0.34.2`; for example, a one-element or
+        object array holding such a value still scales by its real part.
         Passing any of these factors is deprecated in `0.34.2` and will raise
         `ValueError` from `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
