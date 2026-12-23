@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `sv.tint_image` raises a descriptive `ValueError` for invalid opacity values, including NumPy durations that previously failed during numeric operations and NumPy complex values whose nonzero imaginary component was previously discarded. Boolean and NumPy complex values with zero imaginary part are deprecated in `0.35.0` and will raise `ValueError` from `0.38.0`. The blend computes the BGR complement before converting weights to Python floats and casts BGRA coverage directly to float32. ([#3434](https://github.com/roboflow/supervision/pull/3434))
+
 - **Detections**: `sv.pad_boxes` now raises an argument-specific `ValueError` when boolean, non-real, or non-finite padding cannot be used. Previously successful calls, including Boolean padding, integer-convertible strings or NumPy durations on integer boxes, and non-finite padding on floating boxes, keep their results and warn from `0.35.0`. These inputs will raise `ValueError` from `0.38.0`. Pass finite real padding values instead. ([#3433](https://github.com/roboflow/supervision/pull/3433))
 
 - **Detections**: `sv.PolygonZone.occupancy_ratio` and detection footprint rasterization now accept oriented box coordinates in both `(N, 4, 2)` and flat `(N, 8)` layouts. ([#3430](https://github.com/roboflow/supervision/pull/3430))
