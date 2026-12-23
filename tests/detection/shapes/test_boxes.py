@@ -825,36 +825,99 @@ class TestPadBoxes:
         assert result.dtype == expected_dtype
 
     @pytest.mark.parametrize(
-        ("px", "py", "match"),
+        ("dtype", "px", "py", "expected"),
         [
-            pytest.param(True, None, "px must be a finite real number", id="bool-px"),
+            pytest.param("int64", True, None, [[9, 9, 21, 21]], id="bool-px"),
             pytest.param(
-                10, np.bool_(False), "py must be a finite real number", id="bool-py"
+                "float64", 2, np.bool_(False), [[8, 10, 22, 20]], id="bool-py"
             ),
+            pytest.param("int64", "5", None, [[5, 5, 25, 25]], id="integer-string"),
             pytest.param(
-                1 + 1j, None, "px must be a finite real number", id="complex-px"
-            ),
-            pytest.param("5", None, "px must be a finite real number", id="string-px"),
-            pytest.param(
-                float("nan"), None, "px must be a finite real number", id="nan-px"
-            ),
-            pytest.param(
-                10, float("inf"), "py must be a finite real number", id="inf-py"
-            ),
-            pytest.param(
-                np.longdouble("inf"),
+                "int64",
+                np.complex128(2 + 3j),
                 None,
-                "px must be a finite real number",
-                id="longdouble-inf-px",
+                [[8, 8, 22, 22]],
+                id="numpy-complex-to-integer",
+            ),
+            pytest.param(
+                "int64",
+                2,
+                np.timedelta64(5, "ns"),
+                [[8, 5, 22, 25]],
+                id="duration-integer-count-py",
+            ),
+            pytest.param(
+                "float64", np.array(5), None, [[5, 5, 25, 25]], id="scalar-array"
+            ),
+            pytest.param(
+                "float64",
+                float("inf"),
+                None,
+                [[-np.inf, -np.inf, np.inf, np.inf]],
+                id="infinite-float-padding",
+            ),
+            pytest.param(
+                "float64", 2, float("nan"), [[8, np.nan, 22, np.nan]], id="nan-py"
             ),
         ],
     )
-    def test_rejects_invalid_padding_values(self, px: Any, py: Any, match: str) -> None:
-        """Boolean, complex, non-real, and non-finite padding raises ValueError."""
-        xyxy = np.array([[10, 10, 20, 20]])
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_preserves_legacy_padding_results(
+        self, dtype: str, px: Any, py: Any, expected: list[list[float]]
+    ) -> None:
+        """Previously working legacy padding retains its values and output dtype."""
+        xyxy = np.array([[10, 10, 20, 20]], dtype=dtype)
 
-        with pytest.raises(ValueError, match=match):
+        result = pad_boxes(xyxy, px=px, py=py)
+
+        np.testing.assert_array_equal(result, np.array(expected, dtype=dtype))
+        assert result.dtype == xyxy.dtype
+
+    @pytest.mark.parametrize(
+        ("dtype", "px", "py", "name"),
+        [
+            pytest.param("int64", 1 + 1j, None, "px", id="complex-px"),
+            pytest.param("int64", "five", None, "px", id="invalid-string-px"),
+            pytest.param("int64", float("nan"), None, "px", id="nan-px"),
+            pytest.param("int64", 10, float("inf"), "py", id="inf-py"),
+            pytest.param(
+                "int64", np.longdouble("inf"), None, "px", id="longdouble-inf"
+            ),
+            pytest.param(
+                "int64", np.timedelta64(5, "D"), None, "px", id="duration-days"
+            ),
+            pytest.param(
+                "int64", 10, np.timedelta64("NaT", "ns"), "py", id="duration-nat-py"
+            ),
+            pytest.param(
+                "float64",
+                np.timedelta64(5, "ns"),
+                None,
+                "px",
+                id="duration-float-boxes",
+            ),
+            pytest.param("float64", 10, "5", "py", id="string-float-boxes"),
+        ],
+    )
+    def test_rejects_invalid_padding_values(
+        self, dtype: str, px: Any, py: Any, name: str
+    ) -> None:
+        """Unusable padding reports the argument name in a ValueError."""
+        xyxy = np.array([[10, 10, 20, 20]], dtype=dtype)
+
+        with pytest.raises(ValueError, match=rf"{name}.*finite real number"):
             pad_boxes(xyxy, px=px, py=py)
+
+    def test_float_boxes_keep_oversized_integer_error_with_boolean_padding(
+        self,
+    ) -> None:
+        """A usable Boolean argument does not hide an oversized integer error."""
+        xyxy = np.zeros((1, 4), dtype=np.float64)
+
+        with pytest.raises(TypeError, match="Cannot cast"):
+            pad_boxes(xyxy, px=True, py=2**65)
 
     @pytest.mark.parametrize("dtype", ["int64", "uint64"])
     def test_preserves_large_integer_coordinates(self, dtype: str) -> None:

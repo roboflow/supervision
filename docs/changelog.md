@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.pad_boxes` now raises a descriptive `ValueError` for boolean, complex, non-real, and non-finite `px` or `py` padding values instead of coercing booleans or raising raw conversion errors. ([#3433](https://github.com/roboflow/supervision/pull/3433))
+- **Detections**: `sv.pad_boxes` now raises an argument-specific `ValueError` when boolean, non-real, or non-finite padding cannot be used. Previously successful calls, including Boolean padding, integer-convertible strings or NumPy durations on integer boxes, and non-finite padding on floating boxes, keep their results and warn from `0.35.0`. These inputs will raise `ValueError` from `0.38.0`. Pass finite real padding values instead. ([#3433](https://github.com/roboflow/supervision/pull/3433))
 
 - **Video and utilities**: Fixed `Vector.cross_product` wrapping, flipping sign, or overflowing on NumPy integer and narrow floating-point scalar coordinates (`float16`, `float32`). Calculations using only `float64` coordinates still return a NumPy scalar. ([#3424](https://github.com/roboflow/supervision/pull/3424))
 
