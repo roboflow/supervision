@@ -10,30 +10,58 @@ from supervision.image.ops import _is_single_channel
 from supervision.image.types import ImageType
 
 
-def _to_matplotlib_image(image: ImageType) -> npt.NDArray[np.uint8]:
-    """Convert an image to the RGB/RGBA layout Matplotlib expects.
+def _prepare_matplotlib_image(
+    image: ImageType,
+) -> tuple[npt.NDArray[np.uint8], bool]:
+    """Snapshot Pillow pixels and identify images already in RGB channel order.
 
     Args:
         image: A NumPy BGR/BGRA image or a Pillow image.
 
     Returns:
-        A contiguous grayscale, RGB, or RGBA image with alpha preserved.
+        Pixel data and whether the array already uses RGBA channel order.
+        Pillow images in `RGBA`, `RGBa`, `LA`, `La`, or `PA` mode retain alpha.
 
     Example:
         ```pycon
-        >>> image = np.array([[[1, 2, 3, 4]]], dtype=np.uint8)
-        >>> _to_matplotlib_image(image).tolist()
-        [[[3, 2, 1, 4]]]
+        >>> pixels, rgb_order = _prepare_matplotlib_image(
+        ...     Image.new("LA", (1, 1), (64, 128))
+        ... )
+        >>> pixels.tolist(), rgb_order
+        ([[[64, 64, 64, 128]]], True)
 
         ```
     """
     if isinstance(image, Image.Image):
-        if "A" in image.getbands():
-            return np.asarray(image.convert("RGBA"), dtype=np.uint8)
-        image_np = pillow_to_cv2(image)
-    else:
-        image_np = image
-    if _is_single_channel(image_np):
+        # Pillow needs straight luminance before converting premultiplied La to RGBA.
+        pillow_image = image.convert("LA") if image.mode == "La" else image
+        if pillow_image.mode in {"RGBA", "RGBa", "LA", "PA"}:
+            return np.asarray(pillow_image.convert("RGBA"), dtype=np.uint8), True
+        return pillow_to_cv2(pillow_image), False
+    return image, False
+
+
+def _to_matplotlib_image(
+    image_np: npt.NDArray[np.uint8], rgb_order: bool
+) -> npt.NDArray[np.uint8]:
+    """Reorder color channels for Matplotlib, retaining grayscale and alpha.
+
+    Args:
+        image_np: A grayscale, BGR, BGRA, or already ordered RGBA array.
+        rgb_order: Whether the array already uses RGBA channel order.
+
+    Returns:
+        Grayscale or already ordered pixels as supplied, or reordered RGB or RGBA.
+
+    Example:
+        ```pycon
+        >>> image = np.array([[[1, 2, 3, 4]]], dtype=np.uint8)
+        >>> _to_matplotlib_image(image, rgb_order=False).tolist()
+        [[[3, 2, 1, 4]]]
+
+        ```
+    """
+    if rgb_order or _is_single_channel(image_np):
         return image_np
     if image_np.ndim == 3 and image_np.shape[2] == 4:
         return np.ascontiguousarray(image_np[..., [2, 1, 0, 3]])
@@ -64,7 +92,7 @@ def plot_image(
 
         ```
     """
-    image_np = _to_matplotlib_image(image)
+    image_np = _to_matplotlib_image(*_prepare_matplotlib_image(image))
 
     # Keep pyplot lazy so importing notebook helpers does not import matplotlib.
     import matplotlib.pyplot as plt
@@ -125,11 +153,9 @@ def plot_images_grid(
     """
     nrows, ncols = grid_size
 
-    images_np: list[npt.NDArray[np.uint8]] = [
-        _to_matplotlib_image(img) for img in images
-    ]
-
-    if len(images_np) > nrows * ncols:
+    # Snapshot Pillow pixels as each frame arrives, before an iterator can reuse it.
+    prepared_images = [_prepare_matplotlib_image(image) for image in images]
+    if len(prepared_images) > nrows * ncols:
         raise ValueError(
             "The number of images exceeds the grid size. Please increase the grid size"
             " or reduce the number of images."
@@ -142,11 +168,12 @@ def plot_images_grid(
     _fig, axes = plt.subplots(nrows=nrows, ncols=ncols, figsize=size, squeeze=False)
 
     for idx, ax in enumerate(axes.flat):
-        if idx < len(images_np):
-            if _is_single_channel(images_np[idx]):
-                ax.imshow(images_np[idx].reshape(images_np[idx].shape[:2]), cmap=cmap)
+        if idx < len(prepared_images):
+            image_np = _to_matplotlib_image(*prepared_images[idx])
+            if _is_single_channel(image_np):
+                ax.imshow(image_np.reshape(image_np.shape[:2]), cmap=cmap)
             else:
-                ax.imshow(images_np[idx])
+                ax.imshow(image_np)
 
             if titles is not None and idx < len(titles):
                 ax.set_title(titles[idx])

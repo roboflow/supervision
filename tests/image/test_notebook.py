@@ -1,5 +1,7 @@
 """Tests for notebook display helpers."""
 
+from collections.abc import Iterator
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -58,10 +60,11 @@ def test_plot_images_grid_draws_each_image_in_its_own_cell(
 
 
 @pytest.mark.parametrize(
-    ("image", "grid"),
+    ("image", "expected", "grid"),
     [
         pytest.param(
             np.array([[[0, 0, 255, 0], [0, 255, 0, 128]]], dtype=np.uint8),
+            [[[255, 0, 0, 0], [0, 255, 0, 128]]],
             False,
             id="numpy-bgra-single",
         ),
@@ -70,13 +73,41 @@ def test_plot_images_grid_draws_each_image_in_its_own_cell(
                 np.array([[[255, 0, 0, 0], [0, 255, 0, 128]]], dtype=np.uint8),
                 mode="RGBA",
             ),
+            [[[255, 0, 0, 0], [0, 255, 0, 128]]],
             True,
             id="pillow-rgba-grid",
+        ),
+        pytest.param(
+            Image.new("LA", (1, 1), (64, 128)),
+            [[[64, 64, 64, 128]]],
+            False,
+            id="pillow-la-single",
+        ),
+        pytest.param(
+            Image.new("La", (1, 1), (64, 128)),
+            [[[127, 127, 127, 128]]],
+            True,
+            id="pillow-premultiplied-la-grid",
+        ),
+        pytest.param(
+            Image.new("RGBa", (1, 1), (64, 32, 0, 128)),
+            [[[127, 63, 0, 128]]],
+            False,
+            id="pillow-premultiplied-rgba-single",
+        ),
+        pytest.param(
+            Image.new("PA", (1, 1), (0, 128)),
+            [[[0, 0, 0, 128]]],
+            True,
+            id="pillow-palette-alpha-grid",
         ),
     ],
 )
 def test_plot_preserves_alpha_channel(
-    monkeypatch: pytest.MonkeyPatch, image: ImageType, grid: bool
+    monkeypatch: pytest.MonkeyPatch,
+    image: ImageType,
+    expected: list[list[list[int]]],
+    grid: bool,
 ) -> None:
     """RGBA plotting keeps channel order and alpha values for single and grid plots."""
     import matplotlib.pyplot as plt
@@ -92,8 +123,40 @@ def test_plot_preserves_alpha_channel(
     actual = np.asarray(drawn.get_array())
     plt.close(figure)
 
-    expected = np.array([[[255, 0, 0, 0], [0, 255, 0, 128]]], dtype=np.uint8)
     np.testing.assert_array_equal(actual, expected)
+
+
+def test_plot_images_grid_rejects_excess_images_before_conversion() -> None:
+    """Grid capacity takes precedence over conversion of an empty RGB image."""
+    images = [Image.new("RGB", (0, 1)), Image.new("RGB", (1, 1))]
+
+    with pytest.raises(ValueError, match="The number of images exceeds the grid size"):
+        plot_images_grid(images=images, grid_size=(1, 1))
+
+
+def test_plot_images_grid_snapshots_reused_pillow_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Successive yields of a reusable Pillow frame show their own pixels."""
+    import matplotlib.pyplot as plt
+
+    class ReusableFrames(list[Image.Image]):
+        def __iter__(self) -> Iterator[Image.Image]:
+            """Yield one red frame, then reuse it for a green frame."""
+            frame = Image.new("RGB", (1, 1), color=(255, 0, 0))
+            yield frame
+            frame.putpixel((0, 0), (0, 255, 0))
+            yield frame
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+
+    plot_images_grid(images=ReusableFrames(), grid_size=(1, 2))
+
+    figure = plt.gcf()
+    left, right = figure.axes
+    plt.close(figure)
+    np.testing.assert_array_equal(left.get_images()[0].get_array(), [[[255, 0, 0]]])
+    np.testing.assert_array_equal(right.get_images()[0].get_array(), [[[0, 255, 0]]])
 
 
 @pytest.mark.parametrize(
