@@ -1506,7 +1506,7 @@ def from_google_gemini_2_0(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
-    # Gemini can answer with one bare object instead of a list of one.
+    # A bare detection object is read like a list of one.
     if isinstance(data, dict):
         data = [data]
 
@@ -1588,7 +1588,7 @@ def from_google_gemini_2_5(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
-    # Gemini can answer with one bare object instead of a list of one.
+    # A bare detection object is read like a list of one.
     if isinstance(data, dict):
         data = [data]
 
