@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import warnings
+from collections import UserList, UserString, deque
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from dataclasses import dataclass, field
@@ -16,6 +17,8 @@ from supervision.utils.internal import (
     SupervisionWarnings,
     format_warning,
     get_instance_variables,
+    has_masked_values,
+    unwrap_legacy_real_elements,
     unwrap_legacy_real_scalar,
 )
 
@@ -332,3 +335,43 @@ def test_unwrap_legacy_real_scalar_rejects_masked_values(value: Any) -> None:
     """A masked value never supplies its hidden data."""
     with pytest.raises(ValueError, match="masked"):
         unwrap_legacy_real_scalar(value)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param(np.ma.array([1, 2], mask=[False, True]), id="masked-array"),
+        pytest.param(
+            [np.ma.array([1, 2], mask=[False, True]), [3, 4]], id="masked-row"
+        ),
+        pytest.param([[1, np.ma.masked], [3, 4]], id="masked-constant"),
+    ],
+)
+def test_unwrap_legacy_real_elements_rejects_masked_values(values: Any) -> None:
+    """Masked coordinates stay missing even when nested in a sequence."""
+    with pytest.raises(ValueError, match="masked"):
+        unwrap_legacy_real_elements(values)
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        pytest.param(deque([np.ma.array([1], mask=[True])]), True, id="deque"),
+        pytest.param(UserList([[np.ma.masked]]), True, id="user-list"),
+        pytest.param(UserString("ab"), False, id="user-string"),
+        pytest.param(memoryview(bytes(4)).cast("B", (2, 2)), False, id="memoryview"),
+        pytest.param(
+            np.ma.array(np.zeros(1, dtype=[("x", "f8")]), mask=False),
+            False,
+            id="structured-unmasked",
+        ),
+        pytest.param(
+            np.ma.array(np.zeros(1, dtype=[("x", "f8")]), mask=True),
+            True,
+            id="structured-masked",
+        ),
+    ],
+)
+def test_has_masked_values_scans_any_sequence(values: Any, expected: bool) -> None:
+    """Masks are found in any sequence, and structured arrays do not raise."""
+    assert has_masked_values(values) is expected

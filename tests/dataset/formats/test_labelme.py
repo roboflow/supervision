@@ -2,12 +2,14 @@
 
 import json
 import shutil
+from collections import deque
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -94,12 +96,19 @@ class TestLabelmeShapesToDetections:
         [
             pytest.param([[10, 20], [30, 40]], [[10, 20, 30, 40]], id="top-left-first"),
             pytest.param(
+                np.ma.array([[10, 20], [30, 40]], mask=False),
+                [[10, 20, 30, 40]],
+                id="unmasked-array",
+            ),
+            pytest.param(
                 [[30, 40], [10, 20]], [[10, 20, 30, 40]], id="bottom-right-first"
             ),
         ],
     )
     def test_rectangle_normalizes_to_xyxy(
-        self, points: list[list[float]], expected_xyxy: list[list[float]]
+        self,
+        points: list[list[float]] | npt.NDArray[Any],
+        expected_xyxy: list[list[float]],
     ) -> None:
         """Rectangle normalises to (x_min, y_min, x_max, y_max) regardless of order."""
         shapes = [{"label": "dog", "points": points, "shape_type": "rectangle"}]
@@ -1281,6 +1290,33 @@ class TestLabelMePointValidation:
         ("points", "match"),
         [
             pytest.param([[0, 0], [5]], "malformed points", id="ragged-points"),
+            pytest.param([1, 2], r"got shape \(2,\)", id="flat-list"),
+            pytest.param(
+                np.ma.array([[1, 2], [5, 6]], mask=[[True, False], [False, False]]),
+                "masked",
+                id="masked-array",
+            ),
+            pytest.param(
+                [np.ma.array([1, 2], mask=[True, False]), [5, 6]],
+                "masked",
+                id="list-with-masked-row",
+            ),
+            pytest.param(
+                ((1, 2), np.ma.array([5, 6], mask=[False, True])),
+                "masked",
+                id="tuple-with-masked-row",
+            ),
+            pytest.param(
+                [[np.ma.array(1, mask=True), 2], [5, 6]],
+                "masked",
+                id="masked-scalar",
+            ),
+            pytest.param([[np.ma.masked, 2], [5, 6]], "masked", id="masked-constant"),
+            pytest.param(
+                deque([np.ma.array([1, 2], mask=[True, False]), [5, 6]]),
+                "masked",
+                id="deque-with-masked-row",
+            ),
             pytest.param(
                 [[0, 0], [5 + 1j, 5]],
                 "complex point coordinates",
@@ -1320,7 +1356,7 @@ class TestLabelMePointValidation:
         match: str,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Imaginary, NaT, non-numeric, non-finite, and overflowing points raise."""
+        """Missing, non-real, non-numeric, and out-of-range points raise."""
         shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
 
         with pytest.raises(ValueError, match=match):
@@ -1332,6 +1368,8 @@ class TestLabelMePointValidation:
             )
 
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        # NumPy 1.x warns about ragged input, so match only the masked-value warning.
+        assert not [w for w in recwarn if "masked element" in str(w.message)]
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"

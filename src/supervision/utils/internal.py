@@ -1,8 +1,10 @@
+import array
 import functools
 import inspect
 import os
 import warnings
-from collections.abc import Callable
+from collections import UserString
+from collections.abc import Callable, Sequence
 from typing import Any, Generic, TypeVar
 
 import numpy as np
@@ -298,6 +300,55 @@ def unwrap_legacy_real_scalar(
     return value, False
 
 
+#: Sequences whose items are never arrays, so the mask scan does not enter them.
+_SCALAR_SEQUENCES = (str, bytes, bytearray, memoryview, array.array, range, UserString)
+
+
+def has_masked_values(values: Any) -> bool:
+    """Check nested values for missing entries before NumPy can discard their masks.
+
+    Args:
+        values: Scalar, sequence or array, nested to any depth in sequences and
+            object arrays.
+
+    Returns:
+        Whether any array, at any depth, has a masked element.
+
+    Example:
+        ```pycon
+        >>> has_masked_values([np.ma.array([1, 2], mask=[False, True]), [3, 4]])
+        True
+
+        ```
+    """
+    pending = [values]
+    # The values keep each visited object alive, so no later object reuses its id.
+    seen: dict[int, Any] = {}
+    while pending:
+        value = pending.pop()
+        # A one-character `UserString` contains itself as a new object forever.
+        if isinstance(value, _SCALAR_SEQUENCES) or not isinstance(
+            value, (Sequence, np.ndarray)
+        ):
+            continue
+        # Object arrays and sequences can refer back to themselves or share a row.
+        if id(value) in seen:
+            continue
+        seen[id(value)] = value
+        if isinstance(value, np.ndarray):
+            # `np.ma.is_masked` raises `TypeError` for the mask of a structured array.
+            if isinstance(value, np.ma.MaskedArray) and bool(
+                np.ma.flatten_mask(np.ma.getmaskarray(value)).any()
+            ):
+                return True
+            # Only object arrays can hold further masked arrays as elements.
+            if value.dtype.kind == "O":
+                pending.extend(value.flat)
+        else:
+            pending.extend(value)
+    return False
+
+
 def unwrap_legacy_real_elements(
     values: Any, *, temporal: str = "none", python_complex: bool = False
 ) -> tuple[npt.NDArray[Any], bool]:
@@ -317,7 +368,7 @@ def unwrap_legacy_real_elements(
         whether any element had a deprecated type.
 
     Raises:
-        ValueError: If an element is a masked or self-referential array.
+        ValueError: If any value is masked or a scalar wrapper contains itself.
 
     Example:
         ```pycon
@@ -327,7 +378,7 @@ def unwrap_legacy_real_elements(
 
         ```
     """
-    if np.ma.is_masked(values):
+    if has_masked_values(values):
         raise ValueError("masked value")
     source = np.asarray(values, dtype=object)
     elements: list[Any] = []

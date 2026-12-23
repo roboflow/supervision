@@ -32,7 +32,11 @@ from supervision.image.conversion import (
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
-from supervision.utils.internal import unwrap_legacy_real_scalar, warn_deprecated
+from supervision.utils.internal import (
+    has_masked_values,
+    unwrap_legacy_real_scalar,
+    warn_deprecated,
+)
 
 
 def _color_for_canvas(
@@ -559,7 +563,7 @@ def crop_image(
     Raises:
         TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
         ValueError: If ``xyxy`` cannot be interpreted as exactly four real numeric
-            coordinates or contains NaN or NaT.
+            coordinates or contains a masked value, NaN or NaT.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -600,6 +604,8 @@ def crop_image(
 
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
+    if has_masked_values(xyxy):
+        raise ValueError("xyxy contains a masked coordinate.")
     try:
         raw_xyxy = np.asarray(xyxy)
     except (TypeError, ValueError) as exc:

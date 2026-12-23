@@ -879,6 +879,20 @@ class TestFromFlorence2Segmentation:
         "bad_part",
         [
             pytest.param([0, 0, 10], id="odd-length"),
+            pytest.param(
+                np.ma.array(
+                    _SQUARE_COORDINATES,
+                    mask=[True, False, False, False, False, False, False, False],
+                ),
+                id="masked-polygon",
+            ),
+            pytest.param(
+                [[1, 1], np.ma.array([5, 1], mask=[False, True]), [5, 5]],
+                id="masked-row",
+            ),
+            pytest.param(
+                [np.ma.array(1, mask=True), 1, 5, 1, 5, 5], id="masked-scalar"
+            ),
             pytest.param([0, 0, float("nan"), 5, 5, 5], id="nan-vertex"),
             pytest.param([0, 0, float("inf"), 5, 5, 5], id="inf-vertex"),
             pytest.param([0, 0, 1e308, 0, 0, 10], id="huge-float-vertex"),
@@ -1191,6 +1205,11 @@ class TestFromFlorence2Validation:
         [
             None,
             pytest.param([1, 2, 3], id="three-coordinates"),
+            pytest.param(
+                np.ma.array([1, 2, 5, 6], mask=[True, False, False, False]),
+                id="masked-box",
+            ),
+            pytest.param([np.ma.array(1, mask=True), 2, 5, 6], id="masked-scalar"),
             pytest.param([1, 2, 3, 4, 5], id="five-coordinates"),
             pytest.param([1, 2, "bad", 4], id="non-numeric"),
             pytest.param([1, 2, float("nan"), 4], id="nan"),

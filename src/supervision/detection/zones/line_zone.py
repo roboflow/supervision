@@ -238,8 +238,14 @@ def _exact_cross_product_sign(
     """
     values = (start.x, start.y, end.x, end.y, *anchors.ravel().tolist())
     try:
-        if not all(math.isfinite(float(cast(float, value))) for value in values):
-            return None
+        for value in values:
+            # Converting a finite longdouble to a Python float can overflow.
+            if isinstance(value, np.floating):
+                finite = bool(np.isfinite(value))
+            else:
+                finite = math.isfinite(float(cast(float, value)))
+            if not finite:
+                return None
         origin_x, origin_y = _exact_fraction(start.x), _exact_fraction(start.y)
         dx = _exact_fraction(end.x) - origin_x
         dy = _exact_fraction(end.y) - origin_y

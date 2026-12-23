@@ -1428,6 +1428,11 @@ def test_crop_image(
     ("xyxy", "expected_yx"),
     [
         pytest.param((1, 1, 3, 2), (slice(1, 2), slice(1, 3)), id="inside"),
+        pytest.param(
+            np.ma.array([1, 1, 3, 2], mask=False),
+            (slice(1, 2), slice(1, 3)),
+            id="unmasked-array",
+        ),
         pytest.param((-2, -1, 3, 3), (slice(0, 3), slice(0, 3)), id="negative"),
         pytest.param((2, 1, 9, 7), (slice(1, 4), slice(2, 6)), id="beyond-edge"),
         pytest.param(
@@ -1495,7 +1500,7 @@ def test_crop_image_clips_coordinates(
     # given
     image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
     image = make_image(image_np)
-    box = np.array(xyxy)
+    box = np.array(xyxy, subok=True)
     expected = image_np[expected_yx]
 
     # when
@@ -1648,6 +1653,20 @@ def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
         pytest.param([0, 0, 10, 10, 20], "exactly four values", id="five-coords"),
         pytest.param([[0, 0], [10]], "exactly four", id="ragged-sequence"),
         pytest.param(
+            np.ma.array([1, 2, 5, 6], mask=[True, False, False, False]),
+            "masked",
+            id="masked-box",
+        ),
+        pytest.param([np.ma.masked, 2, 5, 6], "masked", id="masked-constant"),
+        pytest.param(
+            [np.ma.array(1, mask=True), 2, 5, 6], "masked", id="masked-scalar"
+        ),
+        pytest.param(
+            np.array([np.ma.array(1, mask=True), 2, 5, 6], dtype=object),
+            "masked",
+            id="object-masked-scalar",
+        ),
+        pytest.param(
             [0, 0, 10 + 2j, 10], "finite real numeric values", id="complex-array"
         ),
         pytest.param(
@@ -1696,7 +1715,7 @@ def test_crop_image_rejects_invalid_xyxy(
     match: str,
     recwarn: pytest.WarningsRecorder,
 ) -> None:
-    """Reject malformed, non-real, NaN and NaT bounds before they can become pixels."""
+    """Reject malformed, masked, non-real, NaN and NaT bounds before slicing."""
     image = np.zeros((10, 10, 3), dtype=np.uint8)
 
     with pytest.raises(ValueError, match=match):

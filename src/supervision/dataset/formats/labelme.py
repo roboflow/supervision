@@ -25,7 +25,11 @@ from supervision.io.file import (
     read_json_file,
     save_json_file,
 )
-from supervision.utils.internal import unwrap_legacy_real_elements, warn_deprecated
+from supervision.utils.internal import (
+    has_masked_values,
+    unwrap_legacy_real_elements,
+    warn_deprecated,
+)
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -92,8 +96,8 @@ def _validate_labelme_points(
     Raises:
         ValueError: If ``points_raw`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains complex values with a nonzero imaginary part, NaT values, or
-            non-finite / ``float32``-overflowing coordinates.
+            contains masked values, complex values with a nonzero imaginary part,
+            NaT values, or non-finite / ``float32``-overflowing coordinates.
 
     Note:
         Boolean points, complex points with zero imaginary part and date or time
@@ -108,34 +112,37 @@ def _validate_labelme_points(
 
         ```
     """
+    description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
+    # Plain numbers cannot hide a mask or a deprecated element type, so both scans
+    # below are skipped for them.
+    try:
+        plain_numbers = isinstance(points_raw, (list, tuple)) and set(
+            map(type, chain.from_iterable(points_raw))
+        ) <= {int, float}
+    except TypeError:
+        # A row is not iterable; the shape check below reports the shape.
+        plain_numbers = False
+    # Read masks before `np.asarray` drops them or raises `MaskError`.
+    if not plain_numbers and has_masked_values(points_raw):
+        raise ValueError(f"{description} has masked point coordinates.")
     try:
         raw_points = np.asarray(points_raw)
     except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            f"malformed points: {exc}"
-        ) from exc
+        raise ValueError(f"{description} has malformed points: {exc}") from exc
     if raw_points.ndim != 2 or raw_points.shape[1] != 2:
         raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            f"malformed points: expected an (N, 2) array, got shape "
-            f"{raw_points.shape}."
+            f"{description} has malformed points: expected an (N, 2) array, "
+            f"got shape {raw_points.shape}."
         )
-    description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
     # A temporal array goes straight to the float cast, as in 0.34.1, because object
     # conversion would turn its dates into `datetime` values. Lists are promoted to
     # one unit by `np.asarray`, so they take the element path below instead.
-    if np.ma.is_masked(points_raw):
-        raise ValueError(f"{description} has masked point coordinates.")
     if isinstance(points_raw, np.ndarray) and raw_points.dtype.kind in "mM":
         # NaT converts to the minimum integer, which is no coordinate.
         if np.isnat(raw_points).any():
             raise ValueError(f"{description} has a NaT point coordinate.")
         warn_deprecated(_DEPRECATED_POINT_TYPES)
-    # Plain numbers cannot hide a deprecated element type, so skip the slow scan.
-    elif isinstance(points_raw, (list, tuple)) and set(
-        map(type, chain.from_iterable(points_raw))
-    ) <= {int, float}:
+    elif plain_numbers:
         pass
     # Promotion hides the real element types: `np.asarray([[True, False], [5, 5]])`
     # is an int array and mixed text turns every number into text. Convert the
@@ -205,8 +212,8 @@ def labelme_shapes_to_detections(
         ValueError: If a shape is missing its ``label`` or ``points`` field.
         ValueError: If ``points`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains complex values with a nonzero imaginary part, NaT values,
-            or non-finite or ``float32``-overflowing coordinates.
+            contains masked values, complex values with a nonzero imaginary part,
+            NaT values, or non-finite or ``float32``-overflowing coordinates.
         ValueError: If a ``polygon`` has fewer than 3 points.
         ValueError: If a ``rectangle`` has fewer than 2 points.
 

@@ -18,7 +18,10 @@ from supervision import (
     LineZoneAnnotatorMulticlass,
     _cv2,
 )
-from supervision.detection.zones.line_zone import cross_product
+from supervision.detection.zones.line_zone import (
+    _exact_cross_product_sign,
+    cross_product,
+)
 from supervision.draw.color import Color
 from supervision.geometry.core import Point, Position, Vector
 from supervision.utils.internal import SupervisionWarnings
@@ -2615,6 +2618,20 @@ def test_cross_product_preserves_longdouble_sign() -> None:
     result = cross_product(anchors, vector)
 
     assert result.item() == -delta
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).maxexp <= np.finfo(np.float64).maxexp,
+    reason="longdouble has no extra exponent range beyond float64",
+)
+def test_exact_cross_product_sign_preserves_anchors_beyond_float64() -> None:
+    """Finite longdouble anchors beyond float64 range retain their exact sides."""
+    large = np.ldexp(np.longdouble(1), np.finfo(np.float64).maxexp)
+    anchors = np.array([[0, large], [0, -large], [large, 0]])
+
+    signs = _exact_cross_product_sign(anchors, Point(0, 0), Point(1, 0))
+
+    np.testing.assert_array_equal(signs, [1.0, -1.0, 0.0])
 
 
 @pytest.mark.parametrize(
