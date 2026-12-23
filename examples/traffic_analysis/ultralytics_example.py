@@ -189,8 +189,9 @@ def main(
     Args:
         source_weights_path: Path to the source weights file
         source_video_path: Path to the source video file
-        target_video_path: Path to save the annotated video. If omitted, preview
-            the video in a window that requires Tkinter and a display.
+        target_video_path: Path to save the annotated video. If omitted or empty,
+            live preview requires tkinter and a working display. On headless systems,
+            supply an output path to save the video.
         confidence_threshold: Confidence threshold for the model
         iou_threshold: IOU threshold for the model
     """

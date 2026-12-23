@@ -2477,7 +2477,7 @@ class Detections:
             ```
         """
         width, height = _validate_resolution(resolution_wh)
-        # PolygonZone also rasterizes oriented boxes and keeps its (N, 4, 2) rule.
+        # PolygonZone also rasterizes oriented boxes using the same accepted layouts.
         if len(self) and self.mask is None and ORIENTED_BOX_COORDINATES in self.data:
             covered = _polygons_union_mask(
                 polygons=_oriented_box_corners(self), resolution_wh=(width, height)
