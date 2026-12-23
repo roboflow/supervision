@@ -12,6 +12,8 @@ from supervision.utils.iterables import create_batches, fill
         ([], 4, []),
         # Non-zero size sequence, batch size of 0. Each item is its own batch.
         ([1, 2, 3], 0, [[1], [2], [3]]),
+        # Negative batch size is treated as 1.
+        ([1, 2, 3], -1, [[1], [2], [3]]),
         # Batch size larger than sequence. All items in a single batch.
         ([1, 2], 4, [[1, 2]]),
         # Batch size evenly divides the sequence. Equal size batches.
