@@ -2,6 +2,7 @@ import importlib
 import numbers
 import re
 from collections.abc import Iterable, Iterator
+from copy import copy
 from fractions import Fraction
 from functools import lru_cache, partial
 from math import sqrt
@@ -235,6 +236,32 @@ def _draw_circle(
             255,
             thickness,
         )
+
+
+def _order_box_corners(detections: Detections) -> Detections:
+    """Return a copy of `detections` with each box stored as min corner, max corner.
+
+    Args:
+        detections: Detections whose boxes may have swapped corners.
+
+    Returns:
+        A shallow copy with ordered `xyxy`. The input is not changed.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> import supervision as sv
+        >>> from supervision.annotators.core import _order_box_corners
+        >>> detections = sv.Detections(xyxy=np.array([[40, 40, 10, 10]]))
+        >>> _order_box_corners(detections).xyxy
+        array([[10, 10, 40, 40]])
+
+        ```
+    """
+    ordered = copy(detections)
+    first, second = detections.xyxy[:, :2], detections.xyxy[:, 2:]
+    ordered.xyxy = np.hstack((np.minimum(first, second), np.maximum(first, second)))
+    return ordered
 
 
 class _BaseLabelAnnotator(BaseAnnotator):
@@ -2046,6 +2073,7 @@ class EllipseAnnotator(BaseAnnotator):
         ![ellipse-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/ellipse-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         for detection_idx, color in _iter_resolved_colors(
@@ -2344,6 +2372,7 @@ class DotAnnotator(BaseAnnotator):
         ![dot-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/dot-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         return _draw_shapes(
@@ -2505,6 +2534,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
         ![label-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/label-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         _validate_labels(labels, detections)
@@ -3027,6 +3057,7 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
 
             ```
         """
+        detections = _order_box_corners(detections)
         _validate_labels(labels, detections)
 
         draw = ImageDraw.Draw(scene)
@@ -3318,6 +3349,7 @@ class IconAnnotator(BaseAnnotator):
         ![icon-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/icon-annotator-example.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         if isinstance(icon_path, list) and len(icon_path) != len(detections):
@@ -3443,6 +3475,7 @@ class BlurAnnotator(BaseAnnotator):
         ![blur-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/blur-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
@@ -3665,6 +3698,7 @@ class TraceAnnotator(BaseAnnotator):
         ![trace-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/trace-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
 
@@ -3996,6 +4030,7 @@ class HeatMapAnnotator(BaseAnnotator):
         ![heatmap-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/heat-map-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         height, width = scene.shape[:2]
@@ -4215,6 +4250,7 @@ class PixelateAnnotator(BaseAnnotator):
         ![pixelate-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/pixelate-annotator-example-10.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
@@ -4348,6 +4384,7 @@ class TriangleAnnotator(BaseAnnotator):
         ![triangle-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/triangle-annotator-example.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         return _draw_shapes(
@@ -4518,6 +4555,7 @@ class RoundBoxAnnotator(BaseAnnotator):
         ![round-box-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/round-box-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         for detection_idx, color in _iter_resolved_colors(
@@ -4674,6 +4712,7 @@ class PercentageBarAnnotator(BaseAnnotator):
         ![percentage-bar-example](https://media.roboflow.com/
         supervision-annotator-examples/percentage-bar-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         self._validate_custom_values(custom_values=custom_values, detections=detections)
@@ -4871,6 +4910,7 @@ class CropAnnotator(BaseAnnotator):
         ![crop-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/crop-annotator-example.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         image_height, image_width = scene.shape[:2]
@@ -5049,6 +5089,7 @@ class BackgroundOverlayAnnotator(BaseAnnotator):
         ![background-overlay-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/background-color-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         coverage = _annotation_coverage_for(scene)
