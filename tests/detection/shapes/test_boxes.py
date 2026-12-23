@@ -754,6 +754,48 @@ def test_oriented_box_anchors_at_90_degrees_on_box(anchor: Position) -> None:
     assert distances.min() < 1e-6
 
 
+@pytest.mark.parametrize("shift", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_oriented_box_anchors_trapezoid_all_permutations(
+    shift: int, reverse: bool
+) -> None:
+    """Perspective quadrilaterals map anchors onto actual corners and edge midpoints."""
+    # Asymmetric perspective trapezoid (e.g. EasyOCR text quad).
+    base = np.array([[10, 10], [110, 10], [90, 50], [30, 50]], dtype=np.float64)
+    quad = np.roll(base[::-1] if reverse else base, shift, axis=0)[np.newaxis]
+
+    expected = {
+        Position.TOP_LEFT: np.array([10.0, 10.0]),
+        Position.TOP_CENTER: np.array([60.0, 10.0]),
+        Position.TOP_RIGHT: np.array([110.0, 10.0]),
+        Position.CENTER_LEFT: np.array([20.0, 30.0]),
+        Position.CENTER: np.array([60.0, 30.0]),
+        Position.CENTER_RIGHT: np.array([100.0, 30.0]),
+        Position.BOTTOM_LEFT: np.array([30.0, 50.0]),
+        Position.BOTTOM_CENTER: np.array([60.0, 50.0]),
+        Position.BOTTOM_RIGHT: np.array([90.0, 50.0]),
+    }
+
+    for anchor, target in expected.items():
+        actual = oriented_box_anchors(quad, anchor)[0]
+        np.testing.assert_allclose(actual, target, atol=1e-9)
+
+
+def test_oriented_box_anchors_asymmetric_trapezoid_invariance() -> None:
+    """Highly asymmetric trapezoids stay invariant across cyclic shifts and winding."""
+    base = np.array([[0, 0], [120, 0], [75, 40], [45, 40]], dtype=np.float64)
+    variants = [
+        np.roll(base[::-1] if rev else base, shift, axis=0)
+        for rev in (False, True)
+        for shift in range(4)
+    ]
+    batch = np.stack(variants, axis=0)
+
+    for anchor in _ALL_ANCHORS:
+        anchors = oriented_box_anchors(batch, anchor)
+        np.testing.assert_allclose(anchors, np.broadcast_to(anchors[0], anchors.shape), atol=1e-9)
+
+
 # ---------------------------------------------------------------------------
 # pad_boxes
 # ---------------------------------------------------------------------------
