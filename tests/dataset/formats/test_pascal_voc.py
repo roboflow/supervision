@@ -1604,18 +1604,21 @@ class TestPascalVocDevkitConvention:
 
 
 def test_object_to_pascal_voc_preserves_float16_large_coordinates() -> None:
-    """Large float16 boxes should not lose precision when adding the 1-based offset."""
-    xyxy = np.array([2050, 100, 2052, 200], dtype=np.float16)
-    element = object_to_pascal_voc(xyxy=xyxy, name="box")
+    """Preserve box and polygon coordinates when applying the VOC offset."""
+    xyxy = np.array([2050, 2054, 2052, 2056], dtype=np.float16)
+    polygon = np.array([[2050, 2054], [2052, 2054], [2052, 2056]], dtype=np.float16)
+
+    element = object_to_pascal_voc(xyxy=xyxy, name="box", polygon=polygon)
+
     bndbox = element.find("bndbox")
     assert bndbox is not None
     assert bndbox.findtext("xmin") == "2051"
-    assert bndbox.findtext("ymin") == "101"
+    assert bndbox.findtext("ymin") == "2055"
     assert bndbox.findtext("xmax") == "2052"
-    assert bndbox.findtext("ymax") == "200"
-
-    polygon = np.array([[2050, 100], [2052, 100], [2052, 200]], dtype=np.float16)
-    poly_element = object_to_pascal_voc(xyxy=xyxy, name="box", polygon=polygon)
-    poly = poly_element.find("polygon")
+    assert bndbox.findtext("ymax") == "2056"
+    poly = element.find("polygon")
     assert poly is not None
-    assert float(poly.findtext("x1") or "0") == 2051.0
+    np.testing.assert_array_equal(
+        parse_polygon_points(poly),
+        np.array([[2051, 2055], [2053, 2055], [2053, 2057]]),
+    )
