@@ -765,6 +765,10 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
         ```
     """
     scaled = size * scale_factor
+    # Complex products were truncated without binary64 rounding recovery.
+    if isinstance(scaled, (np.complexfloating, np.ndarray)):
+        real_product, _ = unwrap_legacy_real_scalar(scaled)
+        return max(1, int(real_product))
     # Recover an integer one binary64 step above a fractional product, but only
     # when the multiplication rounded: an exact product such as 2 * (1 - 2**-53)
     # is genuinely fractional. Preserve multiplication and truncation for other
@@ -832,12 +836,13 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
         ValueError: If scale factor is non-numeric, non-finite, or non-positive.
 
     Note:
-        `True`, a NumPy complex factor with zero imaginary part and a
-        `numpy.timedelta64` whose `.item()` is an integer (such as nanoseconds)
-        scale like `1`, their real part and that integer count. Passing any of
-        them is deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`.
+        `True` scales like `1` and a `numpy.timedelta64` whose `.item()` is an
+        integer (such as nanoseconds) scales like that integer count. For a NumPy
+        complex factor with zero imaginary part, the real part of the product
+        is truncated without rounding correction. Passing any of these factors
+        is deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
-        product immediately below an integer is corrected to that integer when
+        real product immediately below an integer is corrected to that integer when
         the multiplication rounded it there, so a factor within one binary64
         step of `1.0` can leave a small image unchanged.
         A uint8 BGRA image whose alpha varies is interpolated with alpha-weighted
@@ -870,12 +875,12 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
     ![scale-image](https://media.roboflow.com/supervision-docs/supervision-docs-scale-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
     try:
-        scale_factor, is_deprecated_type = unwrap_legacy_real_scalar(
+        real_factor, is_deprecated_type = unwrap_legacy_real_scalar(
             scale_factor, temporal="timedelta"
         )
     except ValueError as exc:
         raise ValueError("Scale factor must be a positive finite real number.") from exc
-    if not _is_positive_finite_scale_factor(scale_factor):
+    if not _is_positive_finite_scale_factor(real_factor):
         raise ValueError("Scale factor must be a positive finite real number.")
     # Warn only for a call that still succeeds until the removal.
     if is_deprecated_type:
@@ -885,6 +890,10 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
             "from `0.37.0`. Pass a real number instead."
         )
 
+    # Only deprecated complex factors unwrap to floating scalars. Keep the
+    # original operand because NumPy 1.x promotes scalars and arrays differently.
+    if not is_deprecated_type or not isinstance(real_factor, np.floating):
+        scale_factor = real_factor
     width_old, height_old = image.shape[1], image.shape[0]
     width_new = _scaled_image_dimension(width_old, scale_factor)
     height_new = _scaled_image_dimension(height_old, scale_factor)
