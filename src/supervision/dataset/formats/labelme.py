@@ -113,20 +113,10 @@ def _validate_labelme_points(
         ```
     """
     description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
-    # Plain numbers cannot hide a mask or a deprecated element type, so both scans
-    # below are skipped for them.
-    try:
-        plain_numbers = isinstance(points_raw, (list, tuple)) and set(
-            map(type, chain.from_iterable(points_raw))
-        ) <= {int, float}
-    except TypeError:
-        # A row is not iterable; the shape check below reports the shape.
-        plain_numbers = False
-    # Read masks before `np.asarray` drops them or raises `MaskError`.
-    if not plain_numbers and has_masked_values(points_raw):
-        raise ValueError(f"{description} has masked point coordinates.")
     try:
         raw_points = np.asarray(points_raw)
+    except np.ma.MaskError as exc:
+        raise ValueError(f"{description} has masked point coordinates.") from exc
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{description} has malformed points: {exc}") from exc
     if raw_points.ndim != 2 or raw_points.shape[1] != 2:
@@ -134,6 +124,14 @@ def _validate_labelme_points(
             f"{description} has malformed points: expected an (N, 2) array, "
             f"got shape {raw_points.shape}."
         )
+    # Only built-in containers guarantee that iteration exposes the original values.
+    plain_numbers = type(points_raw) in (list, tuple)
+    if plain_numbers:
+        plain_numbers = all(type(row) in (list, tuple) for row in points_raw)
+    if plain_numbers:
+        plain_numbers = set(map(type, chain.from_iterable(points_raw))) <= {int, float}
+    if not plain_numbers and has_masked_values(points_raw):
+        raise ValueError(f"{description} has masked point coordinates.")
     # A temporal array goes straight to the float cast, as in 0.34.1, because object
     # conversion would turn its dates into `datetime` values. Lists are promoted to
     # one unit by `np.asarray`, so they take the element path below instead.

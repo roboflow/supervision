@@ -3,8 +3,8 @@ import functools
 import inspect
 import os
 import warnings
-from collections import UserString
-from collections.abc import Callable, Sequence
+from collections import deque
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any, Generic, TypeVar
 
 import numpy as np
@@ -301,18 +301,19 @@ def unwrap_legacy_real_scalar(
 
 
 #: Sequences whose items are never arrays, so the mask scan does not enter them.
-_SCALAR_SEQUENCES = (str, bytes, bytearray, memoryview, array.array, range, UserString)
+_SCALAR_SEQUENCES = (str, bytes, bytearray, memoryview, array.array, range)
+#: Attributes through which NumPy reads an object without iterating it.
+_ARRAY_PROTOCOLS = ("__array_struct__", "__array_interface__", "__array__")
 
 
 def has_masked_values(values: Any) -> bool:
-    """Check nested values for missing entries before NumPy can discard their masks.
+    """Check the original input for masks after `np.asarray` has accepted it.
 
     Args:
-        values: Scalar, sequence or array, nested to any depth in sequences and
-            object arrays.
+        values: Original scalar, sequence or array, since conversion can drop masks.
 
     Returns:
-        Whether any array, at any depth, has a masked element.
+        Whether a masked element occurs within NumPy's 64 nesting levels.
 
     Example:
         ```pycon
@@ -321,26 +322,23 @@ def has_masked_values(values: Any) -> bool:
 
         ```
     """
-    pending = [values]
+    # Visit shared rows at their shallowest depth before applying the depth limit.
+    pending = deque([(values, 0)])
     # The values keep each visited object alive, so no later object reuses its id.
     seen: dict[int, Any] = {}
     while pending:
-        value = pending.pop()
-        # Plain numbers are most of the elements and cannot hold a mask.
-        if type(value) is int or type(value) is float:
+        value, depth = pending.popleft()
+        if isinstance(value, _SCALAR_SEQUENCES):
             continue
-        # A one-character `UserString` contains itself as a new object forever.
-        if isinstance(value, _SCALAR_SEQUENCES) or not isinstance(
-            value, (Sequence, np.ndarray)
-        ):
+        if not isinstance(value, (Sequence, np.ndarray)):
             continue
         # Object arrays and sequences can refer back to themselves or share a row.
         if id(value) in seen:
             continue
         seen[id(value)] = value
         if isinstance(value, np.ndarray):
-            if isinstance(value, np.ma.MaskedArray):
-                mask = np.ma.getmaskarray(value)
+            mask = np.ma.getmask(value)
+            if mask is not np.ma.nomask:
                 # A structured mask has no `any()`. Flattening it is slow, so only
                 # structured arrays pay for that.
                 if mask.dtype.names is not None:
@@ -348,10 +346,25 @@ def has_masked_values(values: Any) -> bool:
                 if mask.any():
                     return True
             # Only object arrays can hold further masked arrays as elements.
-            if value.dtype.kind == "O":
-                pending.extend(value.flat)
+            if value.dtype.kind != "O":
+                continue
+            items: Iterable[Any] = value.flat
+        # NumPy reads these objects through their array protocol without iteration.
+        # Plain lists and tuples have none, so most rows skip the lookup.
+        elif type(value) not in (list, tuple) and any(
+            hasattr(value, name) for name in _ARRAY_PROTOCOLS
+        ):
+            continue
         else:
-            pending.extend(value)
+            items = value
+        # A sequence can produce a fresh copy of itself at every level.
+        if depth < 64:
+            # Plain and NumPy numbers are most elements and cannot hold a mask.
+            pending.extend(
+                (item, depth + 1)
+                for item in items
+                if type(item) not in (int, float) and not isinstance(item, np.generic)
+            )
     return False
 
 

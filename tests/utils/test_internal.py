@@ -21,6 +21,7 @@ from supervision.utils.internal import (
     unwrap_legacy_real_elements,
     unwrap_legacy_real_scalar,
 )
+from tests.helpers import SelfNestingSequence
 
 
 class MockClass:
@@ -359,6 +360,12 @@ def test_unwrap_legacy_real_elements_rejects_masked_values(values: Any) -> None:
         pytest.param(deque([np.ma.array([1], mask=[True])]), True, id="deque"),
         pytest.param(UserList([[np.ma.masked]]), True, id="user-list"),
         pytest.param(UserString("ab"), False, id="user-string"),
+        pytest.param(SelfNestingSequence(), False, id="self-nesting"),
+        pytest.param(
+            np.broadcast_to(np.uint8(0), (2**60,)).view(np.ma.MaskedArray),
+            False,
+            id="broadcast-unmasked",
+        ),
         pytest.param(memoryview(bytes(4)).cast("B", (2, 2)), False, id="memoryview"),
         pytest.param(
             np.ma.array(np.zeros(1, dtype=[("x", "f8")]), mask=False),

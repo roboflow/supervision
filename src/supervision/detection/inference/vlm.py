@@ -815,11 +815,11 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
 
         ```
     """
-    if has_masked_values(value):
-        return None
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             coordinates = np.asarray(value)
+            if has_masked_values(value):
+                return None
             if coordinates.dtype.kind in "OSUc":
                 # Object and text inference can conceal complex scalar types, and a
                 # complex array holds them directly. Read every element on its own.
@@ -841,7 +841,7 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
                 value = elements
             # Cast the original values to preserve conversion of mixed real inputs.
             return np.asarray(value, dtype=np.float64)
-    except (TypeError, ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError, np.ma.MaskError):
         return None
 
 

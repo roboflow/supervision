@@ -13,7 +13,8 @@ import os
 import subprocess
 import sys
 import tracemalloc
-from collections.abc import Callable, Mapping, Sequence
+from collections import UserString
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 from types import ModuleType
@@ -29,6 +30,44 @@ from supervision.detection.core import Detections
 from supervision.key_points.core import KeyPoints
 
 _T = TypeVar("_T")
+
+
+class BrokenIterationList(list[int]):
+    """Represent coordinates that fail during NumPy conversion."""
+
+    def __iter__(self) -> Iterator[int]:
+        """Fail even though indexing is available."""
+        raise TypeError("cannot iterate coordinates")
+
+
+class SelfNestingSequence(Sequence[Any]):
+    """Produce fresh children so identity checks alone cannot stop traversal."""
+
+    def __init__(self, depth: int = 0) -> None:
+        """Track depth to fail a runaway scan promptly."""
+        self.depth = depth
+
+    def __len__(self) -> int:
+        """Expose one child per level."""
+        return 1
+
+    def __getitem__(self, index: Any) -> SelfNestingSequence:
+        """Return a fresh sequence until the scan exceeds NumPy's limit."""
+        if index != 0:
+            raise IndexError
+        if self.depth >= 64:
+            raise AssertionError("exceeded NumPy nesting limit")
+        return SelfNestingSequence(self.depth + 1)
+
+
+class MaskedRows(UserString):
+    """Expose masked coordinates through a string-like sequence."""
+
+    def __getitem__(self, index: Any) -> Any:
+        """Supply a masked first row followed by ordinary points."""
+        rows = (np.ma.array([1, 2], mask=[True, False]), [5, 6], [1, 6])
+        return rows[: len(self)][index]
+
 
 _reference_cv2: ModuleType | None
 try:

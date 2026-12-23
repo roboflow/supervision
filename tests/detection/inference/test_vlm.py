@@ -25,6 +25,7 @@ from supervision.detection.inference.vlm import (
     from_paligemma,
     from_qwen_2_5_vl,
 )
+from tests.helpers import BrokenIterationList, MaskedRows, SelfNestingSequence
 
 
 @pytest.mark.parametrize(
@@ -886,6 +887,7 @@ class TestFromFlorence2Segmentation:
                 ),
                 id="masked-polygon",
             ),
+            pytest.param(MaskedRows("abc"), id="masked-user-string"),
             pytest.param(
                 [[1, 1], np.ma.array([5, 1], mask=[False, True]), [5, 5]],
                 id="masked-row",
@@ -1207,6 +1209,24 @@ class TestFromFlorence2Validation:
             assert obb is None
         if labels is not None:
             assert labels.shape == (0,)
+
+    @pytest.mark.parametrize(
+        "bad_box",
+        [
+            pytest.param(BrokenIterationList([1, 2, 5, 6]), id="broken-iterator"),
+            pytest.param(SelfNestingSequence(), id="self-nesting"),
+        ],
+    )
+    def test_from_vlm_preserves_sibling_of_invalid_sequence(self, bad_box: Any) -> None:
+        """A sequence NumPy cannot convert leaves the other box and label intact."""
+        result = {"<OD>": {"bboxes": [bad_box, [2, 3, 6, 7]], "labels": ["bad", "cat"]}}
+
+        detections = Detections.from_vlm(
+            vlm=VLM.FLORENCE_2, result=result, resolution_wh=(10, 10)
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[2, 3, 6, 7]])
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize(
         "bad_box",

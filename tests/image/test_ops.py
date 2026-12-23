@@ -42,7 +42,12 @@ from supervision.image.ops import (
     tint_image,
 )
 from supervision.image.types import _is_bgra
-from tests.helpers import peak_traced_bytes
+from tests.helpers import (
+    BrokenIterationList,
+    MaskedRows,
+    SelfNestingSequence,
+    peak_traced_bytes,
+)
 
 
 def _object_wrapped(value: Any) -> npt.NDArray[np.object_]:
@@ -1513,6 +1518,27 @@ def test_crop_image_clips_coordinates(
     np.testing.assert_array_equal(actual, expected)
 
 
+class _ArrayBox(list[int]):
+    """Provide coordinates only through a NumPy array protocol."""
+
+    __iter__ = None  # type: ignore[assignment]
+
+
+@pytest.mark.parametrize(
+    "protocol", ["__array__", "__array_interface__", "__array_struct__"]
+)
+def test_crop_image_accepts_non_iterable_array_box(protocol: str) -> None:
+    """Crop with coordinates read through the array protocol alone."""
+    image = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    coordinates = np.array([1, 1, 3, 2])
+    box = _ArrayBox()
+    setattr(box, protocol, getattr(coordinates, protocol))
+
+    cropped = crop_image(image, box)
+
+    np.testing.assert_array_equal(cropped, image[1:2, 1:3])
+
+
 @pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
 def test_crop_image_accepts_zero_imaginary_part_among_text() -> None:
     """Text in a coordinate list does not hide a real-valued complex coordinate."""
@@ -1651,6 +1677,16 @@ def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
     ("xyxy", "match"),
     [
         pytest.param([0, 0, 10], "exactly four values", id="three-coords"),
+        pytest.param(
+            BrokenIterationList([1, 2, 5, 6]), "exactly four", id="broken-iterator"
+        ),
+        pytest.param(SelfNestingSequence(), "exactly four", id="self-nesting"),
+        pytest.param(MaskedRows("ab"), "masked", id="masked-user-string"),
+        pytest.param(
+            np.broadcast_to(np.uint8(0), (2**60,)).view(np.ma.MaskedArray),
+            "exactly four values",
+            id="broadcast-unmasked",
+        ),
         pytest.param([0, 0, 10, 10, 20], "exactly four values", id="five-coords"),
         pytest.param([[0, 0], [10]], "exactly four", id="ragged-sequence"),
         pytest.param(

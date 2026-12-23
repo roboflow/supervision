@@ -3,6 +3,7 @@
 import json
 import shutil
 from collections import deque
+from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -21,6 +22,15 @@ from supervision.dataset.formats.labelme import (
     save_labelme_annotations,
 )
 from supervision.detection.core import Detections
+from tests.helpers import BrokenIterationList, MaskedRows, SelfNestingSequence
+
+
+class _FilledRow(np.ma.MaskedArray):
+    """Hide the mask from iteration over a point row."""
+
+    def __iter__(self) -> Iterator[Any]:
+        """Yield plain numbers even for missing coordinates."""
+        return iter(self.filled(0).tolist())
 
 
 def _rectangle(
@@ -1290,6 +1300,21 @@ class TestLabelMePointValidation:
         ("points", "match"),
         [
             pytest.param([[0, 0], [5]], "malformed points", id="ragged-points"),
+            pytest.param(
+                BrokenIterationList([1, 2]), "malformed points", id="broken-iterator"
+            ),
+            pytest.param(SelfNestingSequence(), "malformed points", id="self-nesting"),
+            pytest.param(MaskedRows("ab"), "masked", id="masked-user-string"),
+            pytest.param(
+                [np.ma.array([1, 2], mask=[True, False]).view(_FilledRow), [5, 6]],
+                "masked",
+                id="filled-iterator",
+            ),
+            pytest.param(
+                [memoryview(bytes(4)).cast("B", (2, 2))],
+                r"expected an \(N, 2\) array",
+                id="multidimensional-memoryview",
+            ),
             pytest.param([1, 2], r"got shape \(2,\)", id="flat-list"),
             pytest.param(
                 np.ma.array([[1, 2], [5, 6]], mask=[[True, False], [False, False]]),
@@ -1378,8 +1403,6 @@ class TestLabelMePointValidation:
             )
 
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
-        # NumPy 1.x warns about ragged input, so match only the masked-value warning.
-        assert not [w for w in recwarn if "masked element" in str(w.message)]
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"

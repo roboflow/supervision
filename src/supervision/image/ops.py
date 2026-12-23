@@ -604,10 +604,10 @@ def crop_image(
 
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    if has_masked_values(xyxy):
-        raise ValueError("xyxy contains a masked coordinate.")
     try:
         raw_xyxy = np.asarray(xyxy)
+    except np.ma.MaskError as exc:
+        raise ValueError("xyxy contains a masked coordinate.") from exc
     except (TypeError, ValueError) as exc:
         raise ValueError(
             "xyxy must contain exactly four finite numeric values."
@@ -616,6 +616,8 @@ def crop_image(
         raise ValueError(
             f"xyxy must contain exactly four values; got shape {raw_xyxy.shape}."
         )
+    if has_masked_values(xyxy):
+        raise ValueError("xyxy contains a masked coordinate.")
     has_complex = False
     # A float cast can discard an imaginary part or turn NaT into a finite integer.
     if raw_xyxy.dtype.kind in "cOmMUS":
