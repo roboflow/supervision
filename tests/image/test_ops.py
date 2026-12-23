@@ -549,12 +549,22 @@ class TestScaleImage:
                 (57, 57) if np.lib.NumpyVersion(np.__version__) < "2.0.0" else (58, 58),
                 id="complex64-one-element",
             ),
+            pytest.param(
+                np.array([np.complex128(0.58)], dtype=object),
+                (57, 57),
+                id="object-one-element",
+            ),
+            pytest.param(
+                _object_wrapped(np.array([0.58 + 0j])),
+                (58, 58),
+                id="object-wrapped-one-element",
+            ),
         ],
     )
     def test_complex_factor_size(
         self, scale_factor: Any, expected_hw: tuple[int, int]
     ) -> None:
-        """Only complex scalars and zero-dimensional arrays truncate the product."""
+        """Complex factors keep the size of 0.34.1, or of 0.34.2 where it rejected."""
         # given
         image = np.zeros((100, 100, 3), dtype=np.uint8)
 
