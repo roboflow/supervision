@@ -687,22 +687,36 @@ def _oriented_box_anchors(
         raise ValueError(f"{anchor} is not supported.")
     sx, sy = _ANCHOR_OFFSETS[anchor]
 
-    center = corners.mean(axis=1)
-    # Two perpendicular half-side vectors per box.
-    half_side_a = (corners[:, 1] - corners[:, 0]) / 2
-    half_side_b = (corners[:, 2] - corners[:, 1]) / 2
+    p0 = corners[:, 0]
+    p1 = corners[:, 1]
+    p2 = corners[:, 2]
+    p3 = corners[:, 3]
+
+    # Average opposite edges so axis assignment is invariant to cyclic shifts and
+    # winding reversal on non-rectangular quadrilaterals (e.g. EasyOCR perspective boxes),
+    # while remaining identical to half-side vectors on rectangles.
+    half_u = ((p1 - p0) + (p2 - p3)) / 4
+    half_v = ((p3 - p0) + (p2 - p1)) / 4
 
     # Map each box's own sides onto the image axes: the side more aligned with
     # the x-axis plays the role of width, the other of height. This makes the
     # offsets collapse to the axis-aligned frame when the box is not rotated.
-    is_width = np.abs(half_side_a[:, 0]) >= np.abs(half_side_b[:, 0])
-    width = np.where(is_width[:, None], half_side_a, half_side_b)
-    height = np.where(is_width[:, None], half_side_b, half_side_a)
+    u_is_width = np.abs(half_u[:, 0]) >= np.abs(half_v[:, 0])
+    width = np.where(u_is_width[:, None], half_u, half_v)
+    height = np.where(u_is_width[:, None], half_v, half_u)
     # Point width toward +x and height toward +y so the offset signs are stable.
-    width = np.where((width[:, 0] < 0)[:, None], -width, width)
-    height = np.where((height[:, 1] < 0)[:, None], -height, height)
+    width_sign = np.where(width[:, 0] < 0, -1.0, 1.0)
+    height_sign = np.where(height[:, 1] < 0, -1.0, 1.0)
 
-    return cast(npt.NDArray[np.float64], center + sx * width + sy * height)
+    u_signed = np.where(u_is_width, sx * width_sign, sy * height_sign)
+    v_signed = np.where(u_is_width, sy * height_sign, sx * width_sign)
+    u = ((1.0 + u_signed) / 2.0)[:, None]
+    v = ((1.0 + v_signed) / 2.0)[:, None]
+
+    return cast(
+        npt.NDArray[np.float64],
+        (1.0 - v) * ((1.0 - u) * p0 + u * p1) + v * ((1.0 - u) * p3 + u * p2),
+    )
 
 
 def _box_midpoint(
