@@ -70,6 +70,30 @@ class Point:
         return self.x, self.y
 
 
+def _unbox_coordinate(value: float) -> float:
+    """Unbox NumPy integers and narrow floating-point scalars to Python numbers.
+
+    Float64 and wider floats, booleans, and temporal scalars are left intact.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> type(_unbox_coordinate(np.int16(300))).__name__
+        'int'
+
+        ```
+    """
+    # Exclude timedelta64 explicitly because it subclasses np.integer.
+    if isinstance(value, np.timedelta64):
+        return value
+    if isinstance(value, np.integer):
+        return int(value)
+    # Keep NumPy arithmetic for double precision and wider input types.
+    if isinstance(value, np.floating) and value.dtype.itemsize < 8:
+        return float(value)
+    return value
+
+
 def _is_integral(value: float) -> bool:
     """Check that a float or NumPy longdouble is finite with no fractional part.
 
@@ -195,10 +219,12 @@ class Vector:
 
             ```
         """
-        dx_vector = self.end.x - self.start.x
-        dy_vector = self.end.y - self.start.y
-        dx_point = point.x - self.start.x
-        dy_point = point.y - self.start.y
+        start_x = _unbox_coordinate(self.start.x)
+        start_y = _unbox_coordinate(self.start.y)
+        dx_vector = _unbox_coordinate(self.end.x) - start_x
+        dy_vector = _unbox_coordinate(self.end.y) - start_y
+        dx_point = _unbox_coordinate(point.x) - start_x
+        dy_point = _unbox_coordinate(point.y) - start_y
         return (dx_vector * dy_point) - (dy_vector * dx_point)
 
 
