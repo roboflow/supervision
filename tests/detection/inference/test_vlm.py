@@ -893,6 +893,14 @@ class TestFromFlorence2Segmentation:
             pytest.param(
                 [np.ma.array(1, mask=True), 1, 5, 1, 5, 5], id="masked-scalar"
             ),
+            pytest.param(
+                UserList([np.ma.array([1, 1], mask=[True, False]), [5, 1], [5, 5]]),
+                id="masked-user-list",
+            ),
+            pytest.param(
+                np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),
+                id="structured",
+            ),
             pytest.param([0, 0, float("nan"), 5, 5, 5], id="nan-vertex"),
             pytest.param([0, 0, float("inf"), 5, 5, 5], id="inf-vertex"),
             pytest.param([0, 0, 1e308, 0, 0, 10], id="huge-float-vertex"),
@@ -1210,6 +1218,13 @@ class TestFromFlorence2Validation:
                 id="masked-box",
             ),
             pytest.param([np.ma.array(1, mask=True), 2, 5, 6], id="masked-scalar"),
+            pytest.param(
+                UserList([np.ma.array(1, mask=True), 2, 5, 6]), id="masked-user-list"
+            ),
+            pytest.param(
+                np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),
+                id="structured-box",
+            ),
             pytest.param([1, 2, 3, 4, 5], id="five-coordinates"),
             pytest.param([1, 2, "bad", 4], id="non-numeric"),
             pytest.param([1, 2, float("nan"), 4], id="nan"),

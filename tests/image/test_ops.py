@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import UserList, deque
 from collections.abc import Callable
 from decimal import Decimal, Inexact, localcontext
 from fractions import Fraction
@@ -1658,6 +1659,17 @@ def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
             id="masked-box",
         ),
         pytest.param([np.ma.masked, 2, 5, 6], "masked", id="masked-constant"),
+        pytest.param(deque([np.ma.masked, 2, 5, 6]), "masked", id="masked-deque"),
+        pytest.param(
+            UserList([np.ma.array(1, mask=True), 2, 5, 6]),
+            "masked",
+            id="masked-user-list",
+        ),
+        pytest.param(
+            np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),
+            "exactly four values",
+            id="structured-box",
+        ),
         pytest.param(
             [np.ma.array(1, mask=True), 2, 5, 6], "masked", id="masked-scalar"
         ),

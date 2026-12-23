@@ -326,6 +326,9 @@ def has_masked_values(values: Any) -> bool:
     seen: dict[int, Any] = {}
     while pending:
         value = pending.pop()
+        # Plain numbers are most of the elements and cannot hold a mask.
+        if type(value) is int or type(value) is float:
+            continue
         # A one-character `UserString` contains itself as a new object forever.
         if isinstance(value, _SCALAR_SEQUENCES) or not isinstance(
             value, (Sequence, np.ndarray)
@@ -336,11 +339,14 @@ def has_masked_values(values: Any) -> bool:
             continue
         seen[id(value)] = value
         if isinstance(value, np.ndarray):
-            # `np.ma.is_masked` raises `TypeError` for the mask of a structured array.
-            if isinstance(value, np.ma.MaskedArray) and bool(
-                np.ma.flatten_mask(np.ma.getmaskarray(value)).any()
-            ):
-                return True
+            if isinstance(value, np.ma.MaskedArray):
+                mask = np.ma.getmaskarray(value)
+                # A structured mask has no `any()`. Flattening it is slow, so only
+                # structured arrays pay for that.
+                if mask.dtype.names is not None:
+                    mask = np.ma.flatten_mask(mask)
+                if mask.any():
+                    return True
             # Only object arrays can hold further masked arrays as elements.
             if value.dtype.kind == "O":
                 pending.extend(value.flat)

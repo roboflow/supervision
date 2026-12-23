@@ -1318,6 +1318,16 @@ class TestLabelMePointValidation:
                 id="deque-with-masked-row",
             ),
             pytest.param(
+                [[np.array([1]), 2], [5, 6]],
+                "malformed points",
+                id="wrapped-mix",
+                # NumPy 1.x builds a ragged object array here and accepts it.
+                marks=pytest.mark.skipif(
+                    np.lib.NumpyVersion(np.__version__) < "2.0.0",
+                    reason="NumPy 1.x accepts a ragged point list",
+                ),
+            ),
+            pytest.param(
                 [[0, 0], [5 + 1j, 5]],
                 "complex point coordinates",
                 id="complex-points",
