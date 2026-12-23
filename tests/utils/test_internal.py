@@ -21,7 +21,7 @@ from supervision.utils.internal import (
     unwrap_legacy_real_elements,
     unwrap_legacy_real_scalar,
 )
-from tests.helpers import BrokenIterationList, ClassProxy
+from tests.helpers import BrokenIterationList, ClassProxy, MaskForwardingProxy
 
 
 class MockClass:
@@ -346,12 +346,26 @@ def test_unwrap_legacy_real_scalar_rejects_masked_values(value: Any) -> None:
             [np.ma.array([1, 2], mask=[False, True]), [3, 4]], id="masked-row"
         ),
         pytest.param([[1, np.ma.masked], [3, 4]], id="masked-constant"),
+        pytest.param(
+            MaskForwardingProxy(np.ma.array([1, 2], mask=[False, True])),
+            id="mask-forwarding-proxy",
+        ),
     ],
 )
 def test_unwrap_legacy_real_elements_rejects_masked_values(values: Any) -> None:
     """Masked coordinates stay missing even when nested in a sequence."""
     with pytest.raises(ValueError, match="masked"):
         unwrap_legacy_real_elements(values)
+
+
+def test_unwrap_legacy_real_elements_keeps_structured_unmasked_input() -> None:
+    """A structured masked array with nothing masked is not reported as masked."""
+    values = np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False)
+
+    elements, deprecated = unwrap_legacy_real_elements(values)
+
+    assert elements.shape == (1,)
+    assert not deprecated
 
 
 def _masked_cell_under_lists(levels: int) -> Any:
@@ -397,6 +411,13 @@ def _masked_cell_under_lists(levels: int) -> Any:
             ),
             True,
             id="structured-masked",
+        ),
+        pytest.param(
+            np.ma.array(
+                np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=[(True, False)]
+            ),
+            True,
+            id="structured-masked-first-field",
         ),
     ],
 )

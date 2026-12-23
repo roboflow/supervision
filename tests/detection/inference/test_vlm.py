@@ -28,7 +28,10 @@ from supervision.detection.inference.vlm import (
 from tests.helpers import (
     BrokenIterationList,
     EndlessSequence,
+    MaskForwardingProxy,
     SelfNestingSequence,
+    UnreadableClassArray,
+    UnreadableDtypeArray,
     object_box_with_cell,
 )
 
@@ -1233,6 +1236,24 @@ class TestFromFlorence2Validation:
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize(
+        "kind",
+        [
+            pytest.param(UnreadableClassArray, id="unreadable-class"),
+            pytest.param(UnreadableDtypeArray, id="unreadable-dtype"),
+        ],
+    )
+    def test_keeps_unmasked_array_subclass_box(self, kind: type[np.ndarray]) -> None:
+        """An unmasked box converts even when its class or dtype cannot be read."""
+        box = np.array([1, 2, 5, 6]).view(kind)
+        result = {"<OD>": {"bboxes": [box], "labels": ["cat"]}}
+
+        detections = Detections.from_vlm(
+            vlm=VLM.FLORENCE_2, result=result, resolution_wh=(10, 10)
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[1, 2, 5, 6]])
+
+    @pytest.mark.parametrize(
         "bad_box",
         [
             None,
@@ -1240,6 +1261,12 @@ class TestFromFlorence2Validation:
             pytest.param(
                 np.ma.array([1, 2, 5, 6], mask=[True, False, False, False]),
                 id="masked-box",
+            ),
+            pytest.param(
+                MaskForwardingProxy(
+                    np.ma.array([1, 2, 5, 6], mask=[True, False, False, False])
+                ),
+                id="mask-forwarding-proxy",
             ),
             pytest.param([np.ma.array(1, mask=True), 2, 5, 6], id="masked-scalar"),
             pytest.param(

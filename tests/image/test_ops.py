@@ -47,6 +47,8 @@ from tests.helpers import (
     ClassProxy,
     EndlessSequence,
     SelfNestingSequence,
+    UnreadableClassArray,
+    UnreadableDtypeArray,
     object_box_with_cell,
     peak_traced_bytes,
 )
@@ -1535,6 +1537,25 @@ class _ArrayBox(list[int]):
     """Provide coordinates only through a NumPy array protocol."""
 
     __iter__ = None  # type: ignore[assignment]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        pytest.param(UnreadableClassArray, id="unreadable-class"),
+        pytest.param(UnreadableDtypeArray, id="unreadable-dtype"),
+    ],
+)
+def test_crop_image_accepts_unmasked_array_subclass_box(
+    kind: type[np.ndarray],
+) -> None:
+    """Crop with a box whose class or dtype cannot be read."""
+    image = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    box = np.array([1, 1, 3, 2]).view(kind)
+
+    cropped = crop_image(image, box)
+
+    np.testing.assert_array_equal(cropped, image[1:2, 1:3])
 
 
 @pytest.mark.parametrize(

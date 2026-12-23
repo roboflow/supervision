@@ -306,7 +306,8 @@ def _without_broadcast_repeats(values: npt.ArrayLike) -> np.ndarray:
         values: Array or array-like, possibly a broadcast view.
 
     Returns:
-        A view holding one element along every axis that repeats one value.
+        An array holding one element along every axis that repeats one value.
+        It is a view when the input is an array.
 
     Example:
         ```pycon
@@ -320,6 +321,26 @@ def _without_broadcast_repeats(values: npt.ArrayLike) -> np.ndarray:
         return array
     index = tuple(slice(1) if stride == 0 else slice(None) for stride in array.strides)
     return array[index]
+
+
+def reports_mask(value: Any) -> bool:
+    """Ask a value that is not a real masked array for its mask, as before.
+
+    Args:
+        value: Directly passed input of any class.
+
+    Returns:
+        Whether the value reports a masked element.
+
+    Example:
+        ```pycon
+        >>> reports_mask([1, 2])
+        False
+
+        ```
+    """
+    real_masked = issubclass(type(value), np.ma.MaskedArray)
+    return not real_masked and bool(np.ma.is_masked(value))
 
 
 def has_masked_values(values: Any) -> bool:
@@ -366,16 +387,21 @@ def has_masked_values(values: Any) -> bool:
             items = list.__iter__(value)
         elif depth < 64 and issubclass(kind, tuple):
             items = tuple.__iter__(value)
-        elif issubclass(kind, np.ndarray) and value.dtype.kind == "O":
+        elif issubclass(kind, np.ndarray) and np.asarray(value).dtype.kind == "O":
             # Cells are read past the depth limit: a 0-D array adds no dimension.
             # NumPy's flat iterator is limited to 32 dimensions even on NumPy 2.
             array = _without_broadcast_repeats(value)
             cells = map(array.item, range(array.size))
-            items = (cell for cell in cells if isinstance(cell, np.ma.MaskedArray))
+            items = (
+                cell for cell in cells if issubclass(type(cell), np.ma.MaskedArray)
+            )
         else:
             continue
         for item in items:
-            if not isinstance(item, (list, tuple, np.ndarray)) or id(item) in seen:
+            if (
+                not issubclass(type(item), (list, tuple, np.ndarray))
+                or id(item) in seen
+            ):
                 continue
             seen.add(id(item))
             pending.append((item, depth + 1))
@@ -411,7 +437,7 @@ def unwrap_legacy_real_elements(
 
         ```
     """
-    if has_masked_values(values):
+    if has_masked_values(values) or reports_mask(values):
         raise ValueError("masked value")
     source = np.asarray(values, dtype=object)
     elements: list[Any] = []

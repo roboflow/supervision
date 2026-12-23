@@ -94,6 +94,44 @@ class ClassProxy:
         return self._wrapped[index]
 
 
+class MaskForwardingProxy:
+    """Proxy that forwards every attribute, mask included, to a masked array."""
+
+    def __init__(self, wrapped: np.ma.MaskedArray) -> None:
+        """Keep the wrapped array."""
+        self._wrapped = wrapped
+
+    def __getattr__(self, name: str) -> Any:
+        """Forward attribute reads."""
+        return getattr(self._wrapped, name)
+
+    def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
+        """Hand NumPy the data without its mask."""
+        return np.asarray(self._wrapped.data, dtype=dtype)
+
+    def __len__(self) -> int:
+        """Expose the wrapped length."""
+        return len(self._wrapped)
+
+
+class UnreadableClassArray(np.ndarray):
+    """Array subclass whose reported class cannot be read."""
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        """Raise on any class lookup."""
+        raise RuntimeError("class")
+
+
+class UnreadableDtypeArray(np.ndarray):
+    """Array subclass whose dtype cannot be read."""
+
+    @property
+    def dtype(self) -> Any:
+        """Raise on any dtype lookup."""
+        raise RuntimeError("dtype")
+
+
 def object_box_with_cell(value: Any) -> np.ndarray:
     """Store a single coordinate without letting NumPy unpack it."""
     box = np.array([1, 2, 5, 6], dtype=object)

@@ -27,6 +27,7 @@ from supervision.io.file import (
 )
 from supervision.utils.internal import (
     has_masked_values,
+    reports_mask,
     unwrap_legacy_real_elements,
     warn_deprecated,
 )
@@ -139,7 +140,9 @@ def _validate_labelme_points(
     skip_mask_scan = plain_numbers and type(points_raw) in (list, tuple)
     if skip_mask_scan:
         skip_mask_scan = all(isinstance(row, (list, tuple)) for row in points_raw)
-    if not skip_mask_scan and has_masked_values(points_raw):
+    if (not skip_mask_scan and has_masked_values(points_raw)) or reports_mask(
+        points_raw
+    ):
         raise ValueError(f"{description} has masked point coordinates.")
     # A temporal array goes straight to the float cast, as in 0.34.1, because object
     # conversion would turn its dates into `datetime` values. Lists are promoted to

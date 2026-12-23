@@ -24,7 +24,10 @@ from supervision.detection.core import Detections
 from tests.helpers import (
     BrokenIterationList,
     EndlessSequence,
+    MaskForwardingProxy,
     SelfNestingSequence,
+    UnreadableClassArray,
+    UnreadableDtypeArray,
     object_box_with_cell,
 )
 
@@ -1328,6 +1331,27 @@ class TestLabelMePointValidation:
     """`labelme_shapes_to_detections` rejects invalid point arrays cleanly."""
 
     @pytest.mark.parametrize(
+        "kind",
+        [
+            pytest.param(UnreadableClassArray, id="unreadable-class"),
+            pytest.param(UnreadableDtypeArray, id="unreadable-dtype"),
+        ],
+    )
+    def test_accepts_unmasked_array_subclass_row(self, kind: type[np.ndarray]) -> None:
+        """An unmasked row converts even when its class or dtype cannot be read."""
+        row = np.array([1, 2]).view(kind)
+        shape = {"label": "cat", "shape_type": "rectangle", "points": [row, [5, 6]]}
+
+        detections = labelme_shapes_to_detections(
+            shapes=[shape],
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[1, 2, 5, 6]])
+
+    @pytest.mark.parametrize(
         ("points", "match"),
         [
             pytest.param([[0, 0], [5]], "malformed points", id="ragged-points"),
@@ -1360,6 +1384,13 @@ class TestLabelMePointValidation:
                 np.ma.array([[1, 2], [5, 6]], mask=[[True, False], [False, False]]),
                 "masked",
                 id="masked-array",
+            ),
+            pytest.param(
+                MaskForwardingProxy(
+                    np.ma.array([[1, 2], [5, 6]], mask=[[True, False], [False, False]])
+                ),
+                "masked",
+                id="mask-forwarding-proxy",
             ),
             pytest.param(
                 [np.ma.array([1, 2], mask=[True, False]), [5, 6]],

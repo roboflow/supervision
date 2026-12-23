@@ -22,6 +22,7 @@ from supervision.detection.shapes.converters import (
 )
 from supervision.utils.internal import (
     has_masked_values,
+    reports_mask,
     unwrap_legacy_real_elements,
     warn_deprecated,
 )
@@ -824,7 +825,7 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
             coordinates = np.asarray(value)
-            if has_masked_values(value):
+            if has_masked_values(value) or reports_mask(value):
                 return None
             if coordinates.dtype.kind in "OSUc":
                 # Object and text inference can conceal complex scalar types, and a
