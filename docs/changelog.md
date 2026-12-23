@@ -17,6 +17,18 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: Fixed `Vector.cross_product` wrapping, flipping sign, or overflowing on NumPy integer and narrow floating-point scalar coordinates (`float16`, `float32`). Calculations using only `float64` coordinates still return a NumPy scalar. ([#3424](https://github.com/roboflow/supervision/pull/3424))
+
+- **Detections**: `Detections.merge` and `Detections.with_nmm` treat hidden pixels in dense `MaskedArray` masks as background when stacking or unioning masks. ([#3425](https://github.com/roboflow/supervision/pull/3425))
+
+- **Video and utilities**: Fixed `sv.get_polygon_center` overflowing to `NaN` (with `RuntimeWarning`) or underflowing shoelace products for extreme finite `float64` coordinates by rescaling each axis independently before computing the centroid. Back-scaling also handles subnormal spans when NumPy is configured to raise underflow errors. ([#3423](https://github.com/roboflow/supervision/pull/3423))
+
+- **Datasets and metrics**: `parse_polygon_points` now raises a descriptive `ValueError` for Pascal VOC `<polygon>` elements with an odd number of coordinate values instead of `IndexError`, and returns an empty `(0, 2)` `float64` array instead of a 1D `(0,)` array for an empty `<polygon/>`. ([#3422](https://github.com/roboflow/supervision/pull/3422))
+
+- **Video and utilities**: Fixed `sv.ImageSink` and other image writes losing the alpha channel of BGRA images saved as BMP when OpenCV is not installed. The file now declares its alpha channel, as OpenCV's does, instead of reading back as an opaque BGR image. ([#3420](https://github.com/roboflow/supervision/pull/3420))
+
+- **Video and utilities**: `sv.JSONSink` now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously, these values raised `TypeError`; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. `NaT` values remain `null` and keys remain `"null"`. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. ([#3398](https://github.com/roboflow/supervision/pull/3398))
+
 - **Annotators**: `sv.Color.from_hex` now raises a clear `TypeError` for non-string inputs, and `Color.from_rgb_tuple`, `Color.from_bgr_tuple`, `Color.from_rgba_tuple`, and `Color.from_bgra_tuple` now reject boolean, complex, and non-real channel values with `ValueError`. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
 ## Releases

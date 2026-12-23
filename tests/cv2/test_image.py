@@ -1313,8 +1313,50 @@ class TestFallbackEncoderChannels:
         )
         np.testing.assert_array_equal(actual, expected)
 
+    @pytest.mark.parametrize(
+        "fn_encode",
+        [
+            pytest.param(_encode_with_imwrite, id="imwrite"),
+            pytest.param(_encode_with_imencode, id="imencode"),
+        ],
+    )
+    @pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+    def test_bgra_bmp_matches_opencv(
+        self,
+        tmp_path: Path,
+        fn_encode: Callable[[Path, str, np.ndarray], bytes],
+        dtype: type,
+    ) -> None:
+        """A BGRA image writes the bytes OpenCV writes, so alpha reads back."""
+        image = np.random.default_rng(2).integers(
+            0, 512, size=(5, 7, 4), dtype=np.uint16
+        )
+        image = np.clip(image, 0, np.iinfo(dtype).max).astype(dtype)
+        expected = cv2.imencode(".bmp", image)[1].tobytes()
+
+        encoded = fn_encode(tmp_path, ".bmp", image)
+
+        assert encoded == expected
+        decoded = _imdecode(np.frombuffer(encoded, dtype=np.uint8), _IMREAD_UNCHANGED)
+        assert decoded is not None
+        np.testing.assert_array_equal(decoded, np.clip(image, 0, 255))
+
 
 class TestFallbackEncoderSampleTypes:
+    @pytest.mark.parametrize(
+        ("height", "width"),
+        [pytest.param(1, 0, id="zero-width"), pytest.param(0, 1, id="zero-height")],
+    )
+    def test_imwrite_rejects_empty_bgra_bmp(
+        self, tmp_path: Path, height: int, width: int
+    ) -> None:
+        """Reject empty BGRA BMPs without creating a file."""
+        image = np.zeros((height, width, 4), dtype=np.uint8)
+        image_path = tmp_path / "image.bmp"
+
+        assert not _imwrite(str(image_path), image)
+        assert not image_path.exists()
+
     @pytest.mark.parametrize("channels", [3, 4])
     @pytest.mark.parametrize(
         ("height", "width"),
