@@ -83,8 +83,10 @@ def object_to_pascal_voc(
 
     bndbox = SubElement(root, "bndbox")
     xmin = SubElement(bndbox, "xmin")
-    xmin_value = round(x_min + 1)
-    ymin_value = round(y_min + 1)
+    # Promote NumPy scalars (e.g. float16) to Python numbers before adding 1 so
+    # narrow dtypes cannot round `x_min + 1` back onto `x_min` or `x_max`.
+    xmin_value = round(x_min.item() + 1 if isinstance(x_min, np.generic) else x_min + 1)
+    ymin_value = round(y_min.item() + 1 if isinstance(y_min, np.generic) else y_min + 1)
     # Keep positive subpixel boxes ordered after integer rounding; otherwise the
     # loader's reversed-corner normalization would silently move and enlarge them.
     xmax_value = max(round(x_max), xmin_value)
@@ -106,7 +108,10 @@ def object_to_pascal_voc(
 def _append_polygon(root: Element, polygon: npt.NDArray[np.number]) -> None:
     """Append a ``<polygon>`` child to ``root``, shifting vertices to 1-based."""
     # Rebind instead of `+= 1`: the caller's polygon must not be shifted.
-    polygon = polygon + 1
+    if np.issubdtype(polygon.dtype, np.floating) and polygon.dtype.itemsize < 8:
+        polygon = polygon.astype(np.float64) + 1
+    else:
+        polygon = polygon + 1
     object_polygon = SubElement(root, "polygon")
     for index, point in enumerate(polygon, start=1):
         x_coordinate, y_coordinate = point
