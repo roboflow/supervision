@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: Since `0.34.2`, `sv.metrics.Precision` and `F1Score` compare crowd box corners directly. A prediction that only touches a very large `float32` crowd box could be ignored through rounding before; it now counts as a false positive. The old result was wrong, so it changed without a deprecation period. ([#3408](https://github.com/roboflow/supervision/pull/3408), [#3445](https://github.com/roboflow/supervision/pull/3445))
+- **Datasets and metrics**: Since `0.34.2`, `sv.metrics.Precision` and `F1Score` compare crowd box corners directly, so results near a threshold can differ from `0.34.1` in both directions. At the 0.5 threshold, the `float32` prediction `[0.5, 0, 1.5, 1]`, exactly half inside the crowd box `[0.1, 0, 1, 1]`, is now ignored where it counted as a false positive, and a prediction that only touches a very large crowd box now counts as a false positive. The old results came from coordinate rounding, so they changed without a deprecation period. ([#3408](https://github.com/roboflow/supervision/pull/3408), [#3445](https://github.com/roboflow/supervision/pull/3445))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
