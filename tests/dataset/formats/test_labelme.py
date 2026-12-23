@@ -2,11 +2,10 @@
 
 import json
 import shutil
-from collections import deque
 from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, NamedTuple
 from unittest.mock import patch
 
 import numpy as np
@@ -22,7 +21,29 @@ from supervision.dataset.formats.labelme import (
     save_labelme_annotations,
 )
 from supervision.detection.core import Detections
-from tests.helpers import BrokenIterationList, MaskedRows, SelfNestingSequence
+from tests.helpers import (
+    BrokenIterationList,
+    EndlessSequence,
+    SelfNestingSequence,
+    object_box_with_cell,
+)
+
+
+class _Point(NamedTuple):
+    """Store numeric point coordinates as a tuple subclass."""
+
+    x: int
+    y: int
+
+
+class _NumericRow(list[int]):
+    """Expose coordinates only as numeric arrays."""
+
+    def __array__(self, dtype: Any = None, copy: bool | None = None) -> np.ndarray:
+        """Reject object conversion while allowing numeric conversion."""
+        if dtype == np.dtype(object):
+            raise TypeError("expected numeric dtype")
+        return np.asarray(list(self), dtype=dtype)
 
 
 class _FilledRow(np.ma.MaskedArray):
@@ -106,6 +127,16 @@ class TestLabelmeShapesToDetections:
         [
             pytest.param([[10, 20], [30, 40]], [[10, 20, 30, 40]], id="top-left-first"),
             pytest.param(
+                [_Point(10, 20), _Point(30, 40)],
+                [[10, 20, 30, 40]],
+                id="namedtuple-rows",
+            ),
+            pytest.param(
+                [_NumericRow([10, 20]), _NumericRow([30, 40])],
+                [[10, 20, 30, 40]],
+                id="numeric-only-rows",
+            ),
+            pytest.param(
                 np.ma.array([[10, 20], [30, 40]], mask=False),
                 [[10, 20, 30, 40]],
                 id="unmasked-array",
@@ -117,7 +148,7 @@ class TestLabelmeShapesToDetections:
     )
     def test_rectangle_normalizes_to_xyxy(
         self,
-        points: list[list[float]] | npt.NDArray[Any],
+        points: list[list[float]] | list[_Point] | npt.NDArray[Any],
         expected_xyxy: list[list[float]],
     ) -> None:
         """Rectangle normalises to (x_min, y_min, x_max, y_max) regardless of order."""
@@ -1304,7 +1335,16 @@ class TestLabelMePointValidation:
                 BrokenIterationList([1, 2]), "malformed points", id="broken-iterator"
             ),
             pytest.param(SelfNestingSequence(), "malformed points", id="self-nesting"),
-            pytest.param(MaskedRows("ab"), "masked", id="masked-user-string"),
+            pytest.param(
+                object_box_with_cell(BrokenIterationList([1])).reshape(2, 2),
+                "malformed points",
+                id="broken-list-cell",
+            ),
+            pytest.param(
+                object_box_with_cell(EndlessSequence()).reshape(2, 2),
+                "malformed points",
+                id="endless-sequence-cell",
+            ),
             pytest.param(
                 [np.ma.array([1, 2], mask=[True, False]).view(_FilledRow), [5, 6]],
                 "masked",
@@ -1337,11 +1377,6 @@ class TestLabelMePointValidation:
                 id="masked-scalar",
             ),
             pytest.param([[np.ma.masked, 2], [5, 6]], "masked", id="masked-constant"),
-            pytest.param(
-                deque([np.ma.array([1, 2], mask=[True, False]), [5, 6]]),
-                "masked",
-                id="deque-with-masked-row",
-            ),
             pytest.param(
                 [[np.array([1]), 2], [5, 6]],
                 "malformed points",

@@ -96,10 +96,16 @@ def _validate_labelme_points(
     Raises:
         ValueError: If ``points_raw`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains masked values, complex values with a nonzero imaginary part,
+            contains masked values as described below, non-real complex values,
             NaT values, or non-finite / ``float32``-overflowing coordinates.
 
     Note:
+        Masked coordinates are rejected in NumPy masked arrays (including
+        `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples
+        up to NumPy's depth limit, or stored in object array cells. This covers
+        stored items of subclasses such as namedtuples. Other containers and
+        custom iteration, indexing or array protocols have no such guarantee.
+
         Boolean points, complex points with zero imaginary part and date or time
         points still convert to their real value or count. All are deprecated in
         `0.34.2` and raise `ValueError` from `0.37.0`.
@@ -124,13 +130,16 @@ def _validate_labelme_points(
             f"{description} has malformed points: expected an (N, 2) array, "
             f"got shape {raw_points.shape}."
         )
-    # Only built-in containers guarantee that iteration exposes the original values.
-    plain_numbers = type(points_raw) in (list, tuple)
-    if plain_numbers:
-        plain_numbers = all(type(row) in (list, tuple) for row in points_raw)
+    # Keep numeric rows on the direct cast path, including tuple and list subclasses.
+    plain_numbers = isinstance(points_raw, (list, tuple))
     if plain_numbers:
         plain_numbers = set(map(type, chain.from_iterable(points_raw))) <= {int, float}
-    if not plain_numbers and has_masked_values(points_raw):
+    # Numeric list and tuple rows (including namedtuples) expose their items.
+    # A masked array row can yield plain numbers while still carrying a mask.
+    skip_mask_scan = plain_numbers and type(points_raw) in (list, tuple)
+    if skip_mask_scan:
+        skip_mask_scan = all(isinstance(row, (list, tuple)) for row in points_raw)
+    if not skip_mask_scan and has_masked_values(points_raw):
         raise ValueError(f"{description} has masked point coordinates.")
     # A temporal array goes straight to the float cast, as in 0.34.1, because object
     # conversion would turn its dates into `datetime` values. Lists are promoted to
@@ -210,12 +219,17 @@ def labelme_shapes_to_detections(
         ValueError: If a shape is missing its ``label`` or ``points`` field.
         ValueError: If ``points`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains masked values, complex values with a nonzero imaginary part,
+            contains masked values as described below, non-real complex values,
             NaT values, or non-finite or ``float32``-overflowing coordinates.
         ValueError: If a ``polygon`` has fewer than 3 points.
         ValueError: If a ``rectangle`` has fewer than 2 points.
 
     Note:
+        Mask detection covers NumPy masked arrays passed directly, nested in
+        lists or tuples (including namedtuples), or stored in object array cells.
+        Other containers and custom iteration, indexing or array protocols are
+        outside this guarantee.
+
         Boolean points, complex points with zero imaginary part and date or time
         points still convert to their real value or count. All are deprecated in
         `0.34.2` and raise ``ValueError`` from `0.37.0`.

@@ -797,6 +797,12 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
 def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     """Convert real Florence-2 coordinates without discarding imaginary values.
 
+    Mask detection covers NumPy masked arrays (including `np.ma.masked` and 0-D
+    arrays) passed directly, nested in lists or tuples up to NumPy's depth limit,
+    or stored in object array cells. This covers stored items of subclasses such
+    as namedtuples. Other containers and custom iteration, indexing or array
+    protocols have no such guarantee.
+
     Args:
         value: Raw box, quadrilateral, or polygon coordinates from the model.
 
@@ -1064,6 +1070,11 @@ def from_florence_2(
     Boxes and OCR quadrilaterals with malformed, masked, non-finite or
     `float32`-overflowing coordinates are skipped together with their paired labels.
     Empty results preserve the documented `(0, 4)` and `(0, 4, 2)` shapes.
+
+    Mask detection covers NumPy masked arrays passed directly, nested in lists
+    or tuples (including namedtuples), or stored in object array cells. Other
+    containers and custom iteration, indexing or array protocols are outside
+    this guarantee.
 
     Required labels must form a one-dimensional sequence, not a mapping. A
     `None` entry keeps its position, but the sequence itself cannot be `None`.

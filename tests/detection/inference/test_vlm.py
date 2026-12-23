@@ -25,7 +25,12 @@ from supervision.detection.inference.vlm import (
     from_paligemma,
     from_qwen_2_5_vl,
 )
-from tests.helpers import BrokenIterationList, MaskedRows, SelfNestingSequence
+from tests.helpers import (
+    BrokenIterationList,
+    EndlessSequence,
+    SelfNestingSequence,
+    object_box_with_cell,
+)
 
 
 @pytest.mark.parametrize(
@@ -887,17 +892,16 @@ class TestFromFlorence2Segmentation:
                 ),
                 id="masked-polygon",
             ),
-            pytest.param(MaskedRows("abc"), id="masked-user-string"),
+            pytest.param(
+                [[[[np.ma.array([1, 1, 5, 1, 5, 5], mask=True)]]]],
+                id="deep-masked-polygon",
+            ),
             pytest.param(
                 [[1, 1], np.ma.array([5, 1], mask=[False, True]), [5, 5]],
                 id="masked-row",
             ),
             pytest.param(
                 [np.ma.array(1, mask=True), 1, 5, 1, 5, 5], id="masked-scalar"
-            ),
-            pytest.param(
-                UserList([np.ma.array([1, 1], mask=[True, False]), [5, 1], [5, 5]]),
-                id="masked-user-list",
             ),
             pytest.param(
                 np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),
@@ -1239,7 +1243,10 @@ class TestFromFlorence2Validation:
             ),
             pytest.param([np.ma.array(1, mask=True), 2, 5, 6], id="masked-scalar"),
             pytest.param(
-                UserList([np.ma.array(1, mask=True), 2, 5, 6]), id="masked-user-list"
+                object_box_with_cell(BrokenIterationList([1])), id="broken-list-cell"
+            ),
+            pytest.param(
+                object_box_with_cell(EndlessSequence()), id="endless-sequence-cell"
             ),
             pytest.param(
                 np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),

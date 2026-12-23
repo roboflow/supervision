@@ -563,7 +563,7 @@ def crop_image(
     Raises:
         TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
         ValueError: If ``xyxy`` cannot be interpreted as exactly four real numeric
-            coordinates or contains a masked value, NaN or NaT.
+            coordinates or contains NaN, NaT or a masked coordinate as described below.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -571,6 +571,12 @@ def crop_image(
         negative-index wrap-around on NumPy arrays.
         A box with no pixels inside the image (outside it, or with no area)
         returns an empty image of the input type.
+
+        Masked coordinates are rejected in NumPy masked arrays (including
+        `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples
+        up to NumPy's depth limit, or stored in object array cells. This covers
+        stored items of subclasses such as namedtuples. Other containers and
+        custom iteration, indexing or array protocols have no such guarantee.
 
         Infinite coordinates clip to the image edges. Complex coordinates with
         zero imaginary part use their real part. Passing either is deprecated

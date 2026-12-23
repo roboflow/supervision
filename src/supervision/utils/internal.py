@@ -1,10 +1,9 @@
-import array
 import functools
 import inspect
 import os
 import warnings
 from collections import deque
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterator
 from typing import Any, Generic, TypeVar
 
 import numpy as np
@@ -300,14 +299,22 @@ def unwrap_legacy_real_scalar(
     return value, False
 
 
-#: Sequences whose items are never arrays, so the mask scan does not enter them.
-_SCALAR_SEQUENCES = (str, bytes, bytearray, memoryview, array.array, range)
-#: Attributes through which NumPy reads an object without iterating it.
-_ARRAY_PROTOCOLS = ("__array_struct__", "__array_interface__", "__array__")
+def _without_broadcast_repeats(values: npt.ArrayLike) -> np.ndarray:
+    """Keep one copy along each zero-stride axis without expanding the view."""
+    array = np.asarray(values)
+    if 0 not in array.strides:
+        return array
+    index = tuple(slice(1) if stride == 0 else slice(None) for stride in array.strides)
+    return array[index]
 
 
 def has_masked_values(values: Any) -> bool:
     """Check the original input for masks after `np.asarray` has accepted it.
+
+    Check NumPy masked arrays (including `np.ma.masked` and 0-D arrays) directly,
+    in stored list or tuple items (including namedtuples), and as object array
+    cells. Other containers and custom iteration, indexing or array protocols
+    are outside this guarantee.
 
     Args:
         values: Original scalar, sequence or array, since conversion can drop masks.
@@ -324,47 +331,38 @@ def has_masked_values(values: Any) -> bool:
     """
     # Visit shared rows at their shallowest depth before applying the depth limit.
     pending = deque([(values, 0)])
-    # The values keep each visited object alive, so no later object reuses its id.
-    seen: dict[int, Any] = {}
+    seen = {id(values)}
     while pending:
         value, depth = pending.popleft()
-        if isinstance(value, _SCALAR_SEQUENCES):
-            continue
-        if not isinstance(value, (Sequence, np.ndarray)):
-            continue
-        # Object arrays and sequences can refer back to themselves or share a row.
-        if id(value) in seen:
-            continue
-        seen[id(value)] = value
-        if isinstance(value, np.ndarray):
+        if isinstance(value, np.ma.MaskedArray):
             mask = np.ma.getmask(value)
             if mask is not np.ma.nomask:
-                # A structured mask has no `any()`. Flattening it is slow, so only
-                # structured arrays pay for that.
+                mask = _without_broadcast_repeats(mask)
+                # Structured masks need a boolean reduction across all fields.
                 if mask.dtype.names is not None:
                     mask = np.ma.flatten_mask(mask)
                 if mask.any():
                     return True
-            # Only object arrays can hold further masked arrays as elements.
-            if value.dtype.kind != "O":
-                continue
-            items: Iterable[Any] = value.flat
-        # NumPy reads these objects through their array protocol without iteration.
-        # Plain lists and tuples have none, so most rows skip the lookup.
-        elif type(value) not in (list, tuple) and any(
-            hasattr(value, name) for name in _ARRAY_PROTOCOLS
-        ):
+        if depth == 64:
             continue
+        # Read stored items even when a subclass overrides iteration.
+        items: Iterator[Any]
+        if isinstance(value, list):
+            items = list.__iter__(value)
+        elif isinstance(value, tuple):
+            items = tuple.__iter__(value)
+        elif isinstance(value, np.ndarray) and value.dtype.kind == "O":
+            # NumPy's flat iterator is limited to 32 dimensions even on NumPy 2.
+            array = _without_broadcast_repeats(value)
+            cells = map(array.item, range(array.size))
+            items = (cell for cell in cells if isinstance(cell, np.ma.MaskedArray))
         else:
-            items = value
-        # A sequence can produce a fresh copy of itself at every level.
-        if depth < 64:
-            # Plain and NumPy numbers are most elements and cannot hold a mask.
-            pending.extend(
-                (item, depth + 1)
-                for item in items
-                if type(item) not in (int, float) and not isinstance(item, np.generic)
-            )
+            continue
+        for item in items:
+            if not isinstance(item, (list, tuple, np.ndarray)) or id(item) in seen:
+                continue
+            seen.add(id(item))
+            pending.append((item, depth + 1))
     return False
 
 

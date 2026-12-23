@@ -44,8 +44,9 @@ from supervision.image.ops import (
 from supervision.image.types import _is_bgra
 from tests.helpers import (
     BrokenIterationList,
-    MaskedRows,
+    EndlessSequence,
     SelfNestingSequence,
+    object_box_with_cell,
     peak_traced_bytes,
 )
 
@@ -1429,11 +1430,22 @@ def test_crop_image(
         assert cropped_image.size == expected_size
 
 
+class _UnmaskedBox(np.ndarray):
+    """Represent a plain array that uses the mask attribute for other purposes."""
+
+    _mask = None
+
+
 @pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
 @pytest.mark.parametrize(
     ("xyxy", "expected_yx"),
     [
         pytest.param((1, 1, 3, 2), (slice(1, 2), slice(1, 3)), id="inside"),
+        pytest.param(
+            np.array([1, 2, 5, 6]).view(_UnmaskedBox),
+            (slice(2, 4), slice(1, 5)),
+            id="unrelated-mask-attribute",
+        ),
         pytest.param(
             np.ma.array([1, 1, 3, 2], mask=False),
             (slice(1, 2), slice(1, 3)),
@@ -1681,7 +1693,16 @@ def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
             BrokenIterationList([1, 2, 5, 6]), "exactly four", id="broken-iterator"
         ),
         pytest.param(SelfNestingSequence(), "exactly four", id="self-nesting"),
-        pytest.param(MaskedRows("ab"), "masked", id="masked-user-string"),
+        pytest.param(
+            object_box_with_cell(BrokenIterationList([1])),
+            "finite numeric values",
+            id="broken-list-cell",
+        ),
+        pytest.param(
+            object_box_with_cell(EndlessSequence()),
+            "finite numeric values",
+            id="endless-sequence-cell",
+        ),
         pytest.param(
             np.broadcast_to(np.uint8(0), (2**60,)).view(np.ma.MaskedArray),
             "exactly four values",
@@ -1695,7 +1716,12 @@ def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
             id="masked-box",
         ),
         pytest.param([np.ma.masked, 2, 5, 6], "masked", id="masked-constant"),
-        pytest.param(deque([np.ma.masked, 2, 5, 6]), "masked", id="masked-deque"),
+        pytest.param(deque([np.ma.masked, 2, 5, 6]), "NaN", id="masked-deque"),
+        pytest.param(
+            [[[[np.ma.array([1, 2, 5, 6], mask=[True, False, False, False])]]]],
+            "masked",
+            id="deep-masked-box",
+        ),
         pytest.param(
             UserList([np.ma.array(1, mask=True), 2, 5, 6]),
             "masked",

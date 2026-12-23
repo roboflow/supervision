@@ -13,7 +13,6 @@ import os
 import subprocess
 import sys
 import tracemalloc
-from collections import UserString
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
@@ -32,10 +31,10 @@ from supervision.key_points.core import KeyPoints
 _T = TypeVar("_T")
 
 
-class BrokenIterationList(list[int]):
+class BrokenIterationList(list[Any]):
     """Represent coordinates that fail during NumPy conversion."""
 
-    def __iter__(self) -> Iterator[int]:
+    def __iter__(self) -> Iterator[Any]:
         """Fail even though indexing is available."""
         raise TypeError("cannot iterate coordinates")
 
@@ -60,13 +59,25 @@ class SelfNestingSequence(Sequence[Any]):
         return SelfNestingSequence(self.depth + 1)
 
 
-class MaskedRows(UserString):
-    """Expose masked coordinates through a string-like sequence."""
+class EndlessSequence(Sequence[int]):
+    """Model a sequence that never signals the end with IndexError."""
+
+    def __len__(self) -> int:
+        """Advertise one element despite unbounded indexing."""
+        return 1
 
     def __getitem__(self, index: Any) -> Any:
-        """Supply a masked first row followed by ordinary points."""
-        rows = (np.ma.array([1, 2], mask=[True, False]), [5, 6], [1, 6])
-        return rows[: len(self)][index]
+        """Stop a runaway test before it exhausts memory."""
+        if index > 4:
+            raise AssertionError("iterated an object array cell")
+        return 1
+
+
+def object_box_with_cell(value: Any) -> np.ndarray:
+    """Store a single coordinate without letting NumPy unpack it."""
+    box = np.array([1, 2, 5, 6], dtype=object)
+    box[0] = value
+    return box
 
 
 _reference_cv2: ModuleType | None

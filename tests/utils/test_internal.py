@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 import warnings
-from collections import UserList, UserString, deque
+from collections import UserList, deque
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from dataclasses import dataclass, field
@@ -21,7 +21,7 @@ from supervision.utils.internal import (
     unwrap_legacy_real_elements,
     unwrap_legacy_real_scalar,
 )
-from tests.helpers import SelfNestingSequence
+from tests.helpers import BrokenIterationList
 
 
 class MockClass:
@@ -357,10 +357,14 @@ def test_unwrap_legacy_real_elements_rejects_masked_values(values: Any) -> None:
 @pytest.mark.parametrize(
     ("values", "expected"),
     [
-        pytest.param(deque([np.ma.array([1], mask=[True])]), True, id="deque"),
-        pytest.param(UserList([[np.ma.masked]]), True, id="user-list"),
-        pytest.param(UserString("ab"), False, id="user-string"),
-        pytest.param(SelfNestingSequence(), False, id="self-nesting"),
+        pytest.param(deque([np.ma.masked]), False, id="deque"),
+        pytest.param(UserList([[np.ma.masked]]), False, id="user-list"),
+        pytest.param(BrokenIterationList([np.ma.masked]), True, id="stored-mask"),
+        pytest.param(
+            np.broadcast_to(np.array([1, np.ma.masked], object), (2**40, 2)),
+            True,
+            id="broadcast-object-cells",
+        ),
         pytest.param(
             np.broadcast_to(np.uint8(0), (2**60,)).view(np.ma.MaskedArray),
             False,
@@ -368,17 +372,25 @@ def test_unwrap_legacy_real_elements_rejects_masked_values(values: Any) -> None:
         ),
         pytest.param(memoryview(bytes(4)).cast("B", (2, 2)), False, id="memoryview"),
         pytest.param(
-            np.ma.array(np.zeros(1, dtype=[("x", "f8")]), mask=False),
+            np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),
             False,
             id="structured-unmasked",
         ),
         pytest.param(
-            np.ma.array(np.zeros(1, dtype=[("x", "f8")]), mask=True),
+            np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=True),
             True,
             id="structured-masked",
         ),
     ],
 )
-def test_has_masked_values_scans_any_sequence(values: Any, expected: bool) -> None:
-    """Masks are found in any sequence, and structured arrays do not raise."""
+def test_has_masked_values_scans_supported_inputs(values: Any, expected: bool) -> None:
+    """Scan stored list items and NumPy masks without entering other sequences."""
     assert has_masked_values(values) is expected
+
+
+def test_has_masked_values_handles_self_referential_list() -> None:
+    """A list containing itself has no masked values."""
+    values: list[Any] = []
+    values.append(values)
+
+    assert not has_masked_values(values)
