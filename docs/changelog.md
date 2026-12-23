@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.PolygonZone.occupancy_ratio` and detection footprint rasterization now accept oriented box coordinates in both `(N, 4, 2)` and flat `(N, 8)` layouts. ([#3430](https://github.com/roboflow/supervision/pull/3430))
+
 - **Video and utilities**: The YOLO traffic analysis example now allows live preview without requiring `--target_video_path`. ([#3429](https://github.com/roboflow/supervision/pull/3429))
 
 - **Video and utilities**: `plot_image` and `plot_images_grid` now preserve alpha when displaying BGRA NumPy arrays and Pillow images in `RGBA`, `RGBa`, `LA`, `La`, or `PA` mode. ([#3427](https://github.com/roboflow/supervision/pull/3427))
