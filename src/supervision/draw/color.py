@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import InvalidOperation
 from typing import Any, cast
+
+import numpy as np
 
 from supervision.utils.internal import classproperty
 
@@ -50,6 +53,38 @@ LEGACY_COLOR_PALETTE = [
 ]
 
 ROBOFLOW_COLOR_PALETTE = ["C28DFC", "A351FB", "8315F9", "6706CE", "5905B3", "4D049A"]
+
+
+def _validate_color_channels(channels: tuple[Any, ...], format_name: str) -> None:
+    """Validate that color channels fit in the inclusive byte range.
+
+    Args:
+        channels: Tuple of channel values in the order implied by `format_name`.
+        format_name: Format label included in error messages (e.g., `"RGB"`).
+
+    Raises:
+        ValueError: If a channel is a duration, cannot be compared to the channel
+            bounds, or is not in the inclusive range 0-255.
+
+    Example:
+        ```pycon
+        >>> _validate_color_channels((-1, 128, 0), "RGB")
+        Traceback (most recent call last):
+        ValueError: RGB values must be in range 0-255, got (-1, 128, 0)
+
+        ```
+    """
+    # NumPy durations can compare as integer counts without being color channels.
+    if any(isinstance(value, np.timedelta64) for value in channels):
+        raise ValueError(f"{format_name} channels cannot be durations, got {channels}")
+    try:
+        in_range = all(0 <= value <= 255 for value in channels)
+    except (TypeError, InvalidOperation) as error:
+        raise ValueError(
+            f"{format_name} values must be real numbers in range 0-255, got {channels}"
+        ) from error
+    if not in_range:
+        raise ValueError(f"{format_name} values must be in range 0-255, got {channels}")
 
 
 def _validate_color_hex(color_hex: str) -> None:
@@ -129,6 +164,7 @@ class Color:
             An instance representing the color.
 
         Raises:
+            TypeError: If `color_hex` is not a string.
             ValueError: If `color_hex` has more than one leading `#`, a character
                 that is not a hexadecimal digit, or a length other than 3, 4, 6 or
                 8 digits.
@@ -148,6 +184,10 @@ class Color:
 
             ```
         """
+        if not isinstance(color_hex, str):
+            raise TypeError(
+                f"Expected color_hex to be a string, got {type(color_hex).__name__}."
+            )
         # Trim the supplied text without invoking a subclass's strip override.
         color_hex = str.strip(color_hex)
         _validate_color_hex(color_hex)
@@ -176,7 +216,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any RGB value is outside the range 0-255.
+            ValueError: If an RGB channel is a duration, cannot be compared to the
+                channel bounds, or is not in the inclusive range 0-255.
 
         Example:
             ```pycon
@@ -187,8 +228,7 @@ class Color:
             ```
         """
         r, g, b = color_tuple
-        if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
-            raise ValueError(f"RGB values must be in range 0-255, got ({r}, {g}, {b})")
+        _validate_color_channels((r, g, b), "RGB")
         return cls(r=r, g=g, b=b)
 
     @classmethod
@@ -203,7 +243,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any BGR value is outside the range 0-255.
+            ValueError: If a BGR channel is a duration, cannot be compared to the
+                channel bounds, or is not in the inclusive range 0-255.
 
         Example:
             ```pycon
@@ -214,8 +255,7 @@ class Color:
             ```
         """
         b, g, r = color_tuple
-        if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
-            raise ValueError(f"BGR values must be in range 0-255, got ({b}, {g}, {r})")
+        _validate_color_channels((b, g, r), "BGR")
         return cls(r=r, g=g, b=b)
 
     @classmethod
@@ -230,7 +270,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any RGBA value is outside the range 0-255.
+            ValueError: If an RGBA channel is a duration, cannot be compared to the
+                channel bounds, or is not in the inclusive range 0-255.
 
         Example:
             ```pycon
@@ -241,11 +282,7 @@ class Color:
             ```
         """
         r, g, b, a = color_tuple
-        # Reject the tuple when any of the four RGBA channels is outside 0-255.
-        if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255 and 0 <= a <= 255):
-            raise ValueError(
-                f"RGBA values must be in range 0-255, got ({r}, {g}, {b}, {a})"
-            )
+        _validate_color_channels((r, g, b, a), "RGBA")
         return cls(r=r, g=g, b=b, a=a)
 
     @classmethod
@@ -260,7 +297,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any BGRA value is outside the range 0-255.
+            ValueError: If a BGRA channel is a duration, cannot be compared to the
+                channel bounds, or is not in the inclusive range 0-255.
 
         Example:
             ```pycon
@@ -271,11 +309,7 @@ class Color:
             ```
         """
         b, g, r, a = color_tuple
-        # Reject the tuple when any of the four BGRA channels is outside 0-255.
-        if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255 and 0 <= a <= 255):
-            raise ValueError(
-                f"BGRA values must be in range 0-255, got ({b}, {g}, {r}, {a})"
-            )
+        _validate_color_channels((b, g, r, a), "BGRA")
         return cls(r=r, g=g, b=b, a=a)
 
     def as_hex(self) -> str:

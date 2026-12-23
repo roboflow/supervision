@@ -6,6 +6,7 @@ from unittest.mock import patch
 from xml.etree.ElementTree import Element
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from defusedxml import ElementTree
 from PIL import Image
@@ -214,17 +215,34 @@ def test_detections_to_pascal_voc_rejects_invalid_class_id(
             np.array([[0, 0], [10, 0], [10, 10], [0, 10]]),
             DoesNotRaise(),
             id="standard_polygon",
-        )
+        ),
+        pytest.param(
+            ElementTree.fromstring("<polygon/>"),
+            np.empty((0, 2), dtype=np.float64),
+            DoesNotRaise(),
+            id="empty_polygon",
+        ),
+        pytest.param(
+            ElementTree.fromstring(
+                "<polygon><x1>0</x1><y1>0</y1><x2>10</x2></polygon>"
+            ),
+            np.empty((0, 2), dtype=np.float64),
+            pytest.raises(
+                ValueError, match=r"even number of coordinate values, got 3\."
+            ),
+            id="odd_coordinate_count",
+        ),
     ],
 )
 def test_parse_polygon_points(
     polygon_element: Element,
-    expected_result: list[list[int]],
+    expected_result: npt.NDArray[np.float64],
     exception: AbstractContextManager[object],
 ) -> None:
-    """Polygon point elements parse into the expected coordinate array."""
+    """Polygon point elements parse into an (N, 2) coordinate array or raise."""
     with exception:
         result = parse_polygon_points(polygon_element)
+        assert result.shape == expected_result.shape
         assert np.array_equal(result, expected_result)
 
 
@@ -1583,3 +1601,24 @@ class TestPascalVocDevkitConvention:
         assert bndbox == [4, 3, 16, 11]
         assert bndbox[2] >= np.max(polygon[:, 0])
         assert bndbox[3] >= np.max(polygon[:, 1])
+
+
+def test_object_to_pascal_voc_preserves_float16_large_coordinates() -> None:
+    """Preserve box and polygon coordinates when applying the VOC offset."""
+    xyxy = np.array([2050, 2054, 2052, 2056], dtype=np.float16)
+    polygon = np.array([[2050, 2054], [2052, 2054], [2052, 2056]], dtype=np.float16)
+
+    element = object_to_pascal_voc(xyxy=xyxy, name="box", polygon=polygon)
+
+    bndbox = element.find("bndbox")
+    assert bndbox is not None
+    assert bndbox.findtext("xmin") == "2051"
+    assert bndbox.findtext("ymin") == "2055"
+    assert bndbox.findtext("xmax") == "2052"
+    assert bndbox.findtext("ymax") == "2056"
+    poly = element.find("polygon")
+    assert poly is not None
+    np.testing.assert_array_equal(
+        parse_polygon_points(poly),
+        np.array([[2051, 2055], [2053, 2055], [2053, 2057]]),
+    )
