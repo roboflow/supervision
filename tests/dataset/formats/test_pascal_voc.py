@@ -6,6 +6,7 @@ from unittest.mock import patch
 from xml.etree.ElementTree import Element
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from defusedxml import ElementTree
 from PIL import Image
@@ -214,17 +215,34 @@ def test_detections_to_pascal_voc_rejects_invalid_class_id(
             np.array([[0, 0], [10, 0], [10, 10], [0, 10]]),
             DoesNotRaise(),
             id="standard_polygon",
-        )
+        ),
+        pytest.param(
+            ElementTree.fromstring("<polygon/>"),
+            np.empty((0, 2), dtype=np.float64),
+            DoesNotRaise(),
+            id="empty_polygon",
+        ),
+        pytest.param(
+            ElementTree.fromstring(
+                "<polygon><x1>0</x1><y1>0</y1><x2>10</x2></polygon>"
+            ),
+            np.empty((0, 2), dtype=np.float64),
+            pytest.raises(
+                ValueError, match=r"even number of coordinate values, got 3\."
+            ),
+            id="odd_coordinate_count",
+        ),
     ],
 )
 def test_parse_polygon_points(
     polygon_element: Element,
-    expected_result: list[list[int]],
+    expected_result: npt.NDArray[np.float64],
     exception: AbstractContextManager[object],
 ) -> None:
-    """Polygon point elements parse into the expected coordinate array."""
+    """Polygon point elements parse into an (N, 2) coordinate array or raise."""
     with exception:
         result = parse_polygon_points(polygon_element)
+        assert result.shape == expected_result.shape
         assert np.array_equal(result, expected_result)
 
 

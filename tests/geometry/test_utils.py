@@ -102,6 +102,58 @@ def test_get_polygon_center(polygon: np.ndarray, expected_result: Point) -> None
             Point(x=1_000_000_000_005, y=1_000_000_000_008),
             id="int64-collinear-zero-area",
         ),
+        pytest.param(
+            np.array(
+                [
+                    [0.0, 0.0],
+                    [1e200, 0.0],
+                    [1e200, 1e200],
+                    [0.0, 1e200],
+                ],
+                dtype=np.float64,
+            ),
+            Point(x=5e199, y=5e199),
+            id="float64-shoelace-overflow",
+        ),
+        pytest.param(
+            np.array(
+                [
+                    [-1e308, 0.0],
+                    [1e308, 0.0],
+                    [1e308, 1e308],
+                    [-1e308, 1e308],
+                ],
+                dtype=np.float64,
+            ),
+            Point(x=0.0, y=5e307),
+            id="float64-shift-overflow",
+        ),
+        pytest.param(
+            np.array(
+                [
+                    [0.0, 0.0],
+                    [1e-200, 0.0],
+                    [1e-200, 1e-200],
+                    [0.0, 1e-200],
+                ],
+                dtype=np.float64,
+            ),
+            Point(x=0.0, y=0.0),
+            id="float64-shoelace-underflow",
+        ),
+        pytest.param(
+            np.array(
+                [
+                    [0.0, 0.0],
+                    [5e-324, 0.0],
+                    [5e-324, 5e-324],
+                    [0.0, 5e-324],
+                ],
+                dtype=np.float64,
+            ),
+            Point(x=0.0, y=0.0),
+            id="float64-subnormal-backscale-underflow",
+        ),
     ],
 )
 def test_get_polygon_center_with_large_coordinates(
@@ -111,6 +163,71 @@ def test_get_polygon_center_with_large_coordinates(
     result = get_polygon_center(polygon)
 
     assert result == expected_result
+
+
+@pytest.mark.parametrize(
+    ("polygon", "expected_x", "expected_y"),
+    [
+        pytest.param(
+            np.array(
+                [
+                    [0.0, 0.0],
+                    [1e200, 0.0],
+                    [1e200, 1e-200],
+                    [0.0, 2e-200],
+                ],
+                dtype=np.float64,
+            ),
+            4e200 / 9,
+            0.0,
+            id="float64-unequal-axis-spans",
+        ),
+        pytest.param(
+            np.array(
+                [
+                    [-1e308, 0.0],
+                    [1e308, 0.0],
+                    [1e308, 1e-200],
+                    [-1e308, 2e-200],
+                ],
+                dtype=np.float64,
+            ),
+            -1e308 / 9,
+            0.0,
+            id="float64-shift-overflow-unequal-axis-spans",
+        ),
+        pytest.param(
+            np.array(
+                [
+                    [0.0, 5.0],
+                    [1e200, 5.0],
+                ],
+                dtype=np.float64,
+            ),
+            5e199,
+            5.0,
+            id="float64-constant-y-axis",
+        ),
+    ],
+)
+def test_get_polygon_center_preserves_unequal_axis_spans(
+    polygon: np.ndarray, expected_x: float, expected_y: float
+) -> None:
+    """Preserve unequal and constant axes when rescaling extreme coordinates."""
+    result = get_polygon_center(polygon)
+
+    assert result.x == pytest.approx(expected_x, rel=1e-12)
+    assert result.y == expected_y
+
+
+def test_get_polygon_center_shift_overflow_with_subnormal_axis() -> None:
+    """Handle subnormal back-scaling when coordinate shifting overflows."""
+    polygon = np.array([[-1e308, 0.0], [1e308, 0.0], [1e308, 5e-324], [-1e308, 5e-324]])
+
+    with np.errstate(under="raise"):
+        result = get_polygon_center(polygon)
+
+    assert result == Point(x=0.0, y=0.0)
 
 
 def test_get_polygon_center_no_deprecation_warning() -> None:

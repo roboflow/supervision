@@ -28,6 +28,21 @@ _SINGLE_ORIENTED_BOX = np.array(
 )
 
 
+def _make_masked_array_detections(split_classes: bool = False) -> Detections:
+    """Create overlapping masks whose first detection hides one True pixel."""
+    masks = np.ma.array(
+        [[[True, True, False]], [[True, False, False]]],
+        mask=[[[False, True, False]], [[False, False, False]]],
+    )
+    second_class = 1 if split_classes else 0
+    return Detections(
+        xyxy=np.array([[0.0, 0.0, 2.0, 1.0], [0.0, 0.0, 1.0, 1.0]], dtype=np.float32),
+        mask=masks,
+        confidence=np.array([0.9, 0.8], dtype=np.float32),
+        class_id=np.array([0, second_class]),
+    )
+
+
 class _NoUfuncArray(np.ndarray):
     """Represent an array subclass that disables NumPy ufuncs."""
 
@@ -769,6 +784,52 @@ def _snapshot(detections: Detections) -> dict[str, Any]:
         "data": {key: _stored(value) for key, value in detections.data.items()},
         "metadata": detections.metadata,
     }
+
+
+class TestMaskedArrayNmm:
+    """NMM outputs treat masked dense pixels as background."""
+
+    @pytest.mark.parametrize("overlap_on", [None, "box"])
+    def test_multi_member_group_hides_masked_pixels(
+        self, overlap_on: str | None
+    ) -> None:
+        """A merged mask keeps visible foreground and excludes hidden pixels."""
+        detections = _make_masked_array_detections()
+        source_mask_array = detections.mask
+        assert isinstance(source_mask_array, np.ma.MaskedArray)
+        source_data = np.ma.getdata(source_mask_array).copy()
+        source_mask = np.ma.getmaskarray(source_mask_array).copy()
+
+        result = detections.with_nmm(threshold=0.5, overlap_on=overlap_on)
+
+        assert len(result) == 1
+        assert isinstance(result.mask, np.ndarray)
+        np.testing.assert_array_equal(result.mask, [[[True, False, False]]])
+        np.testing.assert_array_equal(np.ma.getdata(source_mask_array), source_data)
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(source_mask_array), source_mask
+        )
+
+    def test_singleton_groups_hide_masked_pixels(self) -> None:
+        """Singleton masks are normalized while NMM stacks its group results."""
+        detections = _make_masked_array_detections(split_classes=True)
+        source_mask_array = detections.mask
+        assert isinstance(source_mask_array, np.ma.MaskedArray)
+        source_data = np.ma.getdata(source_mask_array).copy()
+        source_mask = np.ma.getmaskarray(source_mask_array).copy()
+
+        result = detections.with_nmm(threshold=0.5)
+
+        assert len(result) == 2
+        assert isinstance(result.mask, np.ndarray)
+        np.testing.assert_array_equal(
+            result.mask,
+            [[[True, False, False]], [[True, False, False]]],
+        )
+        np.testing.assert_array_equal(np.ma.getdata(source_mask_array), source_data)
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(source_mask_array), source_mask
+        )
 
 
 class TestMergeMaskRows:
