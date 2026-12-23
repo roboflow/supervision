@@ -1417,22 +1417,18 @@ def test_compact_mask_matches_exact_iou_thresholds(shape: tuple[int, int]) -> No
     from supervision.metrics import F1Score, Precision, Recall
 
     pred, gt = _make_compact_rect(60, shape), _make_compact_rect(100, shape)
-    assert (
-        MeanAverageRecall(MetricTarget.MASKS).update(pred, gt).compute().mAR_at_100
-        == pytest.approx(0.3)
-    )
-    assert (
-        Precision(MetricTarget.MASKS).update(pred, gt).compute().precision_scores[2]
-        == pytest.approx(1.0)
-    )
-    assert (
-        Recall(MetricTarget.MASKS).update(pred, gt).compute().recall_scores[2]
-        == pytest.approx(1.0)
-    )
-    assert (
-        F1Score(MetricTarget.MASKS).update(pred, gt).compute().f1_scores[2]
-        == pytest.approx(1.0)
-    )
+    assert MeanAverageRecall(MetricTarget.MASKS).update(
+        pred, gt
+    ).compute().mAR_at_100 == pytest.approx(0.3)
+    assert Precision(MetricTarget.MASKS).update(pred, gt).compute().precision_scores[
+        2
+    ] == pytest.approx(1.0)
+    assert Recall(MetricTarget.MASKS).update(pred, gt).compute().recall_scores[
+        2
+    ] == pytest.approx(1.0)
+    assert F1Score(MetricTarget.MASKS).update(pred, gt).compute().f1_scores[
+        2
+    ] == pytest.approx(1.0)
 
 
 def test_large_canvas_compact_mask_does_not_round_up_below_threshold() -> None:
