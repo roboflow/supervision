@@ -866,9 +866,9 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         area instead of the union, so a prediction inside the region overlaps it
         fully however large the region is. Masks and oriented boxes use the same
         helpers as
-        :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`,
-        so an oriented box in a very large region can score slightly below `1.0`
-        through `float32` rounding. Axis-aligned boxes use
+        :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`.
+        The oriented helper intersects in `float32`, so a box far smaller than
+        its region can score below `1.0`, down to `0.0`. Axis-aligned boxes use
         :func:`~supervision.metrics._confusion_matrix._crowd_box_overlaps`,
         which compares their corners directly.
 

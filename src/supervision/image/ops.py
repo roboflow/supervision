@@ -754,6 +754,24 @@ def _resize_linear(
     return resized
 
 
+def _is_plain_complex(value: Any) -> bool:
+    """Return whether ``value`` is a NumPy complex scalar or 0-d complex array.
+
+    Example:
+        ```pycon
+        >>> _is_plain_complex(np.array(1j)), _is_plain_complex(np.array([1j]))
+        (True, False)
+
+        ```
+    """
+    if isinstance(value, np.complexfloating):
+        return True
+    # An exact ndarray only: a subclass may redefine the arithmetic.
+    if type(value) is not np.ndarray or value.ndim:
+        return False
+    return bool(value.dtype.kind == "c")
+
+
 def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     """Truncate the scaled dimension to at least one pixel.
 
@@ -836,13 +854,13 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Note:
         `True` scales like `1` and a `numpy.timedelta64` whose `.item()` is an
-        integer (such as nanoseconds) scales like that integer count. For NumPy
-        complex factors with zero imaginary part, scalars, zero-dimensional
-        arrays and object arrays holding either truncate the real part of the
-        product without rounding correction. Complex-typed arrays with one or
-        more dimensions scale by the real part of their element. Passing any of
-        these factors is deprecated in `0.34.2` and will raise `ValueError`
-        from `0.37.0`.
+        integer (such as nanoseconds) scales like that integer count. A NumPy
+        complex scalar or zero-dimensional `numpy.ndarray` with zero imaginary
+        part truncates the real part of the product without rounding correction.
+        Any other wrapper of a complex value, such as a one-element or object
+        array, scales by the real part of its element. Passing any of these
+        factors is deprecated in `0.34.2` and will raise `ValueError` from
+        `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
         real product immediately below an integer is corrected to that integer when
         the multiplication rounded it there, so a factor within one binary64
@@ -892,19 +910,13 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
             "from `0.37.0`. Pass a real number instead."
         )
 
-    # 0.34.1 multiplied what an object array holds, so judge the factor on that.
-    factor: Any = scale_factor
-    while isinstance(factor, np.ndarray) and factor.dtype == object:
-        factor = factor.item()
-    # Only a complex factor is deprecated and unwraps to a floating scalar. Keep it
-    # unreduced, so 0.34.1's product is reproduced. 0.34.1 rejected complex arrays
-    # with dimensions, so those scale by their real part, as in 0.34.2.
-    is_complex_factor = is_deprecated_type and isinstance(real_factor, np.floating)
-    if not is_complex_factor or np.ndim(factor):
-        factor = real_factor
+    # A plain complex factor is kept as given, so 0.34.1's product is reproduced.
+    # Anything wrapped or subclassed scales by its real part, as in 0.34.2.
+    if not _is_plain_complex(scale_factor):
+        scale_factor = real_factor
     width_old, height_old = image.shape[1], image.shape[0]
-    width_new = _scaled_image_dimension(width_old, factor)
-    height_new = _scaled_image_dimension(height_old, factor)
+    width_new = _scaled_image_dimension(width_old, scale_factor)
+    height_new = _scaled_image_dimension(height_old, scale_factor)
     resized = _resize_linear(image, (width_new, height_new))
     return cast(npt.NDArray[np.uint8], _keep_single_channel_axis(resized, image))
 

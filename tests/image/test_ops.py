@@ -51,6 +51,12 @@ def _object_wrapped(value: Any) -> npt.NDArray[np.object_]:
     return wrapper
 
 
+class _NoUfuncArray(np.ndarray):
+    """Array subclass that refuses NumPy arithmetic."""
+
+    __array_ufunc__ = None  # type: ignore[assignment]
+
+
 @pytest.mark.parametrize(
     ("input_shape", "result_shape", "expected_shape"),
     [
@@ -536,37 +542,39 @@ class TestScaleImage:
     @pytest.mark.parametrize(
         ("scale_factor", "expected_hw"),
         [
-            pytest.param(np.complex128(0.58), (57, 57), id="complex128-scalar"),
-            pytest.param(np.array(0.58 + 0j), (57, 57), id="complex128-zero-dim"),
-            pytest.param(np.array([0.58 + 0j]), (58, 58), id="complex128-one-element"),
+            pytest.param(np.complex128(0.58), (57, 115), id="complex128-scalar"),
+            pytest.param(np.array(0.58 + 0j), (57, 115), id="complex128-zero-dim"),
             pytest.param(
                 np.complex64(0.58),
-                (57, 57) if np.lib.NumpyVersion(np.__version__) < "2.0.0" else (58, 58),
+                (57, 115)
+                if np.lib.NumpyVersion(np.__version__) < "2.0.0"
+                else (58, 116),
                 id="complex64-scalar-promotion",
             ),
-            pytest.param(
-                np.array([0.58], dtype=np.complex64),
-                (57, 57) if np.lib.NumpyVersion(np.__version__) < "2.0.0" else (58, 58),
-                id="complex64-one-element",
-            ),
+            pytest.param(np.array([0.58 + 0j]), (58, 116), id="one-element"),
             pytest.param(
                 np.array([np.complex128(0.58)], dtype=object),
-                (57, 57),
+                (58, 116),
                 id="object-one-element",
             ),
             pytest.param(
                 _object_wrapped(np.array([0.58 + 0j])),
-                (58, 58),
+                (58, 116),
                 id="object-wrapped-one-element",
+            ),
+            pytest.param(
+                np.array(0.58 + 0j).view(_NoUfuncArray),
+                (58, 116),
+                id="subclass-zero-dim",
             ),
         ],
     )
     def test_complex_factor_size(
         self, scale_factor: Any, expected_hw: tuple[int, int]
     ) -> None:
-        """Complex factors keep the size of 0.34.1, or of 0.34.2 where it rejected."""
+        """Only a plain complex scalar or zero-dim array truncates its product."""
         # given
-        image = np.zeros((100, 100, 3), dtype=np.uint8)
+        image = np.zeros((100, 200, 3), dtype=np.uint8)
 
         # when
         result = scale_image(image=image, scale_factor=scale_factor)
