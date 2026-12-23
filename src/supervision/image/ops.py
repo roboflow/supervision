@@ -14,6 +14,8 @@ primitives.
 from __future__ import annotations
 
 import math
+import numbers
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any, cast
 
@@ -30,6 +32,7 @@ from supervision.image.conversion import (
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
+from supervision.utils.internal import unwrap_legacy_real_scalar, warn_deprecated
 
 
 def _color_for_canvas(
@@ -511,6 +514,31 @@ def _clip_xyxy_to_size(
     )
 
 
+def _has_infinite_crop_bound(bounds: npt.NDArray[Any]) -> bool:
+    """Distinguish source infinities from finite values that overflow float64.
+
+    Example:
+        ```pycon
+        >>> from decimal import Decimal
+        >>> _has_infinite_crop_bound(np.array([0, 0, Decimal("1e400"), 3]))
+        False
+        >>> _has_infinite_crop_bound(np.array([0, 0, np.inf, 3]))
+        True
+
+        ```
+    """
+    for bound in bounds.flat:
+        if isinstance(bound, bytes):
+            bound = bound.decode("ascii")
+        if isinstance(bound, str):
+            # Finite numeric strings can also overflow when cast to float64.
+            if bound.strip().lower().lstrip("+-") in ("inf", "infinity"):
+                return True
+        elif bound in (math.inf, -math.inf):
+            return True
+    return False
+
+
 @ensure_cv2_image_for_standalone_function
 def crop_image(
     image: ImageType,
@@ -522,10 +550,16 @@ def crop_image(
         image: The image to crop.
         xyxy:
             Bounding box coordinates in `(x_min, y_min, x_max, y_max)` format.
+            Arrays are flattened in row-major order.
 
     Returns:
         Cropped image matching input
             type.
+
+    Raises:
+        TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
+        ValueError: If ``xyxy`` cannot be interpreted as exactly four real numeric
+            coordinates or contains NaN or NaT.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -533,6 +567,11 @@ def crop_image(
         negative-index wrap-around on NumPy arrays.
         A box with no pixels inside the image (outside it, or with no area)
         returns an empty image of the input type.
+
+        Infinite coordinates clip to the image edges. Complex coordinates with
+        zero imaginary part use their real part. Passing either is deprecated
+        in `0.34.2` and will raise `ValueError` from `0.37.0`. Pass finite
+        real coordinates instead.
 
     Examples:
         ```pycon
@@ -561,8 +600,70 @@ def crop_image(
 
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    xyxy_arr = np.asarray(xyxy, dtype=np.float64).round()
-    x_min, y_min, x_max, y_max = xyxy_arr.flatten()
+    try:
+        raw_xyxy = np.asarray(xyxy)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "xyxy must contain exactly four finite numeric values."
+        ) from exc
+    if raw_xyxy.size != 4:
+        raise ValueError(
+            f"xyxy must contain exactly four values; got shape {raw_xyxy.shape}."
+        )
+    has_complex = False
+    # A float cast can discard an imaginary part or turn NaT into a finite integer.
+    if raw_xyxy.dtype.kind in "cOmMUS":
+        # Keep the original precision and leave the caller's array untouched. Text
+        # in a mixed list promotes every entry to text, so scan the original objects.
+        scanned = (
+            raw_xyxy
+            if raw_xyxy.dtype.kind in "cOmM"
+            else np.asarray(xyxy, dtype=object)
+        )
+        real_xyxy = np.empty(4, dtype=object)
+        for index, bound in enumerate(scanned.flat):
+            # Unwrap object entries without converting NumPy NaT scalars to None.
+            seen: set[int] = set()
+            while isinstance(bound, np.ndarray) and bound.size == 1:
+                # A self-referential object array has no scalar coordinate.
+                if id(bound) in seen:
+                    raise ValueError("xyxy contains a cyclic coordinate.")
+                seen.add(id(bound))
+                bound = bound.flat[0]
+            if isinstance(bound, (complex, np.complexfloating)):
+                # Only a zero imaginary part preserves the coordinate exactly.
+                if bound.imag != 0:
+                    raise ValueError(
+                        "xyxy must contain only finite real numeric values."
+                    )
+                has_complex = True
+                bound = bound.real
+            if isinstance(bound, (np.datetime64, np.timedelta64)) and np.isnat(bound):
+                raise ValueError("xyxy must not contain NaT.")
+            real_xyxy[index] = bound
+        raw_xyxy = real_xyxy
+    try:
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            xyxy_arr = np.asarray(raw_xyxy, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            "xyxy must contain exactly four finite numeric values."
+        ) from exc
+    if np.isnan(xyxy_arr).any():
+        raise ValueError("xyxy must not contain NaN.")
+    if has_complex:
+        warn_deprecated(
+            "Passing complex coordinates to `crop_image` is deprecated in `0.34.2` "
+            "and will raise `ValueError` from `0.37.0`. "
+            "Pass real coordinates instead."
+        )
+    if np.isinf(xyxy_arr).any() and _has_infinite_crop_bound(raw_xyxy):
+        warn_deprecated(
+            "Passing infinite coordinates to `crop_image` is deprecated in `0.34.2` "
+            "and will raise `ValueError` from `0.37.0`. "
+            "Pass finite coordinates instead."
+        )
+    x_min, y_min, x_max, y_max = xyxy_arr.round().flatten()
     rounded_xyxy = (x_min, y_min, x_max, y_max)
 
     if isinstance(image, np.ndarray):
@@ -681,6 +782,39 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     return max(1, int(scaled))
 
 
+def _is_positive_finite_scale_factor(scale_factor: Any) -> bool:
+    """Return whether ``scale_factor`` is a positive, finite real number.
+
+    Uses type-aware checks for arbitrary-precision ``int``, ``Fraction``, and
+    ``Decimal`` values so huge finite factors do not overflow a ``float`` cast.
+
+    Example:
+        ```pycon
+        >>> from decimal import Decimal
+        >>> _is_positive_finite_scale_factor(Decimal("1e10000"))
+        True
+
+        ```
+    """
+    # One-element arrays were unwrapped by the caller; anything left is no scalar.
+    if isinstance(scale_factor, np.ndarray):
+        return False
+    non_real_types = (bool, np.bool_, complex, np.complexfloating, str, bytes)
+    if isinstance(scale_factor, (*non_real_types, np.datetime64, np.timedelta64)):
+        return False
+    if isinstance(scale_factor, (int, np.integer, Fraction)):
+        return bool(scale_factor > 0)
+    if isinstance(scale_factor, Decimal):
+        return scale_factor.is_finite() and scale_factor > 0
+    if isinstance(scale_factor, (float, np.floating)):
+        return bool(np.isfinite(scale_factor)) and bool(scale_factor > 0)
+    try:
+        is_finite = bool(math.isfinite(scale_factor))
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return is_finite and bool(scale_factor > 0)
+
+
 @ensure_cv2_image_for_standalone_function
 def scale_image(image: ImageType, scale_factor: float) -> ImageType:
     """Scale image by given factor. Scale factor > 1.0 zooms in, < 1.0 zooms out.
@@ -695,9 +829,13 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If scale factor is non-positive.
+        ValueError: If scale factor is non-numeric, non-finite, or non-positive.
 
     Note:
+        `True`, a NumPy complex factor with zero imaginary part and a
+        `numpy.timedelta64` whose `.item()` is an integer (such as nanoseconds)
+        scale like `1`, their real part and that integer count. Passing any of
+        them is deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
         product immediately below an integer is corrected to that integer when
         the multiplication rounded it there, so a factor within one binary64
@@ -731,8 +869,21 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     ![scale-image](https://media.roboflow.com/supervision-docs/supervision-docs-scale-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    if scale_factor <= 0:
-        raise ValueError("Scale factor must be positive.")
+    try:
+        scale_factor, is_deprecated_type = unwrap_legacy_real_scalar(
+            scale_factor, temporal="timedelta"
+        )
+    except ValueError as exc:
+        raise ValueError("Scale factor must be a positive finite real number.") from exc
+    if not _is_positive_finite_scale_factor(scale_factor):
+        raise ValueError("Scale factor must be a positive finite real number.")
+    # Warn only for a call that still succeeds until the removal.
+    if is_deprecated_type:
+        warn_deprecated(
+            "Passing a boolean, NumPy complex or `numpy.timedelta64` `scale_factor` "
+            "to `scale_image` is deprecated in `0.34.2` and will raise `ValueError` "
+            "from `0.37.0`. Pass a real number instead."
+        )
 
     width_old, height_old = image.shape[1], image.shape[0]
     width_new = _scaled_image_dimension(width_old, scale_factor)
@@ -1079,7 +1230,12 @@ def tint_image(
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If opacity is outside range [0.0, 1.0].
+        ValueError: If opacity is non-real, non-finite, or outside [0.0, 1.0].
+
+    Note:
+        One-element arrays containing a valid opacity are accepted. Passing a boolean
+        or a NumPy complex scalar with zero imaginary part is deprecated in
+        `0.35.0` and will raise `ValueError` from `0.38.0`.
 
     Examples:
         ```pycon
@@ -1098,8 +1254,33 @@ def tint_image(
 
     ![tint-image](https://media.roboflow.com/supervision-docs/supervision-docs-tint-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    if not 0.0 <= opacity <= 1.0:
+    opacity_error = "opacity must be a real number between 0.0 and 1.0"
+    try:
+        opacity, is_deprecated_type = unwrap_legacy_real_scalar(opacity)
+    except ValueError as exc:
+        raise ValueError(opacity_error) from exc
+    # Reject invalid scalar types before comparing them to the opacity range.
+    if (
+        # NumPy registers timedelta64 as a real number despite its units.
+        isinstance(opacity, np.timedelta64)
+        # Decimal is a real opacity value but does not register with numbers.Real.
+        or not isinstance(opacity, (numbers.Real, Decimal))
+    ):
+        raise ValueError(opacity_error)
+    if isinstance(opacity, Decimal):
+        is_valid_opacity = opacity.is_finite() and 0 <= opacity <= 1
+    elif isinstance(opacity, (float, np.floating)):
+        is_valid_opacity = bool(np.isfinite(opacity)) and bool(0.0 <= opacity <= 1.0)
+    else:
+        is_valid_opacity = bool(0 <= opacity <= 1)
+    if not is_valid_opacity:
         raise ValueError("opacity must be between 0.0 and 1.0")
+    if is_deprecated_type:
+        warn_deprecated(
+            "Passing a boolean or NumPy complex `opacity` to `tint_image` is "
+            "deprecated in `0.35.0` and will raise `ValueError` from `0.38.0`. "
+            "Pass a real number instead."
+        )
 
     assert isinstance(image, np.ndarray)
     if _is_single_channel(image):
@@ -1107,16 +1288,31 @@ def tint_image(
         image = cast(npt.NDArray[np.uint8], cv2.cvtColor(image, cv2.COLOR_GRAY2BGR))
     if _is_bgra(image):
         overlay = np.full_like(image[..., :3], fill_value=color.as_bgr())
+        # Cast to the float32 alpha buffer directly to avoid double rounding.
         alpha = _opacity_alpha(image.shape[:2], opacity)
         return _composite_over_bgra(image, overlay, alpha)
     overlay = np.full_like(image, fill_value=color.as_bgr(), dtype=image.dtype)
     # No `dst`: let the blend allocate its own buffer. Passing `image` there wrote
     # the tint back into the caller's array for a NumPy input, while a Pillow input
     # was shielded by the ndarray conversion the decorator makes.
+    # Compute the complement before narrowing either weight for the backend.
+    if isinstance(opacity, Decimal):
+        # At or below half the gap to the float below 1.0, beta rounds to 1.0.
+        # Avoid constructing a Fraction with a huge denominator for tiny Decimals.
+        beta = 1.0
+        if opacity > Decimal.from_float(2.0**-54):
+            # Fraction subtraction is independent of the caller's Decimal context.
+            beta = float(1 - Fraction(opacity))
+    else:
+        beta = float(1 - opacity)
     return cast(
         npt.NDArray[np.uint8],
         cv2.addWeighted(
-            src1=overlay, alpha=opacity, src2=image, beta=1 - opacity, gamma=0
+            src1=overlay,
+            alpha=float(opacity),
+            src2=image,
+            beta=beta,
+            gamma=0,
         ),
     )
 

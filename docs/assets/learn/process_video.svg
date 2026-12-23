@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" role="img" aria-labelledby="t d">
+<title id="t">A frame stride skips frames</title>
+<desc id="d">A strip of twelve frames. A read head steps over every frame, and with stride=3 only frames 0, 3, 6 and 9 light up as kept. The note says skipped frames are still decoded and that the output frame rate must be divided by the stride.</desc>
+<style>svg{font-family:system-ui,sans-serif}text{fill:#e2e8f0}.s{font-size:15px}.b{font-weight:700}.m{font-size:13px;fill:#cbd5e1}@keyframes l0{0.0%{opacity:.35}1.0%{opacity:.35}3.0%{opacity:1}94.0%{opacity:1}100.0%{opacity:.35}}.f0{animation:l0 10s linear infinite}@keyframes l3{0.0%{opacity:.35}23.0%{opacity:.35}25.0%{opacity:1}94.0%{opacity:1}100.0%{opacity:.35}}.f3{animation:l3 10s linear infinite}@keyframes l6{0.0%{opacity:.35}45.0%{opacity:.35}47.0%{opacity:1}94.0%{opacity:1}100.0%{opacity:.35}}.f6{animation:l6 10s linear infinite}@keyframes l9{0.0%{opacity:.35}67.0%{opacity:.35}69.0%{opacity:1}94.0%{opacity:1}100.0%{opacity:.35}}.f9{animation:l9 10s linear infinite}@keyframes sw{1.0%{transform:translateX(-550px)}8.3%{transform:translateX(-500px)}15.7%{transform:translateX(-450px)}23.0%{transform:translateX(-400px)}30.3%{transform:translateX(-350px)}37.7%{transform:translateX(-300px)}45.0%{transform:translateX(-250px)}52.3%{transform:translateX(-200px)}59.7%{transform:translateX(-150px)}67.0%{transform:translateX(-100px)}74.3%{transform:translateX(-50px)}81.7%{transform:translateX(0px)}94.0%{transform:translateX(0px)}100.0%{transform:translateX(0px)}}.head{animation:sw 10s steps(1,end) infinite}@media (prefers-reduced-motion: reduce){*{animation:none !important}}</style>
+<rect width="640" height="300" rx="10" fill="#0f172a"/>
+<text x="25" y="38" class="s b">stride=3 over a 30 fps file</text>
+<rect x="25" y="95" width="40" height="60" rx="4" fill="#38bdf8" class="f0"/><text x="45.0" y="130.0" text-anchor="middle" class="s b" style="fill:#0f172a">0</text>
+<rect x="75" y="95" width="40" height="60" rx="4" fill="#374151" class="f1"/><text x="95.0" y="130.0" text-anchor="middle" class="s b" style="fill:#d1d5db">1</text>
+<rect x="125" y="95" width="40" height="60" rx="4" fill="#374151" class="f2"/><text x="145.0" y="130.0" text-anchor="middle" class="s b" style="fill:#d1d5db">2</text>
+<rect x="175" y="95" width="40" height="60" rx="4" fill="#38bdf8" class="f3"/><text x="195.0" y="130.0" text-anchor="middle" class="s b" style="fill:#0f172a">3</text>
+<rect x="225" y="95" width="40" height="60" rx="4" fill="#374151" class="f4"/><text x="245.0" y="130.0" text-anchor="middle" class="s b" style="fill:#d1d5db">4</text>
+<rect x="275" y="95" width="40" height="60" rx="4" fill="#374151" class="f5"/><text x="295.0" y="130.0" text-anchor="middle" class="s b" style="fill:#d1d5db">5</text>
+<rect x="325" y="95" width="40" height="60" rx="4" fill="#38bdf8" class="f6"/><text x="345.0" y="130.0" text-anchor="middle" class="s b" style="fill:#0f172a">6</text>
+<rect x="375" y="95" width="40" height="60" rx="4" fill="#374151" class="f7"/><text x="395.0" y="130.0" text-anchor="middle" class="s b" style="fill:#d1d5db">7</text>
+<rect x="425" y="95" width="40" height="60" rx="4" fill="#374151" class="f8"/><text x="445.0" y="130.0" text-anchor="middle" class="s b" style="fill:#d1d5db">8</text>
+<rect x="475" y="95" width="40" height="60" rx="4" fill="#38bdf8" class="f9"/><text x="495.0" y="130.0" text-anchor="middle" class="s b" style="fill:#0f172a">9</text>
+<rect x="525" y="95" width="40" height="60" rx="4" fill="#374151" class="f10"/><text x="545.0" y="130.0" text-anchor="middle" class="s b" style="fill:#d1d5db">10</text>
+<rect x="575" y="95" width="40" height="60" rx="4" fill="#374151" class="f11"/><text x="595.0" y="130.0" text-anchor="middle" class="s b" style="fill:#d1d5db">11</text>
+<rect x="571" y="89" width="48" height="72" rx="6" fill="none" stroke="#fbbf24" stroke-width="3" class="head"/>
+<text x="25" y="190" class="s">Every frame is decoded. Only 0, 3, 6 and 9 reach your code.</text>
+<text x="25" y="216" class="m">Kept frames (blue) go to the model. Skipped frames (grey) are read and dropped.</text>
+<text x="25" y="258" class="s" style="fill:#fbbf24">Writing the kept frames? Divide the output fps by 3.</text>
+</svg>

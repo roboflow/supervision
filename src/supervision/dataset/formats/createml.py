@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -13,6 +14,7 @@ from supervision.dataset.utils import (
 )
 from supervision.detection.core import Detections
 from supervision.io.file import read_json_file, save_json_file
+from supervision.utils.internal import unwrap_legacy_real_scalar, warn_deprecated
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -63,6 +65,65 @@ def _resolve_image_path(images_directory_path: str, image_name: str) -> str:
     return str(resolved_image_path)
 
 
+def _as_finite_createml_coord(value: Any, name: str) -> float:
+    """Convert a real CreateML box coordinate to a finite float.
+
+    Args:
+        value: Raw coordinate value from the annotation.
+        name: Coordinate key included in error messages.
+
+    Returns:
+        Finite Python float coordinate value.
+
+    Raises:
+        ValueError: If the coordinate is complex with a nonzero imaginary part or a
+            Python complex, masked, non-finite, or not convertible to float, even
+            inside nested single-element arrays.
+
+    Note:
+        A Boolean coordinate and a NumPy complex coordinate with zero imaginary part,
+        also inside a nested single-element array, still convert to their real
+        value. Both are deprecated in `0.34.2` and raise `ValueError` from `0.37.0`.
+
+    Example:
+        ```pycon
+        >>> _as_finite_createml_coord(50, "x")
+        50.0
+
+        ```
+    """
+    try:
+        scalar, is_deprecated_type = unwrap_legacy_real_scalar(value)
+    except ValueError as exc:
+        # A masked coordinate must never supply its hidden data as a number.
+        raise ValueError(
+            f"Malformed CreateML annotation: coordinate {name!r} has a {exc}."
+        ) from exc
+    # A complex value left over has a nonzero imaginary part or is a Python complex.
+    if isinstance(scalar, (complex, np.complexfloating)):
+        raise ValueError(
+            f"Malformed CreateML annotation: coordinate {name!r} must be a real number."
+        )
+    if is_deprecated_type:
+        warn_deprecated(
+            f"Boolean or complex CreateML coordinate {name!r} is deprecated in "
+            "`0.34.2` and will raise `ValueError` from `0.37.0`. "
+            "Pass a real number instead."
+        )
+    try:
+        # Convert the unwrapped scalar: `float` of a one-element array is deprecated.
+        number = float(scalar)
+    except (TypeError, ValueError, OverflowError) as exc:
+        # A raw value can fail to format for the same reason conversion failed.
+        raise ValueError(
+            f"Malformed CreateML annotation: coordinate {name!r} "
+            "cannot convert to float."
+        ) from exc
+    if not math.isfinite(number):
+        raise ValueError(f"Non-finite coordinate {name!r} in CreateML annotation.")
+    return number
+
+
 def createml_annotations_to_detections(
     image_annotations: list[CreateMLDict], class_to_index: dict[str, int]
 ) -> Detections:
@@ -86,7 +147,9 @@ def createml_annotations_to_detections(
     Raises:
         ValueError: If an annotation is missing required keys (``"coordinates"``,
             ``"label"``, or any coordinate sub-key).
-        ValueError: If a coordinate value cannot be converted to float.
+        ValueError: If a coordinate is complex with a nonzero imaginary part,
+            masked, non-finite, or cannot be converted to float, or if computed
+            corners overflow ``float32``.
         ValueError: If ``"width"`` or ``"height"`` is negative. A negative
             extent would place ``x_max`` before ``x_min`` once the corners are
             formed; a zero extent is accepted.
@@ -118,33 +181,43 @@ def createml_annotations_to_detections(
     for annotation in image_annotations:
         try:
             coordinates = annotation["coordinates"]
-            x_center = float(coordinates["x"])
-            y_center = float(coordinates["y"])
-            width = float(coordinates["width"])
-            height = float(coordinates["height"])
+            raw_x = coordinates["x"]
+            raw_y = coordinates["y"]
+            raw_width = coordinates["width"]
+            raw_height = coordinates["height"]
             label = annotation["label"]
         except (KeyError, TypeError) as exc:
             raise ValueError(
                 f"Malformed CreateML annotation entry {annotation!r}: {exc}"
             ) from exc
+        x_center = _as_finite_createml_coord(raw_x, "x")
+        y_center = _as_finite_createml_coord(raw_y, "y")
+        width = _as_finite_createml_coord(raw_width, "width")
+        height = _as_finite_createml_coord(raw_height, "height")
         if width < 0 or height < 0:
             raise ValueError(
-                f"Invalid box extent ({coordinates['width']}, "
-                f"{coordinates['height']}) in CreateML annotation for label "
+                f"Invalid box extent ({raw_width}, "
+                f"{raw_height}) in CreateML annotation for label "
                 f"{label!r}; expected a non-negative width and height."
             )
-        xyxy.append(
-            [
-                x_center - width / 2,
-                y_center - height / 2,
-                x_center + width / 2,
-                y_center + height / 2,
-            ]
-        )
+        corners = [
+            x_center - width / 2,
+            y_center - height / 2,
+            x_center + width / 2,
+            y_center + height / 2,
+        ]
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            box_f32 = np.asarray(corners, dtype=np.float32)
+        if not np.isfinite(box_f32).all():
+            raise ValueError(
+                f"Overflowing box coordinates for label {label!r} in CreateML "
+                f"annotation entry {annotation!r}; expected finite float32 corners."
+            )
+        xyxy.append(box_f32)
         class_ids.append(class_to_index[label])
 
     return Detections(
-        xyxy=np.array(xyxy, dtype=np.float32),
+        xyxy=np.stack(xyxy),
         class_id=np.array(class_ids, dtype=int),
     )
 
@@ -183,6 +256,9 @@ def load_createml_annotations(
         ValueError: If the JSON root is not a list.
         ValueError: If an entry is missing the required ``"image"`` key.
         ValueError: If an annotation is missing required coordinate or label keys.
+        ValueError: If a box has a Boolean, non-finite, or unconvertible
+            coordinate, a negative extent, or computed corners that overflow
+            ``float32``.
         ValueError: If two entries resolve to the same image path.
         ValueError: If an annotation's ``image`` field resolves to the images
             directory itself or to a path outside it (e.g. via ``..`` traversal

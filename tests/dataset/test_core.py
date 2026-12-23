@@ -1,3 +1,4 @@
+import json
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
@@ -8,6 +9,7 @@ from threading import Lock
 import numpy as np
 import numpy.typing as npt
 import pytest
+from defusedxml import ElementTree
 from PIL import Image
 
 from supervision import (
@@ -19,7 +21,7 @@ from supervision import (
     KeyPointsDataset,
     _cv2,
 )
-from supervision.config import CLASS_NAME_DATA_FIELD
+from supervision.config import CLASS_NAME_DATA_FIELD, ISCROWD_DATA_FIELD
 from supervision.io.file import read_yaml_file
 from supervision.utils.internal import SupervisionWarnings
 from tests.dataset.conftest import report_zero_inodes
@@ -1305,6 +1307,24 @@ class _DirectoryDependentPath(str):
         return int(Path(str.__str__(self)).is_dir())
 
 
+def _assert_unlabeled_export(annotation: Path, source: Path, images_only: bool) -> None:
+    """Check that the requested annotation describes the image without objects."""
+    if images_only:
+        assert not annotation.exists()
+    elif annotation.suffix == ".xml":
+        root = ElementTree.parse(str(annotation)).getroot()
+        assert root is not None
+        assert root.tag == "annotation"
+        assert root.findtext("filename") == source.name
+        assert root.findall("object") == []
+    elif annotation.suffix == ".json":
+        assert json.loads(annotation.read_bytes()) == [
+            {"image": source.name, "annotations": []}
+        ]
+    else:
+        assert (annotation / source.with_suffix(".txt").name).read_bytes() == b""
+
+
 class TestDetectionDatasetExportValidation:
     """Detection exports reject invalid annotations and colliding paths up front."""
 
@@ -1346,6 +1366,20 @@ class TestDetectionDatasetExportValidation:
                 str,
                 id="createml",
             ),
+            pytest.param(
+                "as_yolo",
+                "labels",
+                "Class ID is required for YOLO",
+                str,
+                id="yolo",
+            ),
+            pytest.param(
+                "as_yolo",
+                "labels",
+                "Class ID is required for YOLO",
+                _DirectoryDependentPath,
+                id="yolo-path-changes-truth-value",
+            ),
         ],
     )
     def test_rejects_missing_class_id_before_writing(
@@ -1385,6 +1419,7 @@ class TestDetectionDatasetExportValidation:
         [
             pytest.param("as_pascal_voc", "image.xml", id="pascal-voc"),
             pytest.param("as_createml", "annotations.json", id="createml"),
+            pytest.param("as_yolo", "labels", id="yolo"),
         ],
     )
     @pytest.mark.parametrize("images_only", [True, False])
@@ -1395,7 +1430,7 @@ class TestDetectionDatasetExportValidation:
         annotation_name: str,
         images_only: bool,
     ) -> None:
-        """Image-only exports and empty annotations do not require class IDs."""
+        """Export images and, when requested, empty annotation files without IDs."""
         source = tmp_path / "image.jpg"
         Image.fromarray(_create_image(0)).save(source)
         boxes = np.array([[0, 0, 2, 2]]) if images_only else np.empty((0, 4))
@@ -1413,7 +1448,82 @@ class TestDetectionDatasetExportValidation:
         )
 
         assert (output / source.name).is_file()
-        assert annotation.is_file() is not images_only
+        _assert_unlabeled_export(annotation, source, images_only)
+
+    @pytest.mark.parametrize(
+        "iscrowd",
+        [
+            pytest.param(np.array([1, 1]), id="numeric-crowd"),
+            pytest.param([1, [1]], id="mixed-shape-crowd"),
+        ],
+    )
+    def test_yolo_all_crowd_annotations_do_not_need_class_id(
+        self, tmp_path: Path, iscrowd: np.ndarray | list[int | list[int]]
+    ) -> None:
+        """All-crowd sets export empty labels without ``class_id``."""
+        source = tmp_path / "image.jpg"
+        Image.fromarray(_create_image(0)).save(source)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 2], [0, 0, 1, 1]]),
+            data={ISCROWD_DATA_FIELD: iscrowd},
+        )
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): detections},
+        )
+        output = tmp_path / "export"
+
+        dataset.as_yolo(
+            images_directory_path=str(output),
+            annotations_directory_path=str(output / "labels"),
+        )
+
+        assert (output / source.name).is_file()
+        assert (output / "labels" / f"{source.stem}.txt").read_text() == ""
+
+    @pytest.mark.parametrize(
+        ("iscrowd", "ignore_crowd"),
+        [
+            pytest.param(np.array([1, 1]), False, id="crowd-rows-without-ignore"),
+            pytest.param(np.array([0, 1]), True, id="mixed-crowd"),
+            pytest.param(
+                np.ma.array([1, 1], mask=[True, False]),
+                True,
+                id="masked-non-crowd-row",
+            ),
+            pytest.param(
+                np.array([[0], 1], dtype=object),
+                True,
+                id="object-non-crowd-row",
+            ),
+        ],
+    )
+    def test_yolo_crowd_annotations_still_require_class_id(
+        self, tmp_path: Path, iscrowd: np.ndarray, ignore_crowd: bool
+    ) -> None:
+        """Crowd rows alone do not exempt a set that still needs ``class_id``."""
+        source = tmp_path / "image.jpg"
+        Image.fromarray(_create_image(0)).save(source)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 2], [0, 0, 1, 1]]),
+            data={ISCROWD_DATA_FIELD: iscrowd},
+        )
+        dataset = DetectionDataset(
+            classes=["cat"],
+            images=[str(source)],
+            annotations={str(source): detections},
+        )
+        output = tmp_path / "export"
+
+        with pytest.raises(ValueError, match="Class ID is required for YOLO"):
+            dataset.as_yolo(
+                images_directory_path=str(output),
+                annotations_directory_path=str(output / "labels"),
+                ignore_crowd=ignore_crowd,
+            )
+
+        assert not output.exists()
 
     @pytest.mark.parametrize(
         ("export_method", "image_paths", "output_directories", "match"),

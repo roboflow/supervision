@@ -1329,6 +1329,20 @@ class TestMaskIouBatch:
         assert warnings_seen == int(hidden)
         np.testing.assert_array_equal(result, [[0.75 if hidden else 1.0]])
 
+    def test_compact_crop_boxes_cross_int32_limit(self) -> None:
+        """The exclusive crop edge can exceed int32 even when the origin fits."""
+        left = 2**31 - 1
+        compact = CompactMask(
+            rles=[np.array([1, 1], dtype=np.int32)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.array([[left, 0]], dtype=np.int32),
+            image_shape=(1, left + 2),
+        )
+
+        boxes = iou._compact_crop_boxes(compact)
+
+        np.testing.assert_array_equal(boxes, [[left, 0, left + 2, 1]])
+
     def test_mixed_mask_iou_counts_large_canvases_exactly(self) -> None:
         """The mixed kernel chooses count precision from the canvas, not the crop."""
         shape = (4096, 4097)

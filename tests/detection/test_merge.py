@@ -376,6 +376,20 @@ class TestMergeMixedMasks:
 
     IMG_SHAPE = (50, 50)
 
+    def _make_masked_dense_det(self) -> Detections:
+        """Return a dense mask with hidden foreground next to a visible pixel."""
+        mask_data = np.zeros((1, *self.IMG_SHAPE), dtype=bool)
+        mask_data[0, 0, :2] = True
+        hidden_pixels = np.zeros_like(mask_data)
+        hidden_pixels[0, 0, 1] = True
+        mask = np.ma.array(mask_data, mask=hidden_pixels)
+        return Detections(
+            xyxy=np.array([[0, 0, 2, 1]], dtype=np.float32),
+            mask=mask,
+            confidence=np.array([0.9], dtype=np.float32),
+            class_id=np.array([0]),
+        )
+
     def _make_dense_det(
         self,
         xyxy: list[list[int]],
@@ -521,6 +535,48 @@ class TestMergeMixedMasks:
         np.testing.assert_array_equal(
             result.mask.to_dense(), np.asarray(det_all_dense.mask)
         )
+
+    def test_dense_merge_treats_hidden_pixels_as_background(self) -> None:
+        """All-dense merge hides masked foreground and leaves the input unchanged."""
+        detections = self._make_masked_dense_det()
+        source_mask_array = detections.mask
+        assert isinstance(source_mask_array, np.ma.MaskedArray)
+        source_data = np.ma.getdata(source_mask_array).copy()
+        source_mask = np.ma.getmaskarray(source_mask_array).copy()
+
+        result = Detections.merge([detections])
+
+        assert isinstance(result.mask, np.ndarray)
+        assert result.mask[0, 0, 0]
+        assert not result.mask[0, 0, 1]
+        np.testing.assert_array_equal(np.ma.getdata(source_mask_array), source_data)
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(source_mask_array), source_mask
+        )
+
+    def test_mixed_merge_treats_hidden_pixels_as_background(self) -> None:
+        """Mixed merge hides masked foreground and leaves both inputs unchanged."""
+        detections = self._make_masked_dense_det()
+        source_mask_array = detections.mask
+        assert isinstance(source_mask_array, np.ma.MaskedArray)
+        compact = self._make_compact_det([[20, 20, 21, 21]])
+        assert isinstance(compact.mask, CompactMask)
+        source_data = np.ma.getdata(source_mask_array).copy()
+        source_mask = np.ma.getmaskarray(source_mask_array).copy()
+        compact_source = compact.mask.to_dense()
+
+        result = Detections.merge([detections, compact])
+
+        assert isinstance(result.mask, CompactMask)
+        dense_result = result.mask.to_dense()
+        assert dense_result[0, 0, 0]
+        assert not dense_result[0, 0, 1]
+        assert dense_result[1, 20, 20]
+        np.testing.assert_array_equal(np.ma.getdata(source_mask_array), source_data)
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(source_mask_array), source_mask
+        )
+        np.testing.assert_array_equal(compact.mask.to_dense(), compact_source)
 
     def test_mixed_compact_image_shape_mismatch_raises(self) -> None:
         """Merge with CompactMasks of different image_shapes raises ValueError."""

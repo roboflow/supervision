@@ -23,15 +23,14 @@ ______________________________________________________________________
 `CompactMask` stores each mask as a run-length encoding of its **bounding-box crop** rather than the full image canvas.
 
 ```
-dense (N,H,W) mask   →   N x crop_RLE + N x (x1,y1) offset
-8.3 GB               →   ~280 KB
+dense (N,H,W) mask   →   N x (crop RLE + shape + offset)
 ```
 
 The bounding boxes are already present in `Detections.xyxy`, so no extra metadata is required from the caller.
 
 ### Theoretical analysis (4K scene, 80x80 px objects, ~65% fill per bbox)
 
-Assumptions used throughout the PR design analysis:
+The storage estimates below assume the following scene.
 
 | Parameter              | Value                    |
 | ---------------------- | ------------------------ |
@@ -39,19 +38,19 @@ Assumptions used throughout the PR design analysis:
 | Avg bounding box       | 80x80 px = 6 400 px²     |
 | Fill ratio within bbox | ~65%                     |
 | Avg contour vertices   | ~400 pts                 |
-| Avg RLE runs / mask    | ~240 (3 runs x 80 rows)  |
+| Avg RLE counts / mask  | ~240                     |
 
 **Space comparison**
 
-| Format              | Per object     | N=100      | N=1 000  | vs Dense   |
-| ------------------- | -------------- | ---------- | -------- | ---------- |
-| **Dense** (current) | 8.29 MB        | 829 MB     | 8.3 GB   | 1x         |
-| Local Crop + Offset | 6.4 KB         | 640 KB     | 6.4 MB   | 1 300x     |
-| **Crop-RLE** ✓      | **~2 KB**      | **200 KB** | **2 MB** | **4 000x** |
-| Polygon ⚠ lossy     | ~3.2 KB        | 320 KB     | 3.2 MB   | 2 600x     |
-| memmap              | 8.29 MB (disk) | 829 MB     | 8.3 GB   | 1x (disk)  |
+| Format              | Per object     | N=100       | N=1 000      | vs Dense    |
+| ------------------- | -------------- | ----------- | ------------ | ----------- |
+| **Dense** (current) | 8.29 MB        | 829 MB      | 8.3 GB       | 1x          |
+| Local Crop + Offset | 6.4 KB         | 640 KB      | 6.4 MB       | 1 300x      |
+| **Crop-RLE** ✓      | **976 bytes**  | **97.6 KB** | **0.976 MB** | **~8 500x** |
+| Polygon ⚠ lossy     | ~3.2 KB        | 320 KB      | 3.2 MB       | 2 600x      |
+| memmap              | 8.29 MB (disk) | 829 MB      | 8.3 GB       | 1x (disk)   |
 
-Crop-RLE beats Local Crop because it only encodes actual pixel runs, skipping the ~35% background pixels within each bounding box.
+Each mask uses 240 four-byte counts for alternating background and foreground runs, plus 16 bytes for the crop shape and offset. This estimate excludes Python object overhead and optional cached crops. Even at the same fill ratio, a fragmented mask can have enough short runs to exceed the uncompressed crop size.
 
 **Encode time: dense array → format**
 
@@ -64,7 +63,9 @@ Crop-RLE beats Local Crop because it only encodes actual pixel runs, skipping th
 
 **Decode time: format → full (H, W) mask**
 
-Required only when a caller asks for full-frame masks: `CompactMask.to_dense()`, `np.asarray(compact_mask)`, integer indexing such as `compact_mask[i]`, and `mask_iou_batch` when only one of its inputs is a `CompactMask`. `MaskAnnotator` paints each mask's crop, `mask_iou_batch` on two `CompactMask` inputs compares crops, and `Detections.merge` of `CompactMask` inputs concatenates the encoded masks, so none of them decode full frames. Dominant cost at 4K is **allocating and zeroing a 8.29 MB array**, which is identical across all in-memory formats once full materialisation is needed.
+`CompactMask.to_dense()`, `np.asarray(compact_mask)` and integer indexing such as `compact_mask[i]` decode full frames. At 4K, **allocating and zeroing an 8.29 MB array** dominates the cost per frame.
+
+`mask_iou_batch` compares two `CompactMask` inputs using crops. With one compact input and one dense boolean array, it decodes one crop at a time and skips crops whose boxes miss every dense foreground box. For non-empty comparisons with a dense non-boolean array, it still expands the compact stack to preserve numeric weights. `MaskAnnotator` paints each mask's crop, and `Detections.merge` concatenates encoded masks when all inputs are compact.
 
 | Format                | N=10      | N=100      | N=1 000     |
 | --------------------- | --------- | ---------- | ----------- |

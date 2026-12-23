@@ -206,13 +206,7 @@ class TestCompactMaskIouBatch:
 
 
 class TestMaskIouBatchDispatch:
-    """Verify mask_iou_batch dispatches correctly for CompactMask inputs.
-
-    When both arguments are CompactMask, the function must route to the efficient RLE
-    implementation and produce identical results to the dense path.  When one argument
-    is dense and the other is CompactMask, the CompactMask must be materialised
-    transparently before computation.
-    """
+    """Check that compact pairs and mixed boolean inputs match dense IoU results."""
 
     def test_both_compact_dispatches_to_rle(self) -> None:
         img_h, img_w = 20, 20

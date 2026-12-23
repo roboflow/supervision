@@ -1669,6 +1669,7 @@ def _try_boxed_mask_iou(
     masks_true: npt.NDArray[np.bool_],
     masks_detection: npt.NDArray[np.bool_],
     overlap_metric: OverlapMetric,
+    float64_overlap: bool = False,
 ) -> npt.NDArray[np.floating] | None:
     """Count shared pixels only for masks whose boxes intersect, and only over the rows
     of the box. Requires NumPy >= 2.0.
@@ -1678,6 +1679,7 @@ def _try_boxed_mask_iou(
         masks_detection: Boolean masks of shape `(M, H, W)`, not empty. When it is
             `masks_true` itself, each pair is counted once.
         overlap_metric: Pairwise overlap measure.
+        float64_overlap: Divide exact counts in float64 for threshold comparisons.
 
     Returns:
         Pairwise overlap of shape `(N, M)`, or `None` if comparing the rows of all
@@ -1724,7 +1726,7 @@ def _try_boxed_mask_iou(
     detection_words = (
         true_words if symmetric else _pack_boxed_masks(masks_detection, detection_boxes)
     )
-    count_dtype = _count_dtype(height * width)
+    count_dtype = np.float64 if float64_overlap else _count_dtype(height * width)
     intersection_area = np.zeros(intersecting.shape, dtype=count_dtype)
     for index in np.flatnonzero(intersecting.any(axis=1)).tolist():
         columns = np.flatnonzero(intersecting[index])
@@ -1815,12 +1817,10 @@ def _mask_iou_batch_packed(
     overlap_metric: OverlapMetric,
     memory_limit: int,
     filled_bytes: int = 0,
+    *,
+    float64_overlap: bool = False,
 ) -> npt.NDArray[np.floating]:
-    """Internal function.
-
-    Chunked bit-packed overlap of two non-empty boolean mask stacks, sized to
-    `memory_limit`. Counts are exact integers, so the result equals the float
-    matmul path of :func:`~supervision.detection.overlap.iou.mask_iou_batch`.
+    """Compute chunked bit-packed overlap of two non-empty boolean mask stacks.
 
     Args:
         masks_true: 3D boolean `np.ndarray` of shape `(N, H, W)`.
@@ -1829,6 +1829,8 @@ def _mask_iou_batch_packed(
             between pairs of masks (e.g., IoU, IoS).
         memory_limit: Memory limit in MB that sizes the chunks of `masks_true`.
         filled_bytes: Bytes held by dense copies of masked inputs.
+        float64_overlap: Divide exact counts in float64 for threshold comparisons.
+            By default use the same precision as the dense matrix product.
 
     Returns:
         Pairwise overlap of shape `(N, M)`.
@@ -1836,7 +1838,7 @@ def _mask_iou_batch_packed(
     true_count, detection_count = len(masks_true), len(masks_detection)
     pixels = masks_true.shape[1] * masks_true.shape[2]
     limit_bytes = memory_limit * 1024 * 1024
-    count_dtype = _count_dtype(pixels)
+    count_dtype = np.float64 if float64_overlap else _count_dtype(pixels)
     packed_words = _pack_masks(masks_detection)
     detection_counts = _count_pixels(packed_words)
     detection_area = detection_counts.astype(count_dtype)
@@ -2009,7 +2011,7 @@ def _try_compact_mask_iou(
     masks_detection: npt.NDArray[np.bool_],
     overlap_metric: OverlapMetric,
 ) -> npt.NDArray[np.floating] | None:
-    """Encode only after both batches qualify, reusing one encoding for self-IoU.
+    """Compute overlap from tight crops when both mask stacks qualify.
 
     Args:
         masks_true: Boolean reference masks of shape ``(N, H, W)``.
@@ -2032,6 +2034,17 @@ def _try_compact_mask_iou(
 
         ```
     """
+    compact = _try_compact_masks(masks_true, masks_detection)
+    if compact is None:
+        return None
+    return compact_mask_iou_batch(*compact, overlap_metric)
+
+
+def _try_compact_masks(
+    masks_true: npt.NDArray[np.bool_],
+    masks_detection: npt.NDArray[np.bool_],
+) -> tuple[CompactMask, CompactMask] | None:
+    """Encode tight crops only if both stacks qualify, sharing self-IoU inputs."""
     boxes_true = _small_crop_boxes(masks_true)
     if boxes_true is None:
         return None
@@ -2047,7 +2060,35 @@ def _try_compact_mask_iou(
         if symmetric
         else CompactMask.from_dense(masks_detection, boxes_detection, shape)
     )
-    return compact_mask_iou_batch(compact_true, compact_detection, overlap_metric)
+    return compact_true, compact_detection
+
+
+def _compact_crop_boxes(compact: CompactMask) -> npt.NDArray[np.int64]:
+    """Compute exclusive crop edges in int64 before an int32 sum can overflow.
+
+    Args:
+        compact: Masks with (x, y) origins and (height, width) crop sizes.
+
+    Returns:
+        An `(N, 4)` array of (left, top, right, bottom) crop bounds.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> import supervision as sv
+        >>> from supervision.detection.overlap.iou import _compact_crop_boxes
+        >>> masks = sv.CompactMask.from_crops(
+        ...     [np.ones((2, 3), dtype=bool)], np.array([[5, 1]]), (4, 8)
+        ... )
+        >>> _compact_crop_boxes(masks).tolist()
+        [[5, 1, 8, 3]]
+
+        ```
+    """
+    boxes = np.empty((len(compact), 4), dtype=np.int64)
+    boxes[:, :2] = compact.offsets
+    boxes[:, 2:] = boxes[:, :2] + compact._crop_shapes[:, ::-1]
+    return boxes
 
 
 def _mixed_mask_iou(
@@ -2096,9 +2137,7 @@ def _mixed_mask_iou(
         dtype=count_dtype,
         count=len(dense),
     )
-    # Compact boxes are inclusive. Widen before moving to exclusive ends.
-    boxes = compact.bbox_xyxy.astype(np.int64)
-    boxes[:, 2:] += 1
+    boxes = _compact_crop_boxes(compact)
     limit_bytes = memory_limit * 1024 * 1024
     peak_bytes = filled_bytes
     for row, (left, top, right, bottom) in enumerate(boxes.tolist()):
