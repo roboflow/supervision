@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from decimal import Decimal
+from decimal import Decimal, Inexact, localcontext
 from fractions import Fraction
 from functools import partial
 from inspect import unwrap
@@ -1068,6 +1068,120 @@ def test_tint_image_accepts_grayscale_pillow_image(image: Image.Image) -> None:
     # then
     assert result.mode == "RGB"
     assert result.getpixel((0, 0)) == (128, 128, 128)
+
+
+@pytest.mark.parametrize(
+    "opacity",
+    [
+        pytest.param(0.5 + 0j, id="complex"),
+        pytest.param(np.complex64(0.5j), id="numpy-complex-imaginary"),
+        pytest.param(np.timedelta64(1, "ns"), id="timedelta-nanoseconds"),
+        pytest.param(np.timedelta64(1, "s"), id="timedelta-seconds"),
+        pytest.param(np.timedelta64("NaT"), id="timedelta-nat"),
+        pytest.param("0.5", id="string"),
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="pos-inf"),
+        pytest.param(float("-inf"), id="neg-inf"),
+        pytest.param(Decimal("NaN"), id="decimal-nan"),
+        pytest.param(Decimal("sNaN"), id="decimal-snan"),
+        pytest.param(Decimal("Infinity"), id="decimal-inf"),
+        pytest.param(Decimal("1.00000000000000000001"), id="decimal-above-one"),
+        pytest.param(-0.1, id="negative"),
+        pytest.param(1.1, id="above-one"),
+    ],
+)
+def test_tint_image_rejects_invalid_opacity(opacity: Any) -> None:
+    """Opacities outside the supported real range raise ValueError."""
+    image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+    with pytest.raises(ValueError, match="opacity must be"):
+        tint_image(image=image, color=Color.RED, opacity=opacity)
+
+
+@pytest.mark.parametrize(
+    ("opacity", "expected"),
+    [
+        pytest.param(0, 0, id="integer-zero"),
+        pytest.param(1, 255, id="integer-one"),
+        pytest.param(Fraction(1, 2), 128, id="fraction"),
+        pytest.param(Decimal("0.5"), 128, id="decimal"),
+    ],
+)
+def test_tint_image_blends_exact_opacity(opacity: Any, expected: int) -> None:
+    """Integer, Fraction, and Decimal opacities produce the expected blend."""
+    image = np.zeros((1, 1, 3), dtype=np.uint8)
+
+    result = tint_image(image=image, color=Color.WHITE, opacity=opacity)
+
+    np.testing.assert_array_equal(result, np.full_like(image, expected))
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+@pytest.mark.parametrize(
+    ("opacity", "expected_alpha"),
+    [
+        pytest.param(False, 0, id="boolean-zero"),
+        pytest.param(True, 255, id="boolean-one"),
+        pytest.param(np.bool_(True), 255, id="numpy-boolean"),
+        pytest.param(np.complex64(0.5), 128, id="numpy-real-complex"),
+        pytest.param(np.array(0.5), 128, id="zero-dimensional-array"),
+        pytest.param(np.array([0.5]), 128, id="one-element-array"),
+        pytest.param(Fraction(1, 2), 128, id="fraction"),
+        pytest.param(Decimal("0.5"), 128, id="decimal"),
+    ],
+)
+def test_tint_image_blends_exact_bgra_opacity(
+    opacity: Any, expected_alpha: int
+) -> None:
+    """Exact and legacy BGRA opacities preserve transparent-pixel coverage."""
+    image = np.zeros((1, 1, 4), dtype=np.uint8)
+
+    result = tint_image(image=image, color=Color.BLACK, opacity=opacity)
+
+    np.testing.assert_array_equal(result, [[[0, 0, 0, expected_alpha]]])
+
+
+def test_tint_image_preserves_decimal_complement_under_low_precision() -> None:
+    """The BGR blend does not depend on the caller's Decimal arithmetic context."""
+    image = np.full((1, 1, 3), 100, dtype=np.uint8)
+    opacity: Any = Decimal("0.15")
+
+    with localcontext() as context:
+        context.prec = 1
+        context.traps[Inexact] = True
+        result = tint_image(image=image, color=Color.BLACK, opacity=opacity)
+
+    np.testing.assert_array_equal(result, np.full_like(image, 85))
+
+
+@pytest.mark.parametrize(
+    ("opacity", "scale"),
+    [
+        pytest.param(Fraction(2**54 - 1, 2**54), 2**54, id="fraction"),
+        pytest.param(Decimal("0.99999999999999999"), 10**17, id="decimal"),
+    ],
+)
+def test_tint_image_preserves_exact_bgr_complement(opacity: Any, scale: int) -> None:
+    """A positive original-image weight survives opacity rounding to one."""
+    image = np.full((1, 1, 3), scale, dtype=np.float64)
+
+    result = tint_image(image=image, color=Color.BLACK, opacity=opacity)
+
+    np.testing.assert_array_equal(result, np.ones_like(image))
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant < 60,
+    reason="This test needs a longdouble mantissa wide enough to cross the midpoint.",
+)
+def test_tint_image_rounds_wide_bgra_opacity_directly_to_float32() -> None:
+    """Wide opacity just below the float32 midpoint yields alpha 127."""
+    image = np.zeros((1, 1, 4), dtype=np.uint8)
+    opacity = np.longdouble(0.5) - np.longdouble(2**-26) - np.longdouble(2**-60)
+
+    result = tint_image(image=image, color=Color.BLACK, opacity=opacity)
+
+    np.testing.assert_array_equal(result, [[[0, 0, 0, 127]]])
 
 
 def test_grayscale_image_accepts_grayscale_array() -> None:
