@@ -793,7 +793,9 @@ def test_oriented_box_anchors_asymmetric_trapezoid_invariance() -> None:
 
     for anchor in _ALL_ANCHORS:
         anchors = oriented_box_anchors(batch, anchor)
-        np.testing.assert_allclose(anchors, np.broadcast_to(anchors[0], anchors.shape), atol=1e-9)
+        np.testing.assert_allclose(
+            anchors, np.broadcast_to(anchors[0], anchors.shape), atol=1e-9
+        )
 
 
 # ---------------------------------------------------------------------------
