@@ -477,6 +477,37 @@ def _as_finite_box(value: Any) -> npt.NDArray[np.float64] | None:
     return box
 
 
+def _decode_qwen_detection_objects(text: str) -> list[dict[str, Any]]:
+    """Decode the Qwen detection objects of a response that has no array.
+
+    Qwen can answer with a bare `{"bbox_2d": ..., "label": ...}` object instead of
+    a list when it finds a single object.
+
+    Args:
+        text: Raw model response, possibly with prose and Markdown fences.
+
+    Returns:
+        Every complete JSON object holding a `bbox_2d` key, in response order.
+    """
+    decoder = json.JSONDecoder()
+    objects: list[dict[str, Any]] = []
+    decoded_until = 0
+    for brace in re.finditer(r"\{", text):
+        # Braces inside an object that was already kept are its own content.
+        if brace.start() < decoded_until:
+            continue
+        try:
+            decoded, end = decoder.raw_decode(text, brace.start())
+        except json.JSONDecodeError:
+            continue
+        except RecursionError:
+            break
+        if "bbox_2d" in decoded:
+            objects.append(decoded)
+            decoded_until = end
+    return objects
+
+
 def from_qwen_2_5_vl(
     result: str,
     input_wh: tuple[int, int],
@@ -492,6 +523,8 @@ def from_qwen_2_5_vl(
           ...
       ]
       ```
+
+    A single detection object that is not wrapped in a list is accepted too.
 
     A truncated response yields every complete detection before the cut. Items
     are skipped if they lack a four-coordinate box or any coordinate is non-finite
@@ -523,6 +556,8 @@ def from_qwen_2_5_vl(
     # Decode from the detection array itself so Markdown fences and backticks
     # inside JSON strings never become payload delimiters.
     start = _find_qwen_detection_array(text)
+    has_array = text.startswith("[", start)
+    response = text
     text = re.sub(r"```$", "", text[start:]).strip()
 
     # Recovery reads the unsliced response first: the last closing bracket can
@@ -550,6 +585,10 @@ def from_qwen_2_5_vl(
                     break
                 except (ValueError, SyntaxError, TypeError):
                     continue
+
+    # An empty array can be a field of a bare object, such as `"tags": []`.
+    if not has_array or data == []:
+        data = _decode_qwen_detection_objects(response)
 
     if not isinstance(data, list):
         return (np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str))
@@ -1467,6 +1506,9 @@ def from_google_gemini_2_0(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
+    # Gemini can answer with one bare object instead of a list of one.
+    if isinstance(data, dict):
+        data = [data]
 
     if not isinstance(data, list):
         return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str)
@@ -1546,6 +1588,9 @@ def from_google_gemini_2_5(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
+    # Gemini can answer with one bare object instead of a list of one.
+    if isinstance(data, dict):
+        data = [data]
 
     empty_result = (
         np.empty((0, 4)),

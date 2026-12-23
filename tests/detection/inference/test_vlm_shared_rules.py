@@ -370,6 +370,80 @@ def test_vlm_class_ids_class_ids_follow_selected_order(
     )
 
 
+class TestVlmSingleObject:
+    """One detection object outside a list parses like a list of one."""
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [
+            VLM.QWEN_2_5_VL,
+            VLM.QWEN_3_VL,
+            VLM.GOOGLE_GEMINI_2_0,
+            VLM.GOOGLE_GEMINI_2_5,
+            VLM.GOOGLE_GEMINI_3_5,
+        ],
+    )
+    @pytest.mark.parametrize(
+        "template",
+        [
+            pytest.param("{}", id="bare"),
+            pytest.param("```json\n{}\n```", id="fenced"),
+            pytest.param("Here is the cat:\n```json\n{}\n```", id="prose-then-fence"),
+        ],
+    )
+    def test_matches_list_of_one(self, vlm: VLM, template: str) -> None:
+        """A lone object gives the same detection as the same object in a list."""
+        box_key = "bbox_2d" if vlm in _QWEN_MODELS else "box_2d"
+        item = json.dumps({box_key: [100, 200, 300, 400], "label": "cat"})
+        input_wh = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+
+        single, listed = (
+            Detections.from_vlm(
+                vlm, template.format(body), resolution_wh=(1000, 1000), **input_wh
+            )
+            for body in (item, f"[{item}]")
+        )
+
+        assert len(single) == 1
+        np.testing.assert_array_equal(single.xyxy, listed.xyxy)
+        np.testing.assert_array_equal(
+            single[CLASS_NAME_DATA_FIELD], listed[CLASS_NAME_DATA_FIELD]
+        )
+
+    @pytest.mark.parametrize(
+        ("result", "expected_labels"),
+        [
+            pytest.param(
+                '{"tags": [], "bbox_2d": [100, 200, 300, 400], "label": "cat"}',
+                ["cat"],
+                id="empty-list-field",
+            ),
+            pytest.param(
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'
+                '{"bbox_2d": [5, 6, 7, 8], "label": "dog"}',
+                ["cat", "dog"],
+                id="one-object-per-line",
+            ),
+            pytest.param(
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n{"bbox_2d": [5, 6',
+                ["cat"],
+                id="truncated-second-object",
+            ),
+            pytest.param('{"bbox_2d": [1, 2], "label": "cat"}', [], id="short-box"),
+            pytest.param('{"bbox_2d": [1, 2, 3, 4]}', [], id="missing-label"),
+        ],
+    )
+    def test_qwen_reads_objects_without_array(
+        self, result: str, expected_labels: list[str]
+    ) -> None:
+        """Qwen objects outside a list follow the same validity rules as items."""
+        detections = Detections.from_vlm(
+            VLM.QWEN_3_VL, result, resolution_wh=(1000, 1000)
+        )
+
+        assert list(detections.data.get(CLASS_NAME_DATA_FIELD, [])) == expected_labels
+
+
 class TestVlmResolution:
     """Resolution outcomes for every VLM model."""
 
