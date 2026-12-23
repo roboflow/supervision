@@ -1601,3 +1601,24 @@ class TestPascalVocDevkitConvention:
         assert bndbox == [4, 3, 16, 11]
         assert bndbox[2] >= np.max(polygon[:, 0])
         assert bndbox[3] >= np.max(polygon[:, 1])
+
+
+def test_object_to_pascal_voc_preserves_float16_large_coordinates() -> None:
+    """Preserve box and polygon coordinates when applying the VOC offset."""
+    xyxy = np.array([2050, 2054, 2052, 2056], dtype=np.float16)
+    polygon = np.array([[2050, 2054], [2052, 2054], [2052, 2056]], dtype=np.float16)
+
+    element = object_to_pascal_voc(xyxy=xyxy, name="box", polygon=polygon)
+
+    bndbox = element.find("bndbox")
+    assert bndbox is not None
+    assert bndbox.findtext("xmin") == "2051"
+    assert bndbox.findtext("ymin") == "2055"
+    assert bndbox.findtext("xmax") == "2052"
+    assert bndbox.findtext("ymax") == "2056"
+    poly = element.find("polygon")
+    assert poly is not None
+    np.testing.assert_array_equal(
+        parse_polygon_points(poly),
+        np.array([[2051, 2055], [2053, 2055], [2053, 2057]]),
+    )
