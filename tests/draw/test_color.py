@@ -5,6 +5,8 @@ import pytest
 from matplotlib import colormaps
 from matplotlib.colors import to_hex
 
+from supervision.annotators.core import BoxAnnotator
+from supervision.annotators.utils import is_valid_hex
 from supervision.draw.color import Color, ColorPalette, unify_to_bgr
 from tests.helpers import run_python_source
 
@@ -15,6 +17,17 @@ class _HexWithOverriddenStrip(str):
     def strip(self, chars: str | None = None, /) -> str:
         """Return a different valid hex color regardless of the stored text."""
         return "#00ff00"
+
+
+def test_annotator_uses_stored_hex_text() -> None:
+    """A strip override cannot change the drawing color or hide invalid digits."""
+    red = _HexWithOverriddenStrip(" #ff0000 ")
+    invalid = _HexWithOverriddenStrip(" bad! ")
+
+    annotator = BoxAnnotator(color=red)
+
+    assert annotator.color == Color.RED
+    assert not is_valid_hex(invalid)
 
 
 @pytest.mark.parametrize(

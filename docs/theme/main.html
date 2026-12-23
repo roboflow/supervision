@@ -311,7 +311,7 @@ APIs described here may have changed or been removed, so use the <a href="{{ lat
       "name": "How do I benchmark a model?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Use supervision.metrics.mean_average_precision.MeanAveragePrecision for mAP and sv.ConfusionMatrix for confusion matrices. Accumulate predictions and ground-truth Detections, then call compute() to calculate metrics."
+        "text": "The base package supports both mAP and confusion matrices. For mAP, call update() on a supervision.metrics.MeanAveragePrecision instance with each batch of predictions and ground truth, then call compute(). For class counts, pass the predictions, targets and class names to sv.ConfusionMatrix.from_detections(). Read the counts directly from the returned object's .matrix or call .plot()."
       }
     },
     {

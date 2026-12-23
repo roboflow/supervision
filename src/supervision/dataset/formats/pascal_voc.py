@@ -588,12 +588,23 @@ def parse_polygon_points(polygon: Element) -> npt.NDArray[np.float64]:
 
     Vertices stay floats so the caller can apply the 1-index offset before rounding them
     to pixels for rasterisation.
+
+    Raises:
+        ValueError: If a coordinate element has no text, holds a non-finite or
+            non-numeric value, or the polygon has an odd number of coordinates.
     """
     coordinates: list[float] = []
     for coord in polygon.findall(".//*"):
         if coord.text is None:
             raise ValueError("Missing polygon coordinate value in Pascal VOC.")
         coordinates.append(_parse_coordinate(coord.text, coord.tag))
+    if len(coordinates) % 2 != 0:
+        raise ValueError(
+            "Pascal VOC polygon must have an even number of coordinate values, "
+            f"got {len(coordinates)}."
+        )
+    if not coordinates:
+        return np.empty((0, 2), dtype=np.float64)
     return np.array(
         [(coordinates[i], coordinates[i + 1]) for i in range(0, len(coordinates), 2)],
         dtype=np.float64,

@@ -698,12 +698,11 @@ def _mask_iou_with_jaccard(
     masks_detection: Sequence[_MaskRow],
     is_crowd: list[bool],
 ) -> npt.NDArray[np.float64]:
-    """
-    Calculate the IoU between detection masks (dt) and ground-truth masks (gt),
-    following the COCO convention: a detection may match any subregion of a
-    crowd ground truth, so for crowd rows the union collapses to the detection
-    area (mask counterpart of
-    :func:`~supervision.detection.overlap.iou.box_iou_batch_with_jaccard`).
+    """Compute mask IoU with the COCO crowd convention.
+
+    Crowd regions use the prediction area as the denominator. A fully covered
+    nonempty prediction scores 1.0 and an empty prediction scores zero, as in
+    :func:`~supervision.detection.overlap.iou.box_iou_batch_with_jaccard`.
 
     Args:
         masks_true: Ground-truth masks as dense `(H, W)` arrays or compact row
@@ -729,6 +728,8 @@ def _mask_iou_with_jaccard(
             "Ground-truth and detection masks must share the same spatial "
             f"dimensions; got {mask_shape} and a different shape."
         )
+    if 0 in mask_shape:
+        return np.zeros((len(masks_detection), len(masks_true)), dtype=np.float64)
 
     if any(
         isinstance(mask, tuple) for mask in itertools.chain(masks_true, masks_detection)
@@ -763,7 +764,6 @@ def _mask_iou_with_jaccard(
         )
     area_dt = dt_flat.sum(axis=1, dtype=np.float64)  # (dt,)
     iou = np.empty((len(masks_detection), len(masks_true)), dtype=np.float64)
-    eps = np.spacing(1)
 
     count_itemsize = np.dtype(count_dtype).itemsize
     per_gt_buffer_bytes = pixels * count_itemsize + 3 * len(dt_flat) * 8
@@ -779,20 +779,16 @@ def _mask_iou_with_jaccard(
         area_inter = (dt_flat @ gt_masks.T).astype(np.float64)
         area_gt = gt_masks.sum(axis=1, dtype=np.float64)
         union = area_dt[:, None] + area_gt - area_inter
-        iou_chunk = np.divide(
+        # Use the same zero guard for both denominators without shifting exact ties.
+        crowd_chunk = crowd[gt_chunk_start:gt_chunk_stop]
+        if np.any(crowd_chunk):
+            union[:, crowd_chunk] = area_dt[:, None]
+        iou[:, gt_chunk_start:gt_chunk_stop] = np.divide(
             area_inter,
             union,
             out=np.zeros_like(area_inter),
             where=union != 0,
         )
-
-        crowd_chunk = crowd[gt_chunk_start:gt_chunk_stop]
-        if np.any(crowd_chunk):
-            # COCO crowd regions use detection area as the denominator.
-            iou_chunk[:, crowd_chunk] = area_inter[:, crowd_chunk] / (
-                area_dt[:, None] + eps
-            )
-        iou[:, gt_chunk_start:gt_chunk_stop] = iou_chunk
 
     return iou
 
