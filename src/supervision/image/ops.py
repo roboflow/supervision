@@ -1230,8 +1230,12 @@ def tint_image(
 
     Raises:
         TypeError: If `image` is not a `numpy.ndarray` or `PIL.Image.Image`.
-        ValueError: If opacity is boolean, complex, non-real, non-finite, or outside
-            range [0.0, 1.0].
+        ValueError: If opacity is non-real, non-finite, or outside [0.0, 1.0].
+
+    Note:
+        One-element arrays containing a valid opacity are accepted. Passing a boolean
+        or a NumPy complex scalar with zero imaginary part is deprecated in
+        `0.35.0` and will raise `ValueError` from `0.38.0`.
 
     Examples:
         ```pycon
@@ -1250,10 +1254,19 @@ def tint_image(
 
     ![tint-image](https://media.roboflow.com/supervision-docs/supervision-docs-tint-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
-    if isinstance(opacity, (bool, np.bool_)) or not isinstance(
-        opacity, (numbers.Real, Decimal)
+    opacity_error = "opacity must be a real number between 0.0 and 1.0"
+    try:
+        opacity, is_deprecated_type = unwrap_legacy_real_scalar(opacity)
+    except ValueError as exc:
+        raise ValueError(opacity_error) from exc
+    # Reject invalid scalar types before comparing them to the opacity range.
+    if (
+        # NumPy registers timedelta64 as a real number despite its units.
+        isinstance(opacity, np.timedelta64)
+        # Decimal is a real opacity value but does not register with numbers.Real.
+        or not isinstance(opacity, (numbers.Real, Decimal))
     ):
-        raise ValueError("opacity must be a real number between 0.0 and 1.0")
+        raise ValueError(opacity_error)
     if isinstance(opacity, Decimal):
         is_valid_opacity = opacity.is_finite() and 0 <= opacity <= 1
     elif isinstance(opacity, (float, np.floating)):
@@ -1262,7 +1275,12 @@ def tint_image(
         is_valid_opacity = bool(0 <= opacity <= 1)
     if not is_valid_opacity:
         raise ValueError("opacity must be between 0.0 and 1.0")
-    opacity_float = float(opacity)
+    if is_deprecated_type:
+        warn_deprecated(
+            "Passing a boolean or NumPy complex `opacity` to `tint_image` is "
+            "deprecated in `0.35.0` and will raise `ValueError` from `0.38.0`. "
+            "Pass a real number instead."
+        )
 
     assert isinstance(image, np.ndarray)
     if _is_single_channel(image):
@@ -1270,19 +1288,30 @@ def tint_image(
         image = cast(npt.NDArray[np.uint8], cv2.cvtColor(image, cv2.COLOR_GRAY2BGR))
     if _is_bgra(image):
         overlay = np.full_like(image[..., :3], fill_value=color.as_bgr())
-        alpha = _opacity_alpha(image.shape[:2], opacity_float)
+        # Cast to the float32 alpha buffer directly to avoid double rounding.
+        alpha = _opacity_alpha(image.shape[:2], opacity)
         return _composite_over_bgra(image, overlay, alpha)
     overlay = np.full_like(image, fill_value=color.as_bgr(), dtype=image.dtype)
     # No `dst`: let the blend allocate its own buffer. Passing `image` there wrote
     # the tint back into the caller's array for a NumPy input, while a Pillow input
     # was shielded by the ndarray conversion the decorator makes.
+    # Compute the complement before narrowing either weight for the backend.
+    if isinstance(opacity, Decimal):
+        # At or below half the gap to the float below 1.0, beta rounds to 1.0.
+        # Avoid constructing a Fraction with a huge denominator for tiny Decimals.
+        beta = 1.0
+        if opacity > Decimal.from_float(2.0**-54):
+            # Fraction subtraction is independent of the caller's Decimal context.
+            beta = float(1 - Fraction(opacity))
+    else:
+        beta = float(1 - opacity)
     return cast(
         npt.NDArray[np.uint8],
         cv2.addWeighted(
             src1=overlay,
-            alpha=opacity_float,
+            alpha=float(opacity),
             src2=image,
-            beta=1.0 - opacity_float,
+            beta=beta,
             gamma=0,
         ),
     )
