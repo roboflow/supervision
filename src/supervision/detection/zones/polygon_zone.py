@@ -180,8 +180,8 @@ def _footprint_polygons(detections: Detections) -> npt.NDArray[np.float64]:
     Oriented boxes stored in ``data[ORIENTED_BOX_COORDINATES]`` are used directly
     after shape validation; axis-aligned boxes become their four corners in
     :func:`~supervision.detection.shapes.converters.xyxy_to_polygons` order. The
-    corners stay continuous, neither truncated nor filtered, so a
-    ``coord_transform`` maps the exact footprint before anything is quantized.
+    corners are converted to float64 without truncating them to pixel indices.
+    The coordinate transform maps those floating-point values.
 
     Args:
         detections: Detections whose footprints are extracted.
@@ -205,9 +205,8 @@ def _transform_footprints_to_union_mask(
 ) -> npt.NDArray[np.bool_]:
     """Rasterize detection footprints mapped through ``coord_transform.rel_to_abs``.
 
-    Footprint corners keep their continuous coordinates through the transform and
-    are quantized once, in the zone's reference frame, so fractional or scaling
-    camera motion does not bias the covered area. Oriented boxes are rasterized
+    The transform receives float64 corner coordinates. Rasterization uses the
+    mapped coordinates in the zone's reference frame. Oriented boxes are rasterized
     by :func:`~supervision.detection.shapes._footprints._polygons_union_mask`, as
     without a transform. Axis-aligned boxes are rasterized by
     :func:`~supervision.detection.zones.polygon_zone._quads_union_mask`, which
@@ -896,9 +895,9 @@ class PolygonZone:
         When ``coord_transform`` is provided, each detection's footprint is mapped
         into the zone's reference frame with
         :meth:`~supervision.geometry.core.CoordinatesTransformation.rel_to_abs`
-        before the intersection. Corners are mapped with their exact coordinates
-        and quantized only in the zone's reference frame, so fractional or
-        scaling camera motion does not bias the result. A bounding box that stays
+        before the intersection. The transform receives float64 corner coordinates,
+        so higher-precision inputs can round before mapping. Rasterization uses
+        the mapped coordinates in the zone's reference frame. A bounding box that stays
         axis-aligned covers what an untransformed box spanning its mapped corners
         would; one that becomes a general quadrilateral, for example under
         rotation or perspective, covers each pixel ``(x, y)`` whose corner
@@ -956,8 +955,9 @@ class PolygonZone:
                 `detections` is empty.
             ValueError: If a dense detection mask is not of shape `(N, H, W)`, with
                 `N` detections.
-            ValueError: If the oriented box corners are not of shape `(N, 4, 2)` or
-                `(N, 8)`, with `N` detections.
+            ValueError: If nonempty detections use oriented boxes for their footprints
+                and the corners are not of shape `(N, 4, 2)` or `(N, 8)`, with
+                `N` detections.
             ValueError: If the finite coordinates of the oriented box corners, mapped
                 by ``coord_transform`` when it is given, cannot be represented as
                 `int32` after truncation. Axis-aligned boxes are clipped instead,

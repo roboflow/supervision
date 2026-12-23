@@ -160,8 +160,9 @@ def _detections_to_union_mask(
     Raises:
         ValueError: If a dense mask is not of shape ``(N, H, W)``, with ``N``
             detections.
-        ValueError: If the oriented box corners are not of shape ``(N, 4, 2)`` or
-            ``(N, 8)``, with ``N`` detections.
+        ValueError: If nonempty detections use oriented boxes for their footprints
+            and the corners are not of shape ``(N, 4, 2)`` or ``(N, 8)``, with
+            ``N`` detections.
     """
     width, height = resolution_wh
     if len(detections) == 0:
