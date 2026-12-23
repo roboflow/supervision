@@ -126,6 +126,27 @@ def test_plot_preserves_alpha_channel(
     np.testing.assert_array_equal(actual, expected)
 
 
+def test_plot_image_makes_noncontiguous_grayscale_input_contiguous(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grayscale fast path honors Matplotlib's contiguous-array contract."""
+    import matplotlib.pyplot as plt
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    source = np.arange(12, dtype=np.uint8).reshape(3, 4)
+    image = source[:, ::2]
+    assert not image.flags.c_contiguous
+
+    plot_image(image=image)
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    actual = np.asarray(drawn.get_array())
+    plt.close(figure)
+    assert actual.flags.c_contiguous
+    np.testing.assert_array_equal(actual, image)
+
+
 def test_plot_images_grid_rejects_excess_images_before_conversion() -> None:
     """Grid capacity takes precedence over conversion of an empty RGB image."""
     images = [Image.new("RGB", (0, 1)), Image.new("RGB", (1, 1))]
