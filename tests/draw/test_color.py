@@ -1,7 +1,9 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
-from typing import Any
+from decimal import Decimal
+from typing import Any, cast
 
+import numpy as np
 import pytest
 from matplotlib import colormaps
 from matplotlib.colors import to_hex
@@ -463,7 +465,7 @@ def test_draw_color_import_does_not_import_matplotlib_pyplot() -> None:
 
 
 class TestColorInputValidation:
-    """`Color` constructors reject non-string hex codes and non-real channels."""
+    """Color constructors diagnose invalid inputs and preserve valid channels."""
 
     @pytest.mark.parametrize(
         "bad_hex",
@@ -478,20 +480,38 @@ class TestColorInputValidation:
         with pytest.raises(TypeError, match="Expected color_hex to be a string"):
             Color.from_hex(bad_hex)
 
+    def test_from_rgba_tuple_preserves_boolean_alpha(self) -> None:
+        """A boolean alpha channel retains its released hex representation."""
+        color = Color.from_rgba_tuple((255, 0, 0, True))
+
+        assert color.a is True
+        assert color.as_hex() == "#ff000001"
+
+    def test_from_rgb_tuple_preserves_decimal_channel(self) -> None:
+        """An in-range decimal channel retains its value and type."""
+        red = Decimal("10.1")
+        channels: tuple[Any, int, int] = (red, 0, 0)
+
+        color = Color.from_rgb_tuple(channels)
+
+        assert cast(object, color.r) is red
+
+    def test_from_rgb_tuple_preserves_numpy_integer(self) -> None:
+        """A NumPy integer channel still produces its ordinary hex color."""
+        channels: tuple[Any, int, int] = (np.int64(1), 0, 0)
+
+        color = Color.from_rgb_tuple(channels)
+
+        assert color.as_hex() == "#010000"
+
     @pytest.mark.parametrize(
         ("factory", "bad_tuple", "match"),
         [
             pytest.param(
                 Color.from_rgb_tuple,
-                (True, 0, 0),
-                "RGB values must be real numbers",
-                id="rgb-bool",
-            ),
-            pytest.param(
-                Color.from_bgr_tuple,
-                (0, False, 255),
-                "BGR values must be real numbers",
-                id="bgr-bool",
+                (np.timedelta64(1, "ns"), 0, 0),
+                "RGB channels cannot be durations",
+                id="rgb-duration",
             ),
             pytest.param(
                 Color.from_rgba_tuple,
@@ -511,11 +531,17 @@ class TestColorInputValidation:
                 "RGB values must be in range 0-255",
                 id="rgb-nan",
             ),
+            pytest.param(
+                Color.from_rgb_tuple,
+                (Decimal("NaN"), 0, 0),
+                "RGB values must be real numbers",
+                id="rgb-decimal-nan",
+            ),
         ],
     )
     def test_from_tuple_rejects_invalid_channels(
         self, factory: Any, bad_tuple: tuple[Any, ...], match: str
     ) -> None:
-        """Boolean, complex, string, and NaN channels raise `ValueError`."""
+        """Duration, complex, string, and NaN channels raise `ValueError`."""
         with pytest.raises(ValueError, match=match):
             factory(bad_tuple)

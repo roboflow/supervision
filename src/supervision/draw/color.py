@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-import numbers
 from dataclasses import dataclass
+from decimal import InvalidOperation
 from typing import Any, cast
+
+import numpy as np
 
 from supervision.utils.internal import classproperty
 
@@ -54,30 +56,34 @@ ROBOFLOW_COLOR_PALETTE = ["C28DFC", "A351FB", "8315F9", "6706CE", "5905B3", "4D0
 
 
 def _validate_color_channels(channels: tuple[Any, ...], format_name: str) -> None:
-    """Validate that color channel values are real numbers in the range 0-255.
+    """Validate that color channels fit in the inclusive byte range.
 
     Args:
         channels: Tuple of channel values in the order implied by `format_name`.
         format_name: Format label included in error messages (e.g., `"RGB"`).
 
     Raises:
-        ValueError: If any channel is a boolean, not a real number, non-finite,
-            or outside the range 0-255.
+        ValueError: If a channel is a duration, cannot be compared to the channel
+            bounds, or is not in the inclusive range 0-255.
 
     Example:
         ```pycon
-        >>> _validate_color_channels((255, 128, 0), "RGB")
+        >>> _validate_color_channels((-1, 128, 0), "RGB")
+        Traceback (most recent call last):
+        ValueError: RGB values must be in range 0-255, got (-1, 128, 0)
 
         ```
     """
-    if any(
-        isinstance(value, bool) or not isinstance(value, numbers.Real)
-        for value in channels
-    ):
+    # NumPy durations can compare as integer counts without being color channels.
+    if any(isinstance(value, np.timedelta64) for value in channels):
+        raise ValueError(f"{format_name} channels cannot be durations, got {channels}")
+    try:
+        in_range = all(0 <= value <= 255 for value in channels)
+    except (TypeError, InvalidOperation) as error:
         raise ValueError(
             f"{format_name} values must be real numbers in range 0-255, got {channels}"
-        )
-    if not all(0 <= value <= 255 for value in channels):
+        ) from error
+    if not in_range:
         raise ValueError(f"{format_name} values must be in range 0-255, got {channels}")
 
 
@@ -210,8 +216,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any RGB value is a boolean, not a real number,
-                non-finite, or outside the range 0-255.
+            ValueError: If an RGB channel is a duration, cannot be compared to the
+                channel bounds, or is not in the inclusive range 0-255.
 
         Example:
             ```pycon
@@ -237,8 +243,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any BGR value is a boolean, not a real number,
-                non-finite, or outside the range 0-255.
+            ValueError: If a BGR channel is a duration, cannot be compared to the
+                channel bounds, or is not in the inclusive range 0-255.
 
         Example:
             ```pycon
@@ -264,8 +270,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any RGBA value is a boolean, not a real number,
-                non-finite, or outside the range 0-255.
+            ValueError: If an RGBA channel is a duration, cannot be compared to the
+                channel bounds, or is not in the inclusive range 0-255.
 
         Example:
             ```pycon
@@ -291,8 +297,8 @@ class Color:
             An instance representing the color.
 
         Raises:
-            ValueError: If any BGRA value is a boolean, not a real number,
-                non-finite, or outside the range 0-255.
+            ValueError: If a BGRA channel is a duration, cannot be compared to the
+                channel bounds, or is not in the inclusive range 0-255.
 
         Example:
             ```pycon

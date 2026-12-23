@@ -29,7 +29,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Video and utilities**: `sv.JSONSink` now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously, these values raised `TypeError`; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. `NaT` values remain `null` and keys remain `"null"`. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. ([#3398](https://github.com/roboflow/supervision/pull/3398))
 
-- **Annotators**: `sv.Color.from_hex` now raises a clear `TypeError` for non-string inputs, and `Color.from_rgb_tuple`, `Color.from_bgr_tuple`, `Color.from_rgba_tuple`, and `Color.from_bgra_tuple` now reject boolean, complex, and non-real channel values with `ValueError`. ([#3432](https://github.com/roboflow/supervision/pull/3432))
+- **Annotators**: `sv.Color.from_hex` now raises a clearer `TypeError` for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with `ValueError` and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
 ## Releases
 
