@@ -546,8 +546,9 @@ class TestScaleImage:
             pytest.param(np.array(0.58 + 0j), (57, 115), id="complex128-zero-dim"),
             pytest.param(
                 np.complex64(0.58),
+                # Legacy promotion widens to complex128 and loses the pixel.
                 (57, 115)
-                if np.lib.NumpyVersion(np.__version__) < "2.0.0"
+                if (1 * np.complex64(1)).dtype == np.complex128
                 else (58, 116),
                 id="complex64-scalar-promotion",
             ),
