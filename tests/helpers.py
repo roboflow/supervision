@@ -73,6 +73,27 @@ class EndlessSequence(Sequence[int]):
         return 1
 
 
+class ClassProxy:
+    """Stand in for coordinates and report their class, as object proxies do."""
+
+    def __init__(self, wrapped: Any) -> None:
+        """Keep the wrapped coordinates."""
+        self._wrapped = wrapped
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        """Report the wrapped class to `isinstance`."""
+        return type(self._wrapped)
+
+    def __len__(self) -> int:
+        """Expose the wrapped length."""
+        return len(self._wrapped)
+
+    def __getitem__(self, index: Any) -> Any:
+        """Read one wrapped item."""
+        return self._wrapped[index]
+
+
 def object_box_with_cell(value: Any) -> np.ndarray:
     """Store a single coordinate without letting NumPy unpack it."""
     box = np.array([1, 2, 5, 6], dtype=object)

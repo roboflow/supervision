@@ -21,7 +21,7 @@ from supervision.utils.internal import (
     unwrap_legacy_real_elements,
     unwrap_legacy_real_scalar,
 )
-from tests.helpers import BrokenIterationList
+from tests.helpers import BrokenIterationList, ClassProxy
 
 
 class MockClass:
@@ -354,9 +354,24 @@ def test_unwrap_legacy_real_elements_rejects_masked_values(values: Any) -> None:
         unwrap_legacy_real_elements(values)
 
 
+def _masked_cell_under_lists(levels: int) -> Any:
+    """Wrap a 0-D object array holding a masked scalar in nested lists."""
+    value: Any = np.empty((), dtype=object)
+    value[()] = np.ma.array(7, mask=True)
+    for _ in range(levels):
+        value = [value]
+    return value
+
+
 @pytest.mark.parametrize(
     ("values", "expected"),
     [
+        pytest.param(ClassProxy([1, 2]), False, id="proxy-list"),
+        pytest.param(ClassProxy((1, 2)), False, id="proxy-tuple"),
+        pytest.param(ClassProxy(np.array([1, 2])), False, id="proxy-array"),
+        pytest.param(
+            _masked_cell_under_lists(64), True, id="object-cell-at-depth-limit"
+        ),
         pytest.param(deque([np.ma.masked]), False, id="deque"),
         pytest.param(UserList([[np.ma.masked]]), False, id="user-list"),
         pytest.param(BrokenIterationList([np.ma.masked]), True, id="stored-mask"),
@@ -377,7 +392,9 @@ def test_unwrap_legacy_real_elements_rejects_masked_values(values: Any) -> None:
             id="structured-unmasked",
         ),
         pytest.param(
-            np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=True),
+            np.ma.array(
+                np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=[(False, True)]
+            ),
             True,
             id="structured-masked",
         ),

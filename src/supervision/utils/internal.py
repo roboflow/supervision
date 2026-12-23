@@ -300,7 +300,21 @@ def unwrap_legacy_real_scalar(
 
 
 def _without_broadcast_repeats(values: npt.ArrayLike) -> np.ndarray:
-    """Keep one copy along each zero-stride axis without expanding the view."""
+    """Keep one copy along each zero-stride axis without expanding the view.
+
+    Args:
+        values: Array or array-like, possibly a broadcast view.
+
+    Returns:
+        A view holding one element along every axis that repeats one value.
+
+    Example:
+        ```pycon
+        >>> _without_broadcast_repeats(np.broadcast_to(np.arange(3), (1000, 3))).shape
+        (1, 3)
+
+        ```
+    """
     array = np.asarray(values)
     if 0 not in array.strides:
         return array
@@ -334,7 +348,10 @@ def has_masked_values(values: Any) -> bool:
     seen = {id(values)}
     while pending:
         value, depth = pending.popleft()
-        if isinstance(value, np.ma.MaskedArray):
+        # The built-in readers below need the real type, but `isinstance` also
+        # accepts the type a proxy only reports through `__class__`.
+        kind = type(value)
+        if issubclass(kind, np.ma.MaskedArray):
             mask = np.ma.getmask(value)
             if mask is not np.ma.nomask:
                 mask = _without_broadcast_repeats(mask)
@@ -343,15 +360,14 @@ def has_masked_values(values: Any) -> bool:
                     mask = np.ma.flatten_mask(mask)
                 if mask.any():
                     return True
-        if depth == 64:
-            continue
         # Read stored items even when a subclass overrides iteration.
         items: Iterator[Any]
-        if isinstance(value, list):
+        if depth < 64 and issubclass(kind, list):
             items = list.__iter__(value)
-        elif isinstance(value, tuple):
+        elif depth < 64 and issubclass(kind, tuple):
             items = tuple.__iter__(value)
-        elif isinstance(value, np.ndarray) and value.dtype.kind == "O":
+        elif issubclass(kind, np.ndarray) and value.dtype.kind == "O":
+            # Cells are read past the depth limit: a 0-D array adds no dimension.
             # NumPy's flat iterator is limited to 32 dimensions even on NumPy 2.
             array = _without_broadcast_repeats(value)
             cells = map(array.item, range(array.size))

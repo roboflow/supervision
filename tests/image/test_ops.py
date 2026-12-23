@@ -44,6 +44,7 @@ from supervision.image.ops import (
 from supervision.image.types import _is_bgra
 from tests.helpers import (
     BrokenIterationList,
+    ClassProxy,
     EndlessSequence,
     SelfNestingSequence,
     object_box_with_cell,
@@ -1545,6 +1546,24 @@ def test_crop_image_accepts_non_iterable_array_box(protocol: str) -> None:
     coordinates = np.array([1, 1, 3, 2])
     box = _ArrayBox()
     setattr(box, protocol, getattr(coordinates, protocol))
+
+    cropped = crop_image(image, box)
+
+    np.testing.assert_array_equal(cropped, image[1:2, 1:3])
+
+
+@pytest.mark.parametrize(
+    "coordinates",
+    [
+        pytest.param([1, 1, 3, 2], id="list"),
+        pytest.param((1, 1, 3, 2), id="tuple"),
+        pytest.param(np.array([1, 1, 3, 2]), id="array"),
+    ],
+)
+def test_crop_image_accepts_class_proxy_box(coordinates: Any) -> None:
+    """Crop with a proxy that reports the class of the wrapped coordinates."""
+    image = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    box: Any = ClassProxy(coordinates)
 
     cropped = crop_image(image, box)
 
