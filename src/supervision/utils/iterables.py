@@ -13,7 +13,7 @@ def create_batches(
 
     Args:
         sequence: The sequence to be split into batches.
-        batch_size: The expected size of a batch.
+        batch_size: The expected size of a batch. Values below 1 are treated as 1.
 
     Returns:
         A generator that yields chunks
