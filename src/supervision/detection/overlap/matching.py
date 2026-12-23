@@ -28,6 +28,7 @@ Used by:
 """
 
 from collections.abc import Iterator
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -75,8 +76,8 @@ def _greedy_match(
 def _match_detection_batch_with_target_indices(
     predictions_classes: npt.NDArray[np.int32],
     target_classes: npt.NDArray[np.int32],
-    iou: npt.NDArray[np.float32],
-    iou_thresholds: npt.NDArray[np.float32],
+    iou: npt.NDArray[np.floating[Any]],
+    iou_thresholds: npt.NDArray[np.floating[Any]],
     target_scored_mask: npt.NDArray[np.bool_] | None = None,
 ) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.int32]]:
     """Match predictions to targets and retain target indices per IoU threshold.
@@ -121,7 +122,7 @@ def _match_detection_batch_with_target_indices(
 
     def _prepare_sorted_pairs(
         mask: npt.NDArray[np.bool_],
-    ) -> tuple[npt.NDArray[np.float32], list[int], list[int]]:
+    ) -> tuple[npt.NDArray[np.floating[Any]], list[int], list[int]]:
         """Extract and sort candidate (target, pred) pairs once by descending IoU."""
         t_idx, p_idx = np.nonzero(mask)
         if len(t_idx) == 0:

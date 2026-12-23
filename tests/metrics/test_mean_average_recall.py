@@ -15,7 +15,13 @@ from supervision.config import (
 )
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.metrics import MeanAverageRecall, MetricTarget
+from supervision.metrics import (
+    F1Score,
+    MeanAverageRecall,
+    MetricTarget,
+    Precision,
+    Recall,
+)
 from supervision.metrics.utils.object_size import get_detection_areas
 from supervision.utils.internal import SupervisionWarnings
 from tests.metrics.coco_reference import evaluate_detections
@@ -1392,8 +1398,6 @@ class TestMeanAverageRecallCocoSizeBuckets:
 
 def _make_compact_rect(width: int, shape: tuple[int, int]) -> Detections:
     """Create a single-detection rectangular CompactMask on the given canvas."""
-    from supervision.detection.shapes.compact_mask import CompactMask
-
     mask = CompactMask.from_crops(
         [np.ones((100, width), dtype=bool)],
         np.array([[0, 0]]),
@@ -1407,54 +1411,87 @@ def _make_compact_rect(width: int, shape: tuple[int, int]) -> Detections:
     )
 
 
+_MASK_METRIC_CASES = [
+    pytest.param(Precision, "precision_scores", id="precision"),
+    pytest.param(Recall, "recall_scores", id="recall"),
+    pytest.param(F1Score, "f1_scores", id="f1"),
+    pytest.param(MeanAverageRecall, "recall_per_class", id="mar"),
+]
+
+
+@pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
 @pytest.mark.parametrize(
-    "shape",
-    [(1080, 1920), (4320, 7680)],
-    ids=["1080p", "8k"],
+    ("shape", "width", "threshold_index"),
+    [
+        pytest.param((1080, 1920), 60, 2, id="1080p-060"),
+        pytest.param((1080, 1920), 70, 4, id="1080p-070"),
+        pytest.param((4320, 7680), 60, 2, id="8k-060"),
+        pytest.param((4320, 7680), 70, 4, id="8k-070"),
+    ],
 )
-def test_compact_mask_matches_exact_iou_thresholds(shape: tuple[int, int]) -> None:
+def test_compact_mask_matches_exact_iou_thresholds(
+    metric_class: type[Precision | Recall | F1Score | MeanAverageRecall],
+    score_field: str,
+    shape: tuple[int, int],
+    width: int,
+    threshold_index: int,
+) -> None:
     """Match exact IoU thresholds consistently on 1080p and 8K CompactMask canvases."""
-    from supervision.metrics import F1Score, Precision, Recall
+    pred, gt = _make_compact_rect(width, shape), _make_compact_rect(100, shape)
+    result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
 
-    pred, gt = _make_compact_rect(60, shape), _make_compact_rect(100, shape)
-    assert MeanAverageRecall(MetricTarget.MASKS).update(
-        pred, gt
-    ).compute().mAR_at_100 == pytest.approx(0.3)
-    assert Precision(MetricTarget.MASKS).update(pred, gt).compute().precision_scores[
-        2
-    ] == pytest.approx(1.0)
-    assert Recall(MetricTarget.MASKS).update(pred, gt).compute().recall_scores[
-        2
-    ] == pytest.approx(1.0)
-    assert F1Score(MetricTarget.MASKS).update(pred, gt).compute().f1_scores[
-        2
-    ] == pytest.approx(1.0)
+    np.testing.assert_allclose(
+        np.asarray(getattr(result, score_field))[..., threshold_index], 1.0
+    )
 
 
-def test_large_canvas_compact_mask_does_not_round_up_below_threshold() -> None:
-    """Keep IoUs strictly below 0.75 unmatched on 8K CompactMask canvases."""
-    from supervision.detection.shapes.compact_mask import CompactMask
-    from supervision.metrics import Precision
+@pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
+@pytest.mark.parametrize("target_dense", [False, True])
+def test_small_dense_mask_matches_exact_threshold(
+    metric_class: type[Precision | Recall | F1Score | MeanAverageRecall],
+    score_field: str,
+    target_dense: bool,
+) -> None:
+    """Match a 0.70 IoU when predictions use dense masks."""
+    pred = _make_compact_rect(70, (1080, 1920))
+    gt = _make_compact_rect(100, (1080, 1920))
+    pred.mask = np.asarray(pred.mask)
+    gt.mask = np.asarray(gt.mask) if target_dense else gt.mask
 
-    pred_crop = np.zeros((100, 80), dtype=bool)
-    pred_crop[:, :60] = True
-    pred_crop[0, 0] = False  # 5999 / 8000 = 0.749875 < 0.75
+    result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
+
+    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 4], 1.0)
+
+
+@pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
+def test_large_canvas_compact_mask_does_not_round_up_below_threshold(
+    metric_class: type[Precision | Recall | F1Score | MeanAverageRecall],
+    score_field: str,
+) -> None:
+    """Keep an IoU that rounds up in float32 below the 0.75 threshold."""
+    shape = (8192, 8192)
+    area = shape[0] * shape[1]
+    overlap = 3 * area // 4 - 1
+    crop_shapes = np.array([shape], dtype=np.int32)
+    offsets = np.array([[0, 0]], dtype=np.int32)
     pred = Detections(
-        xyxy=np.array([[0, 0, 60, 100]], dtype=np.float32),
-        mask=CompactMask.from_crops([pred_crop], np.array([[0, 0]]), (4320, 7680)),
+        xyxy=np.array([[0, 0, shape[1], shape[0]]], dtype=np.float32),
+        mask=CompactMask(
+            [np.array([0, overlap, area - overlap], dtype=np.int32)],
+            crop_shapes,
+            offsets,
+            shape,
+        ),
         class_id=np.array([0]),
         confidence=np.array([0.9]),
     )
     gt = Detections(
-        xyxy=np.array([[0, 0, 80, 100]], dtype=np.float32),
-        mask=CompactMask.from_crops(
-            [np.ones((100, 80), dtype=bool)],
-            np.array([[0, 0]]),
-            (4320, 7680),
+        xyxy=np.array([[0, 0, shape[1], shape[0]]], dtype=np.float32),
+        mask=CompactMask(
+            [np.array([0, area], dtype=np.int32)], crop_shapes, offsets, shape
         ),
         class_id=np.array([0]),
     )
-    assert (
-        Precision(MetricTarget.MASKS).update(pred, gt).compute().precision_scores[5]
-        == 0.0
-    )
+    result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
+
+    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 5], 0.0)

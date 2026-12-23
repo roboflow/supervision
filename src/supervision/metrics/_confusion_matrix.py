@@ -26,6 +26,7 @@ import numpy.typing as npt
 from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import (
+    _count_dtype,
     _has_coordinates_beyond_float64_exact_int,
     _large_integer_box_areas,
     box_iou_batch,
@@ -197,7 +198,7 @@ def _match_unscored_targets(
     prediction_confidence: npt.NDArray[np.floating],
     target_class_ids: npt.NDArray[np.int32],
     iou: npt.NDArray[np.floating],
-    iou_thresholds: npt.NDArray[np.float32],
+    iou_thresholds: npt.NDArray[np.floating[Any]],
     target_scored: npt.NDArray[np.bool_],
     target_crowd: npt.NDArray[np.bool_],
 ) -> None:
@@ -248,7 +249,7 @@ def _iou_matrix_for_target(
 
     Returns:
         A matrix with one row per target and one column per prediction, `float32`
-        for boxes and oriented boxes and `float64` for masks.
+        for boxes and oriented boxes, and the computation precision for masks.
 
     Raises:
         ValueError:
@@ -270,7 +271,11 @@ def _iou_matrix_for_target(
             cast(npt.NDArray[np.number], prediction_contents),
         )
     if metric_target == MetricTarget.MASKS:
-        return mask_iou_batch(target_contents, prediction_contents)
+        iou = mask_iou_batch(target_contents, prediction_contents)
+        # Mask overlap can store float32 arithmetic in float64 output. Match
+        # thresholds to the computation precision rather than the storage dtype.
+        height, width = target_contents.shape[1:]
+        return iou.astype(_count_dtype(height * width), copy=False)
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         # OBB target never yields CompactMask; narrow for mypy.
         # The float32 cast matches `box_iou_batch`: the thresholds
@@ -602,7 +607,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         base_pred_classes = np.asarray(predictions.class_id, dtype=np.int32)
         base_pred_conf = np.asarray(predictions.confidence, dtype=np.float32)
         iou = self._compute_iou_matrix(target_contents, prediction_contents)
-        # Large-canvas CompactMask IoU uses float64; compare against exact float64
+        # Large-canvas mask IoU uses float64; compare against exact float64
         # thresholds so values like 0.6 do not fall below float32(0.6) (~0.600000024)
         # without downgrading IoU precision.
         match_thresholds = (
