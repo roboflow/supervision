@@ -503,9 +503,6 @@ def test_scale_image_keeps_at_least_one_pixel_per_axis(
 
 
 class TestScaleImage:
-    @pytest.mark.filterwarnings(
-        "ignore::supervision.utils.internal.SupervisionWarnings"
-    )
     @pytest.mark.parametrize(
         ("image_hw", "scale_factor", "expected_hw"),
         [
@@ -515,36 +512,51 @@ class TestScaleImage:
             pytest.param((600, 600), 0.57, (342, 342), id="square-at-0.57"),
             pytest.param((100, 100), 0.255, (25, 25), id="fractional-rounds-down"),
             pytest.param((100, 100), 0.58, (58, 58), id="float-recovers-pixel"),
-            pytest.param((100, 100), np.complex128(0.58), (57, 57), id="complex128"),
-            pytest.param(
-                (100, 100), np.array(0.58 + 0j), (57, 57), id="zero-dim-complex"
-            ),
-            pytest.param(
-                (100, 100), np.array([0.58 + 0j]), (57, 57), id="one-element-complex"
-            ),
-            pytest.param(
-                (100, 100),
-                np.complex64(0.58),
-                (int((100 * np.complex64(0.58)).real),) * 2,
-                id="complex64-scalar-promotion",
-            ),
-            pytest.param(
-                (100, 100),
-                np.array([0.58], dtype=np.complex64),
-                (58, 58),
-                id="complex64-array-promotion",
-            ),
         ],
     )
     def test_keeps_whole_product_size(
         self,
         image_hw: tuple[int, int],
-        scale_factor: Any,
+        scale_factor: float,
         expected_hw: tuple[int, int],
     ) -> None:
-        """Recover rounded float products but truncate complex products as computed."""
+        """A whole product of size and factor is kept despite float error."""
         # given
         image = np.zeros((*image_hw, 3), dtype=np.uint8)
+
+        # when
+        result = scale_image(image=image, scale_factor=scale_factor)
+
+        # then
+        assert result.shape == (*expected_hw, 3)
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        ("scale_factor", "expected_hw"),
+        [
+            pytest.param(np.complex128(0.58), (57, 57), id="complex128-scalar"),
+            pytest.param(np.array(0.58 + 0j), (57, 57), id="complex128-zero-dim"),
+            pytest.param(np.array([0.58 + 0j]), (58, 58), id="complex128-one-element"),
+            pytest.param(
+                np.complex64(0.58),
+                (57, 57) if np.lib.NumpyVersion(np.__version__) < "2.0.0" else (58, 58),
+                id="complex64-scalar-promotion",
+            ),
+            pytest.param(
+                np.array([0.58], dtype=np.complex64),
+                (57, 57) if np.lib.NumpyVersion(np.__version__) < "2.0.0" else (58, 58),
+                id="complex64-one-element",
+            ),
+        ],
+    )
+    def test_complex_factor_size(
+        self, scale_factor: Any, expected_hw: tuple[int, int]
+    ) -> None:
+        """Only complex scalars and zero-dimensional arrays truncate the product."""
+        # given
+        image = np.zeros((100, 100, 3), dtype=np.uint8)
 
         # when
         result = scale_image(image=image, scale_factor=scale_factor)

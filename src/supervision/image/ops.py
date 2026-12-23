@@ -765,10 +765,9 @@ def _scaled_image_dimension(size: int, scale_factor: float) -> int:
         ```
     """
     scaled = size * scale_factor
-    # Complex products were truncated without binary64 rounding recovery.
-    if isinstance(scaled, (np.complexfloating, np.ndarray)):
-        real_product, _ = unwrap_legacy_real_scalar(scaled)
-        return max(1, int(real_product))
+    # A complex product is truncated as computed, as in 0.34.1.
+    if isinstance(scaled, np.complexfloating):
+        return max(1, int(scaled.real))
     # Recover an integer one binary64 step above a fractional product, but only
     # when the multiplication rounded: an exact product such as 2 * (1 - 2**-53)
     # is genuinely fractional. Preserve multiplication and truncation for other
@@ -837,10 +836,12 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Note:
         `True` scales like `1` and a `numpy.timedelta64` whose `.item()` is an
-        integer (such as nanoseconds) scales like that integer count. For a NumPy
-        complex factor with zero imaginary part, the real part of the product
-        is truncated without rounding correction. Passing any of these factors
-        is deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`.
+        integer (such as nanoseconds) scales like that integer count. For NumPy
+        complex factors with zero imaginary part, scalars and zero-dimensional
+        arrays truncate the real part of the product without rounding correction.
+        Higher-dimensional one-element arrays scale by the real part of their
+        element. Passing any of these factors is deprecated in `0.34.2` and
+        will raise `ValueError` from `0.37.0`.
         Each axis is truncated to at least one pixel. A fractional binary64
         real product immediately below an integer is corrected to that integer when
         the multiplication rounded it there, so a factor within one binary64
@@ -890,9 +891,11 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
             "from `0.37.0`. Pass a real number instead."
         )
 
-    # Only deprecated complex factors unwrap to floating scalars. Keep the
-    # original operand because NumPy 1.x promotes scalars and arrays differently.
-    if not is_deprecated_type or not isinstance(real_factor, np.floating):
+    # Only a complex factor is deprecated and unwraps to a floating scalar. Keep it
+    # as given, so 0.34.1's product is reproduced. 0.34.1 rejected complex arrays
+    # with dimensions, so those scale by their real part, as in 0.34.2.
+    is_complex_factor = is_deprecated_type and isinstance(real_factor, np.floating)
+    if not is_complex_factor or np.ndim(scale_factor):
         scale_factor = real_factor
     width_old, height_old = image.shape[1], image.shape[0]
     width_new = _scaled_image_dimension(width_old, scale_factor)
