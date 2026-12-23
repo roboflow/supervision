@@ -864,9 +864,12 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
 
         For a crowd region COCO divides the intersection by the prediction's own
         area instead of the union, so a prediction inside the region overlaps it
-        fully however large the region is. The same helpers as
-        :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`
-        compute it.
+        fully however large the region is. Masks and oriented boxes use the same
+        helpers as
+        :class:`~supervision.metrics.mean_average_precision.MeanAveragePrecision`.
+        Axis-aligned boxes use
+        :func:`~supervision.metrics._confusion_matrix._crowd_box_overlaps`,
+        which compares their corners directly.
 
         Args:
             metric_target: The geometry to compare.
