@@ -1909,7 +1909,6 @@ class TestPolygonZoneOccupancyRatio:
     @pytest.mark.parametrize(
         "shape",
         [
-            pytest.param((1, 8), id="flat-corners"),
             pytest.param((1, 3, 2), id="triangle"),
             pytest.param((1, 5, 2), id="pentagon"),
             pytest.param((1, 0, 2), id="no-corners"),
@@ -1918,13 +1917,13 @@ class TestPolygonZoneOccupancyRatio:
     def test_rejects_oriented_boxes_without_four_corners(
         self, shape: tuple[int, ...]
     ) -> None:
-        """Corners not of shape `(N, 4, 2)` raise a ValueError naming both shapes."""
+        """Corners not shaped `(N, 4, 2)` or `(N, 8)` raise a ValueError."""
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 50, 100]], dtype=np.float32),
             data={ORIENTED_BOX_COORDINATES: np.ones(shape, dtype=np.float32)},
         )
-        expected = rf"shape \(1, 4, 2\); got shape {re.escape(str(shape))}"
+        expected = rf"shape \(1, 4, 2\) or \(1, 8\); got shape {re.escape(str(shape))}"
 
         with pytest.raises(ValueError, match=expected):
             zone.occupancy_ratio(detections)
@@ -1994,7 +1993,8 @@ class TestPolygonZoneOccupancyRatio:
         with pytest.raises(ValueError, match=r"shape \(101, 101\) with no nonzero"):
             zone.occupancy_ratio(detections)
 
-    def test_oriented_box_takes_precedence_over_enclosing_box(self) -> None:
+    @pytest.mark.parametrize("flat", [False, True])
+    def test_oriented_box_takes_precedence_over_enclosing_box(self, flat: bool) -> None:
         """A rotated box covers only its own body, not the axis-aligned box around it.
 
         The diamond's enclosing `xyxy` box covers the whole zone, so falling back to it
@@ -2003,9 +2003,10 @@ class TestPolygonZoneOccupancyRatio:
         """
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
         diamond = np.array([[50, 0], [99, 50], [50, 99], [0, 50]], dtype=np.float32)
+        stored_corners = diamond.reshape(1, 8) if flat else diamond[np.newaxis]
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
-            data={ORIENTED_BOX_COORDINATES: diamond[np.newaxis]},
+            data={ORIENTED_BOX_COORDINATES: stored_corners},
         )
         expected = np.count_nonzero(sv.polygon_to_mask(diamond, (101, 101))) / 10_000
 
@@ -2229,7 +2230,8 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
 
         assert ratio == 0.0
 
-    def test_oriented_boxes_are_transformed(self) -> None:
+    @pytest.mark.parametrize("flat", [False, True])
+    def test_oriented_boxes_are_transformed(self, flat: bool) -> None:
         """Oriented box corners are transformed before rasterization."""
         zone = sv.PolygonZone(OCCUPANCY_ZONE)
         # Oriented corners at [100,0],[149,0],[149,99],[100,99]; camera shifted 100px
@@ -2237,9 +2239,10 @@ class TestPolygonZoneOccupancyRatioWithCoordTransform:
         corners = np.array(
             [[[100, 0], [149, 0], [149, 99], [100, 99]]], dtype=np.float32
         )
+        stored_corners = corners.reshape(1, 8) if flat else corners
         detections = sv.Detections(
             xyxy=np.array([[100.0, 0.0, 149.0, 99.0]]),
-            data={ORIENTED_BOX_COORDINATES: corners},
+            data={ORIENTED_BOX_COORDINATES: stored_corners},
         )
 
         ratio = zone.occupancy_ratio(

@@ -1,4 +1,6 @@
+import numbers
 from fractions import Fraction
+from math import isfinite
 from typing import Any, cast
 
 import numpy as np
@@ -6,6 +8,7 @@ import numpy.typing as npt
 
 from supervision.detection.overlap.iou import _polygon_areas, box_iou_batch
 from supervision.geometry.core import Position
+from supervision.utils.internal import warn_deprecated
 
 #: Largest operand magnitude that leaves room for one int64 sum or difference.
 _INT64_HALF_LIMIT = np.iinfo(np.int64).max // 2
@@ -118,6 +121,55 @@ def clip_boxes(
     return result
 
 
+def _prepare_padding_value(
+    value: int, name: str, *, integer_coordinates: bool
+) -> tuple[int, bool]:
+    """Prepare a padding scalar and flag successful legacy inputs for deprecation.
+
+    Args:
+        value: Padding value supplied by the caller.
+        name: Argument name included in error messages.
+        integer_coordinates: Whether padding uses Python integer arithmetic.
+
+    Returns:
+        The padding value for the original arithmetic and whether it is deprecated.
+
+    Raises:
+        ValueError: If a legacy value cannot convert to an integer for integer
+            coordinates.
+
+    Examples:
+        ```pycon
+        >>> _prepare_padding_value(1 + 2j, "px", integer_coordinates=True)
+        Traceback (most recent call last):
+        ...
+        ValueError: px must be a finite real number, got (1+2j).
+
+        ```
+    """
+    # NumPy registers durations as integers, but a duration is not a real padding.
+    legacy_type = isinstance(value, (bool, np.bool_, np.timedelta64))
+    legacy = legacy_type or not isinstance(value, numbers.Real)
+    if isinstance(value, np.floating):
+        legacy = not np.isfinite(value)
+    elif isinstance(value, float):
+        legacy = not isfinite(value)
+
+    if not integer_coordinates:
+        return value, legacy
+
+    # Keep the original conversion for values that used to work, including
+    # integer-convertible durations and arbitrary-precision Python integers.
+    try:
+        return int(value), legacy
+    except (TypeError, ValueError, OverflowError) as exc:
+        if not legacy:
+            raise
+        raise ValueError(
+            f"{name} must be a finite real number, got {value!r}."
+        ) from exc
+
+
 def pad_boxes(
     xyxy: npt.NDArray[np.number],
     px: int,
@@ -132,8 +184,14 @@ def pad_boxes(
         px: The padding value to be added to both the left and right sides of
             each bounding box.
         py: The padding value to be added to both the top and bottom
-            sides of each bounding box. If not provided, `px` will be used for both
-            dimensions.
+            sides of each bounding box. If omitted or set to `None`, `px` is used
+            for both dimensions.
+
+    Notes:
+        Boolean, non-real, and non-finite padding values that previously produced
+        a result retain that result during deprecation. These inputs are deprecated
+        in `0.35.0` and will raise `ValueError` from `0.38.0`. Use finite real
+        padding values instead.
 
     Returns:
         A numpy array of shape `(N, 4)` where each row corresponds to a
@@ -149,6 +207,8 @@ def pad_boxes(
             finite float64.
         TypeError: If `xyxy` has a floating dtype and `px` or `py` is an integer
             outside `[-2**63, 2**64)`.
+        ValueError: If a boolean, non-real, or non-finite `px` or non-`None` `py`
+            cannot be used with the coordinates and the other padding value.
 
     Examples:
         ```pycon
@@ -164,23 +224,55 @@ def pad_boxes(
 
         ```
     """
+    integer_input = np.issubdtype(xyxy.dtype, np.integer)
+    py_name = "px" if py is None else "py"
     if py is None:
         py = px
+    px, legacy_x = _prepare_padding_value(px, "px", integer_coordinates=integer_input)
+    py, legacy_y = _prepare_padding_value(
+        py, py_name, integer_coordinates=integer_input
+    )
+    legacy_arguments = ["px"] if legacy_x else []
+    if py_name == "py" and legacy_y:
+        legacy_arguments.append("py")
 
-    integer_input = np.issubdtype(xyxy.dtype, np.integer)
     padding: list[int] | npt.NDArray[Any] = [px, py]
     result: npt.NDArray[Any]
     if integer_input:
-        px, py = int(px), int(py)
         result = _widen_integer_coordinates(cast(_IntegerArray, xyxy), px, py)
         padding = np.asarray([px, py], dtype=result.dtype)
     else:
         result = xyxy.copy()
-    result[:, [0, 1]] -= padding
-    result[:, [2, 3]] += padding
+    # NumPy resolves both axes together for non-integer coordinates. Keep its
+    # original arithmetic so legacy inputs that worked still produce the same result.
+    try:
+        result[:, [0, 1]] -= padding
+        result[:, [2, 3]] += padding
+    except (TypeError, ValueError, OverflowError) as exc:
+        if not legacy_arguments:
+            raise
+        # An oversized Python integer independently causes a casting error.
+        # Preserve that error when the other padding argument is a legacy value.
+        outside_scalar_range = any(
+            isinstance(value, int) and not -(2**63) <= value < 2**64
+            for value in (px, py)
+        )
+        if outside_scalar_range:
+            raise
+        names = " and ".join(legacy_arguments)
+        raise ValueError(
+            f"{names} must be a finite real number for these boxes."
+        ) from exc
 
     if integer_input and result.dtype == object:
-        return _exact_integers_to_array(result)
+        result = _exact_integers_to_array(result)
+    if legacy_arguments:
+        names = " and ".join(legacy_arguments)
+        warn_deprecated(
+            f"Passing boolean, non-real, or non-finite padding as {names} to "
+            "`pad_boxes` is deprecated in `0.35.0` and will raise `ValueError` "
+            "from `0.38.0`. Pass finite real padding values instead."
+        )
     return cast(npt.NDArray[np.number], result)
 
 
