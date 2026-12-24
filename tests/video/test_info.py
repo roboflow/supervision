@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import MagicMock, patch
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 
 from supervision import _cv2 as cv2
-from supervision._cv2._video import _packet_timing
+from supervision._cv2._video import _leading_frame_times, _packet_timing
 from supervision.video.frames import get_video_frames_generator
 from supervision.video.info import VideoInfo, _video_timing
 from tests.helpers import write_browser_recorded_webm
@@ -335,6 +336,76 @@ def _mock_packet_scan() -> Iterator[MagicMock]:
 
     with patch("av.open", side_effect=watch_demux, autospec=True):
         yield scan
+
+
+def _patch_demuxed_packets(
+    monkeypatch: pytest.MonkeyPatch, timestamps: list[int | None], discarded: int = 0
+) -> None:
+    """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown."""
+    container = MagicMock()
+    container.__enter__.return_value = container
+    container.demux.return_value = [
+        MagicMock(size=1, is_discard=index < discarded, pts=pts)
+        for index, pts in enumerate(timestamps)
+    ]
+    container.streams.video[0].time_base = Fraction(1, 25)
+    monkeypatch.setattr(av, "open", lambda path, mode: container)
+
+
+class TestLeadingFrameTimes:
+    def test_sorts_delayed_frames_by_display_time(self, tmp_path: Path) -> None:
+        """B-frames stored out of order still give increasing times from zero."""
+        video_path = _write_constant_rate_video(
+            tmp_path / "delayed.mkv", frames=10, max_b_frames=2
+        )
+
+        times = _leading_frame_times(video_path, count=4)
+
+        assert times == pytest.approx([0.0, 40.0, 80.0, 120.0])
+
+    def test_skips_invisible_vp8_frame(self, tmp_path: Path) -> None:
+        """The fifth packet is never displayed, so its time belongs to no frame."""
+        video_path = _write_webm_with_invisible_frame(tmp_path)
+
+        times = _leading_frame_times(video_path, count=6)
+
+        assert times == pytest.approx([0.0, 40.0, 80.0, 120.0, 200.0, 240.0])
+
+    def test_skips_frames_trimmed_by_an_edit_list(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Frames cut from the start of a trimmed MP4 are stored but never displayed."""
+        _patch_demuxed_packets(monkeypatch, timestamps=[-7, -3, 0, 1], discarded=2)
+
+        assert _leading_frame_times("video.mp4", count=2) == [0.0, 40.0]
+
+    def test_returns_none_when_frames_run_out(self, tmp_path: Path) -> None:
+        """A file with fewer frames than requested gives no times."""
+        video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
+
+        assert _leading_frame_times(video_path, count=11) is None
+
+    def test_returns_none_for_unreadable_file(self, tmp_path: Path) -> None:
+        """A source that PyAV cannot open gives no times instead of an error."""
+        path = tmp_path / "broken.mp4"
+        path.write_bytes(b"not a video")
+
+        assert _leading_frame_times(str(path), count=1) is None
+
+    @pytest.mark.parametrize(
+        "timestamps",
+        [
+            pytest.param([0, 1, None, 3], id="missing"),
+            pytest.param([0, 1, 1, 2], id="repeated"),
+        ],
+    )
+    def test_returns_none_when_timestamps_do_not_identify_frames(
+        self, monkeypatch: pytest.MonkeyPatch, timestamps: list[int | None]
+    ) -> None:
+        """A missing or repeated timestamp cannot be matched to one frame."""
+        _patch_demuxed_packets(monkeypatch, timestamps=timestamps)
+
+        assert _leading_frame_times("video.mp4", count=2) is None
 
 
 def _write_constant_rate_video(path: Path, frames: int, max_b_frames: int = 0) -> str:

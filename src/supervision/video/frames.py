@@ -18,10 +18,15 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
-from supervision._cv2._video import _VideoCapture
+from supervision._cv2._video import _leading_frame_times, _VideoCapture
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
+
+# Largest difference, in milliseconds, between two timestamps of the same frame.
+_SAME_FRAME_TOLERANCE_MS = 0.5
+# Seeks tried before counting frames from the start of the file instead.
+_MAX_SEEK_ATTEMPTS = 3
 
 
 def _raise_on_decode_error(video: cv2.VideoCapture, source_path: str) -> None:
@@ -44,6 +49,53 @@ def _raise_on_decode_error(video: cv2.VideoCapture, source_path: str) -> None:
         error = video.error
         if error is not None:
             raise RuntimeError(f"Failed to decode video at {source_path}") from error
+
+
+def _grab_frames(video: cv2.VideoCapture, source_path: str, count: int) -> None:
+    """Skip `count` frames, or fewer when the stream ends first."""
+    for _ in range(count):
+        if not video.grab():
+            _raise_on_decode_error(video, source_path)
+            break
+
+
+def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) -> bool:
+    """Move a newly opened OpenCV capture so that its next read returns frame `start`.
+
+    OpenCV turns a frame index into a time with the average frame rate, so on a video
+    with a variable frame rate `CAP_PROP_POS_FRAMES` selects another frame, and it can
+    land a whole keyframe interval late in MPEG-TS. The frame before `start` is
+    therefore found by its own timestamp.
+
+    Returns:
+        Whether the position is confirmed. If not, the capture is at an unknown frame
+        and has to be reopened.
+    """
+    frame_times = _leading_frame_times(source_path, start)
+    if frame_times is None:
+        return False
+    # The timestamps count packets. Leading packets that cannot be decoded, or two
+    # packets per frame, show up as a mismatch in the first frames.
+    for frame_time in frame_times[:2]:
+        if not video.grab():
+            return False
+        position = video.get(cv2.CAP_PROP_POS_MSEC)
+        if abs(position - frame_time) > _SAME_FRAME_TOLERANCE_MS:
+            return False
+
+    target = frame_times[-1]
+    index_per_ms = video.get(cv2.CAP_PROP_FPS) / 1000
+    index = int(target * index_per_ms)
+    for _ in range(_MAX_SEEK_ATTEMPTS):
+        if not video.set(cv2.CAP_PROP_POS_FRAMES, max(index, 0)) or not video.grab():
+            return False
+        overshoot = float(video.get(cv2.CAP_PROP_POS_MSEC)) - target
+        if overshoot <= _SAME_FRAME_TOLERANCE_MS:
+            break
+        index -= int(overshoot * index_per_ms) + 1
+    while overshoot < -_SAME_FRAME_TOLERANCE_MS and video.grab():
+        overshoot = float(video.get(cv2.CAP_PROP_POS_MSEC)) - target
+    return abs(overshoot) <= _SAME_FRAME_TOLERANCE_MS
 
 
 def _validate_and_setup_video(
@@ -81,15 +133,15 @@ def _validate_and_setup_video(
         seek_by_grabbing = iterative_seek or not 0 < start <= total_frames
 
         if seek_by_grabbing:
-            # Count grabs separately: `start` is returned as the position of the first
-            # frame read, and the caller measures `end` from it.
-            for _ in range(start):
-                success = video.grab()
-                if not success:
-                    _raise_on_decode_error(video, source_path)
-                    break
-        elif not video.set(cv2.CAP_PROP_POS_FRAMES, start):
-            _raise_on_decode_error(video, source_path)
+            _grab_frames(video, source_path, start)
+        elif isinstance(video, _VideoCapture):
+            # The PyAV fallback counts decoded frames, so its position is exact.
+            if not video.set(cv2.CAP_PROP_POS_FRAMES, start):
+                _raise_on_decode_error(video, source_path)
+        elif not _seek_opencv_capture(video, source_path, start):
+            video.release()
+            video = cv2.VideoCapture(source_path)
+            _grab_frames(video, source_path, start)
     except BaseException:
         try:
             video.release()
