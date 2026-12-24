@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: Fixed `_video_timing` raising `TypeError` when a decoded frame omits `duration` or `time_base`, falling back to the frame-interval estimate instead. ([#3458](https://github.com/roboflow/supervision/pull/3458))
+
 - **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 
 - **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import MagicMock, patch
@@ -115,6 +116,61 @@ class TestVideoInfoFrameRate:
         fps, count = timing
         assert count == 4
         assert count / fps == pytest.approx(1.132, abs=0.01)
+
+    @pytest.mark.parametrize(
+        ("frame_specs", "expected_fps"),
+        [
+            pytest.param(
+                [
+                    (0.0, None, Fraction(1, 1000)),
+                    (0.04, None, Fraction(1, 1000)),
+                    (0.08, None, Fraction(1, 1000)),
+                    (0.12, None, Fraction(1, 1000)),
+                ],
+                25.0,
+                id="all-durations-none",
+            ),
+            pytest.param(
+                [
+                    (0.0, 100, Fraction(1, 1000)),
+                    (0.04, 100, Fraction(1, 1000)),
+                    (0.08, None, Fraction(1, 1000)),
+                ],
+                25.0,
+                id="last-duration-none-resets-previous",
+            ),
+            pytest.param(
+                [
+                    (0.0, 40, None),
+                    (0.04, 40, None),
+                    (0.08, 40, None),
+                ],
+                25.0,
+                id="time-base-none",
+            ),
+        ],
+    )
+    def test_video_timing_handles_missing_frame_duration(
+        self,
+        frame_specs: Sequence[tuple[float, int | None, Fraction | None]],
+        expected_fps: float,
+    ) -> None:
+        """Fall back to frame interval when frames omit duration or time_base."""
+        frames = [
+            MagicMock(spec=av.VideoFrame, time=time, duration=duration, time_base=tb)
+            for time, duration, tb in frame_specs
+        ]
+        container = MagicMock()
+        container.__enter__.return_value = container
+        container.decode.return_value = iter(frames)
+
+        with patch("av.open", return_value=container):
+            timing = _video_timing("missing-duration.webm")
+
+        assert timing is not None
+        fps, count = timing
+        assert count == len(frame_specs)
+        assert fps == pytest.approx(expected_fps)
 
     @pytest.mark.parametrize(
         ("frame_count", "gap_after", "slow_after", "fps"),
