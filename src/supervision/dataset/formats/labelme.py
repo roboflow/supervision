@@ -132,14 +132,21 @@ def _validate_labelme_points(
             f"got shape {raw_points.shape}."
         )
     # Keep numeric rows on the direct cast path, including tuple and list subclasses.
-    plain_numbers = isinstance(points_raw, (list, tuple))
+    # Temporal and masked arrays are never such rows. The list test reads
+    # `__class__`, which a subclass can make raise, so they skip it.
+    real_type = type(points_raw)
+    # A real array of dates or durations.
+    temporal = issubclass(real_type, np.ndarray) and raw_points.dtype.kind in "mM"
+    masked = issubclass(real_type, np.ma.MaskedArray)
+    plain_numbers = not (temporal or masked) and isinstance(points_raw, (list, tuple))
     if plain_numbers:
         plain_numbers = set(map(type, chain.from_iterable(points_raw))) <= {int, float}
     # Numeric list and tuple rows (including namedtuples) expose their items.
     # A masked array row can yield plain numbers while still carrying a mask.
     skip_mask_scan = plain_numbers and type(points_raw) in (list, tuple)
     if skip_mask_scan:
-        skip_mask_scan = all(isinstance(row, (list, tuple)) for row in points_raw)
+        # Test each row's real type: `isinstance` would read its `__class__`.
+        skip_mask_scan = all(issubclass(type(row), (list, tuple)) for row in points_raw)
     if (not skip_mask_scan and has_masked_values(points_raw)) or reports_mask(
         points_raw
     ):

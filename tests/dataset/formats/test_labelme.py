@@ -1337,10 +1337,31 @@ class TestLabelMePointValidation:
             pytest.param(UnreadableDtypeArray, id="unreadable-dtype"),
         ],
     )
-    def test_accepts_unmasked_array_subclass_row(self, kind: type[np.ndarray]) -> None:
+    @pytest.mark.parametrize("dtype", [np.int64, object])
+    def test_accepts_unmasked_array_subclass_row(
+        self, kind: type[np.ndarray], dtype: type
+    ) -> None:
         """An unmasked row converts even when its class or dtype cannot be read."""
-        row = np.array([1, 2]).view(kind)
+        row = np.array([1, 2], dtype=dtype).view(kind)
         shape = {"label": "cat", "shape_type": "rectangle", "points": [row, [5, 6]]}
+
+        detections = labelme_shapes_to_detections(
+            shapes=[shape],
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[1, 2, 5, 6]])
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_accepts_temporal_matrix_with_unreadable_class(self) -> None:
+        """A date matrix converts without its reported class being read."""
+        dates = np.array([[1, 2], [5, 6]], dtype="datetime64[D]")
+        points = dates.view(UnreadableClassArray)
+        shape = {"label": "cat", "shape_type": "rectangle", "points": points}
 
         detections = labelme_shapes_to_detections(
             shapes=[shape],
