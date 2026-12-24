@@ -929,7 +929,7 @@ class TestCSVSinkArrayData:
     def test_long_timestamp_array_keeps_every_entry(self, tmp_path: Path) -> None:
         """NumPy's display threshold must not shorten a CSV timestamp history."""
         times = np.arange(1200).astype("datetime64[ms]")
-        times[500] = np.datetime64("NaT")
+        times[500] = np.datetime64("NaT", "ms")
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, :]}
         )
