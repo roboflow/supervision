@@ -173,6 +173,7 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
 
     timestamps: list[int] = []
     previous_dts: int | None = None
+    latest_pts: int | None = None
     try:
         # Tags are not needed, and one that is not UTF-8 must not raise.
         with av.open(path, mode="r", metadata_errors="replace") as container:
@@ -196,6 +197,12 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
                 # A hidden frame has a timestamp but is never returned by a reader.
                 if is_vp8 and _is_hidden_vp8_packet(packet):
                     continue
+                # Earlier frames are all shown before a keyframe, so one with an earlier
+                # time belongs to another recording, joined to the first.
+                if latest_pts is None or packet.pts > latest_pts:
+                    latest_pts = packet.pts
+                elif packet.is_keyframe:
+                    return None
                 timestamps.append(packet.pts)
                 if can_restart:
                     # Counting frames is cheaper than reading a far longer file.

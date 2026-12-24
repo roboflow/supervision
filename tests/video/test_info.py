@@ -343,13 +343,22 @@ def _patch_demuxed_packets(
     timestamps: list[int | None],
     discarded: int = 0,
     format_flags: int = 0,
+    decoding_times: Sequence[int] | None = None,
 ) -> None:
     """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown."""
     container = MagicMock()
     container.__enter__.return_value = container
     container.demux.return_value = [
-        MagicMock(size=1, is_discard=index < discarded, pts=pts, dts=index)
-        for index, pts in enumerate(timestamps)
+        MagicMock(
+            size=1,
+            is_discard=index < discarded,
+            is_keyframe=index == 0,
+            pts=pts,
+            dts=dts,
+        )
+        for index, (pts, dts) in enumerate(
+            zip(timestamps, decoding_times or range(len(timestamps)))
+        )
     ]
     container.streams.video[0].time_base = Fraction(1, 25)
     container.format.flags = format_flags
@@ -428,6 +437,16 @@ class TestLeadingFrameTimes:
         _patch_demuxed_packets(monkeypatch, timestamps=timestamps)
 
         assert _leading_frame_times("video.mp4", count=2) is None
+
+    def test_returns_none_when_decoding_times_restart(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A joined recording that was cut between keyframes is recognized as well."""
+        _patch_demuxed_packets(
+            monkeypatch, timestamps=[0, 1, 3, 2], decoding_times=[0, 1, 0, 1]
+        )
+
+        assert _leading_frame_times("video.ts", count=2) is None
 
     @pytest.mark.parametrize(
         ("frames", "expected"),

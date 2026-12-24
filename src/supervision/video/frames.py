@@ -24,7 +24,7 @@ from supervision.utils.logger import _get_logger
 logger = _get_logger(__name__)
 
 # Largest difference, in milliseconds, between two timestamps of the same frame.
-_SAME_FRAME_TOLERANCE_MS = 0.01
+_SAME_FRAME_TOLERANCE_MS = 1e-4
 # Seeks tried before counting frames from the start of the file instead.
 _MAX_SEEK_ATTEMPTS = 3
 

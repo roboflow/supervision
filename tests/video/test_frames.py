@@ -749,6 +749,7 @@ def _write_timed_video(
     times: Sequence[int],
     ticks_per_second: int = 1000,
     first_index: int = 0,
+    max_b_frames: int = 3,
 ) -> str:
     """Write an H.264 video whose frame `n` is shown at `times[n]` ticks.
 
@@ -756,10 +757,12 @@ def _write_timed_video(
     bars, one per bit, which survive compression. A keyframe every 30 frames leaves room
     to land in the wrong place.
     """
+    options = {"g": "30", "bf": str(max_b_frames)}
     with av.open(str(path), mode="w") as container:
-        stream = container.add_stream("libx264", rate=30, options={"g": "30"})
+        stream = container.add_stream("libx264", rate=30, options=options)
         stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
         stream.codec_context.time_base = Fraction(1, ticks_per_second)
+        stream.time_base = Fraction(1, ticks_per_second)
         for index, time in enumerate(times, start=first_index):
             pixels = np.zeros((48, 64, 3), dtype=np.uint8)
             for bit in range(8):
@@ -808,13 +811,24 @@ class TestSeekToStart:
 
         assert _frame_indices(frames) == list(range(start, 60))
 
-    @pytest.mark.parametrize("start", [2, 9, 45])
+    @pytest.mark.parametrize("start", [2, 9, 45, 46])
+    @pytest.mark.parametrize(
+        ("times", "ticks_per_second"),
+        [
+            pytest.param(range(60), 2400, id="2400-fps"),
+            pytest.param(
+                [index * 40_000 - 39_995 * (index == 45) for index in range(60)],
+                1_000_000,
+                id="5-microseconds",
+            ),
+        ],
+    )
     def test_tells_apart_frames_less_than_a_millisecond_apart(
-        self, tmp_path: Path, start: int
+        self, tmp_path: Path, times: Sequence[int], ticks_per_second: int, start: int
     ) -> None:
-        """A neighboring frame of a 2400 fps recording is not taken for `start`."""
+        """A neighboring frame that is shown almost at once is not taken for `start`."""
         video_path = _write_timed_video(
-            tmp_path / "fast.mp4", range(60), ticks_per_second=2400
+            tmp_path / "close.mp4", times, ticks_per_second=ticks_per_second
         )
 
         frames = get_video_frames_generator(video_path, start=start)
@@ -840,6 +854,25 @@ class TestSeekToStart:
         frames = get_video_frames_generator(str(joined), start=start)
 
         assert _frame_indices(frames) == list(range(start, 240))
+
+    @pytest.mark.parametrize("start", [45, 60, 62, 80])
+    def test_joined_mpeg_ts_overlaps_delayed_frames(
+        self, tmp_path: Path, start: int
+    ) -> None:
+        """A recording can begin before the last B-frames of the previous one."""
+        first = _write_timed_video(tmp_path / "first.ts", _CONSTANT_RATE_MS)
+        second = _write_timed_video(
+            tmp_path / "second.ts",
+            [2380 + time for time in _CONSTANT_RATE_MS],
+            first_index=60,
+            max_b_frames=0,
+        )
+        joined = tmp_path / "joined.ts"
+        joined.write_bytes(Path(first).read_bytes() + Path(second).read_bytes())
+
+        frames = get_video_frames_generator(str(joined), start=start)
+
+        assert _frame_indices(frames) == list(range(start, 120))
 
     def test_consecutive_ranges_cover_variable_rate_video_once(
         self, tmp_path: Path
