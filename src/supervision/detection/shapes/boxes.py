@@ -634,17 +634,19 @@ _ANCHOR_OFFSETS: dict[Position, tuple[float, float]] = {
 def _oriented_box_anchors(
     xyxyxyxy: npt.NDArray[np.number], anchor: Position
 ) -> npt.NDArray[np.float64]:
-    """Locate an anchor point on each oriented bounding box.
+    """Locate an anchor point on each oriented quadrilateral via bilinear interpolation.
 
-    The returned point always lies on the oriented rectangle itself: corners map
-    to corners, side anchors to side midpoints, and `CENTER` to the box center.
-    For an axis-aligned box the result matches the anchor derived from the
-    envelope, so this is a drop-in replacement that stops the anchor from drifting
-    off a rotated body.
+    Corners are interpolated bilinearly across the four consecutive quadrilateral
+    vertices (with oriented rectangles as the special case): corner anchors map
+    to vertices, side anchors to edge midpoints, and `CENTER` to the average of
+    the four corners. For an axis-aligned rectangle the result matches the anchor
+    derived from the envelope, so this is a drop-in replacement that keeps
+    anchors on both rotated rectangles and perspective quadrilaterals.
 
     Args:
-        xyxyxyxy: OBB corner coordinates with shape `(N, 4, 2)` in winding order,
-            each box as `[[x1, y1], [x2, y2], [x3, y3], [x4, y4]]`.
+        xyxyxyxy: Quadrilateral corner coordinates with shape `(N, 4, 2)` in
+            consecutive winding order, each box as
+            `[[x1, y1], [x2, y2], [x3, y3], [x4, y4]]`.
         anchor: The anchor position to locate. `Position.CENTER_OF_MASS` is not
             supported here, as it is defined on a mask rather than a box.
 
