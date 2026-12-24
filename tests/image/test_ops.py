@@ -57,6 +57,10 @@ class _NoUfuncArray(np.ndarray):
     __array_ufunc__ = None  # type: ignore[assignment]
 
 
+class _Complex128Subclass(np.complex128):
+    """Subclass of the NumPy complex scalar."""
+
+
 class _EqualsComplex128(type):
     """Metaclass whose classes compare equal to `np.complex128`."""
 
@@ -589,6 +593,7 @@ class TestScaleImage:
                 (58, 116),
                 id="type-equals-complex128",
             ),
+            pytest.param(_Complex128Subclass(0.58), (58, 116), id="scalar-subclass"),
         ],
     )
     def test_complex_factor_size(
