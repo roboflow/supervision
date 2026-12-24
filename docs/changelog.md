@@ -23,7 +23,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Florence-2 parsing in `sv.Detections.from_vlm` now skips boxes, OCR quadrilaterals and polygon parts with masked coordinates without a deprecation window because hidden values could place detections incorrectly. This covers NumPy masked arrays (including `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are excluded. ([#3446](https://github.com/roboflow/supervision/pull/3446))
 
-- **Detections**: `sv.LineZone` now keeps its exact side test for finite `np.longdouble` coordinates beyond the `float64` range, on platforms where `longdouble` is wider than `float64`. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+- **Detections**: `sv.LineZone` now decides the side exactly when finite `np.longdouble` coordinates beyond the `float64` range overflow the floating-point side calculation, on platforms where `longdouble` is wider than `float64`. ([#3446](https://github.com/roboflow/supervision/pull/3446))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
