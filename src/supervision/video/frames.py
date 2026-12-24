@@ -52,7 +52,23 @@ def _raise_on_decode_error(video: cv2.VideoCapture, source_path: str) -> None:
 
 
 def _grab_frames(video: cv2.VideoCapture, source_path: str, count: int) -> None:
-    """Skip `count` frames, or fewer when the stream ends first."""
+    """Skip `count` frames, or fewer when the stream ends first.
+
+    Args:
+        video: Open capture to advance.
+        source_path: Path used to identify the video in an error message.
+        count: Number of frames to skip.
+
+    Raises:
+        RuntimeError: If the fallback capture recorded a decoder error.
+
+    Example:
+        ```python
+        capture = cv2.VideoCapture("video.mp4")
+        _grab_frames(capture, "video.mp4", count=10)
+        success, frame = capture.read()  # frame 10
+        ```
+    """
     for _ in range(count):
         if not video.grab():
             _raise_on_decode_error(video, source_path)
@@ -67,9 +83,21 @@ def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) 
     land a whole keyframe interval late in MPEG-TS. The frame before `start` is
     therefore found by its own timestamp.
 
+    Args:
+        video: Capture from which no frame has been read yet.
+        source_path: Path of the file that `video` reads.
+        start: Index of the frame to read next, at least one.
+
     Returns:
         Whether the position is confirmed. If not, the capture is at an unknown frame
         and has to be reopened.
+
+    Example:
+        ```python
+        capture = cv2.VideoCapture("video.mp4")
+        if _seek_opencv_capture(capture, "video.mp4", start=100):
+            success, frame = capture.read()  # frame 100
+        ```
     """
     frame_times = _leading_frame_times(source_path, start)
     if frame_times is None:
@@ -141,6 +169,9 @@ def _validate_and_setup_video(
         elif not _seek_opencv_capture(video, source_path, start):
             video.release()
             video = cv2.VideoCapture(source_path)
+            # The file can be removed or replaced between the two opens.
+            if not video.isOpened():
+                raise Exception(f"Could not open video at {source_path}")
             _grab_frames(video, source_path, start)
     except BaseException:
         try:

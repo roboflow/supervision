@@ -766,7 +766,7 @@ def _write_timed_video(path: Path, times_ms: Sequence[int]) -> str:
 
 
 def _frame_indices(frames: Iterable[npt.NDArray[np.uint8]]) -> list[int]:
-    """Return the index each frame of a `_write_timed_video` file was written with."""
+    """Return the index that each frame of a timed test video shows as bars."""
     return [
         sum(int(frame[24, 8 * bit + 4, 0] > 127) << bit for bit in range(8))
         for frame in frames
@@ -855,7 +855,28 @@ class TestSeekToStart:
         indices = _frame_indices(get_video_frames_generator(video_path, start=45))
 
         assert indices == list(range(45, 60))
-        assert not any(capture.isOpened() for capture in captures)
+        assert [capture.isOpened() for capture in captures] == [False, False]
+
+    @pytest.mark.skipif(
+        cv2.BACKEND_NAME != "opencv", reason="The PyAV fallback counts frames"
+    )
+    def test_raises_when_file_disappears_before_it_is_reopened(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A file removed while its timestamps are read is not taken for an empty
+        one."""
+        video_path = _write_timed_video(tmp_path / "constant.mp4", _CONSTANT_RATE_MS)
+
+        def remove_file(path: str, count: int) -> None:
+            """Delete the video and report no timestamps."""
+            Path(path).unlink()
+
+        monkeypatch.setattr(
+            "supervision.video.frames._leading_frame_times", remove_file
+        )
+
+        with pytest.raises(Exception, match="Could not open video"):
+            next(get_video_frames_generator(video_path, start=45))
 
     @pytest.mark.skipif(
         cv2.BACKEND_NAME != "opencv", reason="The PyAV fallback counts frames"

@@ -129,6 +129,17 @@ def _is_hidden_vp8_packet(packet: Any) -> bool:
 
     Bit 4 of a VP8 frame tag is show_frame (RFC 6386, section 9.1); a hidden frame such
     as an alternate reference only updates the decoder.
+
+    Args:
+        packet: PyAV packet of a VP8 stream that holds at least one byte.
+
+    Returns:
+        `True` when the frame is never displayed.
+
+    Example:
+        ```python
+        shown = [packet for packet in packets if not _is_hidden_vp8_packet(packet)]
+        ```
     """
     return not memoryview(packet)[0] & 0x10
 
@@ -137,9 +148,22 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
     """Return the display times of a file's first `count` frames, in milliseconds.
 
     Times are relative to the first frame, as `CAP_PROP_POS_MSEC` reports them. Packets
-    are demuxed without decoding, and only as far as needed. Returns `None` when the
-    file cannot be demuxed, holds fewer frames, or its timestamps do not identify each
-    frame: one is missing, or two frames share one.
+    are demuxed without decoding, and only as far as needed.
+
+    Args:
+        path: Path of the video file.
+        count: Number of frames, at least one.
+
+    Returns:
+        One time per frame in display order, or `None` when the file cannot be demuxed,
+        holds fewer frames, or its timestamps do not identify each frame: one is
+        missing, or two frames share one.
+
+    Example:
+        ```python
+        # A 25 fps video
+        _leading_frame_times("video.mp4", count=3)  # [0.0, 40.0, 80.0]
+        ```
     """
     import av
 
@@ -153,8 +177,10 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
                 # Skip the empty flush packet and frames an edit list trims away.
                 if packet.size <= 0 or packet.is_discard:
                     continue
+                # A frame without a timestamp cannot be placed among the others.
                 if packet.pts is None:
                     return None
+                # A hidden frame has a timestamp but is never returned by a reader.
                 if is_vp8 and _is_hidden_vp8_packet(packet):
                     continue
                 timestamps.append(packet.pts)
