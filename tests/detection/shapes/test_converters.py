@@ -1715,6 +1715,81 @@ def test_polygon_to_mask_fills_interior(offset: float, dtype: npt.DTypeLike) -> 
     np.testing.assert_array_equal(mask, expected)
 
 
+@pytest.mark.parametrize(
+    ("xyxy", "painted"),
+    [
+        pytest.param([-5.0, 0.0, -0.5, 4.0], 0, id="wholly-left"),
+        pytest.param([0.0, -5.0, 4.0, -0.5], 0, id="wholly-above"),
+        pytest.param([-0.5, -0.5, 4.0, 4.0], 25, id="partly-inside"),
+    ],
+)
+def test_polygon_to_mask_off_image_box(xyxy: list[float], painted: int) -> None:
+    """A polygon wholly left of or above the image paints nothing."""
+    polygon = xyxy_to_polygons(np.array([xyxy]))[0]
+
+    mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
+
+    assert mask.sum() == painted
+
+
+class _UnorderableCoordinate(float):
+    """Provide a finite coordinate that can be converted without ordering."""
+
+    def __lt__(self, value: float, /) -> bool:
+        """Reject ordering while preserving the inherited numeric conversions."""
+        raise TypeError("Coordinate does not support ordering")
+
+
+class _InvalidComparisonCoordinate(float):
+    """Provide a finite coordinate that rejects ordering with a value error."""
+
+    def __lt__(self, value: float, /) -> bool:
+        """Keep numeric conversions available while rejecting comparison."""
+        raise ValueError("Invalid comparison")
+
+
+class _UnorderableFraction(Fraction):
+    """Provide an exact rational coordinate without an ordering operation."""
+
+    def __lt__(self, value: object, /) -> bool:
+        """Reject comparisons so rasterization must preserve the exact sign."""
+        raise TypeError("Coordinate does not support ordering")
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "painted"),
+    [
+        pytest.param(Fraction(1), np.longdouble(5), 25, id="mixed-object-numeric"),
+        pytest.param(Fraction(-(10**400), 3), -1, 0, id="fraction-beyond-float64"),
+        pytest.param(_UnorderableCoordinate(1), 5, 25, id="unorderable-inside"),
+        pytest.param(-1.5, _UnorderableCoordinate(-0.5), 0, id="unorderable-left"),
+        pytest.param(
+            -1.5, _InvalidComparisonCoordinate(-0.5), 0, id="invalid-comparison-left"
+        ),
+        pytest.param(
+            Fraction(-1, 10**400), Fraction(-1, 10**401), 0, id="tiny-fractions"
+        ),
+        pytest.param(
+            _UnorderableFraction(-1, 10**400),
+            _UnorderableFraction(-1, 10**401),
+            0,
+            id="unorderable-tiny-fractions",
+        ),
+    ],
+)
+def test_polygon_to_mask_object_coordinates(
+    left: float | Fraction | np.longdouble,
+    right: float | Fraction | np.longdouble,
+    painted: int,
+) -> None:
+    """Numeric objects preserve their sign even when conversion or ordering is lossy."""
+    polygon = np.array([[left, 1], [right, 1], [right, 5], [left, 5]], dtype=object)
+
+    mask = polygon_to_mask(polygon, resolution_wh=(8, 8))
+
+    assert mask.sum() == painted
+
+
 def test_polygon_to_mask_full_canvas() -> None:
     """A polygon covering the entire canvas yields an all-ones mask."""
     w, h = 10, 10

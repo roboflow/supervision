@@ -41,6 +41,7 @@ from supervision.annotators.utils import (
     PENDING_TRACK_COLOR,
     PENDING_TRACK_ID,
     ColorLookup,
+    Trace,
 )
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
@@ -1136,6 +1137,38 @@ class TestTraceAnnotatorReset:
         assert np.array_equal(reused_scene, fresh_scene)
 
 
+def test_trace_annotator_joins_no_points_of_one_frame(
+    test_image: np.ndarray,
+) -> None:
+    """Two boxes sharing a `tracker_id` draw no line on their first frame."""
+    detections = _create_detections(
+        xyxy=[[10, 10, 20, 20], [60, 60, 80, 80]],
+        class_id=[1, 1],
+        tracker_id=[7, 7],
+    )
+
+    scene = TraceAnnotator().annotate(scene=test_image.copy(), detections=detections)
+
+    np.testing.assert_array_equal(scene, test_image)
+
+
+def test_trace_get_returns_first_position_of_each_frame() -> None:
+    """Trace lookup returns the first anchor per frame for a repeated tracker ID."""
+    trace = Trace()
+    for offset in (0, 10):
+        trace.put(
+            _create_detections(
+                xyxy=[
+                    [offset, 0, offset + 2, 2],
+                    [50, 50, 60, 60],
+                ],
+                tracker_id=[7, 7],
+            )
+        )
+
+    np.testing.assert_array_equal(trace.get(tracker_id=7), [[1, 1], [11, 1]])
+
+
 class TestTraceAnnotatorSmoothStationary:
     """Regression tests for TraceAnnotator(smooth=True) on stationary tracker ids."""
 
@@ -1499,11 +1532,12 @@ class TestTraceAnnotatorPendingTracks:
 
         np.testing.assert_array_equal(annotator.trace.tracker_id, [7, 7])
 
+    @pytest.mark.parametrize("last_tracker_id", [8, 7])
     def test_index_color_lookup_keeps_input_row_of_confirmed_track(
-        self, test_image: np.ndarray
+        self, test_image: np.ndarray, last_tracker_id: int
     ) -> None:
-        """A confirmed track keeps the palette entry of its row in the input."""
-        palette = ColorPalette.from_hex(["#ff0000", "#00ff00"])
+        """A confirmed track keeps the color of its first input row."""
+        palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
         annotator = TraceAnnotator(
             color=palette, color_lookup=ColorLookup.INDEX, thickness=1
         )
@@ -1519,13 +1553,14 @@ class TestTraceAnnotatorPendingTracks:
         scene = annotator.annotate(
             scene=test_image.copy(),
             detections=_create_detections(
-                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60]],
-                class_id=[0, 0],
-                tracker_id=[-2, 7],
+                xyxy=[[0, 0, 10, 10], [60, 40, 80, 60], [80, 40, 90, 60]],
+                class_id=[0, 0, 0],
+                tracker_id=[-2, 7, last_tracker_id],
             ),
         )
 
         assert tuple(scene[50, 60]) == palette.by_idx(1).as_bgr()
+        np.testing.assert_array_equal(scene[50, 80], test_image[50, 80])
 
 
 class TestAnnotatorRoiAndStripOptimizations:

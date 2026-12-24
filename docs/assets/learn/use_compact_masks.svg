@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 260" width="640" height="260" role="img" aria-labelledby="t d">
+<title id="t">Dense masks store full frames, CompactMask stores crops</title>
+<desc id="d">On the left, three stacked full-frame boolean masks, each mostly empty around one small object. On the right, crops around three small objects, each kept as a run-length encoding with its x, y offset.</desc>
+<style>svg{font-family:system-ui,sans-serif}text{fill:#e2e8f0;font-size:13px}.h{font-size:14px;font-weight:700}.m{fill:#cbd5e1}</style>
+<rect width="640" height="260" rx="10" fill="#0f172a"/>
+<text x="24" y="30" class="h">Dense: one full frame per object</text>
+<text x="348" y="30" class="h">CompactMask: one crop per object</text>
+<g fill="#1e293b" stroke="#64748b" stroke-width="1.5">
+<rect x="64" y="52" width="208" height="117"/><rect x="44" y="72" width="208" height="117"/><rect x="24" y="92" width="208" height="117"/>
+</g>
+<g fill="#38bdf8"><ellipse cx="206" cy="124" rx="10" ry="16"/><ellipse cx="262" cy="96" rx="7" ry="11"/><ellipse cx="160" cy="62" rx="12" ry="7"/></g>
+<text x="24" y="236" class="m">(N, H, W): every pixel stored</text>
+<g fill="#1e293b" stroke="#38bdf8" stroke-width="1.5">
+<rect x="360" y="56" width="22" height="34"/><rect x="360" y="112" width="20" height="24"/><rect x="360" y="160" width="26" height="18"/>
+</g>
+<g fill="#38bdf8"><ellipse cx="371" cy="73" rx="10" ry="16"/><ellipse cx="370" cy="124" rx="9" ry="11"/><ellipse cx="373" cy="169" rx="12" ry="8"/></g>
+<text x="404" y="77">run lengths + (x, y) offset</text>
+<text x="404" y="128">run lengths + (x, y) offset</text>
+<text x="404" y="173">run lengths + (x, y) offset</text>
+<text x="348" y="236" class="m">Only the object crops are encoded</text>
+</svg>

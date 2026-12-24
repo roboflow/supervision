@@ -13,7 +13,11 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
+from supervision.config import (
+    CLASS_NAME_DATA_FIELD,
+    ISCROWD_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+)
 from supervision.dataset.core import DetectionDataset
 from supervision.dataset.formats.yolo import (
     _extract_class_names,
@@ -979,6 +983,106 @@ def _write_pose_dataset(
     return str(images_dir), str(labels_dir), str(root / "data.yaml")
 
 
+class TestFromYoloObbPredictions:
+    """Read four corners without treating prediction fields as vertices."""
+
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="plain"),
+            pytest.param(" 0.91", id="confidence"),
+            pytest.param(" 12", id="track-id"),
+            pytest.param(" 0.91 12", id="confidence-and-track-id"),
+        ],
+    )
+    def test_keeps_corners_and_class_order(self, tmp_path: Path, suffix: str) -> None:
+        """Preserve rotated corners and their envelopes across mixed row lengths."""
+        paths = _write_yolo_dataset(
+            tmp_path,
+            label=(
+                f"1 0.5 0.1 0.9 0.5 0.5 0.9 0.1 0.5{suffix}\n"
+                "0 0.1 0.2 0.4 0.2 0.4 0.6 0.1 0.6\n"
+            ),
+            data_yaml="names: [cat, dog]\nkpt_shape: [2, 2]\n",
+        )
+
+        dataset = DetectionDataset.from_yolo(*paths, is_obb=True, obb_predictions=True)
+
+        detections = dataset[0][2]
+        np.testing.assert_array_equal(detections.class_id, [1, 0])
+        np.testing.assert_allclose(detections.xyxy, [[10, 8, 90, 72], [10, 16, 40, 48]])
+        np.testing.assert_allclose(
+            np.asarray(detections.data[ORIENTED_BOX_COORDINATES]),
+            [
+                [[50, 8], [90, 40], [50, 72], [10, 40]],
+                [[10, 16], [40, 16], [40, 48], [10, 48]],
+            ],
+        )
+        assert detections.mask is None
+        assert detections.confidence is None
+        assert detections.tracker_id is None
+
+    def test_keeps_class_positions_with_unused_wide_ids(self, tmp_path: Path) -> None:
+        """Keep class positions when unused declarations exceed integer limits."""
+        wide_id = int(np.iinfo(int).max) + 1
+        paths = _write_yolo_dataset(
+            tmp_path,
+            label="0 0.1 0.2 0.4 0.2 0.4 0.6 0.1 0.6 0.91",
+            data_yaml=f"names: {{{-wide_id - 1}: before, 0: cat, {wide_id}: after}}\n",
+        )
+
+        dataset = DetectionDataset.from_yolo(*paths, is_obb=True, obb_predictions=True)
+
+        assert dataset.classes == ["before", "cat", "after"]
+        np.testing.assert_array_equal(dataset[0][2].class_id, [1])
+
+    @pytest.mark.parametrize(
+        "tail",
+        [
+            pytest.param("", id="missing-corner-value"),
+            pytest.param("0.5 0.9 12 3", id="too-many-fields"),
+            pytest.param("0.5 bad", id="nonnumeric"),
+            pytest.param("0.5 nan", id="nonfinite-confidence"),
+            pytest.param("0.5 0.9 inf", id="nonfinite-track-id"),
+            pytest.param("nan 0.9", id="nonfinite-corner"),
+        ],
+    )
+    def test_reports_invalid_file(self, tmp_path: Path, tail: str) -> None:
+        """An invalid prediction must identify the offending label file."""
+        paths = _write_yolo_dataset(
+            tmp_path, label=f"0 0.5 0.1 0.9 0.5 0.5 0.9 0.1 {tail}"
+        )
+
+        with pytest.raises(ValueError, match=r"test\.txt"):
+            DetectionDataset.from_yolo(*paths, is_obb=True, obb_predictions=True)
+
+    def test_reports_oversized_class_id(self, tmp_path: Path) -> None:
+        """Report the source file even when the class id overflows a NumPy integer."""
+        paths = _write_yolo_dataset(
+            tmp_path, label="1e20 0.1 0.2 0.4 0.2 0.4 0.6 0.1 0.6 0.91"
+        )
+
+        with pytest.raises(ValueError, match=r"test\.txt.*class id"):
+            load_yolo_annotations(*paths, is_obb=True, obb_predictions=True)
+
+    def test_requires_obb_mode(self, tmp_path: Path) -> None:
+        """Never truncate polygons outside explicit OBB mode."""
+        paths = _write_yolo_dataset(tmp_path, label="")
+
+        with pytest.raises(ValueError, match="is_obb"):
+            DetectionDataset.from_yolo(*paths, obb_predictions=True)
+
+    @pytest.mark.parametrize("suffix", ["0.91", "0.91 12"])
+    def test_labels_stay_strict(self, tmp_path: Path, suffix: str) -> None:
+        """Standard OBB annotations still require exactly nine tokens."""
+        paths = _write_yolo_dataset(
+            tmp_path, label=f"0 0.5 0.1 0.9 0.5 0.5 0.9 0.1 0.5 {suffix}"
+        )
+
+        with pytest.raises(ValueError, match="expected 9 tokens"):
+            DetectionDataset.from_yolo(*paths, is_obb=True)
+
+
 class TestFromYoloPoseLabels:
     @pytest.mark.parametrize(
         ("kpt_shape", "keypoints"),
@@ -1005,6 +1109,99 @@ class TestFromYoloPoseLabels:
             detections.xyxy, [[40.0, 24.0, 60.0, 56.0], [20.0, 16.0, 30.0, 24.0]]
         )
         assert detections.mask is None
+
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="plain"),
+            pytest.param(" 0.89", id="confidence"),
+            pytest.param(" 11", id="track-id"),
+            pytest.param(" 0.89 11", id="confidence-and-track-id"),
+        ],
+    )
+    def test_prediction_box(self, tmp_path: Path, suffix: str) -> None:
+        """Read the box before the joints and optional save_txt fields."""
+        paths = _write_pose_dataset(
+            tmp_path, label=f"0 0.5 0.5 0.2 0.4 0.1 0.2 0.7 0.8 0.9 0.6{suffix}\n"
+        )
+
+        detections = DetectionDataset.from_yolo(*paths, pose_predictions=True)[0][2]
+
+        np.testing.assert_allclose(detections.xyxy, [[40, 24, 60, 56]])
+        np.testing.assert_array_equal(detections.class_id, [0])
+        assert detections.mask is None
+        assert detections.confidence is None
+        assert detections.tracker_id is None
+        assert set(detections.data) == {CLASS_NAME_DATA_FIELD}
+        np.testing.assert_array_equal(
+            detections.data[CLASS_NAME_DATA_FIELD], ["person"]
+        )
+
+    @pytest.mark.parametrize(
+        ("load", "expected_box", "has_mask"),
+        [
+            pytest.param(
+                DetectionDataset.from_yolo, [10, 16, 80, 72], True, id="default-polygon"
+            ),
+            pytest.param(
+                partial(DetectionDataset.from_yolo, pose_predictions=True),
+                [40, 24, 60, 56],
+                False,
+                id="prediction-box",
+            ),
+        ],
+    )
+    def test_prediction_or_polygon(
+        self,
+        tmp_path: Path,
+        load: Callable[[str, str, str], DetectionDataset],
+        expected_box: list[int],
+        has_mask: bool,
+    ) -> None:
+        """Check how the selected import mode interprets an ambiguous polygon row."""
+        paths = _write_pose_dataset(
+            tmp_path,
+            label="0 0.5 0.5 0.2 0.4 0.1 0.2 0.8 0.9 0.75\n",
+            kpt_shape="[2, 2]",
+        )
+
+        detections = load(*paths)[0][2]
+
+        np.testing.assert_allclose(detections.xyxy, [expected_box])
+        assert (detections.mask is not None) == has_mask
+
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="no-joints"),
+            pytest.param("0.1 0.2 0.3 0.4 0.5 0.6 nan", id="nonfinite"),
+            pytest.param("1 2 3 4 5 6 7 8 9", id="too-many-fields"),
+        ],
+    )
+    def test_invalid_prediction(self, tmp_path: Path, suffix: str) -> None:
+        """A bad prediction must name the file instead of turning into a mask."""
+        paths = _write_pose_dataset(tmp_path, label=f"0 0.5 0.5 0.2 0.4 {suffix}\n")
+
+        with pytest.raises(ValueError, match=r"test\.txt"):
+            DetectionDataset.from_yolo(*paths, pose_predictions=True)
+
+    @pytest.mark.parametrize(
+        ("is_obb", "message"),
+        [
+            pytest.param(True, "is_obb", id="obb"),
+            pytest.param(False, "kpt_shape", id="no-schema"),
+        ],
+    )
+    def test_prediction_requires_pose_schema(
+        self, tmp_path: Path, is_obb: bool, message: str
+    ) -> None:
+        """Prediction mode needs a declared skeleton and axis-aligned boxes."""
+        paths = _write_pose_dataset(tmp_path, label="")
+        if not is_obb:
+            Path(paths[2]).write_text("names: [person]\n")
+
+        with pytest.raises(ValueError, match=message):
+            DetectionDataset.from_yolo(*paths, pose_predictions=True, is_obb=is_obb)
 
     def test_forced_masks_cover_box_not_keypoints(self, tmp_path: Path) -> None:
         """With `force_masks`, a pose label gets the same mask as its box alone."""
@@ -1270,6 +1467,132 @@ def _load_labelled_images(root: Path) -> DetectionDataset:
     return DetectionDataset.from_yolo(
         str(root / "images"), str(root / "labels"), str(root / "data.yaml")
     )
+
+
+def test_from_yolo_warns_once_for_missing_labels_directory(tmp_path: Path) -> None:
+    """A wrong directory still loads every image, without one warning per image."""
+    _write_labelled_images(tmp_path, {"a.png": (12, 9), "b.png": (10, 8)})
+    labels = tmp_path / "labels"
+    labels.rmdir()
+
+    with pytest.warns(UserWarning, match="annotations_directory_path") as caught:
+        dataset = _load_labelled_images(tmp_path)
+
+    assert len(caught) == 1
+    assert str(labels) in str(caught[0].message)
+    assert len(dataset) == 2
+    assert [len(d) for d in dataset.annotations.values()] == [0, 0]
+
+
+def test_from_yolo_warns_for_missing_images_directory(tmp_path: Path) -> None:
+    """Point out a missing image directory without changing the empty result."""
+    _write_labelled_images(tmp_path, {})
+    images = tmp_path / "images"
+    images.rmdir()
+
+    with pytest.warns(UserWarning, match="images_directory_path") as caught:
+        dataset = _load_labelled_images(tmp_path)
+
+    assert len(caught) == 1
+    assert str(images) in str(caught[0].message)
+    assert dataset.classes == ["object"]
+    assert len(dataset) == 0
+
+
+def test_from_yolo_accepts_empty_directories(
+    tmp_path: Path, recwarn: pytest.WarningsRecorder
+) -> None:
+    """Existing empty directories are not missing."""
+    _write_labelled_images(tmp_path, {})
+
+    dataset = _load_labelled_images(tmp_path)
+
+    assert len(dataset) == 0
+    assert not recwarn
+
+
+def test_from_yolo_warns_for_directories_below_file(tmp_path: Path) -> None:
+    """Warn for both missing directories when their parent is a regular file."""
+    _write_labelled_images(tmp_path, {})
+    parent = tmp_path / "file"
+    parent.touch()
+    images = parent / "images"
+    labels = parent / "labels"
+
+    with pytest.warns(
+        UserWarning, match=r"(images|annotations)_directory_path"
+    ) as caught:
+        dataset = DetectionDataset.from_yolo(
+            images_directory_path=str(images),
+            annotations_directory_path=str(labels),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+        )
+
+    assert len(caught) == 2
+    assert f"images_directory_path '{images}'" in str(caught[0].message)
+    assert f"annotations_directory_path '{labels}'" in str(caught[1].message)
+    assert dataset.classes == ["object"]
+    assert len(dataset) == 0
+
+
+@pytest.mark.parametrize("blocked_parent", [False, True])
+def test_from_yolo_warns_for_blocked_label_path(
+    tmp_path: Path, blocked_parent: bool
+) -> None:
+    """Warn when a file blocks label reads without masking the original I/O error."""
+    _write_labelled_images(tmp_path, {"frame.png": (12, 9)})
+    blocker = tmp_path / "file"
+    blocker.touch()
+    labels = blocker / "labels" if blocked_parent else blocker
+    # Windows can report a missing file where POSIX reports a non-directory.
+    with pytest.raises((FileNotFoundError, NotADirectoryError)) as error:
+        (labels / "frame.txt").read_bytes()
+    missing = error.type is FileNotFoundError
+    expected = DoesNotRaise() if missing else pytest.raises(NotADirectoryError)
+
+    with (
+        pytest.warns(UserWarning, match="annotations_directory_path") as caught,
+        expected,
+    ):
+        DetectionDataset.from_yolo(
+            images_directory_path=str(tmp_path / "images"),
+            annotations_directory_path=str(labels),
+            data_yaml_path=str(tmp_path / "data.yaml"),
+        )
+
+    assert len(caught) == 1
+    message = str(caught[0].message)
+    assert str(labels) in message
+    missing_parent = blocked_parent and missing
+    assert missing_parent or "treated as background" not in message
+    assert missing_parent or "not a directory" in message
+
+
+def test_from_yolo_does_not_mistake_a_failed_stat_for_missing_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recwarn: pytest.WarningsRecorder
+) -> None:
+    """A readable label still loads if the directory probe is inconclusive."""
+    _write_labelled_images(tmp_path, {"frame.png": (12, 9)}, ("frame.txt",))
+    labels = tmp_path / "labels"
+    original_stat = Path.stat
+    failed_probes: list[Path] = []
+
+    def stat_directory(path: Path, **kwargs: Any) -> os.stat_result:
+        """Fail only the directory probe, not the label read."""
+        if path == labels:
+            failed_probes.append(path)
+            raise PermissionError
+        return original_stat(path, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat_directory)
+
+    dataset = _load_labelled_images(tmp_path)
+
+    assert failed_probes == [labels]
+    detections = dataset[0][2]
+    np.testing.assert_array_equal(detections.class_id, [0])
+    np.testing.assert_allclose(detections.xyxy, [[3.6, 2.7, 8.4, 6.3]])
+    assert not recwarn
 
 
 def _keep_label_files(monkeypatch: pytest.MonkeyPatch, labels: Path) -> None:

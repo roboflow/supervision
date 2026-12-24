@@ -73,6 +73,7 @@ from supervision.detection.overlap._mask_fusion import _paint_fused_masks
 from supervision.detection.overlap.iou import (
     OverlapMetric,
     OverlapOn,
+    _as_dense_masks,
     _validate_iou_threshold,
 )
 from supervision.detection.overlap.nms import (
@@ -2476,7 +2477,7 @@ class Detections:
             ```
         """
         width, height = _validate_resolution(resolution_wh)
-        # PolygonZone also rasterizes oriented boxes and keeps its (N, 4, 2) rule.
+        # PolygonZone also rasterizes oriented boxes using the same accepted layouts.
         if len(self) and self.mask is None and ORIENTED_BOX_COORDINATES in self.data:
             covered = _polygons_union_mask(
                 polygons=_oriented_box_corners(self), resolution_wh=(width, height)
@@ -2625,9 +2626,10 @@ class Detections:
                 return CompactMask.merge(cast(list[CompactMask], masks))
             if all(not isinstance(m, CompactMask) for m in masks):
                 # All-dense: preserve backward-compatible dense stacking.
-                return cast(
-                    npt.NDArray[np.generic], np.vstack([np.asarray(m) for m in masks])
-                )
+                dense_masks = [
+                    _as_dense_masks(cast(npt.NDArray[Any], m)) for m in masks
+                ]
+                return cast(npt.NDArray[np.generic], np.vstack(dense_masks))
             # Mixed dense and CompactMask: convert dense masks to CompactMask to
             # avoid materialising a full (N, H, W) stack.
             compact_image_shapes = {
@@ -2644,7 +2646,9 @@ class Detections:
                 if isinstance(m, CompactMask):
                     compact_list.append(m)
                 else:
-                    dense = np.asarray(m, dtype=bool)
+                    dense = _as_dense_masks(cast(npt.NDArray[Any], m)).astype(
+                        bool, copy=False
+                    )
                     if dense.shape[1:] != image_shape:
                         raise ValueError(
                             f"Dense mask shape {dense.shape[1:]} does not match "
@@ -3110,9 +3114,10 @@ class Detections:
 
         Returns:
             A new :class:`~supervision.detection.core.Detections` instance
-            containing the selected rows. Always returns a fresh copy — arrays
-            and metadata are never shared with the original,
-            even when the selection is empty or the input has zero detections.
+            containing the selected rows. Direct NumPy array fields and top-level
+            arrays in `data` have independent storage, even for empty selections.
+            Nested objects in `data` can still be shared. The `metadata` dictionary
+            is shallow-copied, so its values are shared.
 
         A Python boolean `index` is deprecated in 0.34.0 and will raise
         `TypeError` in 0.37.0. Use an integer row index instead.
@@ -3437,8 +3442,11 @@ class Detections:
         """Compute the aspect ratio (width divided by height) for each bounding box.
 
         Returns:
-            Array of shape `(N,)` containing aspect ratios, where `N` is the
-                number of boxes (width / height for each box).
+            Array containing one aspect ratio (width / height) per box.
+                The shape is `(N,)` for a plain NumPy array with `N` boxes.
+                Zero-height boxes with real coordinates return NaN. For float16
+                and float32 coordinates, only boxes whose width, height or ratio
+                overflows are recomputed in float64.
 
         Examples:
             ```pycon
@@ -3470,13 +3478,30 @@ class Detections:
             heights: npt.NDArray[np.generic] = np.asarray(
                 integer_coordinates[:, 3] - integer_coordinates[:, 1], dtype=np.float64
             )
-        else:
+            return _divide_box_extents(widths, heights)
+
+        if not np.issubdtype(xyxy.dtype, np.floating) or xyxy.dtype.itemsize >= 8:
+            return _divide_box_extents(xyxy[:, 2] - xyxy[:, 0], xyxy[:, 3] - xyxy[:, 1])
+
+        # Keep native rounding for ordinary boxes, even in a batch with overflow.
+        with np.errstate(over="ignore"):
             widths = xyxy[:, 2] - xyxy[:, 0]
             heights = xyxy[:, 3] - xyxy[:, 1]
+            # An infinite height can hide overflow behind a finite zero ratio.
+            overflow = np.isinf(np.asarray(widths)) | np.isinf(np.asarray(heights))
+            # Skip these rows until both spans are finite to avoid inf / inf.
+            np.asarray(heights)[overflow] = 0
+            ratios = _divide_box_extents(widths, heights)
 
-        aspect_ratios = np.full_like(widths, np.nan, dtype=np.float64)
-        np.divide(widths, heights, out=aspect_ratios, where=heights != 0)
-        return aspect_ratios
+        ratio_values = np.asarray(ratios)
+        overflow |= np.isinf(ratio_values)
+        if overflow.any():
+            # Column-preserving subclasses need one flag per box for row selection.
+            boxes = np.asarray(xyxy)[overflow.ravel()].astype(np.float64)
+            ratio_values[overflow] = _divide_box_extents(
+                boxes[:, 2] - boxes[:, 0], boxes[:, 3] - boxes[:, 1]
+            )
+        return ratios
 
     def to_compact_masks(self) -> Detections:
         """Return a copy of this Detections with masks converted to CompactMask.
@@ -4754,6 +4779,23 @@ class Detections:
         return result
 
 
+def _divide_box_extents(
+    widths: npt.NDArray[np.generic], heights: npt.NDArray[np.generic]
+) -> npt.NDArray[np.float64]:
+    """Divide box widths by heights, leaving zero-height ratios undefined.
+
+    Examples:
+        ```pycon
+        >>> _divide_box_extents(np.array([3.0, 1.0]), np.array([2.0, 0.0]))
+        array([1.5, nan])
+
+        ```
+    """
+    ratios = np.full_like(widths, np.nan, dtype=np.float64)
+    np.divide(widths, heights, out=ratios, where=heights != 0)
+    return ratios
+
+
 def _union_cluster_masks(
     mask: npt.NDArray[np.bool_] | CompactMask,
     labels: npt.NDArray[np.int64],
@@ -5162,7 +5204,10 @@ def _merge_detection_group(detections: list[Detections]) -> Detections:
             mask = _compact_mask_union(compact_masks)
         else:
             dense_masks = [
-                m.to_dense() if isinstance(m, CompactMask) else m for m in masks
+                m.to_dense()
+                if isinstance(m, CompactMask)
+                else _as_dense_masks(cast(npt.NDArray[Any], m))
+                for m in masks
             ]
             mask = np.logical_or.reduce(np.concatenate(dense_masks, axis=0))[np.newaxis]
     else:

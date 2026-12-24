@@ -17,7 +17,7 @@ Install the base package with:
 pip install supervision
 ```
 
-Use the `metrics` extra when you need optional metric dependencies:
+Install the `metrics` extra to export metric results to pandas with `to_pandas()`.
 
 ```bash
 pip install "supervision[metrics]"
@@ -72,7 +72,10 @@ Use `sv.PolygonZone` for arbitrary polygon regions and `sv.LineZone` for line-cr
 
 ## How do I benchmark a model?
 
-Install `supervision[metrics]`, then use `supervision.metrics.mean_average_precision.MeanAveragePrecision` for mAP and `sv.ConfusionMatrix` for confusion matrices. Accumulate predictions and ground-truth `Detections`, then call `compute()` to calculate metrics.
+The base package supports both mAP and confusion matrices.
+
+- For mAP, call `update()` on a `supervision.metrics.MeanAveragePrecision` instance with each batch of predictions and ground truth, then call `compute()`.
+- For class counts, pass the predictions, targets and class names to `sv.ConfusionMatrix.from_detections()`. Read the counts directly from the returned object's `.matrix` or call `.plot()`.
 
 ## Is Supervision free to use?
 
