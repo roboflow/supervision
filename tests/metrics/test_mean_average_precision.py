@@ -183,6 +183,35 @@ def _pair_without_confidence() -> tuple[Detections, Detections]:
 
 class TestMeanAveragePrecision:
     @pytest.mark.parametrize(
+        ("indices", "message"),
+        [
+            pytest.param([7, 7], "unique", id="reused-across-updates"),
+            pytest.param([7], "one per image", id="missing-second-id"),
+        ],
+    )
+    def test_rejects_invalid_image_indices_across_updates(
+        self, indices: list[int], message: str
+    ) -> None:
+        """A prediction must not match a target from another image."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=indices)
+        metric.update(prediction, Detections.empty())
+        metric.update(Detections.empty(), target)
+
+        with pytest.raises(ValueError, match=f"image_indices.*{message}"):
+            metric.compute()
+
+    def test_uses_only_image_indices_for_accumulated_images(self) -> None:
+        """Sparse IDs keep images separate even if an unused ID repeats."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=[7, 42, 7])
+        metric.update([prediction, Detections.empty()], [Detections.empty(), target])
+
+        result = metric.compute()
+
+        assert result.map50_95 == pytest.approx(0.0)
+
+    @pytest.mark.parametrize(
         (
             "predictions",
             "targets",
