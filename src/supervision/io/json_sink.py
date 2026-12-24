@@ -136,7 +136,18 @@ def _datetime_to_python(value: np.generic | np.ndarray) -> Any:
     dates = np.asarray(value)
     # Native byte order is required for NumPy's date formatter.
     dates = dates.astype(dates.dtype.newbyteorder("="), copy=False)
-    result = dates.astype(object)
+    _, step = np.datetime_data(dates.dtype)
+    if step == 1:
+        result = dates.astype(object)
+    else:
+        # NumPy multiplies by the unit step during conversion. Avoid wrapping
+        # into a plausible date or the reserved int64 minimum (NaT).
+        counts = dates.view(np.int64)
+        limit = np.iinfo(np.int64).max // step
+        safe = (counts >= -limit) & (counts <= limit)
+        result = counts.astype(object)
+        result[safe] = dates[safe].astype(object)
+        result[np.isnat(dates)] = None
     masked = np.ma.getmaskarray(value)
     # Keep integer equivalents that were already valid JSON; only Python
     # dates need the newly supported text representation.

@@ -964,6 +964,19 @@ class TestCSVSinkArrayData:
                 ["1970-01-01", 2932897],
                 id="out-of-range",
             ),
+            pytest.param(
+                np.array([2**63 - 1, -1, "NaT"], dtype="datetime64[10ms]"),
+                [2**63 - 1, "1969-12-31T23:59:59.990", None],
+                id="positive-step-overflow",
+            ),
+            pytest.param(
+                np.ma.array(
+                    np.array([-(2**63) + 1, 1, 2**63 - 1], dtype="datetime64[10ms]"),
+                    mask=[False, False, True],
+                ),
+                [-(2**63) + 1, "1970-01-01T00:00:00.010", None],
+                id="negative-step-overflow-and-mask",
+            ),
             pytest.param(np.array([], dtype="M8[D]"), [], id="empty"),
         ],
     )
