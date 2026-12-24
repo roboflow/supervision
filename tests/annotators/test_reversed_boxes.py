@@ -56,6 +56,40 @@ class TestReversedBoxes:
         np.testing.assert_array_equal(result, expected)
         np.testing.assert_array_equal(reversed_box.xyxy, [[40, 40, 10, 10]])
 
+    @pytest.mark.parametrize(
+        ("annotator_class", "box", "swapped_box"),
+        [
+            pytest.param(
+                sv.BoxCornerAnnotator,
+                [30, 30, 90, 90],
+                [90, 90, 30, 30],
+                id="BoxCornerAnnotator",
+            ),
+            pytest.param(
+                sv.CircleAnnotator,
+                [30, 30, 61, 61],
+                [61, 61, 30, 30],
+                id="CircleAnnotator",
+            ),
+        ],
+    )
+    def test_reversed_box_keeps_shape_size(
+        self,
+        annotator_class: Callable[[], Any],
+        box: list[int],
+        swapped_box: list[int],
+    ) -> None:
+        """Swapped corners keep the corner gaps and the circle radius."""
+        image = np.zeros((100, 100, 3), np.uint8)
+        normal = _make_detections(box)
+        reversed_box = _make_detections(swapped_box)
+        expected = annotator_class().annotate(image.copy(), normal)
+
+        result = annotator_class().annotate(image.copy(), reversed_box)
+
+        np.testing.assert_array_equal(result, expected)
+        np.testing.assert_array_equal(reversed_box.xyxy, [swapped_box])
+
     def test_reversed_box_places_icon_like_normal_box(self, tmp_path: Path) -> None:
         """Swapped corners put the icon in the same place."""
         image = np.zeros((100, 100, 3), np.uint8)

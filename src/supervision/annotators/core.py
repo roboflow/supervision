@@ -2176,6 +2176,7 @@ class BoxCornerAnnotator(BaseAnnotator):
         ![box-corner-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/box-corner-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         for detection_idx, color in _iter_resolved_colors(
@@ -2276,6 +2277,7 @@ class CircleAnnotator(BaseAnnotator):
         ![circle-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/circle-annotator-example-purple.png)
         """
+        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
         for detection_idx, color in _iter_resolved_colors(
