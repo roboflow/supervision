@@ -152,6 +152,7 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
     Times are relative to the first frame, as `CAP_PROP_POS_MSEC` reports them. Packets
     are demuxed without decoding, and only as far as needed. Formats whose timestamps
     can restart, such as MPEG-TS recordings joined into one file, are read to the end.
+    Matroska files joined byte by byte are not recognized.
 
     Args:
         path: Path of the video file.
@@ -160,8 +161,8 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
     Returns:
         One time per frame in display order, or `None` when the file cannot be demuxed,
         holds fewer frames, or its timestamps do not identify each frame: one is
-        missing, two frames share one, or they restart partway. Also `None` when they
-        can restart and the file is so long that counting frames is faster.
+        missing, two frames share one, or they restart in the part read. Also
+        `None` when they can restart and the file is so long that counting is faster.
 
     Example:
         ```python
