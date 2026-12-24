@@ -136,14 +136,15 @@ def _datetime_to_python(value: np.generic | np.ndarray) -> Any:
     dates = np.asarray(value)
     # Native byte order is required for NumPy's date formatter.
     dates = dates.astype(dates.dtype.newbyteorder("="), copy=False)
-    _, step = np.datetime_data(dates.dtype)
-    if step == 1:
+    unit, step = np.datetime_data(dates.dtype)
+    # NumPy converts weeks to days before building Python dates.
+    scale = step * 7 if unit == "W" else step
+    if scale == 1:
         result = dates.astype(object)
     else:
-        # NumPy multiplies by the unit step during conversion. Avoid wrapping
-        # into a plausible date or the reserved int64 minimum (NaT).
+        # Avoid wrapping into a plausible date or the reserved int64 minimum (NaT).
         counts = dates.view(np.int64)
-        limit = np.iinfo(np.int64).max // step
+        limit = np.iinfo(np.int64).max // scale
         safe = (counts >= -limit) & (counts <= limit)
         result = counts.astype(object)
         result[safe] = dates[safe].astype(object)

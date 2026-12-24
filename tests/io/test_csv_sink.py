@@ -977,6 +977,16 @@ class TestCSVSinkArrayData:
                 [-(2**63) + 1, "1970-01-01T00:00:00.010", None],
                 id="negative-step-overflow-and-mask",
             ),
+            pytest.param(
+                np.array([2**64 // 7, -(2**64 // 7), 1, "NaT"], dtype="M8[W]"),
+                [2**64 // 7, -(2**64 // 7), "1970-01-08", None],
+                id="week-to-day-overflow",
+            ),
+            pytest.param(
+                np.array([2**64 // 70, -(2**64 // 70), 1, "NaT"], dtype="M8[10W]"),
+                [2**64 // 70, -(2**64 // 70), "1970-03-12", None],
+                id="stepped-week-to-day-overflow",
+            ),
             pytest.param(np.array([], dtype="M8[D]"), [], id="empty"),
         ],
     )
