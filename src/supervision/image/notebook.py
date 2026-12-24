@@ -20,7 +20,8 @@ def _prepare_matplotlib_image(
 
     Returns:
         Pixel data and whether the array already uses RGBA channel order.
-        Pillow images in `RGBA`, `RGBa`, `LA`, `La`, or `PA` mode retain alpha.
+        Pillow images with alpha channels retain alpha, as do indexed (`P`)
+        images whose transparency data Pillow reports.
 
     Example:
         ```pycon
@@ -35,7 +36,18 @@ def _prepare_matplotlib_image(
     if isinstance(image, Image.Image):
         # Pillow needs straight luminance before converting premultiplied La to RGBA.
         pillow_image = image.convert("LA") if image.mode == "La" else image
-        if pillow_image.mode in {"RGBA", "RGBa", "LA", "PA"}:
+        # Indexed PNGs can carry transparency in a palette or tRNS metadata
+        # without having an explicit alpha channel.
+        # Formats such as WAL do not attach their palette until loading pixels.
+        if pillow_image.mode == "P" and pillow_image.palette is None:
+            pillow_image.load()
+        palette_has_alpha = (
+            pillow_image.mode == "P"
+            # Without a palette, Pillow's transparency predicate can raise.
+            and pillow_image.palette is not None
+            and pillow_image.has_transparency_data
+        )
+        if palette_has_alpha or pillow_image.mode in {"RGBA", "RGBa", "LA", "PA"}:
             return np.asarray(pillow_image.convert("RGBA"), dtype=np.uint8), True
         return pillow_to_cv2(pillow_image), False
     return image, False

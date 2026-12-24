@@ -1,10 +1,12 @@
 """Tests for notebook display helpers."""
 
 from collections.abc import Iterator
+from io import BytesIO
+from struct import pack
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, WalImageFile
 
 from supervision.image.notebook import plot_image, plot_images_grid
 from supervision.image.types import ImageType
@@ -124,6 +126,76 @@ def test_plot_preserves_alpha_channel(
     plt.close(figure)
 
     np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize(
+    "grid", [pytest.param(False, id="single"), pytest.param(True, id="grid")]
+)
+@pytest.mark.parametrize(
+    "transparency",
+    [
+        pytest.param(0, id="transparent-index"),
+        pytest.param(bytes([255, 96, 0]), id="alpha-table"),
+        pytest.param(None, id="opaque"),
+    ],
+)
+def test_plot_indexed_png_uses_palette_transparency(
+    monkeypatch: pytest.MonkeyPatch,
+    grid: bool,
+    transparency: int | bytes | None,
+) -> None:
+    """Indexed PNGs keep their original visible colors in single and grid plots."""
+    import matplotlib.pyplot as plt
+
+    palette_image = Image.new("P", (3, 1))
+    palette_image.putpalette([240, 20, 10, 11, 204, 38, 27, 58, 176])
+    palette_image.putdata([0, 1, 2])
+    png = BytesIO()
+    palette_image.save(png, format="PNG", transparency=transparency)
+    png.seek(0)
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    reference_mode = "RGB" if transparency is None else "RGBA"
+    with Image.open(BytesIO(png.getvalue())) as reference:
+        expected = np.asarray(reference.convert(reference_mode))
+    with Image.open(png) as source:
+        if grid:
+            plot_images_grid([source], grid_size=(1, 1))
+        else:
+            plot_image(source)
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    plt.close(figure)
+    np.testing.assert_array_equal(drawn.get_array(), expected)
+
+
+@pytest.mark.parametrize(
+    "grid", [pytest.param(False, id="single"), pytest.param(True, id="grid")]
+)
+def test_plot_lazy_indexed_wal(monkeypatch: pytest.MonkeyPatch, grid: bool) -> None:
+    """Plot a lazy-loaded indexed texture whose palette arrives with its pixels."""
+    import matplotlib.pyplot as plt
+
+    # A valid 8x8 WAL texture with four mip levels. Pillow attaches the palette
+    # when the first level is loaded, not when the header is opened.
+    header = pack("<32s6I32s3I", b"test", 8, 8, 100, 164, 180, 184, b"", 0, 0, 0)
+    wal = header + bytes(range(85))
+    with WalImageFile.open(BytesIO(wal)) as reference:
+        expected = np.asarray(reference.convert("RGB"))
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    with WalImageFile.open(BytesIO(wal)) as source:
+        assert source.palette is None
+        if grid:
+            plot_images_grid([source], grid_size=(1, 1))
+        else:
+            plot_image(source)
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    plt.close(figure)
+    np.testing.assert_array_equal(drawn.get_array(), expected)
 
 
 def test_plot_image_makes_noncontiguous_grayscale_input_contiguous(
