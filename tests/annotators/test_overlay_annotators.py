@@ -1954,6 +1954,35 @@ class TestComparisonAnnotator:
 
         np.testing.assert_array_equal(result, expected)
 
+    def test_annotate_accepts_flat_obb_corners(self) -> None:
+        """Flat `(N, 8)` oriented boxes compare the same as nested corners."""
+        scene = np.zeros((100, 100, 3), dtype=np.uint8)
+        corners = np.array([[[20, 20], [80, 20], [80, 80], [20, 80]]], dtype=np.float32)
+        nested = _create_detections(
+            xyxy=[[20, 20, 80, 80]],
+            class_id=[0],
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+        flat = _create_detections(
+            xyxy=[[20, 20, 80, 80]],
+            class_id=[0],
+            data={ORIENTED_BOX_COORDINATES: corners.reshape(1, 8)},
+        )
+        annotator = ComparisonAnnotator(opacity=1.0)
+
+        expected = annotator.annotate(
+            scene=scene.copy(),
+            detections_1=nested,
+            detections_2=Detections.empty(),
+        )
+        result = annotator.annotate(
+            scene=scene.copy(),
+            detections_1=flat,
+            detections_2=Detections.empty(),
+        )
+
+        np.testing.assert_array_equal(result, expected)
+
 
 class TestSingleChannelComparisonAnnotator:
     """Verify ComparisonAnnotator on grayscale scenes."""

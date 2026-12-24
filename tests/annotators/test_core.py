@@ -1876,3 +1876,24 @@ class TestAnnotatorRoiAndStripOptimizations:
         result = HeatMapAnnotator().annotate(scene=scene, detections=detections)
 
         assert result.shape == shape
+
+
+def test_oriented_box_annotator_accepts_flat_corners() -> None:
+    """Flat `(N, 8)` oriented boxes draw like nested `(N, 4, 2)` corners."""
+    scene = np.zeros((100, 100, 3), dtype=np.uint8)
+    corners = np.array([[[20, 20], [80, 20], [80, 80], [20, 80]]], dtype=np.float32)
+    xyxy = np.array([[20, 20, 80, 80]], dtype=np.float32)
+    nested = Detections(
+        xyxy=xyxy, class_id=np.array([0]), data={ORIENTED_BOX_COORDINATES: corners}
+    )
+    flat = Detections(
+        xyxy=xyxy,
+        class_id=np.array([0]),
+        data={ORIENTED_BOX_COORDINATES: corners.reshape(1, 8)},
+    )
+    annotator = OrientedBoxAnnotator(color=Color.WHITE)
+
+    expected = annotator.annotate(scene=scene, detections=nested)
+    result = annotator.annotate(scene=scene.copy(), detections=flat)
+
+    np.testing.assert_array_equal(result, expected)
