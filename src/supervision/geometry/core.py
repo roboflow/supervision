@@ -138,6 +138,29 @@ def _coordinate_delta(end: float, start: float) -> float:
     return end - start
 
 
+def _midpoint(start: float, end: float) -> float:
+    """Average two coordinates without integer wraparound or floating overflow.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _midpoint(np.uint8(200), np.uint8(200))
+        200.0
+
+        ```
+    """
+    a = _unbox_coordinate(start)
+    b = _unbox_coordinate(end)
+    # Sum before dividing so subnormal midpoints stay exact; halve each operand
+    # only when a finite sum overflows.
+    with np.errstate(over="ignore"):
+        total = a + b
+    midpoint = total / 2
+    if not np.isfinite(midpoint) and np.isfinite(a) and np.isfinite(b):
+        return a / 2 + b / 2
+    return midpoint
+
+
 @dataclass
 class Vector:
     """Represents a vector in 2D space, defined by a start and an end point.
@@ -182,8 +205,8 @@ class Vector:
             The center point of the vector.
         """
         return Point(
-            x=(self.start.x + self.end.x) / 2,
-            y=(self.start.y + self.end.y) / 2,
+            x=_midpoint(self.start.x, self.end.x),
+            y=_midpoint(self.start.y, self.end.y),
         )
 
     def cross_product(self, point: Point) -> float:
