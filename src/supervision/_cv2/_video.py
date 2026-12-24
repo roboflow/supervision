@@ -48,6 +48,8 @@ _MAX_BIT_RATE = 2**31 - 1
 
 # H.264 and HEVC store a frame at most 16 places away from its display order.
 _MAX_REORDERED_FRAMES = 16
+# Decoding a 720p frame costs roughly this many times as much as reading its packet.
+_MAX_READ_AHEAD_RATIO = 8
 
 # Bits per pixel per frame that OpenCV's FFmpeg writer targets, keyed by PyAV
 # codec. libx264 is absent on purpose: OpenCV encodes it at CRF 23, libx264's
@@ -148,7 +150,8 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
     """Return the display times of a file's first `count` frames, in milliseconds.
 
     Times are relative to the first frame, as `CAP_PROP_POS_MSEC` reports them. Packets
-    are demuxed without decoding, and only as far as needed.
+    are demuxed without decoding, and only as far as needed. Formats whose timestamps
+    can restart, such as MPEG-TS recordings joined into one file, are read to the end.
 
     Args:
         path: Path of the video file.
@@ -157,7 +160,8 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
     Returns:
         One time per frame in display order, or `None` when the file cannot be demuxed,
         holds fewer frames, or its timestamps do not identify each frame: one is
-        missing, or two frames share one.
+        missing, two frames share one, or they restart partway. Also `None` when they
+        can restart and the file is so long that counting frames is faster.
 
     Example:
         ```python
@@ -168,8 +172,12 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
     import av
 
     timestamps: list[int] = []
+    previous_dts: int | None = None
     try:
-        with av.open(path, mode="r") as container:
+        # Tags are not needed, and one that is not UTF-8 must not raise.
+        with av.open(path, mode="r", metadata_errors="replace") as container:
+            restart_flag = av.format.Flags.ts_discont.value
+            can_restart = bool(container.format.flags & restart_flag)
             stream = container.streams.video[0]
             time_base = stream.time_base
             is_vp8 = stream.codec_context.name == "vp8"
@@ -177,6 +185,11 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
                 # Skip the empty flush packet and frames an edit list trims away.
                 if packet.size <= 0 or packet.is_discard:
                     continue
+                if packet.dts is not None:
+                    # Timestamps restarted, so a later frame can repeat an earlier time.
+                    if previous_dts is not None and packet.dts < previous_dts:
+                        return None
+                    previous_dts = packet.dts
                 # A frame without a timestamp cannot be placed among the others.
                 if packet.pts is None:
                     return None
@@ -184,9 +197,13 @@ def _leading_frame_times(path: str, count: int) -> list[float] | None:
                 if is_vp8 and _is_hidden_vp8_packet(packet):
                     continue
                 timestamps.append(packet.pts)
+                if can_restart:
+                    # Counting frames is cheaper than reading a far longer file.
+                    if len(timestamps) > _MAX_READ_AHEAD_RATIO * count:
+                        return None
                 # Packets are stored in decoding order, so read past `count` before
                 # sorting: a later packet can hold an earlier frame.
-                if len(timestamps) >= count + _MAX_REORDERED_FRAMES:
+                elif len(timestamps) >= count + _MAX_REORDERED_FRAMES:
                     break
     except (av.FFmpegError, OSError, IndexError) as exc:
         logger.debug("Could not read frame timestamps of %s: %s", path, exc)

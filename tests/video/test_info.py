@@ -339,17 +339,21 @@ def _mock_packet_scan() -> Iterator[MagicMock]:
 
 
 def _patch_demuxed_packets(
-    monkeypatch: pytest.MonkeyPatch, timestamps: list[int | None], discarded: int = 0
+    monkeypatch: pytest.MonkeyPatch,
+    timestamps: list[int | None],
+    discarded: int = 0,
+    format_flags: int = 0,
 ) -> None:
     """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown."""
     container = MagicMock()
     container.__enter__.return_value = container
     container.demux.return_value = [
-        MagicMock(size=1, is_discard=index < discarded, pts=pts)
+        MagicMock(size=1, is_discard=index < discarded, pts=pts, dts=index)
         for index, pts in enumerate(timestamps)
     ]
     container.streams.video[0].time_base = Fraction(1, 25)
-    monkeypatch.setattr(av, "open", lambda path, mode: container)
+    container.format.flags = format_flags
+    monkeypatch.setattr(av, "open", lambda path, **kwargs: container)
 
 
 class TestLeadingFrameTimes:
@@ -362,6 +366,24 @@ class TestLeadingFrameTimes:
         times = _leading_frame_times(video_path, count=4)
 
         assert times == pytest.approx([0.0, 40.0, 80.0, 120.0])
+
+    def test_reads_file_with_undecodable_title(self, tmp_path: Path) -> None:
+        """A title that is not UTF-8 does not prevent reading the timestamps."""
+        path = tmp_path / "titled.mkv"
+        with av.open(str(path), mode="w") as container:
+            container.metadata["title"] = "ascii"
+            stream = container.add_stream("mpeg4", rate=25)
+            stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+            for _ in range(3):
+                pixels = np.zeros((48, 64, 3), dtype=np.uint8)
+                frame = av.VideoFrame.from_ndarray(pixels, format="bgr24")
+                container.mux(stream.encode(frame))
+            container.mux(stream.encode())
+        path.write_bytes(path.read_bytes().replace(b"ascii", b"\xe9" * 5))
+
+        times = _leading_frame_times(str(path), count=3)
+
+        assert times == pytest.approx([0.0, 40.0, 80.0])
 
     def test_skips_invisible_vp8_frame(self, tmp_path: Path) -> None:
         """The fifth packet is never displayed, so its time belongs to no frame."""
@@ -406,6 +428,28 @@ class TestLeadingFrameTimes:
         _patch_demuxed_packets(monkeypatch, timestamps=timestamps)
 
         assert _leading_frame_times("video.mp4", count=2) is None
+
+    @pytest.mark.parametrize(
+        ("frames", "expected"),
+        [
+            pytest.param(16, [0.0, 40.0], id="read-to-end"),
+            pytest.param(17, None, id="too-long"),
+        ],
+    )
+    def test_limits_reading_when_timestamps_can_restart(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        frames: int,
+        expected: list[float] | None,
+    ) -> None:
+        """A long MPEG-TS file is not read to its end to find an early frame."""
+        _patch_demuxed_packets(
+            monkeypatch,
+            timestamps=list(range(frames)),
+            format_flags=av.format.Flags.ts_discont.value,
+        )
+
+        assert _leading_frame_times("video.ts", count=2) == expected
 
 
 def _write_constant_rate_video(path: Path, frames: int, max_b_frames: int = 0) -> str:

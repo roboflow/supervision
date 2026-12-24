@@ -744,22 +744,28 @@ def test_empty_video_frame_range_does_not_seek_or_decode(
     assert capture.read_properties == [cv2.CAP_PROP_FRAME_COUNT]
 
 
-def _write_timed_video(path: Path, times_ms: Sequence[int]) -> str:
-    """Write an H.264 video whose frame `n` is shown at `times_ms[n]`.
+def _write_timed_video(
+    path: Path,
+    times: Sequence[int],
+    ticks_per_second: int = 1000,
+    first_index: int = 0,
+) -> str:
+    """Write an H.264 video whose frame `n` is shown at `times[n]` ticks.
 
-    Each frame shows its index as eight black or white bars, one per bit, which survive
-    compression. A keyframe every 30 frames leaves room to land in the wrong place.
+    Each frame shows its index, counted from `first_index`, as eight black or white
+    bars, one per bit, which survive compression. A keyframe every 30 frames leaves room
+    to land in the wrong place.
     """
     with av.open(str(path), mode="w") as container:
         stream = container.add_stream("libx264", rate=30, options={"g": "30"})
         stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
-        stream.codec_context.time_base = Fraction(1, 1000)
-        for index, time_ms in enumerate(times_ms):
+        stream.codec_context.time_base = Fraction(1, ticks_per_second)
+        for index, time in enumerate(times, start=first_index):
             pixels = np.zeros((48, 64, 3), dtype=np.uint8)
             for bit in range(8):
                 pixels[:, 8 * bit : 8 * bit + 8] = 255 * (index >> bit & 1)
             frame = av.VideoFrame.from_ndarray(pixels, format="bgr24")
-            frame.pts, frame.time_base = time_ms, Fraction(1, 1000)
+            frame.pts, frame.time_base = time, Fraction(1, ticks_per_second)
             container.mux(stream.encode(frame))
         container.mux(stream.encode())
     return str(path)
@@ -801,6 +807,39 @@ class TestSeekToStart:
         frames = get_video_frames_generator(video_path, start=start)
 
         assert _frame_indices(frames) == list(range(start, 60))
+
+    @pytest.mark.parametrize("start", [2, 9, 45])
+    def test_tells_apart_frames_less_than_a_millisecond_apart(
+        self, tmp_path: Path, start: int
+    ) -> None:
+        """A neighboring frame of a 2400 fps recording is not taken for `start`."""
+        video_path = _write_timed_video(
+            tmp_path / "fast.mp4", range(60), ticks_per_second=2400
+        )
+
+        frames = get_video_frames_generator(video_path, start=start)
+
+        assert _frame_indices(frames) == list(range(start, 60))
+
+    @pytest.mark.parametrize("start", [45, 76, 119, 150])
+    @pytest.mark.parametrize("restart_ms", [0, 1020])
+    def test_joined_mpeg_ts_repeats_timestamps(
+        self, tmp_path: Path, restart_ms: int, start: int
+    ) -> None:
+        """Recordings joined into one file show two frames at the same time."""
+        times = range(0, 4800, 40)
+        first = _write_timed_video(tmp_path / "first.ts", times)
+        second = _write_timed_video(
+            tmp_path / "second.ts",
+            [restart_ms + time for time in times],
+            first_index=120,
+        )
+        joined = tmp_path / "joined.ts"
+        joined.write_bytes(Path(first).read_bytes() + Path(second).read_bytes())
+
+        frames = get_video_frames_generator(str(joined), start=start)
+
+        assert _frame_indices(frames) == list(range(start, 240))
 
     def test_consecutive_ranges_cover_variable_rate_video_once(
         self, tmp_path: Path

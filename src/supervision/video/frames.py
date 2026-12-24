@@ -24,7 +24,7 @@ from supervision.utils.logger import _get_logger
 logger = _get_logger(__name__)
 
 # Largest difference, in milliseconds, between two timestamps of the same frame.
-_SAME_FRAME_TOLERANCE_MS = 0.5
+_SAME_FRAME_TOLERANCE_MS = 0.01
 # Seeks tried before counting frames from the start of the file instead.
 _MAX_SEEK_ATTEMPTS = 3
 
@@ -227,6 +227,8 @@ def get_video_frames_generator(
         A generator that yields the frames of the video.
 
     Raises:
+        Exception: If the video cannot be opened (raised on first iteration). Wrapped
+            in `RuntimeError` when `prefetch` > 0.
         Exception: If `end` exceeds a positive frame count reported by the
             container (raised on first iteration). Wrapped in `RuntimeError` when
             `prefetch` > 0.
