@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title description">
   <title id="title">roboflow/supervision weekly growth</title>
-  <desc id="description">roboflow/supervision, week ending 2026-12-20: 52,220 GitHub stars in total, 355,849 PyPI downloads, 6,943 dependent repositories.</desc>
-  <metadata id="weekly-metrics-state">{"frequency":"week","history":[{"downloads":355849,"end":"2026-12-20","new_stars":null,"stars":52220,"start":"2026-12-14","used_by":6943}],"package":"supervision","package_since":"2026-12-14","repository":{"id":571613891,"name":"roboflow/supervision"},"schema_version":2}</metadata>
+  <desc id="description">roboflow/supervision, week ending 2026-12-20: 52,220 GitHub stars in total, 355,849 PyPI downloads, 6,948 dependent repositories.</desc>
+  <metadata id="weekly-metrics-state">{"frequency":"week","history":[{"downloads":355849,"end":"2026-12-20","new_stars":null,"stars":52220,"start":"2026-12-14","used_by":6948}],"package":"supervision","package_since":"2026-12-14","repository":{"id":571613891,"name":"roboflow/supervision"},"schema_version":2}</metadata>
   <style>.bg{fill:#ffffff}.tx{fill:#0b0b0b}.mu{fill:#6b6a66}.cd{fill:#f6f5f0}.lg{fill:#52514e}.em{fill:#898781}.gr{stroke:#e1e0d9}.ax{stroke:#c3c2b7}.ring{stroke:#ffffff}</style>
   <rect class="bg" width="1200" height="640" rx="18"/>
   <text class="tx" x="56" y="58" font-family="DejaVu Sans, Arial, sans-serif" font-size="30.0" font-weight="700">roboflow/supervision weekly growth</text>
