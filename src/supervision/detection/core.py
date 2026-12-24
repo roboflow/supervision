@@ -2952,9 +2952,9 @@ class Detections:
         Selection order:
 
         1. If ``data[ORIENTED_BOX_COORDINATES]`` is set and ``anchor`` is not
-           ``Position.CENTER_OF_MASS``, coordinates are computed from the
-           oriented bounding box corners (result lies on the actual rotated
-           body).
+           ``Position.CENTER_OF_MASS``, coordinates are computed by bilinear
+           interpolation across the four consecutive quadrilateral corners
+           (with oriented rectangles as the special case).
         2. If ``anchor`` is ``Position.CENTER_OF_MASS``, the detection mask
            centroid is returned regardless of OBB data presence. A detection
            whose mask has no pixels has no centroid, so it is anchored at the
