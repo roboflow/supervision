@@ -926,6 +926,74 @@ class TestCSVSinkArrayData:
         with path.open(newline="") as file:
             return list(csv.DictReader(file))
 
+    def test_long_timestamp_array_keeps_every_entry(self, tmp_path: Path) -> None:
+        """NumPy's display threshold must not shorten a CSV timestamp history."""
+        times = np.arange(1200).astype("datetime64[ms]")
+        times[500] = np.datetime64("NaT")
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, :]}
+        )
+
+        with np.printoptions(threshold=1000):
+            rows = self._write_rows(tmp_path / "times.csv", detections)
+
+        expected = np.datetime_as_string(times).tolist()
+        expected[500] = None
+        assert json.loads(rows[0]["times"]) == expected
+
+    @pytest.mark.parametrize(
+        ("times", "expected"),
+        [
+            pytest.param(
+                np.array([["2026-01-02", "NaT"]], dtype="M8[D]").astype(
+                    np.dtype("M8[D]").newbyteorder("S")
+                ),
+                [["2026-01-02", None]],
+                id="non-native-matrix",
+            ),
+            pytest.param(
+                np.ma.array(np.array([0, 1], dtype="M8[us]"), mask=[False, True]),
+                ["1970-01-01T00:00:00.000000", None],
+                id="masked-microseconds",
+            ),
+            pytest.param(
+                np.array([1, "NaT"], dtype="M8[ns]"), [1, None], id="nanoseconds"
+            ),
+            pytest.param(
+                np.array(["1970-01-01", "10000-01-01"], dtype="M8[D]"),
+                ["1970-01-01", 2932897],
+                id="out-of-range",
+            ),
+            pytest.param(np.array([], dtype="M8[D]"), [], id="empty"),
+        ],
+    )
+    def test_timestamp_cells_match_json_sink(
+        self, tmp_path: Path, times: np.ndarray, expected: list[Any]
+    ) -> None:
+        """CSV and JSON preserve the same timestamp values and nested shape."""
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, ...]}
+        )
+
+        rows = self._write_rows(tmp_path / "times.csv", detections)
+        path = tmp_path / "times.json"
+        with sv.JSONSink(str(path)) as sink:
+            sink.append(detections)
+
+        assert json.loads(rows[0]["times"]) == expected
+        assert json.loads(path.read_text())[0]["times"] == expected
+
+    def test_scalar_timestamps_keep_plain_text(self, tmp_path: Path) -> None:
+        """A timestamp per detection stays an unquoted date after CSV parsing."""
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]),
+            data={"time": np.array(["2026-01-02"], dtype="M8[D]")},
+        )
+
+        rows = self._write_rows(tmp_path / "scalar.csv", detections)
+
+        assert rows[0]["time"] == "2026-01-02"
+
     def test_high_dimensional_embedding_round_trips_exactly(
         self, tmp_path: Path
     ) -> None:

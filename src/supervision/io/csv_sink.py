@@ -11,7 +11,11 @@ from typing import Any, Protocol
 import numpy as np
 
 from supervision.detection.core import Detections
-from supervision.io.json_sink import _extra_field_names, _slice_value
+from supervision.io.json_sink import (
+    _datetime_to_python,
+    _extra_field_names,
+    _slice_value,
+)
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
@@ -56,6 +60,13 @@ class CSVSink:
         `confidence`, and `tracker_id`) are reserved. Rename additional fields
         that use these names. For other names, `custom_data` takes precedence
         over `detections.data` when both define the same field.
+
+        In ``datetime64`` array cells, dates representable as Python dates or
+        datetimes become ISO 8601 strings. Nanosecond and finer units and dates
+        outside that range keep their integer counts. Missing (``NaT``) and masked
+        entries become ``null``. Scalar timestamps and zero-dimensional arrays
+        keep their plain text form. Structured and object arrays containing dates
+        still use the text fallback if JSON encoding fails.
 
     Args:
         file_name: The name of the CSV file where the detections will be stored.
@@ -155,8 +166,8 @@ class CSVSink:
 
         ``csv.writer`` calls ``str()``, which abbreviates arrays of more than 1000
         elements with ``...`` and uses a space-separated, multi-line layout.
-        Arrays with at least one dimension are written as ``json.dumps`` of
-        ``tolist()``, the list layout
+        Arrays with at least one dimension use ``tolist()`` or, for ``datetime64``,
+        the shared timestamp conversion. The resulting JSON lists match the layout
         :class:`~supervision.io.json_sink.JSONSink` uses, except that
         non-finite values stay ``NaN``, ``Infinity`` or ``-Infinity`` where
         :class:`~supervision.io.json_sink.JSONSink` writes ``null``.
@@ -173,6 +184,8 @@ class CSVSink:
         """
         if isinstance(value, np.ndarray) and value.ndim > 0:
             try:
+                if value.dtype.kind == "M":
+                    return json.dumps(_datetime_to_python(value))
                 return json.dumps(value.tolist())
             except (TypeError, ValueError):
                 return value
