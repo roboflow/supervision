@@ -877,7 +877,7 @@ class TestFromAzureAnalyzeImage:
             ]
         )
 
-        det = Detections.from_azure_analyze_image(result)
+        det = Detections.from_azure_analyze_image(result, include_class_names=True)
 
         assert len(det) == 2
         # cat gets id=0 (first seen), dog gets id=1
@@ -885,7 +885,46 @@ class TestFromAzureAnalyzeImage:
         assert det.confidence is not None
         np.testing.assert_allclose(det.confidence, [0.9, 0.7])
         np.testing.assert_allclose(det.xyxy[0], [0, 0, 10, 10])
-        np.testing.assert_array_equal(det.data["class_name"], ["cat", "dog"])
+        np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], ["cat", "dog"])
+
+    def test_default_result_merges_with_detections_without_names(self) -> None:
+        """Default Azure results merge with detections that have no name metadata."""
+        result = _make_azure_result(
+            [_make_azure_detection(0, 0, 10, 10, [{"name": "cat", "confidence": 0.9}])]
+        )
+        azure_detections = Detections.from_azure_analyze_image(result)
+        other_detections = Detections(
+            xyxy=np.array([[20, 20, 30, 30]]),
+            confidence=np.array([0.7]),
+            class_id=np.array([5]),
+        )
+
+        merged = Detections.merge([azure_detections, other_detections])
+
+        np.testing.assert_array_equal(merged.xyxy, [[0, 0, 10, 10], [20, 20, 30, 30]])
+        np.testing.assert_array_equal(merged.class_id, [0, 5])
+        assert merged.data == {}
+
+    def test_default_result_supports_subclass_constructor(self) -> None:
+        """Default conversion preserves the original subclass constructor arguments."""
+
+        class CustomDetections(Detections):
+            """Accept only the arguments supplied by the released adapter."""
+
+            def __init__(
+                self, xyxy: np.ndarray, class_id: np.ndarray, confidence: np.ndarray
+            ) -> None:
+                """Initialize detections without a data keyword."""
+                super().__init__(xyxy=xyxy, class_id=class_id, confidence=confidence)
+
+        result = _make_azure_result(
+            [_make_azure_detection(0, 0, 10, 10, [{"name": "cat", "confidence": 0.9}])]
+        )
+
+        detections = CustomDetections.from_azure_analyze_image(result)
+
+        assert isinstance(detections, CustomDetections)
+        assert detections.data == {}
 
     def test_explicit_class_map_filters_unknown_classes(self) -> None:
         """With class_map, the highest-confidence mapped tag is selected."""
@@ -905,14 +944,16 @@ class TestFromAzureAnalyzeImage:
             ]
         )
 
-        det = Detections.from_azure_analyze_image(result, class_map=class_map)
+        det = Detections.from_azure_analyze_image(
+            result, class_map=class_map, include_class_names=True
+        )
 
         assert len(det) == 1
         assert det.class_id is not None
         assert det.confidence is not None
         assert int(det.class_id[0]) == 5
         np.testing.assert_allclose(det.confidence, [0.9])
-        np.testing.assert_array_equal(det.data["class_name"], ["cat"])
+        np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     def test_unmapped_tags_warn_and_skip_detection(self) -> None:
         """With class_map, completely unmapped tags should warn before skipping."""
@@ -933,17 +974,26 @@ class TestFromAzureAnalyzeImage:
         )
 
         with pytest.warns(SupervisionWarnings, match="none of its tags matched"):
-            det = Detections.from_azure_analyze_image(result, class_map=class_map)
+            det = Detections.from_azure_analyze_image(
+                result, class_map=class_map, include_class_names=True
+            )
 
         assert len(det) == 0
+        assert CLASS_NAME_DATA_FIELD not in det.data
 
-    def test_empty_values_list_returns_empty_detections(self) -> None:
-        """Zero detections in values list produce an empty Detections."""
+    @pytest.mark.parametrize("include_class_names", [False, True])
+    def test_empty_values_list_returns_empty_detections(
+        self, include_class_names: bool
+    ) -> None:
+        """Zero detections in values list produce an empty result without names."""
         result = _make_azure_result([])
 
-        det = Detections.from_azure_analyze_image(result)
+        det = Detections.from_azure_analyze_image(
+            result, include_class_names=include_class_names
+        )
 
         assert len(det) == 0
+        assert CLASS_NAME_DATA_FIELD not in det.data
 
     def test_error_key_raises_value_error(self) -> None:
         """Response containing 'error' key raises ValueError."""

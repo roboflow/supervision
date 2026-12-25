@@ -1360,7 +1360,11 @@ class Detections:
 
     @classmethod
     def from_azure_analyze_image(
-        cls, azure_result: dict[str, Any], class_map: dict[int, str] | None = None
+        cls,
+        azure_result: dict[str, Any],
+        class_map: dict[int, str] | None = None,
+        *,
+        include_class_names: bool = False,
     ) -> Detections:
         """
         Creates a Detections instance from [Azure Image Analysis 4.0](
@@ -1373,10 +1377,15 @@ class Detections:
                 and `tags` with class names and confidence scores.
             class_map: A mapping of class IDs to class names. If None, a new
                 mapping is created dynamically.
+            include_class_names: Store the selected tag name for each retained
+                detection. Defaults to False so Azure detections can still be
+                merged with detections that have no class-name metadata.
 
         Returns:
-            A new Detections object. The tag name of each object is stored in
-                `data["class_name"]`.
+            A new :class:`~supervision.detection.core.Detections` object. When
+                `include_class_names` is True and at least one detection is
+                retained, `data["class_name"]` contains the selected tag names.
+                Empty results omit the field.
 
         Example:
             ```python
@@ -1396,7 +1405,9 @@ class Detections:
                 data=image,
             )
             response.raise_for_status()
-            detections = sv.Detections.from_azure_analyze_image(response.json())
+            detections = sv.Detections.from_azure_analyze_image(
+                response.json(), include_class_names=True
+            )
             ```
         """
         if "error" in azure_result:
@@ -1452,17 +1463,20 @@ class Detections:
             xyxy.append([x0, y0, x1, y1])
             confidences.append(selected_tag["confidence"])
             class_ids.append(cast(int, selected_class_id))
-            class_names.append(selected_tag["name"])
+            if include_class_names:
+                class_names.append(selected_tag["name"])
 
         if len(xyxy) == 0:
             return Detections.empty()
 
-        return cls(
+        detections = cls(
             xyxy=np.array(xyxy),
             class_id=np.array(class_ids),
             confidence=np.array(confidences),
-            data={CLASS_NAME_DATA_FIELD: np.array(class_names)},
         )
+        if include_class_names:
+            detections[CLASS_NAME_DATA_FIELD] = np.array(class_names)
+        return detections
 
     @classmethod
     def from_paddledet(cls, paddledet_result: Any) -> Detections:
