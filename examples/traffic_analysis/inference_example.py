@@ -182,8 +182,9 @@ class VideoProcessor:
 
 def main(
     source_video_path: str,
-    roboflow_api_key: str,
     target_video_path: str = "",
+    *,
+    roboflow_api_key: str,
     model_id: str = "vehicle-count-in-drone-video/6",
     confidence_threshold: float = 0.3,
     iou_threshold: float = 0.7,
@@ -192,9 +193,9 @@ def main(
 
     Args:
         source_video_path: Path to the source video file
-        roboflow_api_key: Roboflow API key
         target_video_path: Path to save the annotated video. If omitted, preview
             the video in a window that requires Tkinter and a display.
+        roboflow_api_key: Roboflow API key
         model_id: Roboflow model ID
         confidence_threshold: Confidence threshold for the model
         iou_threshold: IOU threshold for the model
