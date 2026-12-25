@@ -30,21 +30,21 @@ from supervision.detection.shapes.polygons import (
 )
 
 _QUARTER_TURN_EXIF_ORIENTATIONS = frozenset({5, 6, 7, 8})
-# PNG chunks in which Pillow looks for the orientation.
-_PNG_METADATA_CHUNKS = frozenset({b"eXIf", b"tEXt", b"zTXt", b"iTXt"})
 
 
-def _png_has_metadata_after_pixels(image_path: str) -> bool:
-    """Tell whether a PNG file has an EXIF or text chunk after its pixel data.
+def _png_has_exif_after_pixels(image_path: str) -> bool:
+    """Tell whether a PNG file has an `eXIf` chunk after its pixel data.
 
-    Only the chunk headers are read; the chunk contents are skipped.
+    Only the chunk headers up to `IEND` are read; the chunk contents are skipped.
     """
     with open(image_path, "rb") as file:
         file.seek(8)  # PNG signature
         after_pixels = False
         while len(header := file.read(8)) == 8:
             length, kind = int.from_bytes(header[:4], "big"), header[4:]
-            if after_pixels and kind in _PNG_METADATA_CHUNKS:
+            if kind == b"IEND":
+                break
+            if after_pixels and kind == b"eXIf":
                 return True
             after_pixels = after_pixels or kind == b"IDAT"
             file.seek(length + 4, os.SEEK_CUR)  # contents and checksum
@@ -55,14 +55,14 @@ def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
     """Return the `(width, height)` at which `cv2.imread` loads an image file.
 
     The pixels are not decoded, which is much faster than loading the image (#1554),
-    except for a PNG with an EXIF or text chunk after them. Loading applies the EXIF
-    orientation tag, and orientations 5 to 8 turn the image a quarter turn, so for those
-    the header's width and height are swapped.
+    except for a PNG with an EXIF chunk after them. Loading applies the EXIF orientation
+    tag, and orientations 5 to 8 turn the image a quarter turn, so for those the
+    header's width and height are swapped.
     """
     with Image.open(image_path) as image:
         width, height = image.size
-        # Pillow's PNG `getexif` decodes the pixels to reach chunks stored after them.
-        if image.format == "PNG" and not _png_has_metadata_after_pixels(image_path):
+        # Pillow's PNG `getexif` decodes the pixels to reach an `eXIf` chunk after them.
+        if image.format == "PNG" and not _png_has_exif_after_pixels(image_path):
             exif = Image.Image.getexif(image)
         else:
             exif = image.getexif()
