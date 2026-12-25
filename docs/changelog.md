@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: Reading a PNG's size no longer decodes its pixels, which made `sv.DetectionDataset.from_yolo`, `sv.DetectionDataset.as_coco` and `sv.KeyPointsDataset.from_yolo` slow on PNG datasets. A PNG with an EXIF or text chunk after its pixel data is still decoded to read it. As for JPEG, damaged pixel data no longer raises at this step.
+
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
 - **Video and utilities**: `sv.tint_image` raises a descriptive `ValueError` for invalid opacity values, including NumPy durations that previously failed during numeric operations and NumPy complex values whose nonzero imaginary component was previously discarded. Boolean and NumPy complex values with zero imaginary part are deprecated in `0.35.0` and will raise `ValueError` from `0.38.0`. The blend computes the BGR complement before converting weights to Python floats and casts BGRA coverage directly to float32. ([#3434](https://github.com/roboflow/supervision/pull/3434))

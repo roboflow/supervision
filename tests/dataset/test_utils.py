@@ -1,5 +1,6 @@
 import random
 import sys
+import zlib
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from fractions import Fraction
@@ -8,12 +9,15 @@ from typing import Any, SupportsIndex, TypeVar
 
 import numpy as np
 import pytest
+from PIL import Image, PngImagePlugin
 
 import supervision.dataset.utils as dataset_utils
 from supervision import Detections
+from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.dataset.utils import (
     _bridge_holes,
+    _image_file_resolution_wh,
     _is_hole_contour,
     _splice_holes_in_order,
     approximate_mask_with_polygons,
@@ -934,3 +938,71 @@ class TestMapKeyPointsClassId:
             map_key_points_class_id(
                 source_to_target_mapping={0: 3}, key_points=key_points
             )
+
+
+def _append_png_chunk(image_path: Path, kind: bytes, data: bytes) -> None:
+    """Add a chunk to a PNG file after its pixel data, just before `IEND`."""
+    content = image_path.read_bytes()
+    length = len(data).to_bytes(4, "big")
+    checksum = zlib.crc32(kind + data).to_bytes(4, "big")
+    chunk = length + kind + data + checksum
+    image_path.write_bytes(content[:-12] + chunk + content[-12:])
+
+
+class TestImageFileResolutionWh:
+    """Tests for reading an image's size from its file."""
+
+    def test_reads_png_without_decoding_pixels(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A PNG with no EXIF data gives its size while its pixels stay unread."""
+        image_path = tmp_path / "photo.png"
+        Image.new("RGB", (12, 8)).save(image_path)
+
+        def fail_on_decode(image: PngImagePlugin.PngImageFile) -> None:
+            """Stand in for the pixel decoder, which must not run."""
+            raise AssertionError("pixels were decoded")
+
+        monkeypatch.setattr(PngImagePlugin.PngImageFile, "load", fail_on_decode)
+
+        resolution_wh = _image_file_resolution_wh(str(image_path))
+
+        assert resolution_wh == (12, 8)
+
+    @pytest.mark.parametrize(
+        ("file_name", "exif_after_pixels"),
+        [
+            pytest.param("photo.jpg", False, id="jpeg"),
+            pytest.param("photo.png", False, id="png-exif-before-pixels"),
+            pytest.param("photo.png", True, id="png-exif-after-pixels"),
+        ],
+    )
+    def test_follows_exif_orientation(
+        self, tmp_path: Path, file_name: str, exif_after_pixels: bool
+    ) -> None:
+        """A quarter-turn EXIF tag swaps the size, matching the loaded image."""
+        image_path = tmp_path / file_name
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        if exif_after_pixels:
+            Image.new("RGB", (12, 8)).save(image_path)
+            exif_data = exif.tobytes().removeprefix(b"Exif\x00\x00")
+            _append_png_chunk(image_path, kind=b"eXIf", data=exif_data)
+        else:
+            Image.new("RGB", (12, 8)).save(image_path, exif=exif.tobytes())
+
+        resolution_wh = _image_file_resolution_wh(str(image_path))
+
+        assert resolution_wh == (8, 12)
+        assert cv2.imread(str(image_path)).shape[:2] == (12, 8)
+
+    def test_reads_png_orientation_from_text_after_pixels(self, tmp_path: Path) -> None:
+        """XMP orientation stored after the pixel data still swaps the size."""
+        image_path = tmp_path / "photo.png"
+        Image.new("RGB", (12, 8)).save(image_path)
+        xmp = b'XML:com.adobe.xmp\0\0\0\0\0<x tiff:Orientation="6"/>'
+        _append_png_chunk(image_path, kind=b"iTXt", data=xmp)
+
+        resolution_wh = _image_file_resolution_wh(str(image_path))
+
+        assert resolution_wh == (8, 12)
