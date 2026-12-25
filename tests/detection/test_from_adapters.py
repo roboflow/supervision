@@ -1172,8 +1172,14 @@ def test_from_inference_sdk_dict_path_empty_preserves_class_name_dtype() -> None
     assert class_name.dtype.kind == "U"
 
 
-def test_from_inference_compact_masks_default_keeps_dense_mask() -> None:
-    """Default from_inference RLE output should remain a dense ndarray mask."""
+@pytest.mark.parametrize(
+    "make_size",
+    [pytest.param(list, id="list"), pytest.param(iter, id="single-pass-iterator")],
+)
+def test_from_inference_compact_masks_default_keeps_dense_mask(
+    make_size: Callable[[list[int]], object],
+) -> None:
+    """Default RLE decoding keeps dense masks even for single-pass dimensions."""
     result = {
         "predictions": [
             {
@@ -1184,16 +1190,18 @@ def test_from_inference_compact_masks_default_keeps_dense_mask() -> None:
                 "confidence": 0.9,
                 "class_id": 0,
                 "class": "person",
-                "rle": {"size": [4, 4], "counts": "52203"},
+                "rle": {"size": make_size([4, 4]), "counts": "52203"},
             }
         ],
         "image": {"width": 4, "height": 4},
     }
+    expected = np.zeros((1, 4, 4), dtype=bool)
+    expected[0, 1:3, 1:3] = True
 
     detections = Detections.from_inference(result)
 
     assert isinstance(detections.mask, np.ndarray)
-    assert not isinstance(detections.mask, CompactMask)
+    np.testing.assert_array_equal(detections.mask, expected)
 
 
 def test_from_inference_compact_masks_matches_dense_default() -> None:

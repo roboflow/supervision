@@ -178,33 +178,42 @@ def extract_ultralytics_semantic_masks(
 
 
 def _decode_rle_mask(
-    rle_data: dict[str, Any], image_height: int, image_width: int
+    counts: npt.NDArray[np.integer[Any]] | list[int] | str | bytes,
+    mask_wh: tuple[int, int],
+    image_wh: tuple[int, int],
 ) -> npt.NDArray[np.bool_]:
-    """Decode one COCO RLE dict into a dense mask, resized to the image if needed.
+    """Decode COCO RLE counts into a dense mask, resized to the image if needed.
 
     Args:
-        rle_data: COCO RLE dict with ``"size"`` and ``"counts"`` keys.
-        image_height: Full-image height in pixels.
-        image_width: Full-image width in pixels.
+        counts: Compressed or uncompressed COCO RLE counts.
+        mask_wh: Width and height of the RLE grid in pixels.
+        image_wh: Width and height of the output image in pixels.
 
     Returns:
-        Boolean mask of shape ``(image_height, image_width)``.
+        Boolean mask of shape ``(image_wh[1], image_wh[0])``.
+
+    Raises:
+        ValueError: If a dimension of the RLE grid is nonpositive or the counts
+            do not encode that grid.
 
     Example:
         ```pycon
-        >>> _decode_rle_mask({"size": [2, 2], "counts": [2, 2]}, 2, 2).tolist()
+        >>> _decode_rle_mask([2, 2], (2, 2), (2, 2)).tolist()
         [[False, True], [False, True]]
 
         ```
     """
-    h, w = rle_data["size"]
-    mask: npt.NDArray[np.bool_] = rle_to_mask(rle_data["counts"], (w, h))
-    if (h, w) != (image_height, image_width):
+    # A zero-pixel RLE can pass the decoder's count check but cannot be resized.
+    if min(mask_wh) <= 0:
+        raise ValueError("COCO RLE mask dimensions must be positive.")
+    mask = rle_to_mask(counts, mask_wh)
+    if mask_wh != image_wh:
+        # The decoder writes 0/1 bytes and nearest-neighbor sampling preserves them.
         mask = cv2.resize(
-            mask.astype(np.uint8),
-            (image_width, image_height),
+            src=mask.view(np.uint8),
+            dsize=image_wh,
             interpolation=cv2.INTER_NEAREST,
-        ).astype(bool)
+        ).view(np.bool_)
     return mask
 
 
@@ -244,7 +253,12 @@ def _resolve_rle_mask(
                 [rle_data], image_shape=(image_height, image_width), resize=True
             )
             return compact, None
-        return _decode_rle_mask(rle_data, image_height, image_width), None
+        mask = _decode_rle_mask(
+            counts=rle_data["counts"],
+            mask_wh=(w, h),
+            image_wh=(image_width, image_height),
+        )
+        return mask, None
     except (ValueError, AssertionError, KeyError, TypeError, OverflowError) as exc:
         logger.warning(
             "Failed to decode RLE mask payload; falling back to box-only "

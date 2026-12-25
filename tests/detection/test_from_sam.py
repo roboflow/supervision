@@ -294,7 +294,7 @@ def test_from_sam3_clips_polygon_vertices(right: int, top: int) -> None:
 
 
 class TestFromSam3Rle:
-    """from_sam3 decodes the masks Inference sends with ``format="rle"``."""
+    """Check RLE masks in :meth:`~supervision.detection.core.Detections.from_sam3`."""
 
     @staticmethod
     def _prediction(mask: np.ndarray, **fields: Any) -> dict[str, Any]:
@@ -317,8 +317,8 @@ class TestFromSam3Rle:
             "format": "polygon",
         }
         prompts: list[Any] = [
-            {"prompt_index": 0, "predictions": [polygon, self._prediction(ring)]},
-            {"prompt_index": 1, "predictions": [self._prediction(square)]},
+            {"prompt_index": 7, "predictions": [polygon, self._prediction(ring)]},
+            {"prompt_index": 3, "predictions": [self._prediction(square)]},
         ]
         result: Any = {"prompt_results": prompts}
         if as_objects:
@@ -336,7 +336,7 @@ class TestFromSam3Rle:
         np.testing.assert_array_equal(
             detections.xyxy, [[3, 2, 5, 4], [2, 1, 8, 6], [3, 2, 5, 4]]
         )
-        np.testing.assert_array_equal(detections.class_id, [0, 0, 1])
+        np.testing.assert_array_equal(detections.class_id, [7, 7, 3])
         assert detections.confidence is not None
         np.testing.assert_allclose(detections.confidence, [0.8, 0.9, 0.9])
 
@@ -357,6 +357,8 @@ class TestFromSam3Rle:
         "undecodable",
         [
             pytest.param({"size": [8, 12], "counts": [5]}, id="wrong-pixel-count"),
+            pytest.param({"size": [0, 12], "counts": [0]}, id="zero-height"),
+            pytest.param({"size": [8, 0], "counts": [0]}, id="zero-width"),
             pytest.param({"size": [8, 12]}, id="no-counts"),
             pytest.param([[[1, 1], [4, 1], [4, 4]]], id="polygons"),
         ],

@@ -1231,15 +1231,18 @@ class Detections:
 
         Args:
             sam3_result: The output result from SAM 3 inference, either
-                Sam3PromptResult from inference package or dict containing
-                prompt_results with predictions in the `polygon` or `rle` format.
+                a Sam3PromptResult from the Inference package or a dictionary
+                with nested `prompt_results` or top-level `predictions`.
+                Predictions can use the `polygon` or `rle` format.
             resolution_wh: The width and height of the image used for mask
-                generation. RLE masks of another size are resized to it.
+                generation. RLE masks of another size are resized with
+                nearest-neighbor sampling. Downsampling can remove all foreground.
 
         Returns:
             A new Detections object. The `class_id` field contains the prompt
-                index for each mask. RLE predictions that cannot be decoded or
-                have no foreground pixels are skipped.
+                index for each mask. RLE predictions that cannot be decoded
+                are skipped with a warning. RLE masks with no foreground after
+                decoding and any resizing are skipped.
 
         Raises:
             ValueError: If `resolution_wh` is not a tuple of two positive integers,
@@ -1320,8 +1323,11 @@ class Detections:
 
                 if prediction_format == "rle":
                     try:
+                        mask_height, mask_width = pred_masks["size"]
                         rle_mask = _decode_rle_mask(
-                            rle_data=pred_masks, image_height=height, image_width=width
+                            counts=pred_masks["counts"],
+                            mask_wh=(mask_width, mask_height),
+                            image_wh=(width, height),
                         )
                     except (ValueError, KeyError, TypeError, OverflowError) as error:
                         warnings.warn(
