@@ -123,8 +123,9 @@ def _datetime_to_python(value: np.generic | np.ndarray) -> Any:
         value: A NumPy datetime64 scalar or array.
 
     Returns:
-        ISO strings for Python dates, integer counts for other timestamps and
-        None for missing values, preserving the shape as nested lists.
+        A Python scalar or nested list matching the input shape, with ISO strings
+        for Python dates, integer counts for other timestamps and None for
+        missing values.
 
     Example:
         ```pycon
