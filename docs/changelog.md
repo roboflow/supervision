@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: `CSVSink` now writes NumPy `datetime64` arrays with one or more dimensions as JSON lists, including short arrays that previously used NumPy text. This change takes effect immediately because NumPy can replace timestamps in long arrays with an ellipsis, losing data. Scalar timestamps and zero-dimensional arrays keep their text format.
+- **Video and utilities**: `CSVSink` now writes NumPy `datetime64` arrays that remain in a cell after per-detection slicing as JSON lists. This includes short arrays that previously used NumPy text. The change takes effect immediately because NumPy can replace timestamps in long arrays with an ellipsis, losing data. Scalar timestamps and zero-dimensional arrays keep their text format. `JSONSink` now preserves the original integer count when scaling a timestamp would overflow and produce a different date. ([#3455](https://github.com/roboflow/supervision/pull/3455))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 

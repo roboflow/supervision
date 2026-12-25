@@ -926,6 +926,18 @@ class TestCSVSinkArrayData:
         with path.open(newline="") as file:
             return list(csv.DictReader(file))
 
+    @staticmethod
+    def _read_timestamp_cell(path: Path) -> list[Any]:
+        """Decode the timestamp array from the first row in the selected format."""
+        if path.suffix == ".csv":
+            with path.open(newline="") as file:
+                row = next(csv.DictReader(file))
+            timestamps = json.loads(row["times"])
+        else:
+            timestamps = json.loads(path.read_text())[0]["times"]
+        assert isinstance(timestamps, list)
+        return timestamps
+
     def test_long_timestamp_array_keeps_every_entry(self, tmp_path: Path) -> None:
         """NumPy's display threshold must not shorten a CSV timestamp history."""
         times = np.arange(1200).astype("datetime64[ms]")
@@ -987,24 +999,39 @@ class TestCSVSinkArrayData:
                 [2**64 // 70, -(2**64 // 70), "1970-03-12", None],
                 id="stepped-week-to-day-overflow",
             ),
+            pytest.param(
+                np.array([0, 1, -(2**63)], dtype=np.int64).view("datetime64[0ms]"),
+                ["1970-01-01T00:00:00.000", "1970-01-01T00:00:00.000", None],
+                id="zero-step-and-nat",
+            ),
             pytest.param(np.array([], dtype="M8[D]"), [], id="empty"),
         ],
     )
-    def test_timestamp_cells_match_json_sink(
-        self, tmp_path: Path, times: np.ndarray, expected: list[Any]
+    @pytest.mark.parametrize(
+        ("sink_type", "suffix"),
+        [
+            pytest.param(sv.CSVSink, ".csv", id="csv"),
+            pytest.param(sv.JSONSink, ".json", id="json"),
+        ],
+    )
+    def test_timestamp_cells_preserve_values(
+        self,
+        tmp_path: Path,
+        times: np.ndarray,
+        expected: list[Any],
+        sink_type: type[sv.CSVSink] | type[sv.JSONSink],
+        suffix: str,
     ) -> None:
-        """CSV and JSON preserve the same timestamp values and nested shape."""
+        """The sink writes the expected timestamps, preserving nested list structure."""
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, ...]}
         )
+        path = tmp_path / f"times{suffix}"
 
-        rows = self._write_rows(tmp_path / "times.csv", detections)
-        path = tmp_path / "times.json"
-        with sv.JSONSink(str(path)) as sink:
+        with sink_type(str(path)) as sink:
             sink.append(detections)
 
-        assert json.loads(rows[0]["times"]) == expected
-        assert json.loads(path.read_text())[0]["times"] == expected
+        assert self._read_timestamp_cell(path) == expected
 
     def test_scalar_timestamps_keep_plain_text(self, tmp_path: Path) -> None:
         """A timestamp per detection stays an unquoted date after CSV parsing."""

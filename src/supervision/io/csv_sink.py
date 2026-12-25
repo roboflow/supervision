@@ -51,10 +51,10 @@ class CSVSink:
         is broadcast to all rows. A NumPy array that remains in a cell (for
         example an embedding or the corners of an oriented box) is written as a
         JSON list, as :class:`~supervision.io.json_sink.JSONSink` does,
-        so it can be read back with
-        ``json.loads``. An array JSON cannot represent, such as one of complex
-        numbers or a circular object array, is written as NumPy's text form
-        instead.
+        so it can be read back with ``json.loads``. If array serialization raises
+        ``TypeError`` or ``ValueError``, the sink writes NumPy's text form instead.
+        This can happen with complex numbers, circular object arrays, or
+        structured and object arrays containing dates.
 
         Built-in columns (`x_min`, `y_min`, `x_max`, `y_max`, `class_id`,
         `confidence`, and `tracker_id`) are reserved. Rename additional fields
@@ -65,8 +65,7 @@ class CSVSink:
         datetimes become ISO 8601 strings. Nanosecond and finer units and dates
         outside that range keep their integer counts. Missing (``NaT``) and masked
         entries become ``null``. Scalar timestamps and zero-dimensional arrays
-        keep their plain text form. Structured and object arrays containing dates
-        still use the text fallback if JSON encoding fails.
+        keep their plain text form.
 
     Args:
         file_name: The name of the CSV file where the detections will be stored.
@@ -171,16 +170,15 @@ class CSVSink:
         :class:`~supervision.io.json_sink.JSONSink` uses, except that
         non-finite values stay ``NaN``, ``Infinity`` or ``-Infinity`` where
         :class:`~supervision.io.json_sink.JSONSink` writes ``null``.
-        Other values pass through unchanged, as do arrays JSON cannot represent
-        (e.g. object arrays).
+        Other values pass through unchanged, as do arrays whose serialization
+        raises ``TypeError`` or ``ValueError``.
 
         Args:
             value: Value of one cell in a detection row.
 
         Returns:
-            A JSON string for an ``np.ndarray`` with ``ndim > 0`` that JSON can
-            represent, otherwise
-            ``value`` unchanged.
+            A JSON string for an ``np.ndarray`` with ``ndim > 0`` when serialization
+            succeeds. Otherwise, ``value`` for the pass-through cases above.
         """
         if isinstance(value, np.ndarray) and value.ndim > 0:
             try:

@@ -123,9 +123,9 @@ def _datetime_to_python(value: np.generic | np.ndarray) -> Any:
         value: A NumPy datetime64 scalar or array.
 
     Returns:
-        A Python scalar or nested list matching the input shape, with ISO strings
-        for Python dates, integer counts for other timestamps and None for
-        missing values.
+        A Python scalar or nested list following NumPy's ``tolist()`` conventions,
+        with ISO strings for Python dates, integer counts for other timestamps,
+        and None for missing values.
 
     Example:
         ```pycon
@@ -140,7 +140,8 @@ def _datetime_to_python(value: np.generic | np.ndarray) -> Any:
     unit, step = np.datetime_data(dates.dtype)
     # NumPy converts weeks to days before building Python dates.
     scale = step * 7 if unit == "W" else step
-    if scale == 1:
+    # A zero-step dtype can be converted directly, just like a unit-step dtype.
+    if scale <= 1:
         result = dates.astype(object)
     else:
         # Avoid wrapping into a plausible date or the reserved int64 minimum (NaT).
