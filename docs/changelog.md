@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.HaloAnnotator` now blends only the pixels that have a halo on 8-bit BGR scenes, which is about twice as fast on typical segmentation frames. The output is unchanged for any finite `opacity`. ([#3464](https://github.com/roboflow/supervision/pull/3464))
+- **Annotators**: `sv.HaloAnnotator` now blends only the pixels that have a halo on 8-bit BGR scenes, which is about twice as fast on typical segmentation frames. Strips where the halo covers half of the pixels or more are still blended as a whole. The output is unchanged for any finite `opacity`. ([#3464](https://github.com/roboflow/supervision/pull/3464))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
