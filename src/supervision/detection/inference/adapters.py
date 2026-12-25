@@ -189,6 +189,13 @@ def _decode_rle_mask(
 
     Returns:
         Boolean mask of shape ``(image_height, image_width)``.
+
+    Example:
+        ```pycon
+        >>> _decode_rle_mask({"size": [2, 2], "counts": [2, 2]}, 2, 2).tolist()
+        [[False, True], [False, True]]
+
+        ```
     """
     h, w = rle_data["size"]
     mask: npt.NDArray[np.bool_] = rle_to_mask(rle_data["counts"], (w, h))
