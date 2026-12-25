@@ -885,6 +885,7 @@ class TestFromAzureAnalyzeImage:
         assert det.confidence is not None
         np.testing.assert_allclose(det.confidence, [0.9, 0.7])
         np.testing.assert_allclose(det.xyxy[0], [0, 0, 10, 10])
+        np.testing.assert_array_equal(det.data["class_name"], ["cat", "dog"])
 
     def test_explicit_class_map_filters_unknown_classes(self) -> None:
         """With class_map, the highest-confidence mapped tag is selected."""
@@ -911,6 +912,7 @@ class TestFromAzureAnalyzeImage:
         assert det.confidence is not None
         assert int(det.class_id[0]) == 5
         np.testing.assert_allclose(det.confidence, [0.9])
+        np.testing.assert_array_equal(det.data["class_name"], ["cat"])
 
     def test_unmapped_tags_warn_and_skip_detection(self) -> None:
         """With class_map, completely unmapped tags should warn before skipping."""

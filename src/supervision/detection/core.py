@@ -1375,7 +1375,8 @@ class Detections:
                 mapping is created dynamically.
 
         Returns:
-            A new Detections object.
+            A new Detections object. The tag name of each object is stored in
+                `data["class_name"]`.
 
         Example:
             ```python
@@ -1403,7 +1404,7 @@ class Detections:
                 f"Azure API returned an error {azure_result['error']['message']}"
             )
 
-        xyxy, confidences, class_ids = [], [], []
+        xyxy, confidences, class_ids, class_names = [], [], [], []
 
         is_dynamic_mapping = class_map is None
         if class_map is None:
@@ -1451,6 +1452,7 @@ class Detections:
             xyxy.append([x0, y0, x1, y1])
             confidences.append(selected_tag["confidence"])
             class_ids.append(cast(int, selected_class_id))
+            class_names.append(selected_tag["name"])
 
         if len(xyxy) == 0:
             return Detections.empty()
@@ -1459,6 +1461,7 @@ class Detections:
             xyxy=np.array(xyxy),
             class_id=np.array(class_ids),
             confidence=np.array(confidences),
+            data={CLASS_NAME_DATA_FIELD: np.array(class_names)},
         )
 
     @classmethod
