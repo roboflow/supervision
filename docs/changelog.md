@@ -19,7 +19,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 
-- **Video and utilities**: Fixed `Vector.center` wrapping, flipping sign, or overflowing on NumPy integer scalars (`int8`–`int64`, `uint8`–`uint64`) and floating-point coordinates (`float16`, `float32`, `float64`, `longdouble`). Double-precision and extended-precision floating-point inputs preserve their NumPy scalar type. ([#3448](https://github.com/roboflow/supervision/pull/3448))
+- **Video and utilities**: Fixed wraparound and overflow in `Vector.center` for NumPy integer scalars, Python floats, and NumPy floating-point coordinates. NumPy integers and narrow floats (`float16`, `float32`) are converted to Python numbers. A NumPy `float64` operand yields a `float64` midpoint unless paired with `longdouble`, which takes precedence. Large Python integers also work with floating-point coordinates when representable in the floating-point type. ([#3448](https://github.com/roboflow/supervision/pull/3448))
 
 - **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
 
