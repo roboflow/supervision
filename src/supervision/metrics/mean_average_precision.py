@@ -1474,10 +1474,9 @@ class COCOEvaluator:
             self.stats = _summarize_predictions().tolist()
 
     def evaluate(self) -> None:
-        """Start the per image evaluation on all images and keeep results in
-        self.eval_imgs (a list of dictionaries)."""
-        # Select all parameters to evaluate
-        self.params.img_ids = list(np.unique(self.params.img_ids))
+        """Evaluate all images and retain the per-image results."""
+        # Keep integer keys exact when NumPy would promote mixed ranges to float.
+        self.params.img_ids = sorted(set(self.params.img_ids))
         self.params.cat_ids = list(np.unique(self.params.cat_ids))
         self.params.max_dets = sorted(self.params.max_dets)
 

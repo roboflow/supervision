@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `MeanAveragePrecision.compute()` now raises `ValueError` for missing or repeated IDs in the used portion of explicit `image_indices`. Too few IDs caused an `IndexError`. Repeated IDs let predictions match targets in other images, so a warning alone would keep reporting incorrect scores. Omit `image_indices` or supply a unique ID per image.
+- **Datasets and metrics**: `MeanAveragePrecision.compute()` now raises `ValueError` for missing or repeated IDs in the used portion of explicit `image_indices`. Too few IDs caused an `IndexError`. Repeated IDs let predictions match targets in other images, so a warning alone would keep reporting incorrect scores. Distinct integer IDs retain their exact values during evaluation, including values outside the signed 64-bit range. Omit `image_indices` or supply a unique ID per image. ([#3462](https://github.com/roboflow/supervision/pull/3462))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 

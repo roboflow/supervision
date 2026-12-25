@@ -201,6 +201,25 @@ class TestMeanAveragePrecision:
         with pytest.raises(ValueError, match=f"image_indices.*{message}"):
             metric.compute()
 
+    @pytest.mark.parametrize(
+        "indices",
+        [
+            pytest.param([-1, 1], id="ordinary-ids"),
+            pytest.param([-1, 2**63 + 1], id="mixed-signed-and-unsigned-range"),
+        ],
+    )
+    def test_keeps_matches_for_distinct_integer_image_indices(
+        self, indices: list[int]
+    ) -> None:
+        """A perfect match on the second image contributes to average precision."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=indices)
+        metric.update([Detections.empty(), prediction], [Detections.empty(), target])
+
+        result = metric.compute()
+
+        assert result.map50_95 == pytest.approx(1.0)
+
     def test_uses_only_image_indices_for_accumulated_images(self) -> None:
         """Sparse IDs keep images separate even if an unused ID repeats."""
         prediction, target = _agnostic_pair(0, 0)
