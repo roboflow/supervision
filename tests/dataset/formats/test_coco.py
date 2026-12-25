@@ -1761,6 +1761,7 @@ def test_from_coco_empty_and_invalid_segmentations_preserve_bbox_area(
     assert isinstance(dets.data["area"], np.ndarray)
     assert dets.data["area"].tolist() == [400.0, 400.0]
     assert [a["area"] for a in saved["annotations"]] == [400.0, 400.0]
+    assert [a["segmentation"] for a in saved["annotations"]] == [[], []]
 
 
 @pytest.mark.parametrize(
@@ -1774,7 +1775,7 @@ def test_from_coco_empty_and_invalid_segmentations_preserve_bbox_area(
 def test_coco_annotations_to_detections_uses_bbox_area_for_empty_segmentations(
     segmentation: Any,
 ) -> None:
-    """Empty or invalid segmentations fall back to bbox area even with with_masks."""
+    """Empty lists, empty polygon parts, and RLE without counts keep box area."""
     annotation = {
         "id": 1,
         "image_id": 1,
