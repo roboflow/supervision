@@ -177,6 +177,30 @@ def extract_ultralytics_semantic_masks(
     return class_ids, masks
 
 
+def _decode_rle_mask(
+    rle_data: dict[str, Any], image_height: int, image_width: int
+) -> npt.NDArray[np.bool_]:
+    """Decode one COCO RLE dict into a dense mask, resized to the image if needed.
+
+    Args:
+        rle_data: COCO RLE dict with ``"size"`` and ``"counts"`` keys.
+        image_height: Full-image height in pixels.
+        image_width: Full-image width in pixels.
+
+    Returns:
+        Boolean mask of shape ``(image_height, image_width)``.
+    """
+    h, w = rle_data["size"]
+    mask: npt.NDArray[np.bool_] = rle_to_mask(rle_data["counts"], (w, h))
+    if (h, w) != (image_height, image_width):
+        mask = cv2.resize(
+            mask.astype(np.uint8),
+            (image_width, image_height),
+            interpolation=cv2.INTER_NEAREST,
+        ).astype(bool)
+    return mask
+
+
 def _resolve_rle_mask(
     rle_data: dict[str, Any],
     image_height: int,
@@ -213,14 +237,7 @@ def _resolve_rle_mask(
                 [rle_data], image_shape=(image_height, image_width), resize=True
             )
             return compact, None
-        mask: npt.NDArray[np.bool_] = rle_to_mask(rle_data["counts"], (w, h))
-        if (h, w) != (image_height, image_width):
-            mask = cv2.resize(
-                mask.astype(np.uint8),
-                (image_width, image_height),
-                interpolation=cv2.INTER_NEAREST,
-            ).astype(bool)
-        return mask, None
+        return _decode_rle_mask(rle_data, image_height, image_width), None
     except (ValueError, AssertionError, KeyError, TypeError, OverflowError) as exc:
         logger.warning(
             "Failed to decode RLE mask payload; falling back to box-only "
