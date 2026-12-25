@@ -121,56 +121,59 @@ class TestVideoInfoFrameRate:
         ("frame_specs", "expected_fps"),
         [
             pytest.param(
-                [
-                    (0.0, None, Fraction(1, 1000)),
-                    (0.04, None, Fraction(1, 1000)),
-                    (0.08, None, Fraction(1, 1000)),
-                    (0.12, None, Fraction(1, 1000)),
-                ],
+                [(0.0, None), (0.04, None), (0.08, None), (0.12, None)],
                 25.0,
                 id="all-durations-none",
             ),
             pytest.param(
-                [
-                    (0.0, 100, Fraction(1, 1000)),
-                    (0.04, 100, Fraction(1, 1000)),
-                    (0.08, None, Fraction(1, 1000)),
-                ],
-                25.0,
-                id="last-duration-none-resets-previous",
-            ),
-            pytest.param(
-                [
-                    (0.0, 40, None),
-                    (0.04, 40, None),
-                    (0.08, 40, None),
-                ],
-                25.0,
-                id="time-base-none",
+                [(0.0, 100), (0.04, 100), (0.10, None)],
+                18.75,
+                id="last-duration-none-uses-final-interval",
             ),
         ],
     )
     def test_video_timing_handles_missing_frame_duration(
         self,
-        frame_specs: Sequence[tuple[float, int | None, Fraction | None]],
+        frame_specs: Sequence[tuple[float, int | None]],
         expected_fps: float,
     ) -> None:
-        """Fall back to frame interval when frames omit duration or time_base."""
+        """Estimate missing final duration from the preceding timestamp interval."""
         frames = [
-            MagicMock(spec=av.VideoFrame, time=time, duration=duration, time_base=tb)
-            for time, duration, tb in frame_specs
+            MagicMock(
+                spec=av.VideoFrame,
+                time=timestamp,
+                duration=duration,
+                time_base=Fraction(1, 1000),
+            )
+            for timestamp, duration in frame_specs
         ]
         container = MagicMock()
         container.__enter__.return_value = container
         container.decode.return_value = iter(frames)
 
-        with patch("av.open", return_value=container):
+        with patch("av.open", autospec=True, return_value=container):
             timing = _video_timing("missing-duration.webm")
 
         assert timing is not None
         fps, count = timing
         assert count == len(frame_specs)
         assert fps == pytest.approx(expected_fps)
+
+    def test_video_timing_returns_none_without_usable_time_base(self) -> None:
+        """Decline timing when PyAV frames have PTS but no measurable time span."""
+        first_frame = av.VideoFrame(2, 2, "rgb24")
+        last_frame = av.VideoFrame(2, 2, "rgb24")
+        first_frame.pts, last_frame.pts = 0, 40
+        first_frame.time_base = last_frame.time_base = Fraction(0)
+        first_frame.duration = last_frame.duration = 40
+        container = MagicMock()
+        container.__enter__.return_value = container
+        container.decode.return_value = iter((first_frame, last_frame))
+
+        with patch("av.open", autospec=True, return_value=container):
+            timing = _video_timing("missing-time-base.webm")
+
+        assert timing is None
 
     @pytest.mark.parametrize(
         ("frame_count", "gap_after", "slow_after", "fps"),

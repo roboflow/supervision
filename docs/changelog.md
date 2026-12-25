@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: Fixed `_video_timing` raising `TypeError` when a decoded frame omits `duration` or `time_base`, falling back to the frame-interval estimate instead.
+- **Video and utilities**: Fixed a `TypeError` in decoded video timing when a frame is missing duration or time-base metadata. If the last frame's duration is unavailable and the decoded timestamps support a timing estimate, the estimate uses a frame interval for that duration. ([#3458](https://github.com/roboflow/supervision/pull/3458))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
