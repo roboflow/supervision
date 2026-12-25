@@ -774,9 +774,9 @@ def _paint_fused_masks(
 ) -> npt.NDArray[Any] | CompactMask:
     """Build the masks of a fusion result from the winners and the fused crops.
 
-    A cluster of one mask keeps its winner's mask object unchanged; a larger cluster
-    gets its fused mask. A `CompactMask` stays compact, and a dense array stays
-    dense with the dtype of the input.
+    A singleton keeps its winner's mask values, except that hidden masked-array
+    pixels become background; a larger cluster gets its fused mask. A `CompactMask`
+    stays compact, and a dense array stays dense with the dtype of the input.
 
     Args:
         masks: The input dense `(N, H, W)` masks or `CompactMask`.
@@ -797,7 +797,8 @@ def _paint_fused_masks(
                 crop_shapes[row] = fused.crop.shape
                 offsets[row] = (fused.x, fused.y)
         return CompactMask(rles, crop_shapes, offsets, masks.image_shape)
-    masks = _as_dense_masks(masks)
+    if isinstance(masks, np.ma.MaskedArray):
+        masks = _as_dense_masks(masks)
     result = masks[winner_rows]
     for row, fused in enumerate(fused_masks):
         if fused is not None:
