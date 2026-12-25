@@ -362,6 +362,7 @@ def _patch_demuxed_packets(
         )
     ]
     container.streams.video[0].time_base = Fraction(1, 25)
+    container.format.name = "mpegts"
     container.format.flags = format_flags
     monkeypatch.setattr(av, "open", lambda path, **kwargs: container)
 
@@ -432,6 +433,15 @@ class TestLeadingFrameTimes:
         video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
 
         assert _leading_frame_times(video_path, count=11) is None
+
+    @pytest.mark.parametrize("name", ["video.mpg", "video.nut"])
+    def test_returns_none_for_untrusted_containers(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """In these containers a timestamp does not identify the decoded frame."""
+        video_path = _write_constant_rate_video(tmp_path / name, frames=10)
+
+        assert _leading_frame_times(video_path, count=4) is None
 
     def test_returns_none_for_unreadable_file(self, tmp_path: Path) -> None:
         """A source that PyAV cannot open gives no times instead of an error."""

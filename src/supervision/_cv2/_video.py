@@ -146,6 +146,13 @@ def _is_hidden_vp8_packet(packet: Any) -> bool:
     return not memoryview(packet)[0] & 0x10
 
 
+# Containers in which a timestamp identifies the frame that OpenCV returns. In others,
+# such as MPEG program streams, it can name the neighbouring frame.
+_SEEKABLE_FORMATS = frozenset(
+    {"avi", "flv", "matroska", "mov", "mp4", "mpegts", "webm"}
+)
+
+
 def _leading_frame_times(path: str, count: int) -> tuple[list[float], list[int]] | None:
     """Return the display times of a file's first `count` frames, and its keyframes.
 
@@ -180,6 +187,8 @@ def _leading_frame_times(path: str, count: int) -> tuple[list[float], list[int]]
     try:
         # Tags are not needed, and one that is not UTF-8 must not raise.
         with av.open(path, mode="r", metadata_errors="replace") as container:
+            if not set(container.format.name.split(",")) & _SEEKABLE_FORMATS:
+                return None
             restart_flag = av.format.Flags.ts_discont.value
             can_restart = bool(container.format.flags & restart_flag)
             stream = container.streams.video[0]
