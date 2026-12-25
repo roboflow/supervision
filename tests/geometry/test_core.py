@@ -3,7 +3,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from supervision.geometry.core import Point, Position, Vector, _unbox_coordinate
+from supervision.geometry.core import Point, Position, Rect, Vector, _unbox_coordinate
 
 
 def test_position_list_returns_enum_values_in_definition_order() -> None:
@@ -235,9 +235,25 @@ def test_vector_magnitude_numpy_coordinates(dtype: type, offset: int) -> None:
 
 
 def test_rect_pad_avoids_unsigned_integer_underflow() -> None:
-    """Padding a uint16 Rect near the origin must produce negative coords, not wrap."""
-    from supervision.geometry.core import Rect
-
+    """Padding unsigned coordinates near the origin produces negative coordinates."""
     coords = np.array([3, 5, 119, 102], dtype=np.uint16)
+
     padded = Rect.from_xyxy(tuple(coords)).pad(10)
+
     assert padded.as_xyxy_int_tuple() == (-7, -5, 129, 112)
+
+
+def test_rect_pad_preserves_numpy_float_fields() -> None:
+    """Padding preserves NumPy floating-point fields."""
+    rect = Rect(
+        x=np.float64(3.5),
+        y=np.float64(5.5),
+        width=np.float64(116),
+        height=np.float64(97),
+    )
+
+    padded = rect.pad(10)
+
+    fields = (padded.x, padded.y, padded.width, padded.height)
+    assert tuple(map(type, fields)) == (np.float64,) * 4
+    assert fields == (-6.5, -4.5, 136.0, 117.0)

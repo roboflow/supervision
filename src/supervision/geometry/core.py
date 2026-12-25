@@ -276,12 +276,12 @@ class Rect:
 
     def pad(self, padding: int) -> Rect:
         """Return a rectangle expanded by `padding` pixels on every side."""
-        x = self.x.item() if isinstance(self.x, np.generic) else self.x
-        y = self.y.item() if isinstance(self.y, np.generic) else self.y
-        width = self.width.item() if isinstance(self.width, np.generic) else self.width
-        height = (
-            self.height.item() if isinstance(self.height, np.generic) else self.height
-        )
+        x, y, width, height = self.x, self.y, self.width, self.height
+        # Unsigned arithmetic can wrap as padding moves an edge past the dtype range.
+        x = int(x) if isinstance(x, np.unsignedinteger) else x
+        y = int(y) if isinstance(y, np.unsignedinteger) else y
+        width = int(width) if isinstance(width, np.unsignedinteger) else width
+        height = int(height) if isinstance(height, np.unsignedinteger) else height
         return Rect(
             x=x - padding,
             y=y - padding,
