@@ -97,9 +97,11 @@ def _unbox_coordinate(value: float) -> float:
 def _midpoint(start: float, end: float) -> float:
     """Calculate the midpoint of two coordinates without wraparound or overflow.
 
-    NumPy integer and narrow floating-point scalars (`float16`, `float32`) are
-    unboxed before arithmetic. Double-precision and wider floating-point inputs
-    keep their NumPy scalar type.
+    NumPy integers and narrow floating-point scalars (`float16`, `float32`)
+    are unboxed to Python numbers. For mixed integers and floats, the integer
+    is converted to the floating-point type before arithmetic. A NumPy
+    `float64` operand produces a `float64` result unless either operand is
+    `longdouble`, in which case both operands are promoted to `longdouble`.
 
     Example:
         ```pycon
@@ -119,6 +121,11 @@ def _midpoint(start: float, end: float) -> float:
     if is_longdouble:
         start = np.longdouble(start)
         end = np.longdouble(end)
+    # Give a mixed integer the other operand's precision before NumPy inspects it.
+    elif isinstance(start, int):
+        start = np.float64(start) if isinstance(end, np.float64) else float(start)
+    elif isinstance(end, int):
+        end = np.float64(end) if isinstance(start, np.float64) else float(end)
     if not (np.isfinite(start) and np.isfinite(end)):
         return (start + end) / 2
     # Halving before adding avoids overflow when finite coordinates share a sign.

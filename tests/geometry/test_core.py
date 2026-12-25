@@ -372,30 +372,57 @@ def test_vector_center_preserves_float64_result() -> None:
     assert result == Point(np.float64(1e308), np.float64(-1e308))
 
 
-def test_vector_center_non_finite_and_mixed_coordinates() -> None:
-    """Preserve NaN semantics and handle mixed uint64/float64 coordinates."""
-    nan_center = Vector(Point(np.nan, 0.0), Point(1.0, np.inf)).center
-    assert np.isnan(nan_center.x)
-    assert nan_center.y == np.inf
+@pytest.mark.parametrize(
+    "floating_type",
+    [
+        pytest.param(float, id="python-float"),
+        pytest.param(np.float64, id="numpy-float64"),
+    ],
+)
+def test_vector_center_preserves_large_mixed_coordinates(
+    floating_type: type[float],
+) -> None:
+    """Compute mixed midpoints with integers outside NumPy's native integer range."""
+    large = 2**64
+    zero = floating_type(0)
+    vector = Vector(Point(large, zero), Point(zero, -large))
 
+    result = vector.center
+
+    assert result == Point(floating_type(2**63), floating_type(-(2**63)))
+    assert type(result.x) is floating_type
+    assert type(result.y) is floating_type
+
+
+def test_vector_center_propagates_non_finite_coordinates() -> None:
+    """Preserve NaN and infinity in the midpoint."""
+    vector = Vector(Point(np.nan, 0.0), Point(1.0, np.inf))
+
+    result = vector.center
+
+    assert np.isnan(result.x)
+    assert result.y == np.inf
+
+
+def test_vector_center_preserves_mixed_numpy_float64() -> None:
+    """Preserve float64 results for mixed integers and extreme floating values."""
     large_uint: Any = np.uint64(2**63 + 1)
-    mixed_center = Vector(
+    vector = Vector(
         Point(large_uint, np.float64(np.finfo(np.float64).max)),
         Point(np.float64(2**63), np.float64(5e-324)),
-    ).center
-    assert isinstance(mixed_center.x, np.float64)
-    assert isinstance(mixed_center.y, np.float64)
-    assert mixed_center.x == np.float64(2**63)
-    assert mixed_center.y == np.float64(np.finfo(np.float64).max / 2)
+    )
+
+    result = vector.center
+
+    assert isinstance(result.x, np.float64)
+    assert isinstance(result.y, np.float64)
+    assert result.x == np.float64(2**63)
+    assert result.y == np.float64(np.finfo(np.float64).max / 2)
 
 
-@pytest.mark.skipif(
-    np.finfo(np.longdouble).maxexp <= np.finfo(np.float64).maxexp,
-    reason="longdouble must have wider exponent range than float64",
-)
 def test_vector_center_preserves_longdouble_extreme_range() -> None:
-    """Avoid overflow on extended-precision longdouble coordinates above float64 max."""
-    value = np.ldexp(np.longdouble(1), 15000)
+    """Avoid overflow at the finite limits of the platform's longdouble type."""
+    value = np.longdouble(np.finfo(np.longdouble).max)
     vector = Vector(Point(value, -value), Point(value, -value))
 
     with np.errstate(over="raise", under="raise"):
