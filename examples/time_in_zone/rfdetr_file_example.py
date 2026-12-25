@@ -8,6 +8,7 @@ from trackers import ByteTrackTracker
 from utils.general import find_in_list, load_zones_config
 
 import supervision as sv
+from supervision import _cv2 as cv2
 
 COLORS = sv.ColorPalette.from_hex(["#E6194B", "#3CB44B", "#FFE119", "#3C76D1"])
 COLOR_ANNOTATOR = sv.ColorAnnotator(color=COLORS)
@@ -131,7 +132,8 @@ def main(
 
     window = sv.ImageWindow("Processed Video")
     for frame_index, frame in enumerate(frames_generator):
-        detections = model.predict(frame, threshold=confidence_threshold)
+        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        detections = model.predict(frame_rgb, threshold=confidence_threshold)
         detections = detections[find_in_list(detections.class_id, classes)]
         detections = detections.with_nms(threshold=iou_threshold)
         detections = tracker.update(detections)
