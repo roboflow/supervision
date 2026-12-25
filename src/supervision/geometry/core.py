@@ -94,6 +94,55 @@ def _unbox_coordinate(value: float) -> float:
     return value
 
 
+def _midpoint(start: float, end: float) -> float:
+    """Calculate the midpoint of two coordinates without wraparound or overflow.
+
+    NumPy integers and narrow floating-point scalars (`float16`, `float32`)
+    are unboxed to Python numbers. For mixed integers and floats, the integer
+    is converted to the floating-point type before arithmetic. A NumPy
+    `float64` operand produces a `float64` result unless either operand is
+    `longdouble`, in which case both operands are promoted to `longdouble`.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _midpoint(np.uint8(200), np.uint8(200))
+        200.0
+
+        ```
+    """
+    start = _unbox_coordinate(start)
+    end = _unbox_coordinate(end)
+    if not isinstance(start, (float, np.floating)) and not isinstance(
+        end, (float, np.floating)
+    ):
+        return (start + end) / 2
+    is_longdouble = isinstance(start, np.longdouble) or isinstance(end, np.longdouble)
+    if is_longdouble:
+        start = np.longdouble(start)
+        end = np.longdouble(end)
+    # Give a mixed integer the other operand's precision before NumPy inspects it.
+    elif isinstance(start, int):
+        start = np.float64(start) if isinstance(end, np.float64) else float(start)
+    elif isinstance(end, int):
+        end = np.float64(end) if isinstance(start, np.float64) else float(end)
+    if not (np.isfinite(start) and np.isfinite(end)):
+        return (start + end) / 2
+    # Halving before adding avoids overflow when finite coordinates share a sign.
+    same_sign = (
+        # Both coordinates strictly positive.
+        (start > 0 and end > 0)
+        # Both coordinates strictly negative.
+        or (start < 0 and end < 0)
+    )
+    if same_sign:
+        finfo = np.finfo(np.longdouble) if is_longdouble else np.finfo(np.float64)
+        two_tiny = 2 * finfo.tiny
+        if abs(start) >= two_tiny and abs(end) >= two_tiny:
+            return start / 2 + end / 2
+    return (start + end) / 2
+
+
 def _is_integral(value: float) -> bool:
     """Check that a float or NumPy longdouble is finite with no fractional part.
 
@@ -182,8 +231,8 @@ class Vector:
             The center point of the vector.
         """
         return Point(
-            x=(self.start.x + self.end.x) / 2,
-            y=(self.start.y + self.end.y) / 2,
+            x=_midpoint(self.start.x, self.end.x),
+            y=_midpoint(self.start.y, self.end.y),
         )
 
     def cross_product(self, point: Point) -> float:

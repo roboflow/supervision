@@ -232,3 +232,213 @@ def test_vector_magnitude_numpy_coordinates(dtype: type, offset: int) -> None:
         result = vector.magnitude
 
     assert result == 500.0
+
+
+@pytest.mark.parametrize(
+    ("vector", "expected_result"),
+    [
+        (Vector(Point(0, 0), Point(4, 6)), Point(2.0, 3.0)),
+        (Vector(Point(-2.0, 3.0), Point(4.0, -5.0)), Point(1.0, -1.0)),
+        pytest.param(
+            Vector(Point(1e308, -1e308), Point(1e308, -1e308)),
+            Point(1e308, -1e308),
+            id="float-same-sign-extreme",
+        ),
+        pytest.param(
+            Vector(Point(-1e308, 1e308), Point(1e308, -1e308)),
+            Point(0.0, 0.0),
+            id="float-opposite-sign-extreme",
+        ),
+        pytest.param(
+            Vector(Point(5e-324, -5e-324), Point(5e-324, -5e-324)),
+            Point(5e-324, -5e-324),
+            id="float-subnormal-exact",
+        ),
+        pytest.param(
+            Vector(Point(np.inf, -np.inf), Point(np.inf, -np.inf)),
+            Point(np.inf, -np.inf),
+            id="same-sign-infinities",
+        ),
+        pytest.param(
+            Vector(
+                Point(np.timedelta64(2, "s"), np.timedelta64(10, "s")),  # type: ignore[arg-type]
+                Point(np.timedelta64(4, "s"), np.timedelta64(20, "s")),  # type: ignore[arg-type]
+            ),
+            Point(np.timedelta64(3, "s"), np.timedelta64(15, "s")),  # type: ignore[arg-type]
+            id="timedelta64-preserved",
+        ),
+    ],
+)
+def test_vector_center(vector: Vector, expected_result: Point) -> None:
+    """Compute vector center accurately across normal, extreme, and special values."""
+    with np.errstate(over="raise", under="raise"):
+        result = vector.center
+
+    assert result == expected_result
+
+
+@pytest.mark.parametrize(
+    ("dtype", "start", "end", "expected"),
+    [
+        pytest.param(np.uint8, (200, 250), (200, 100), (200.0, 175.0), id="uint8"),
+        pytest.param(np.int8, (100, -100), (100, -100), (100.0, -100.0), id="int8"),
+        pytest.param(
+            np.int16, (25000, -25000), (25000, -25000), (25000.0, -25000.0), id="int16"
+        ),
+        pytest.param(
+            np.uint16, (50000, 60000), (50000, 40000), (50000.0, 50000.0), id="uint16"
+        ),
+        pytest.param(
+            np.int32,
+            (2_000_000_000, -2_000_000_000),
+            (2_000_000_000, -2_000_000_000),
+            (2_000_000_000.0, -2_000_000_000.0),
+            id="int32",
+        ),
+        pytest.param(
+            np.uint32,
+            (3_000_000_000, 4_000_000_000),
+            (3_000_000_000, 2_000_000_000),
+            (3_000_000_000.0, 3_000_000_000.0),
+            id="uint32",
+        ),
+        pytest.param(
+            np.int64,
+            (2**62, -(2**62)),
+            (2**62, -(2**62)),
+            (float(2**62), -float(2**62)),
+            id="int64",
+        ),
+        pytest.param(
+            np.uint64,
+            (2**63 + 100, 2**63 + 200),
+            (2**63 + 100, 2**63 + 200),
+            (float(2**63 + 100), float(2**63 + 200)),
+            id="uint64",
+        ),
+        pytest.param(
+            np.float16,
+            (49152.0, -49152.0),
+            (49152.0, -49152.0),
+            (49152.0, -49152.0),
+            id="float16",
+        ),
+        pytest.param(
+            np.float32, (3e38, -3e38), (3e38, -3e38), (3e38, -3e38), id="float32"
+        ),
+        pytest.param(
+            np.float64, (1e308, -1e308), (1e308, -1e308), (1e308, -1e308), id="float64"
+        ),
+        pytest.param(
+            np.longdouble,
+            (1e308, -1e308),
+            (1e308, -1e308),
+            (1e308, -1e308),
+            id="longdouble",
+        ),
+    ],
+)
+def test_vector_center_numpy_coordinates(
+    dtype: type,
+    start: tuple[int | float, int | float],
+    end: tuple[int | float, int | float],
+    expected: tuple[float, float],
+) -> None:
+    """Compute vector center without wrapping or overflowing NumPy scalars."""
+    start_arr, end_arr = np.array([start, end], dtype=dtype)
+    vector = Vector(Point(*start_arr), Point(*end_arr))
+
+    with np.errstate(over="raise", under="raise"):
+        result = vector.center
+
+    if np.issubdtype(dtype, np.floating):
+        assert result.x == pytest.approx(expected[0])
+        assert result.y == pytest.approx(expected[1])
+    else:
+        assert result.x == expected[0]
+        assert result.y == expected[1]
+
+
+def test_vector_center_preserves_float64_result() -> None:
+    """Preserve the NumPy scalar type for float64 center coordinates."""
+    start, end = np.array([[1e308, -1e308], [1e308, -1e308]], dtype=np.float64)
+    vector = Vector(Point(*start), Point(*end))
+
+    with np.errstate(over="raise", under="raise"):
+        result = vector.center
+
+    assert isinstance(result.x, np.float64)
+    assert isinstance(result.y, np.float64)
+    assert result == Point(np.float64(1e308), np.float64(-1e308))
+
+
+@pytest.mark.parametrize(
+    "floating_type",
+    [
+        pytest.param(float, id="python-float"),
+        pytest.param(np.float64, id="numpy-float64"),
+    ],
+)
+def test_vector_center_preserves_large_mixed_coordinates(
+    floating_type: type[float],
+) -> None:
+    """Compute mixed midpoints with integers outside NumPy's native integer range."""
+    large = 2**64
+    zero = floating_type(0)
+    vector = Vector(Point(large, zero), Point(zero, -large))
+
+    result = vector.center
+
+    assert result == Point(floating_type(2**63), floating_type(-(2**63)))
+    assert type(result.x) is floating_type
+    assert type(result.y) is floating_type
+
+
+def test_vector_center_propagates_non_finite_coordinates() -> None:
+    """Preserve NaN and infinity in the midpoint."""
+    vector = Vector(Point(np.nan, 0.0), Point(1.0, np.inf))
+
+    result = vector.center
+
+    assert np.isnan(result.x)
+    assert result.y == np.inf
+
+
+def test_vector_center_preserves_mixed_numpy_float64() -> None:
+    """Preserve float64 results for mixed integers and extreme floating values."""
+    large_uint: Any = np.uint64(2**63 + 1)
+    vector = Vector(
+        Point(large_uint, np.float64(np.finfo(np.float64).max)),
+        Point(np.float64(2**63), np.float64(5e-324)),
+    )
+
+    result = vector.center
+
+    assert isinstance(result.x, np.float64)
+    assert isinstance(result.y, np.float64)
+    assert result.x == np.float64(2**63)
+    assert result.y == np.float64(np.finfo(np.float64).max / 2)
+
+
+def test_vector_center_preserves_longdouble_extreme_range() -> None:
+    """Avoid overflow at the finite limits of the platform's longdouble type."""
+    value = np.longdouble(np.finfo(np.longdouble).max)
+    vector = Vector(Point(value, -value), Point(value, -value))
+
+    with np.errstate(over="raise", under="raise"):
+        result = vector.center
+
+    assert isinstance(result.x, np.longdouble)
+    assert result == Point(value, -value)
+
+
+@pytest.mark.parametrize("other", [5e-324, np.float64(5e-324)])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_vector_center_mixed_longdouble_subnormal(other: float, reverse: bool) -> None:
+    """Promote mixed float/float64 and longdouble operands before halving."""
+    ld = np.longdouble(5e-324)
+    a, b = (ld, other) if reverse else (other, ld)
+    with np.errstate(over="raise", under="raise"):
+        result = Vector(Point(a, -a), Point(b, -b)).center
+    assert isinstance(result.x, np.longdouble)
+    assert result == Point(ld, -ld)
