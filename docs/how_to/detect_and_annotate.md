@@ -411,7 +411,7 @@ By default, [`sv.LabelAnnotator`](https://supervision.roboflow.com/latest/detect
 
 !!! tip "Labels cut off at the image edge?"
 
-    By default, labels are drawn above the top-left corner of the box. If a box is close to the edge of the image, its label can be cut off or not visible at all. Use `sv.LabelAnnotator(smart_position=True)` to keep labels inside the image and reduce overlaps.
+    By default, labels are drawn above the top-left corner of the box. If a box is close to the edge of the image, its label can be cut off or not visible at all. Use `sv.LabelAnnotator(smart_position=True)` to keep labels inside the image and reduce overlaps. A label larger than the image can still be cut off.
 
 ## Annotate Image with Segmentations
 

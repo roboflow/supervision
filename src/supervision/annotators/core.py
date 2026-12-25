@@ -2436,7 +2436,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
             border_radius: The radius to apply round edges. If the selected
                 value is higher than the lower dimension, width or height, is clipped.
             smart_position: Adjust label positions to keep them inside the image
-                and reduce overlaps.
+                when they fit, and reduce overlaps.
             max_line_length: Maximum number of characters per line
                 before wrapping the text. None means no wrapping.
         """
@@ -2947,7 +2947,7 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
             border_radius: The radius to apply round edges. If the selected
                 value is higher than the lower dimension, width or height, is clipped.
             smart_position: Adjust label positions to keep them inside the image
-                and reduce overlaps.
+                when they fit, and reduce overlaps.
             max_line_length: Maximum number of characters per line
                 before wrapping the text. None means no wrapping.
         """
