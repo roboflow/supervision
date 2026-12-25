@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: Fixed `Vector.center` wrapping on NumPy integer scalar coordinates and overflowing to `inf` on extreme floating-point coordinates (`float16`, `float32`, `float64`, and Python `float`). Calculations using only `float64` coordinates still return a NumPy scalar.
+- **Video and utilities**: Fixed `Vector.center` wrapping on NumPy integer scalar coordinates and overflowing to `inf` on extreme floating-point coordinates (`float16`, `float32`, `float64`, `np.longdouble`, and Python `float`). Calculations using only `float64` coordinates still return a NumPy scalar. ([#3459](https://github.com/roboflow/supervision/pull/3459))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
