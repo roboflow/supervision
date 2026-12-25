@@ -150,7 +150,7 @@ print(json.dumps({"matches": matches, "peak_bytes": peak_bytes}))
 
 class TestDownloadAssets:
     @pytest.mark.parametrize("custom_directory", [False, True])
-    @patch("supervision.io.file.requests.get")
+    @patch("requests.get")
     def test_valid_cache_skips_download(
         self,
         network: MagicMock,
@@ -351,7 +351,7 @@ class TestDownloadAssets:
         mock_replace.side_effect = OSError("boom")
 
         with (
-            patch("supervision.io.file.requests.get", return_value=response),
+            patch("requests.get", return_value=response),
             pytest.raises(OSError, match="boom"),
         ):
             _download_asset(filename, destination)
