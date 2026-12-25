@@ -2,9 +2,12 @@
 
 import json
 import sys
+from base64 import b64encode
+from io import BytesIO
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
@@ -396,19 +399,47 @@ class TestVlmSingleObject:
         box_key = "bbox_2d" if vlm in _QWEN_MODELS else "box_2d"
         item = json.dumps({box_key: [100, 200, 300, 400], "label": "cat"})
         input_wh = {"input_wh": (1000, 1000)} if vlm == VLM.QWEN_2_5_VL else {}
+        kwargs = dict(resolution_wh=(1000, 1000), classes=["dog", "cat"], **input_wh)
+        listed = Detections.from_vlm(vlm, template.format(f"[{item}]"), **kwargs)
 
-        single, listed = (
-            Detections.from_vlm(
-                vlm, template.format(body), resolution_wh=(1000, 1000), **input_wh
-            )
-            for body in (item, f"[{item}]")
-        )
+        single = Detections.from_vlm(vlm, template.format(item), **kwargs)
 
         assert len(single) == 1
-        np.testing.assert_array_equal(single.xyxy, listed.xyxy)
-        np.testing.assert_array_equal(
-            single[CLASS_NAME_DATA_FIELD], listed[CLASS_NAME_DATA_FIELD]
+        assert single == listed
+        np.testing.assert_array_equal(single.class_id, [1])
+
+    @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5])
+    def test_gemini_preserves_mask_score_and_class(self, vlm: VLM) -> None:
+        """A scored Gemini singleton keeps its mask, confidence and class ID."""
+        mask_bytes = BytesIO()
+        Image.fromarray(np.array([[255, 0], [255, 255]], dtype=np.uint8)).save(
+            mask_bytes, format="PNG"
         )
+        encoded_mask = b64encode(mask_bytes.getvalue()).decode("ascii")
+        item = json.dumps(
+            {
+                "box_2d": [100, 200, 300, 400],
+                "label": "cat",
+                "confidence": 0.8,
+                "mask": f"data:image/png;base64,{encoded_mask}",
+            }
+        )
+        resolution_wh = (50, 50)
+        classes = ["dog", "cat"]
+        listed = Detections.from_vlm(
+            vlm, f"[{item}]", resolution_wh=resolution_wh, classes=classes
+        )
+
+        single = Detections.from_vlm(
+            vlm, item, resolution_wh=resolution_wh, classes=classes
+        )
+
+        assert single == listed
+        assert isinstance(single.mask, np.ndarray)
+        assert single.mask.any()
+        assert single.confidence is not None
+        np.testing.assert_allclose(single.confidence, np.array([0.8]))
+        np.testing.assert_array_equal(single.class_id, [1])
 
     @pytest.mark.parametrize(
         ("result", "expected_labels"),
@@ -417,6 +448,58 @@ class TestVlmSingleObject:
                 '{"tags": [], "bbox_2d": [100, 200, 300, 400], "label": "cat"}',
                 ["cat"],
                 id="empty-list-field",
+            ),
+            pytest.param(
+                '{"tags": [{"name": "pet"}], "bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                ["cat"],
+                id="nonempty-list-field",
+            ),
+            pytest.param(
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat [ {} ]"}',
+                ["cat [ {} ]"],
+                id="brackets-in-label",
+            ),
+            pytest.param(
+                '{"metadata": {"bbox_2d": [1, 2, 3, 4], "label": "cat"}}',
+                [],
+                id="nested-metadata",
+            ),
+            pytest.param(
+                '{"metadata": [{"bbox_2d": [1, 2, 3, 4], "label": "cat"}]}',
+                [],
+                id="nested-metadata-array",
+            ),
+            pytest.param(
+                '```json\n[]\n```\nExample: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                [],
+                id="empty-array-before-example",
+            ),
+            pytest.param(
+                'Detections: []\nExample: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                [],
+                id="labeled-empty-array-before-example",
+            ),
+            pytest.param(
+                "Use a { to open an object.\n```json\n"
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```',
+                ["cat"],
+                id="unmatched-prose-brace",
+            ),
+            pytest.param(
+                'Thinking [] about a cat. {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                ["cat"],
+                id="incidental-empty-array",
+            ),
+            pytest.param(
+                'Notes: [{"name": "pet"}]\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                ["cat"],
+                id="unrelated-object-array-before-detection",
+            ),
+            pytest.param(
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'
+                '[{"bbox_2d": [5, 6, 7, 8], "label": "dog"}]',
+                ["dog"],
+                id="detection-array-takes-precedence",
             ),
             pytest.param(
                 '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'
@@ -442,6 +525,25 @@ class TestVlmSingleObject:
         )
 
         assert list(detections.data.get(CLASS_NAME_DATA_FIELD, [])) == expected_labels
+
+    @pytest.mark.skipif(
+        not getattr(sys, "get_int_max_str_digits", lambda: 0)(),
+        reason="Python has no active integer-string digit limit",
+    )
+    def test_qwen_keeps_detection_before_oversized_integer(self) -> None:
+        """An unreadable integer in a later object leaves the first detection intact."""
+        max_digits = getattr(sys, "get_int_max_str_digits", lambda: 0)()
+        oversized_integer = "9" * (max_digits + 1)
+        result = (
+            '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'
+            f'{{"irrelevant": {oversized_integer}}}'
+        )
+
+        detections = Detections.from_vlm(
+            VLM.QWEN_3_VL, result, resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
 
 class TestVlmResolution:
