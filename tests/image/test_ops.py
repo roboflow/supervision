@@ -599,7 +599,7 @@ class TestScaleImage:
     def test_complex_factor_size(
         self, scale_factor: Any, expected_hw: tuple[int, int]
     ) -> None:
-        """Only a plain complex scalar or zero-dim array truncates its product."""
+        """Skip rounding correction for plain NumPy complex factors."""
         # given
         image = np.zeros((100, 200, 3), dtype=np.uint8)
 

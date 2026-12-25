@@ -868,18 +868,19 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     Note:
         `True` scales like `1` and a `numpy.timedelta64` whose `.item()` is an
-        integer (such as nanoseconds) scales like that integer count. A NumPy
-        complex scalar or plain zero-dimensional complex `numpy.ndarray` (not a
-        subclass such as a masked array) with zero imaginary part truncates the
-        real part of the product without rounding correction. Every other factor
-        is accepted or rejected as in `0.34.2`; for example, a one-element or
-        object array holding such a value still scales by its real part.
+        integer (such as nanoseconds) scales like that integer count. An exact
+        NumPy complex scalar or plain zero-dimensional complex `numpy.ndarray`
+        with zero imaginary part truncates the real part of the product without
+        rounding correction. Other factors retain their `0.34.2` behavior,
+        including scalar and array subclasses. A one-element or object array
+        holding a zero-imaginary complex value still scales by its real part.
         Passing any of these factors is deprecated in `0.34.2` and will raise
         `ValueError` from `0.37.0`.
-        Each axis is truncated to at least one pixel. A fractional binary64
-        real product immediately below an integer is corrected to that integer when
-        the multiplication rounded it there, so a factor within one binary64
-        step of `1.0` can leave a small image unchanged.
+        Each axis is truncated to at least one pixel. A fractional product that
+        is an instance of `float` can be corrected to the next integer when the
+        multiplication rounded the product to the binary64 value just below it.
+        A factor within one binary64 step of `1.0` can then leave a small image
+        unchanged.
         A uint8 BGRA image whose alpha varies is interpolated with alpha-weighted
         colors, so the color hidden under a transparent pixel does not bleed into
         its visible neighbors.
