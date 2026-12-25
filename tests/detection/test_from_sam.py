@@ -371,6 +371,15 @@ class TestFromSam3Rle:
 
         np.testing.assert_array_equal(detections.xyxy, [[0, 0, 11, 7]])
 
+    def test_skips_prediction_of_unknown_format(self) -> None:
+        """A format that is neither `polygon` nor `rle` is left out."""
+        full = self._prediction(np.ones((8, 12), dtype=bool))
+        result = {"predictions": [{"masks": "...", "format": "png"}, full]}
+
+        detections = Detections.from_sam3(result, resolution_wh=(12, 8))
+
+        np.testing.assert_array_equal(detections.xyxy, [[0, 0, 11, 7]])
+
     def test_resizes_mask_of_another_resolution(self) -> None:
         """An RLE on a smaller grid is scaled to `resolution_wh`."""
         mask = np.zeros((4, 6), dtype=bool)
