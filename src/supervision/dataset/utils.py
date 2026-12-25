@@ -15,7 +15,6 @@ from unicodedata import normalize
 
 import numpy as np
 import numpy.typing as npt
-import scipy
 from PIL import Image
 from tqdm.auto import tqdm
 
@@ -274,6 +273,8 @@ def _splice_holes_in_order(
     attached vertices stay in one spatial index that is rebuilt only after
     `_RECENT_VERTEX_LIMIT` new vertices, not once per hole.
     """
+    import scipy
+
     contours = [outer, *holes]
     sizes = np.array([len(contour) for contour in contours])
     starts = np.concatenate([[0], np.cumsum(sizes)])

@@ -10,7 +10,6 @@ from typing import Any, ClassVar, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
-import scipy
 from deprecate import deprecated, void
 from PIL import Image, ImageDraw, ImageFont, features
 
@@ -3686,6 +3685,8 @@ class TraceAnnotator(BaseAnnotator):
                     if stale_id not in active_ids:
                         del existing_cache[stale_id]
             return scene
+
+        import scipy
 
         tracker_ids = detections.tracker_id
         if tracker_ids is None:
