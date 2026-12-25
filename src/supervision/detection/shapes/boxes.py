@@ -695,8 +695,8 @@ def _oriented_box_anchors(
     p3 = corners[:, 3]
 
     # Average opposite edges so axis assignment is invariant to cyclic shifts and
-    # winding reversal on non-rectangular quadrilaterals (e.g. EasyOCR perspective boxes),
-    # while remaining identical to half-side vectors on rectangles.
+    # winding reversal on non-rectangular quadrilaterals (e.g. EasyOCR perspective
+    # boxes), while remaining identical to half-side vectors on rectangles.
     half_u = ((p1 - p0) + (p2 - p3)) / 4
     half_v = ((p3 - p0) + (p2 - p1)) / 4
 
@@ -715,10 +715,7 @@ def _oriented_box_anchors(
     u = ((1.0 + u_signed) / 2.0)[:, None]
     v = ((1.0 + v_signed) / 2.0)[:, None]
 
-    return cast(
-        npt.NDArray[np.float64],
-        (1.0 - v) * ((1.0 - u) * p0 + u * p1) + v * ((1.0 - u) * p3 + u * p2),
-    )
+    return (1.0 - v) * ((1.0 - u) * p0 + u * p1) + v * ((1.0 - u) * p3 + u * p2)
 
 
 def _box_midpoint(
