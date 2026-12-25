@@ -41,7 +41,11 @@ from supervision.annotators.utils import (
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes._footprints import _detections_to_union_mask
-from supervision.detection.shapes.boxes import clip_boxes, spread_out_boxes
+from supervision.detection.shapes.boxes import (
+    _sort_box_corners,
+    clip_boxes,
+    spread_out_boxes,
+)
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import (
     mask_to_polygons,
@@ -242,7 +246,8 @@ def _order_box_corners(detections: Detections) -> Detections:
     """Return a copy of `detections` with each box stored as min corner, max corner.
 
     Args:
-        detections: Detections whose boxes may have swapped corners.
+        detections: :class:`~supervision.detection.core.Detections` whose boxes
+            may have swapped corners.
 
     Returns:
         A shallow copy with ordered `xyxy`. The input is not changed.
@@ -259,8 +264,7 @@ def _order_box_corners(detections: Detections) -> Detections:
         ```
     """
     ordered = copy(detections)
-    first, second = detections.xyxy[:, :2], detections.xyxy[:, 2:]
-    ordered.xyxy = np.hstack((np.minimum(first, second), np.maximum(first, second)))
+    ordered.xyxy = _sort_box_corners(detections.xyxy)
     return ordered
 
 
