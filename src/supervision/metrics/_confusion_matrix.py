@@ -471,7 +471,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         self,
         scores: npt.NDArray[np.float64],
         per_class_scores: npt.NDArray[np.float64],
-        iou_thresholds: npt.NDArray[np.float64],
+        iou_thresholds: npt.NDArray[np.float32],
         matched_classes: npt.NDArray[np.int32],
     ) -> _ResultT:
         """Wrap computed scores in the metric-specific result dataclass."""
@@ -709,12 +709,13 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         iou_thresholds: npt.NDArray[np.float64],
     ) -> _ResultT:
         """Aggregate collected per-image stats into a final metric result."""
-        iou_thresholds = iou_thresholds.copy()
+        # Publish the legacy grid dtype after matching at overlap precision.
+        result_thresholds = iou_thresholds.astype(np.float32)
         if not stats:
             return self._build_result(
                 scores=np.zeros(iou_thresholds.shape[0]),
                 per_class_scores=np.zeros((0, iou_thresholds.shape[0])),
-                iou_thresholds=iou_thresholds,
+                iou_thresholds=result_thresholds,
                 matched_classes=np.array([], dtype=int),
             )
         concatenated_stats = [np.concatenate(items, 0) for items in zip(*stats)]
@@ -724,7 +725,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         return self._build_result(
             scores=scores,
             per_class_scores=per_class_scores,
-            iou_thresholds=iou_thresholds,
+            iou_thresholds=result_thresholds,
             matched_classes=unique_classes,
         )
 
@@ -956,7 +957,7 @@ class _ResultView:
     score_at_75: float
     scores: npt.NDArray[np.float64]
     per_class_scores: npt.NDArray[np.float64]
-    iou_thresholds: npt.NDArray[np.float64]
+    iou_thresholds: npt.NDArray[np.float32]
     matched_classes: npt.NDArray[np.int32]
     small_objects: _ResultView | None
     medium_objects: _ResultView | None
