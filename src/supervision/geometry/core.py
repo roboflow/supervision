@@ -139,12 +139,16 @@ def _coordinate_delta(end: float, start: float) -> float:
 
 
 def _midpoint(start: float, end: float) -> float:
-    """Average two coordinates without integer wraparound or floating overflow.
+    """Average coordinates while avoiding wraparound or overflow of their sum.
+
+    Converting a Python integer outside the floating-point range can still raise
+    before addition. Preserve the usual NumPy scalar type when it can represent
+    the result without overflow.
 
     Example:
         ```pycon
         >>> import numpy as np
-        >>> _midpoint(np.uint8(200), np.uint8(200))
+        >>> float(_midpoint(np.uint8(200), np.uint8(200)))
         200.0
 
         ```
@@ -156,8 +160,25 @@ def _midpoint(start: float, end: float) -> float:
     with np.errstate(over="ignore"):
         total = a + b
     midpoint = total / 2
-    if not np.isfinite(midpoint) and np.isfinite(a) and np.isfinite(b):
-        return a / 2 + b / 2
+    if not np.isfinite(midpoint):
+        # Python integers are finite even when NumPy cannot classify them.
+        a_is_finite = isinstance(a, int) or np.isfinite(a)
+        b_is_finite = isinstance(b, int) or np.isfinite(b)
+        if a_is_finite and b_is_finite:
+            midpoint = a / 2 + b / 2
+
+    numpy_number = (np.integer, np.floating)
+    if isinstance(start, numpy_number) or isinstance(end, numpy_number):
+        # Ask NumPy which scalar type ordinary addition and division produce.
+        # Probe division with zero to avoid redoing the potentially overflowing sum.
+        dtype = np.result_type(start, end)
+        if dtype.kind in "iuf":
+            result_type = type(dtype.type(0) / 2)
+            # Unbox narrow limits so the range comparison itself cannot overflow.
+            # item() leaves a genuinely wider longdouble boxed.
+            maximum = np.finfo(result_type).max.item()
+            if not np.isfinite(midpoint) or abs(midpoint) <= maximum:
+                return result_type(midpoint)
     return midpoint
 
 
