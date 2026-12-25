@@ -2,7 +2,6 @@ import importlib
 import numbers
 import re
 from collections.abc import Iterable, Iterator
-from copy import copy
 from fractions import Fraction
 from functools import lru_cache, partial
 from math import sqrt
@@ -242,15 +241,19 @@ def _draw_circle(
         )
 
 
-def _order_box_corners(detections: Detections) -> Detections:
-    """Return a copy of `detections` with each box stored as min corner, max corner.
+def _order_box_corners(
+    detections: Detections, *, preserve_anchors: bool = False
+) -> Detections:
+    """Provide ordered visible box corners for rendering without changing the input.
 
     Args:
         detections: :class:`~supervision.detection.core.Detections` whose boxes
             may have swapped corners.
+        preserve_anchors: Leave detections with a custom anchor method unchanged.
 
     Returns:
-        A shallow copy with ordered `xyxy`. The input is not changed.
+        The original detections when their geometry already suits the renderer,
+        or detections with ordered coordinates and the original metadata.
 
     Examples:
         ```pycon
@@ -263,9 +266,43 @@ def _order_box_corners(detections: Detections) -> Detections:
 
         ```
     """
-    ordered = copy(detections)
-    ordered.xyxy = _sort_box_corners(detections.xyxy)
-    return ordered
+    custom_anchors = (
+        type(detections).get_anchors_coordinates
+        is not Detections.get_anchors_coordinates
+    )
+    if preserve_anchors and custom_anchors:
+        return detections
+
+    original = detections.xyxy
+    xyxy = (
+        np.ma.asarray(original)
+        if np.ma.isMaskedArray(original)
+        else np.asarray(original)
+    )
+    reversed_axes = np.ma.filled(xyxy[:, :2] > xyxy[:, 2:], False)
+    if not reversed_axes.any():
+        if type(original) in (np.ndarray, np.ma.MaskedArray):
+            return detections
+        ordered = xyxy
+    elif isinstance(xyxy, np.ma.MaskedArray):
+        # Swap only fully visible pairs, so a hidden endpoint cannot change its
+        # visible partner and an independent axis can still be ordered.
+        ordered = xyxy.copy()
+        rows, axes = np.nonzero(reversed_axes)
+        ordered[rows, axes] = xyxy[rows, axes + 2]
+        ordered[rows, axes + 2] = xyxy[rows, axes]
+    else:
+        ordered = _sort_box_corners(xyxy)
+
+    return Detections(
+        xyxy=ordered,
+        mask=detections.mask,
+        confidence=detections.confidence,
+        class_id=detections.class_id,
+        tracker_id=detections.tracker_id,
+        data=detections.data,
+        metadata=detections.metadata,
+    )
 
 
 class _BaseLabelAnnotator(BaseAnnotator):
@@ -2378,7 +2415,7 @@ class DotAnnotator(BaseAnnotator):
         ![dot-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/dot-annotator-example-purple.png)
         """
-        detections = _order_box_corners(detections)
+        detections = _order_box_corners(detections, preserve_anchors=True)
         if not isinstance(scene, np.ndarray):
             return scene
         return _draw_shapes(
@@ -2540,7 +2577,7 @@ class LabelAnnotator(_BaseLabelAnnotator):
         ![label-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/label-annotator-example-purple.png)
         """
-        detections = _order_box_corners(detections)
+        detections = _order_box_corners(detections, preserve_anchors=True)
         if not isinstance(scene, np.ndarray):
             return scene
         _validate_labels(labels, detections)
@@ -3063,7 +3100,7 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
 
             ```
         """
-        detections = _order_box_corners(detections)
+        detections = _order_box_corners(detections, preserve_anchors=True)
         _validate_labels(labels, detections)
 
         draw = ImageDraw.Draw(scene)
@@ -3355,7 +3392,7 @@ class IconAnnotator(BaseAnnotator):
         ![icon-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/icon-annotator-example.png)
         """
-        detections = _order_box_corners(detections)
+        detections = _order_box_corners(detections, preserve_anchors=True)
         if not isinstance(scene, np.ndarray):
             return scene
         if isinstance(icon_path, list) and len(icon_path) != len(detections):
@@ -3704,7 +3741,7 @@ class TraceAnnotator(BaseAnnotator):
         ![trace-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/trace-annotator-example-purple.png)
         """
-        detections = _order_box_corners(detections)
+        detections = _order_box_corners(detections, preserve_anchors=True)
         if not isinstance(scene, np.ndarray):
             return scene
 
@@ -4036,7 +4073,7 @@ class HeatMapAnnotator(BaseAnnotator):
         ![heatmap-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/heat-map-annotator-example-purple.png)
         """
-        detections = _order_box_corners(detections)
+        detections = _order_box_corners(detections, preserve_anchors=True)
         if not isinstance(scene, np.ndarray):
             return scene
         height, width = scene.shape[:2]
@@ -4390,7 +4427,7 @@ class TriangleAnnotator(BaseAnnotator):
         ![triangle-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/triangle-annotator-example.png)
         """
-        detections = _order_box_corners(detections)
+        detections = _order_box_corners(detections, preserve_anchors=True)
         if not isinstance(scene, np.ndarray):
             return scene
         return _draw_shapes(
@@ -4718,7 +4755,7 @@ class PercentageBarAnnotator(BaseAnnotator):
         ![percentage-bar-example](https://media.roboflow.com/
         supervision-annotator-examples/percentage-bar-annotator-example-purple.png)
         """
-        detections = _order_box_corners(detections)
+        detections = _order_box_corners(detections, preserve_anchors=True)
         if not isinstance(scene, np.ndarray):
             return scene
         self._validate_custom_values(custom_values=custom_values, detections=detections)
@@ -4916,14 +4953,20 @@ class CropAnnotator(BaseAnnotator):
         ![crop-annotator-example](https://media.roboflow.com/
         supervision-annotator-examples/crop-annotator-example.png)
         """
-        detections = _order_box_corners(detections)
         if not isinstance(scene, np.ndarray):
             return scene
+        ordered = _order_box_corners(detections)
         image_height, image_width = scene.shape[:2]
         clipped_xyxy: npt.NDArray[np.int32] = clip_boxes(
-            xyxy=detections.xyxy,
+            xyxy=ordered.xyxy,
             resolution_wh=(image_width, image_height),
         ).astype(np.int32)
+        # Cropping still needs ordered corners even when placement uses a custom anchor.
+        if (
+            type(detections).get_anchors_coordinates
+            is Detections.get_anchors_coordinates
+        ):
+            detections = ordered
         anchors: npt.NDArray[np.int32] = detections.get_anchors_coordinates(
             anchor=self.position
         ).astype(np.int32)
