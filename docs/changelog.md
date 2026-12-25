@@ -25,7 +25,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
-- **Detections**: `Detections.get_anchors_coordinates` now interpolates oriented box corners bilinearly so anchors stay on non-rectangular perspective quadrilaterals (such as EasyOCR boxes) across all vertex permutations. ([#3447](https://github.com/roboflow/supervision/pull/3447))
+- **Detections**: `Detections.get_anchors_coordinates` uses actual vertices and edge midpoints for perspective quadrilaterals such as EasyOCR boxes. Anchors are stable under cyclic shifts and winding reversal of consecutive convex quadrilateral corners. ([#3447](https://github.com/roboflow/supervision/pull/3447))
 
 ## Releases
 
