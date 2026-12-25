@@ -1,5 +1,6 @@
 """Tests for frame iteration, seeking and capture cleanup."""
 
+import os
 import sys
 import threading
 import time
@@ -50,8 +51,7 @@ class TestVideoGeneratorSetupCleanup:
     @pytest.mark.parametrize("release_fails", [False, True])
     def test_preserves_setup_error_and_releases_capture(
         self,
-        dummy_video_path: str,
-        capture: Mock,
+        tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
         monkeypatch: pytest.MonkeyPatch,
         prefetch: int,
@@ -59,6 +59,11 @@ class TestVideoGeneratorSetupCleanup:
         release_fails: bool,
     ) -> None:
         """Backend setup errors close the real capture and survive release errors."""
+        video_path = _write_timed_video(
+            tmp_path / "video.mp4", range(0, 1600, 40), keyframe_interval=5
+        )
+        capture = Mock(wraps=cv2.VideoCapture(video_path))
+        monkeypatch.setattr(cv2, "VideoCapture", lambda path: capture)
         setup_error = OSError("backend setup failed")
         cleanup_error = OSError("backend release failed")
         getattr(capture, operation).side_effect = setup_error
@@ -68,8 +73,8 @@ class TestVideoGeneratorSetupCleanup:
             "supervision.video.frames.logger.handlers", [caplog.handler]
         )
         frames = get_video_frames_generator(
-            dummy_video_path,
-            start=1,
+            video_path,
+            start=30,
             iterative_seek=operation == "grab",
             prefetch=prefetch,
         )
@@ -751,14 +756,15 @@ def _write_timed_video(
     ticks_per_second: int = 1000,
     first_index: int = 0,
     max_b_frames: int = 3,
+    keyframe_interval: int = 30,
 ) -> str:
     """Write an H.264 video whose frame `n` is shown at `times[n]` ticks.
 
     Each frame shows its index, counted from `first_index`, as eight black or white
-    bars, one per bit, which survive compression. A keyframe every 30 frames leaves room
-    to land in the wrong place.
+    bars, one per bit, which survive compression. The default keyframe interval leaves
+    room to land in the wrong place.
     """
-    options = {"g": "30", "bf": str(max_b_frames)}
+    options = {"g": str(keyframe_interval), "bf": str(max_b_frames)}
     with av.open(str(path), mode="w") as container:
         stream = container.add_stream("libx264", rate=30, options=options)
         stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
@@ -875,6 +881,83 @@ class TestSeekToStart:
 
         assert _frame_indices(frames) == list(range(start, 120))
 
+    @pytest.mark.parametrize("start", [45, 76.4, 99, 150])
+    @pytest.mark.parametrize("keyframe_interval", [30, 250])
+    def test_joined_matroska_repeats_timestamps(
+        self, tmp_path: Path, keyframe_interval: int, start: float
+    ) -> None:
+        """The same time in a second recording is not taken for `start`."""
+        first, second = (
+            _write_timed_video(
+                tmp_path / f"{first_index}.mkv",
+                range(0, 4000, 40),
+                first_index=first_index,
+                keyframe_interval=keyframe_interval,
+            )
+            for first_index in (0, 100)
+        )
+        joined = tmp_path / "joined.mkv"
+        joined.write_bytes(Path(first).read_bytes() + Path(second).read_bytes())
+
+        frames = get_video_frames_generator(
+            str(joined),
+            start=start,  # type: ignore[arg-type]
+        )
+
+        assert _frame_indices(frames) == list(range(int(start), 200))
+
+    @pytest.mark.parametrize("start", [0.4, 1.0, 30.0, 30.4])
+    @pytest.mark.parametrize("suffix", [".mp4", ".ts"])
+    def test_accepts_float_range(
+        self, tmp_path: Path, suffix: str, start: float
+    ) -> None:
+        """A range computed as seconds times `VideoInfo.fps` has float limits."""
+        video_path = _write_timed_video(
+            tmp_path / f"constant{suffix}", _CONSTANT_RATE_MS
+        )
+
+        frames = get_video_frames_generator(
+            video_path,
+            start=start,  # type: ignore[arg-type]
+            end=start + 10,  # type: ignore[arg-type]
+        )
+
+        assert _frame_indices(frames) == list(range(int(start), int(start) + 10))
+
+    @pytest.mark.skipif(
+        cv2.BACKEND_NAME != "opencv", reason="The PyAV fallback opens only files"
+    )
+    def test_opens_url_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A URL is not fetched a second time to read its timestamps."""
+        video_path = _write_timed_video(tmp_path / "constant.mp4", _CONSTANT_RATE_MS)
+        read_timestamps = Mock(return_value=None)
+        monkeypatch.setattr(
+            "supervision.video.frames._leading_frame_times", read_timestamps
+        )
+        open_capture = Mock(wraps=cv2.VideoCapture)
+        monkeypatch.setattr(cv2, "VideoCapture", open_capture)
+
+        frames = get_video_frames_generator(f"file:{video_path}", start=45)
+
+        assert _frame_indices(frames) == list(range(45, 60))
+        assert (open_capture.call_count, read_timestamps.call_count) == (1, 0)
+
+    @pytest.mark.skipif(
+        cv2.BACKEND_NAME != "opencv", reason="The PyAV fallback needs a str path"
+    )
+    def test_accepts_bytes_path(self, tmp_path: Path) -> None:
+        """A path given as `bytes`, which OpenCV opens, is still sought by time."""
+        video_path = _write_timed_video(tmp_path / "slowing.mp4", _SLOWING_MS)
+
+        frames = get_video_frames_generator(
+            os.fsencode(video_path),  # type: ignore[arg-type]
+            start=45,
+        )
+
+        assert _frame_indices(frames) == list(range(45, 60))
+
     def test_consecutive_ranges_cover_variable_rate_video_once(
         self, tmp_path: Path
     ) -> None:
@@ -913,7 +996,7 @@ class TestSeekToStart:
         video_path = _write_timed_video(tmp_path / "constant.mp4", _CONSTANT_RATE_MS)
         monkeypatch.setattr(
             "supervision.video.frames._leading_frame_times",
-            lambda path, count: frame_times,
+            lambda path, count: frame_times and (frame_times, [0]),
         )
         captures: list[cv2.VideoCapture] = []
         open_capture = cv2.VideoCapture
@@ -968,10 +1051,26 @@ class TestSeekToStart:
                 ],
                 id="slowing",
             ),
+            pytest.param(
+                [
+                    index * 1000 if index < 20 else index * 33 + 19340
+                    for index in range(200)
+                ],
+                id="slow-start",
+            ),
+            pytest.param(
+                [index * 33 + 20000 * (index > 100) for index in range(200)],
+                id="long-pause",
+            ),
         ],
     )
+    @pytest.mark.parametrize("start", [60, 80, 110, 150, 199])
     def test_does_not_step_through_every_skipped_frame(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, times_ms: list[int]
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        times_ms: list[int],
+        start: int,
     ) -> None:
         """A far `start` is reached by seeking, not by grabbing all earlier frames."""
         video_path = _write_timed_video(tmp_path / "video.mp4", times_ms)
@@ -979,8 +1078,8 @@ class TestSeekToStart:
         monkeypatch.setattr(cv2, "VideoCapture", lambda path: capture)
 
         indices = _frame_indices(
-            islice(get_video_frames_generator(video_path, start=150), 1)
+            islice(get_video_frames_generator(video_path, start=start), 1)
         )
 
-        assert indices == [150]
-        assert capture.grab.call_count < 50
+        assert indices == [start]
+        assert capture.grab.call_count < 60

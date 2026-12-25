@@ -344,6 +344,7 @@ def _patch_demuxed_packets(
     discarded: int = 0,
     format_flags: int = 0,
     decoding_times: Sequence[int] | None = None,
+    keyframes: Sequence[int] = (0,),
 ) -> None:
     """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown."""
     container = MagicMock()
@@ -352,7 +353,7 @@ def _patch_demuxed_packets(
         MagicMock(
             size=1,
             is_discard=index < discarded,
-            is_keyframe=index == 0,
+            is_keyframe=index in keyframes,
             pts=pts,
             dts=dts,
         )
@@ -372,9 +373,10 @@ class TestLeadingFrameTimes:
             tmp_path / "delayed.mkv", frames=10, max_b_frames=2
         )
 
-        times = _leading_frame_times(video_path, count=4)
+        timing = _leading_frame_times(video_path, count=4)
 
-        assert times == pytest.approx([0.0, 40.0, 80.0, 120.0])
+        assert timing is not None
+        assert timing[0] == pytest.approx([0.0, 40.0, 80.0, 120.0])
 
     def test_reads_file_with_undecodable_title(self, tmp_path: Path) -> None:
         """A title that is not UTF-8 does not prevent reading the timestamps."""
@@ -390,17 +392,19 @@ class TestLeadingFrameTimes:
             container.mux(stream.encode())
         path.write_bytes(path.read_bytes().replace(b"ascii", b"\xe9" * 5))
 
-        times = _leading_frame_times(str(path), count=3)
+        timing = _leading_frame_times(str(path), count=3)
 
-        assert times == pytest.approx([0.0, 40.0, 80.0])
+        assert timing is not None
+        assert timing[0] == pytest.approx([0.0, 40.0, 80.0])
 
     def test_skips_invisible_vp8_frame(self, tmp_path: Path) -> None:
         """The fifth packet is never displayed, so its time belongs to no frame."""
         video_path = _write_webm_with_invisible_frame(tmp_path)
 
-        times = _leading_frame_times(video_path, count=6)
+        timing = _leading_frame_times(video_path, count=6)
 
-        assert times == pytest.approx([0.0, 40.0, 80.0, 120.0, 200.0, 240.0])
+        assert timing is not None
+        assert timing[0] == pytest.approx([0.0, 40.0, 80.0, 120.0, 200.0, 240.0])
 
     def test_skips_frames_trimmed_by_an_edit_list(
         self, monkeypatch: pytest.MonkeyPatch
@@ -408,7 +412,20 @@ class TestLeadingFrameTimes:
         """Frames cut from the start of a trimmed MP4 are stored but never displayed."""
         _patch_demuxed_packets(monkeypatch, timestamps=[-7, -3, 0, 1], discarded=2)
 
-        assert _leading_frame_times("video.mp4", count=2) == [0.0, 40.0]
+        assert _leading_frame_times("video.mp4", count=2) == ([0.0, 40.0], [])
+
+    def test_finds_keyframes_in_display_order(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A keyframe stored before the frames it follows is indexed by its time."""
+        _patch_demuxed_packets(
+            monkeypatch, timestamps=[0, 2, 1, 5, 3, 4, 6], keyframes=(0, 3, 6)
+        )
+
+        assert _leading_frame_times("video.mp4", count=6) == (
+            [0.0, 40.0, 80.0, 120.0, 160.0, 200.0],
+            [0, 5],
+        )
 
     def test_returns_none_when_frames_run_out(self, tmp_path: Path) -> None:
         """A file with fewer frames than requested gives no times."""
@@ -451,7 +468,7 @@ class TestLeadingFrameTimes:
     @pytest.mark.parametrize(
         ("frames", "expected"),
         [
-            pytest.param(16, [0.0, 40.0], id="read-to-end"),
+            pytest.param(16, ([0.0, 40.0], [0]), id="read-to-end"),
             pytest.param(17, None, id="too-long"),
         ],
     )
@@ -459,7 +476,7 @@ class TestLeadingFrameTimes:
         self,
         monkeypatch: pytest.MonkeyPatch,
         frames: int,
-        expected: list[float] | None,
+        expected: tuple[list[float], list[int]] | None,
     ) -> None:
         """A long MPEG-TS file is not read to its end to find an early frame."""
         _patch_demuxed_packets(

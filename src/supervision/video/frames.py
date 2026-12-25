@@ -9,6 +9,7 @@ The package-level video API and :func:`~supervision.video.process.process_video`
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Generator
 from queue import Empty, Full, Queue
@@ -25,7 +26,10 @@ logger = _get_logger(__name__)
 
 # Largest difference, in milliseconds, between two timestamps of the same frame.
 _SAME_FRAME_TOLERANCE_MS = 1e-4
-# Seeks tried before counting frames from the start of the file instead.
+# OpenCV searches for a keyframe 16 frames before the index it is given, then counts
+# frames from there.
+_FRAMES_BEHIND_KEYFRAME = 17
+# Keyframes tried before counting frames from the start of the file instead.
 _MAX_SEEK_ATTEMPTS = 3
 
 
@@ -80,8 +84,9 @@ def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) 
 
     OpenCV turns a frame index into a time with the average frame rate, so on a video
     with a variable frame rate `CAP_PROP_POS_FRAMES` selects another frame, and it can
-    land a whole keyframe interval late in MPEG-TS. The frame before `start` is
-    therefore found by its own timestamp.
+    land a whole keyframe interval late in MPEG-TS. The capture is therefore moved just
+    behind an earlier keyframe, then forward to the timestamp of the frame before
+    `start`.
 
     Args:
         video: Capture from which no frame has been read yet.
@@ -99,9 +104,10 @@ def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) 
             success, frame = capture.read()  # frame 100
         ```
     """
-    frame_times = _leading_frame_times(source_path, start)
-    if frame_times is None:
+    timing = _leading_frame_times(source_path, start)
+    if timing is None:
         return False
+    frame_times, keyframes = timing
     # The timestamps count packets. Leading packets that cannot be decoded, or two
     # packets per frame, show up as a mismatch in the first frames.
     for frame_time in frame_times[:2]:
@@ -112,18 +118,21 @@ def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) 
             return False
 
     target = frame_times[-1]
-    index_per_ms = video.get(cv2.CAP_PROP_FPS) / 1000
-    index = int(target * index_per_ms)
-    for _ in range(_MAX_SEEK_ATTEMPTS):
-        if not video.set(cv2.CAP_PROP_POS_FRAMES, max(index, 0)) or not video.grab():
+    frames_per_ms = video.get(cv2.CAP_PROP_FPS) / 1000
+    # Without a keyframe to seek to, the capture is already as close as it can get.
+    last_usable = start - 1 - _FRAMES_BEHIND_KEYFRAME
+    usable = [index for index in keyframes if 0 < index <= last_usable]
+    # OpenCV can stop at a later keyframe, so go back one at a time.
+    for keyframe in reversed(usable[-_MAX_SEEK_ATTEMPTS:]):
+        index = round(frame_times[keyframe] * frames_per_ms) + _FRAMES_BEHIND_KEYFRAME
+        if not video.set(cv2.CAP_PROP_POS_FRAMES, index) or not video.grab():
             return False
-        overshoot = float(video.get(cv2.CAP_PROP_POS_MSEC)) - target
-        if overshoot <= _SAME_FRAME_TOLERANCE_MS:
+        if video.get(cv2.CAP_PROP_POS_MSEC) <= target + _SAME_FRAME_TOLERANCE_MS:
             break
-        index -= int(overshoot * index_per_ms) + 1
-    while overshoot < -_SAME_FRAME_TOLERANCE_MS and video.grab():
-        overshoot = float(video.get(cv2.CAP_PROP_POS_MSEC)) - target
-    return abs(overshoot) <= _SAME_FRAME_TOLERANCE_MS
+    remaining = target - float(video.get(cv2.CAP_PROP_POS_MSEC))
+    while remaining > _SAME_FRAME_TOLERANCE_MS and video.grab():
+        remaining = target - float(video.get(cv2.CAP_PROP_POS_MSEC))
+    return abs(remaining) <= _SAME_FRAME_TOLERANCE_MS
 
 
 def _validate_and_setup_video(
@@ -162,17 +171,22 @@ def _validate_and_setup_video(
 
         if seek_by_grabbing:
             _grab_frames(video, source_path, start)
-        elif isinstance(video, _VideoCapture):
-            # The PyAV fallback counts decoded frames, so its position is exact.
+        elif isinstance(video, _VideoCapture) or not os.path.isfile(source_path):
+            # The PyAV fallback counts decoded frames, so its position is exact. Only
+            # local files are reopened, so a URL is not fetched twice.
             if not video.set(cv2.CAP_PROP_POS_FRAMES, start):
                 _raise_on_decode_error(video, source_path)
-        elif not _seek_opencv_capture(video, source_path, start):
+        # `seconds * fps` is a float; its fraction is dropped, as `set()` does. The
+        # capture is already at frame 0.
+        elif start >= 1 and not _seek_opencv_capture(
+            video, os.fsdecode(source_path), int(start)
+        ):
             video.release()
             video = cv2.VideoCapture(source_path)
             # The file can be removed or replaced between the two opens.
             if not video.isOpened():
                 raise Exception(f"Could not open video at {source_path}")
-            _grab_frames(video, source_path, start)
+            _grab_frames(video, source_path, int(start))
     except BaseException:
         try:
             video.release()
