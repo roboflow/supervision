@@ -19,7 +19,7 @@ from supervision import (
     _cv2,
 )
 from supervision.detection.zones.line_zone import (
-    _exact_cross_product_sign,
+    _exact_anchor_signs,
     cross_product,
 )
 from supervision.draw.color import Color
@@ -2624,14 +2624,71 @@ def test_cross_product_preserves_longdouble_sign() -> None:
     np.finfo(np.longdouble).maxexp <= np.finfo(np.float64).maxexp,
     reason="longdouble has no extra exponent range beyond float64",
 )
-def test_exact_cross_product_sign_preserves_anchors_beyond_float64() -> None:
+def test_exact_anchor_signs_preserves_anchors_beyond_float64() -> None:
     """Finite longdouble anchors beyond float64 range retain their exact sides."""
     large = np.ldexp(np.longdouble(1), np.finfo(np.float64).maxexp)
     anchors = np.array([[0, large], [0, -large], [large, 0]])
 
-    signs = _exact_cross_product_sign(anchors, Point(0, 0), Point(1, 0))
+    signs = _exact_anchor_signs(anchors, Point(0, 0), Point(1, 0))
 
     np.testing.assert_array_equal(signs, [1.0, -1.0, 0.0])
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).maxexp <= np.finfo(np.float64).maxexp,
+    reason="longdouble has no extra exponent range beyond float64",
+)
+@pytest.mark.parametrize(
+    ("exponent", "start", "end", "initial", "past"),
+    [
+        pytest.param(
+            np.finfo(np.longdouble).maxexp // 2 + 10,
+            (0.0, 0.0),
+            (1.0, 1.0),
+            (0.25, 0.75),
+            (4.0, 0.5),
+            id="direction-exceeds-float64",
+        ),
+        pytest.param(
+            np.finfo(np.longdouble).maxexp - 1,
+            (-1.0, -1.0),
+            (0.5, 0.5),
+            (-0.75, -0.5),
+            (31 / 16, -7 / 8),
+            id="opposing-projection-overflow",
+        ),
+    ],
+)
+def test_line_zone_skips_wide_longdouble_observation_past_endpoint(
+    exponent: int,
+    start: tuple[float, float],
+    end: tuple[float, float],
+    initial: tuple[float, float],
+    past: tuple[float, float],
+) -> None:
+    """A side change beyond an endpoint does not count as a crossing."""
+    large = np.ldexp(np.longdouble(1), exponent)
+    zone = LineZone(
+        start=Point(start[0] * large, start[1] * large),
+        end=Point(end[0] * large, end[1] * large),
+        triggering_anchors=[Position.TOP_LEFT],
+    )
+    tracker_id = np.array([1])
+    first = Detections(
+        xyxy=np.array([[*initial, *initial]], dtype=np.longdouble) * large,
+        tracker_id=tracker_id,
+    )
+    beyond = Detections(
+        xyxy=np.array([[*past, *past]], dtype=np.longdouble) * large,
+        tracker_id=tracker_id,
+    )
+    zone.trigger(first)
+
+    crossed_in, crossed_out = zone.trigger(beyond)
+
+    assert not crossed_in.item()
+    assert not crossed_out.item()
+    assert zone.in_count == zone.out_count == 0
 
 
 @pytest.mark.parametrize(

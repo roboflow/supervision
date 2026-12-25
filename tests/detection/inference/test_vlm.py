@@ -1222,10 +1222,17 @@ class TestFromFlorence2Validation:
         [
             pytest.param(BrokenIterationList([1, 2, 5, 6]), id="broken-iterator"),
             pytest.param(SelfNestingSequence(), id="self-nesting"),
+            pytest.param(
+                [np.ma.masked, 2, 5, 6],
+                id="masked-constant",
+                marks=pytest.mark.filterwarnings(
+                    "error:.*converting a masked element to nan:UserWarning"
+                ),
+            ),
         ],
     )
     def test_from_vlm_preserves_sibling_of_invalid_sequence(self, bad_box: Any) -> None:
-        """A sequence NumPy cannot convert leaves the other box and label intact."""
+        """An invalid box leaves its valid sibling and paired label intact."""
         result = {"<OD>": {"bboxes": [bad_box, [2, 3, 6, 7]], "labels": ["bad", "cat"]}}
 
         detections = Detections.from_vlm(

@@ -1755,7 +1755,16 @@ def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
             "masked",
             id="masked-box",
         ),
-        pytest.param([np.ma.masked, 2, 5, 6], "masked", id="masked-constant"),
+        pytest.param(
+            [np.ma.masked, 2, 5, 6],
+            "masked",
+            id="masked-constant",
+        ),
+        pytest.param(
+            _wrapped_crop_box(np.ma.array(np.array(7, dtype=object), mask=True)),
+            "masked",
+            id="wrapped-masked-object-coordinate",
+        ),
         pytest.param(deque([np.ma.masked, 2, 5, 6]), "NaN", id="masked-deque"),
         pytest.param(
             [[[[np.ma.array([1, 2, 5, 6], mask=[True, False, False, False])]]]],
@@ -1836,6 +1845,10 @@ def test_crop_image_rejects_invalid_xyxy(
         crop_image(image=image, xyxy=xyxy)
 
     assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+    mask_warnings = [
+        w for w in recwarn if "converting a masked element" in str(w.message)
+    ]
+    assert match != "masked" or not mask_warnings
 
 
 @pytest.mark.parametrize(

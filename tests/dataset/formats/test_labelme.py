@@ -57,6 +57,14 @@ class _FilledRow(np.ma.MaskedArray):
         return iter(self.filled(0).tolist())
 
 
+class _FilledListRow(list[Any]):
+    """Store a masked coordinate but yield finite coordinates."""
+
+    def __iter__(self) -> Iterator[int]:
+        """Yield the visible numeric row."""
+        return iter((1, 2))
+
+
 def _rectangle(
     label: str, x1: float, y1: float, x2: float, y2: float
 ) -> dict[str, Any]:
@@ -1428,7 +1436,16 @@ class TestLabelMePointValidation:
                 "masked",
                 id="masked-scalar",
             ),
-            pytest.param([[np.ma.masked, 2], [5, 6]], "masked", id="masked-constant"),
+            pytest.param(
+                [[np.ma.masked, 2], [5, 6]],
+                "masked",
+                id="masked-constant",
+            ),
+            pytest.param(
+                [_FilledListRow([np.ma.masked, 2]), [5, 6]],
+                "masked",
+                id="masked-stored-list-row",
+            ),
             pytest.param(
                 [[np.array([1]), 2], [5, 6]],
                 "malformed points",
@@ -1490,6 +1507,10 @@ class TestLabelMePointValidation:
             )
 
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        mask_warnings = [
+            w for w in recwarn if "converting a masked element" in str(w.message)
+        ]
+        assert match != "masked" or not mask_warnings
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"

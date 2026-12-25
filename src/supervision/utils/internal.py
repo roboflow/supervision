@@ -344,7 +344,7 @@ def reports_mask(value: Any) -> bool:
 
 
 def has_masked_values(values: Any) -> bool:
-    """Check the original input for masks after `np.asarray` has accepted it.
+    """Check stored coordinates for masks before coercion can lose them.
 
     Check NumPy masked arrays (including `np.ma.masked` and 0-D arrays) directly,
     in stored list or tuple items (including namedtuples), and as object array
@@ -391,10 +391,7 @@ def has_masked_values(values: Any) -> bool:
             # Cells are read past the depth limit: a 0-D array adds no dimension.
             # NumPy's flat iterator is limited to 32 dimensions even on NumPy 2.
             array = _without_broadcast_repeats(value)
-            cells = map(array.item, range(array.size))
-            items = (
-                cell for cell in cells if issubclass(type(cell), np.ma.MaskedArray)
-            )
+            items = map(array.item, range(array.size))
         else:
             continue
         for item in items:

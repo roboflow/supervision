@@ -120,6 +120,8 @@ def _validate_labelme_points(
         ```
     """
     description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
+    if has_masked_values(points_raw):
+        raise ValueError(f"{description} has masked point coordinates.")
     try:
         raw_points = np.asarray(points_raw)
     except np.ma.MaskError as exc:
@@ -141,15 +143,7 @@ def _validate_labelme_points(
     plain_numbers = not (temporal or masked) and isinstance(points_raw, (list, tuple))
     if plain_numbers:
         plain_numbers = set(map(type, chain.from_iterable(points_raw))) <= {int, float}
-    # Numeric list and tuple rows (including namedtuples) expose their items.
-    # A masked array row can yield plain numbers while still carrying a mask.
-    skip_mask_scan = plain_numbers and type(points_raw) in (list, tuple)
-    if skip_mask_scan:
-        # Test each row's real type: `isinstance` would read its `__class__`.
-        skip_mask_scan = all(issubclass(type(row), (list, tuple)) for row in points_raw)
-    if (not skip_mask_scan and has_masked_values(points_raw)) or reports_mask(
-        points_raw
-    ):
+    if reports_mask(points_raw):
         raise ValueError(f"{description} has masked point coordinates.")
     # A temporal array goes straight to the float cast, as in 0.34.1, because object
     # conversion would turn its dates into `datetime` values. Lists are promoted to

@@ -377,6 +377,13 @@ def _masked_cell_under_lists(levels: int) -> Any:
     return value
 
 
+def _nested_masked_object_cells() -> np.ndarray:
+    """Store a masked scalar inside a list inside an object array cell."""
+    values = np.empty(1, dtype=object)
+    values[0] = [np.ma.masked]
+    return values
+
+
 @pytest.mark.parametrize(
     ("values", "expected"),
     [
@@ -386,6 +393,7 @@ def _masked_cell_under_lists(levels: int) -> Any:
         pytest.param(
             _masked_cell_under_lists(64), True, id="object-cell-at-depth-limit"
         ),
+        pytest.param(_nested_masked_object_cells(), True, id="nested-object-cells"),
         pytest.param(deque([np.ma.masked]), False, id="deque"),
         pytest.param(UserList([[np.ma.masked]]), False, id="user-list"),
         pytest.param(BrokenIterationList([np.ma.masked]), True, id="stored-mask"),

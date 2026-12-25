@@ -824,8 +824,10 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     """
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            if has_masked_values(value):
+                return None
             coordinates = np.asarray(value)
-            if has_masked_values(value) or reports_mask(value):
+            if reports_mask(value):
                 return None
             if coordinates.dtype.kind in "OSUc":
                 # Object and text inference can conceal complex scalar types, and a
