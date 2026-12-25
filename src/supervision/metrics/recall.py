@@ -187,7 +187,7 @@ class Recall(_ConfusionMatrixMetric["RecallResult"]):
         self,
         scores: npt.NDArray[np.float64],
         per_class_scores: npt.NDArray[np.float64],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.float64],
         matched_classes: npt.NDArray[np.int32],
     ) -> RecallResult:
         """Wrap the computed recall scores in a
@@ -274,7 +274,7 @@ class RecallResult(MetricResult):
 
     recall_scores: npt.NDArray[np.float64]
     recall_per_class: npt.NDArray[np.float64]
-    iou_thresholds: npt.NDArray[np.float32]
+    iou_thresholds: npt.NDArray[np.float64]
     matched_classes: npt.NDArray[np.int32]
 
     small_objects: RecallResult | None

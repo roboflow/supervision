@@ -27,6 +27,8 @@ Used by:
     greedy matching policy.
 """
 
+from __future__ import annotations
+
 from collections.abc import Iterator
 from typing import Any
 
@@ -115,7 +117,7 @@ def _match_detection_batch_with_target_indices(
         return correct, matched_targets
 
     correct_class = target_classes[:, None] == predictions_classes
-    min_threshold = float(iou_thresholds.min())
+    min_threshold = float(np.min(iou_thresholds))
     base_mask = (iou >= min_threshold) & correct_class
     if not base_mask.any():
         return correct, matched_targets

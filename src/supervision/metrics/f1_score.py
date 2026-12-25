@@ -159,7 +159,7 @@ class F1Score(_ConfusionMatrixMetric["F1ScoreResult"]):
         self,
         scores: npt.NDArray[np.float64],
         per_class_scores: npt.NDArray[np.float64],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.float64],
         matched_classes: npt.NDArray[np.int32],
     ) -> F1ScoreResult:
         """Wrap the computed F1 scores in a
@@ -249,7 +249,7 @@ class F1ScoreResult(MetricResult):
 
     f1_scores: npt.NDArray[np.float64]
     f1_per_class: npt.NDArray[np.float64]
-    iou_thresholds: npt.NDArray[np.float32]
+    iou_thresholds: npt.NDArray[np.float64]
     matched_classes: npt.NDArray[np.int32]
 
     small_objects: F1ScoreResult | None

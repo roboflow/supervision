@@ -471,7 +471,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         self,
         scores: npt.NDArray[np.float64],
         per_class_scores: npt.NDArray[np.float64],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.float64],
         matched_classes: npt.NDArray[np.int32],
     ) -> _ResultT:
         """Wrap computed scores in the metric-specific result dataclass."""
@@ -495,7 +495,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         predictions: Detections,
         targets: Detections,
         size_categories: tuple[ObjectSizeCategory, ...],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.floating[Any]],
         stats_by_size: dict[ObjectSizeCategory, list[Any]],
     ) -> None:
         """Validate one image, compute its IoU at most once, and append per-size stats.
@@ -607,17 +607,14 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         base_pred_classes = np.asarray(predictions.class_id, dtype=np.int32)
         base_pred_conf = np.asarray(predictions.confidence, dtype=np.float32)
         iou = self._compute_iou_matrix(target_contents, prediction_contents)
-        # Large-canvas mask IoU uses float64; compare against exact float64
-        # thresholds so values like 0.6 do not fall below float32(0.6) (~0.600000024)
-        # without downgrading IoU precision.
-        match_thresholds = (
-            np.round(iou_thresholds.astype(np.float64), 2)
-            if iou.dtype == np.float64
-            else iou_thresholds
-        )
+        # Match threshold precision to the IoU matrix so float64 large-canvas
+        # masks compare at full float64 precision while float32 boxes/OBBs/small
+        # masks preserve exact float32 boundary matches without truncating
+        # custom multi-decimal thresholds.
+        match_thresholds = iou_thresholds.astype(iou.dtype, copy=False)
         if target_crowd.any():
-            # Crowd overlap uses prediction area as the denominator. Round it like
-            # the float32 thresholds so exact boundary matches survive assignment.
+            # Crowd overlap uses prediction area as the denominator. Cast it to
+            # match the IoU matrix precision so exact boundary matches survive.
             iou[target_crowd] = self._crowd_overlaps(
                 self._metric_target,
                 target_contents,
@@ -709,7 +706,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
     def _finalize_result(
         self,
         stats: list[Any],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.float64],
     ) -> _ResultT:
         """Aggregate collected per-image stats into a final metric result."""
         iou_thresholds = iou_thresholds.copy()
@@ -739,7 +736,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
             ObjectSizeCategory.MEDIUM,
             ObjectSizeCategory.LARGE,
         )
-        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
+        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float64)
         stats_by_size: dict[ObjectSizeCategory, list[Any]] = {
             cat: [] for cat in categories
         }
@@ -769,7 +766,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         size_category: ObjectSizeCategory = ObjectSizeCategory.ANY,
     ) -> _ResultT:
         """Build per-image stats tuples and delegate to class-level computation."""
-        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
+        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float64)
         stats_by_size: dict[ObjectSizeCategory, list[Any]] = {size_category: []}
         for predictions, targets in zip(predictions_list, targets_list):
             self._collect_image_stats(
@@ -959,7 +956,7 @@ class _ResultView:
     score_at_75: float
     scores: npt.NDArray[np.float64]
     per_class_scores: npt.NDArray[np.float64]
-    iou_thresholds: npt.NDArray[np.float32]
+    iou_thresholds: npt.NDArray[np.float64]
     matched_classes: npt.NDArray[np.int32]
     small_objects: _ResultView | None
     medium_objects: _ResultView | None

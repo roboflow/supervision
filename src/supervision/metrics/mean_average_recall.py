@@ -122,7 +122,7 @@ class MeanAverageRecallResult(MetricResult):
     recall_scores: npt.NDArray[np.float64]
     recall_per_class: npt.NDArray[np.float64]
     max_detections: npt.NDArray[np.int32]
-    iou_thresholds: npt.NDArray[np.float32]
+    iou_thresholds: npt.NDArray[np.float64]
     matched_classes: npt.NDArray[np.int32]
 
     small_objects: MeanAverageRecallResult | None
@@ -389,7 +389,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         predictions: Detections,
         base_targets: Detections,
         size_categories: tuple[ObjectSizeCategory, ...],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.floating[Any]],
         stats_by_size: dict[ObjectSizeCategory, list[Any]],
     ) -> None:
         """Validate one image, compute its IoU once, and collect stats per size bucket.
@@ -540,7 +540,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
     def _finalize_result(
         self,
         stats: list[Any],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.float64],
     ) -> MeanAverageRecallResult:
         """Aggregate collected per-image stats into a MeanAverageRecallResult."""
         iou_thresholds = iou_thresholds.copy()
@@ -590,7 +590,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             ObjectSizeCategory.MEDIUM,
             ObjectSizeCategory.LARGE,
         )
-        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
+        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float64)
         stats_by_size: dict[ObjectSizeCategory, list[Any]] = {
             cat: [] for cat in categories
         }
@@ -623,7 +623,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         size_category: ObjectSizeCategory = ObjectSizeCategory.ANY,
     ) -> MeanAverageRecallResult:
         """Compute MeanAverageRecall for a single size category."""
-        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
+        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float64)
         stats_by_size: dict[ObjectSizeCategory, list[Any]] = {size_category: []}
         for predictions, targets in zip(predictions_list, targets_list):
             base_targets = self._drop_ignored_targets(targets)
@@ -681,8 +681,8 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         sorted_prediction_class_ids: npt.NDArray[np.int32],
         class_ranks: npt.NDArray[np.int64],
         target_class_ids: npt.NDArray[np.int32],
-        sorted_iou: npt.NDArray[np.float32],
-        iou_thresholds: npt.NDArray[np.float32],
+        sorted_iou: npt.NDArray[np.floating[Any]],
+        iou_thresholds: npt.NDArray[np.floating[Any]],
     ) -> npt.NDArray[np.bool_]:
         """Match one image's predictions separately for each detection limit.
 
@@ -718,11 +718,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             )
 
         max_limit = int(self.max_detections.max())
-        effective_thresholds = (
-            np.round(iou_thresholds.astype(np.float64), 2)
-            if sorted_iou.dtype == np.float64
-            else iou_thresholds
-        )
+        effective_thresholds = iou_thresholds.astype(sorted_iou.dtype, copy=False)
         min_threshold = float(effective_thresholds.min())
         thresholds_list = effective_thresholds.tolist()
 

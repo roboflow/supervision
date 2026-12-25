@@ -162,7 +162,7 @@ class Precision(_ConfusionMatrixMetric["PrecisionResult"]):
         self,
         scores: npt.NDArray[np.float64],
         per_class_scores: npt.NDArray[np.float64],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.float64],
         matched_classes: npt.NDArray[np.int32],
     ) -> PrecisionResult:
         """Wrap the computed precision scores in a
@@ -249,7 +249,7 @@ class PrecisionResult(MetricResult):
 
     precision_scores: npt.NDArray[np.float64]
     precision_per_class: npt.NDArray[np.float64]
-    iou_thresholds: npt.NDArray[np.float32]
+    iou_thresholds: npt.NDArray[np.float64]
     matched_classes: npt.NDArray[np.int32]
 
     small_objects: PrecisionResult | None

@@ -22,7 +22,10 @@ from supervision.metrics import (
     Precision,
     Recall,
 )
-from supervision.metrics.utils.object_size import get_detection_areas
+from supervision.metrics.utils.object_size import (
+    ObjectSizeCategory,
+    get_detection_areas,
+)
 from supervision.utils.internal import SupervisionWarnings
 from tests.metrics.coco_reference import evaluate_detections
 
@@ -1495,3 +1498,46 @@ def test_large_canvas_compact_mask_does_not_round_up_below_threshold(
     result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
 
     np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 5], 0.0)
+
+
+@pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
+def test_metric_result_iou_thresholds_are_float64(
+    metric_class: type[Precision | Recall | F1Score | MeanAverageRecall],
+    score_field: str,
+) -> None:
+    """Return float64 iou_thresholds so exact float64 comparisons match mAP."""
+    pred, gt = (
+        _make_compact_rect(85, (4320, 7680)),
+        _make_compact_rect(100, (4320, 7680)),
+    )
+    result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
+
+    assert result.iou_thresholds.dtype == np.float64
+    for idx, expected in ((1, 0.55), (2, 0.60), (6, 0.80), (7, 0.85)):
+        assert np.float64(expected) >= result.iou_thresholds[idx]
+    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 7], 1.0)
+
+
+def test_custom_multi_decimal_iou_threshold_is_not_truncated() -> None:
+    """Preserve >2-decimal custom IoU thresholds without rounding 0.755 down to 0.75."""
+    shape = (4320, 7680)
+    pred, gt = _make_compact_rect(75, shape), _make_compact_rect(100, shape)
+    custom_thresholds = np.array([0.755], dtype=np.float64)
+
+    stats_by_size: dict[ObjectSizeCategory, list[object]] = {ObjectSizeCategory.ANY: []}
+    precision = Precision(MetricTarget.MASKS)
+    precision._collect_image_stats(
+        pred, gt, (ObjectSizeCategory.ANY,), custom_thresholds, stats_by_size
+    )
+    cm_matches = stats_by_size[ObjectSizeCategory.ANY][0][0]
+    assert not bool(np.asarray(cm_matches)[0, 0])
+
+    mar = MeanAverageRecall(MetricTarget.MASKS)
+    mar_matches = mar._match_top_predictions(
+        sorted_prediction_class_ids=np.array([0], dtype=np.int32),
+        class_ranks=np.array([0], dtype=np.int64),
+        target_class_ids=np.array([0], dtype=np.int32),
+        sorted_iou=np.array([[0.75]], dtype=np.float64),
+        iou_thresholds=custom_thresholds,
+    )
+    assert not bool(mar_matches[0, 0, 0])
