@@ -20,8 +20,8 @@ def _prepare_matplotlib_image(
 
     Returns:
         Pixel data and whether the array already uses RGBA channel order.
-        Pillow images with alpha channels retain alpha, as do indexed (`P`)
-        images whose transparency data Pillow reports.
+        Pillow images with alpha channels retain alpha. Indexed (`P`) images
+        retain alpha from an RGBA palette, a transparent index, or an alpha table.
 
     Example:
         ```pycon
@@ -36,18 +36,22 @@ def _prepare_matplotlib_image(
     if isinstance(image, Image.Image):
         # Pillow needs straight luminance before converting premultiplied La to RGBA.
         pillow_image = image.convert("LA") if image.mode == "La" else image
-        # Indexed PNGs can carry transparency in a palette or tRNS metadata
-        # without having an explicit alpha channel.
-        # Formats such as WAL do not attach their palette until loading pixels.
-        if pillow_image.mode == "P" and pillow_image.palette is None:
-            pillow_image.load()
-        palette_has_alpha = (
-            pillow_image.mode == "P"
-            # Without a palette, Pillow's transparency predicate can raise.
-            and pillow_image.palette is not None
-            and pillow_image.has_transparency_data
-        )
-        if palette_has_alpha or pillow_image.mode in {"RGBA", "RGBa", "LA", "PA"}:
+        if pillow_image.mode == "P":
+            # Pillow's WAL loader attaches palettes when it loads pixels.
+            if pillow_image.palette is None:
+                pillow_image.load()
+            palette = pillow_image.palette
+            transparency = pillow_image.info.get("transparency")
+            palette_has_alpha = palette is not None and palette.mode == "RGBA"
+            has_indexed_transparency = isinstance(transparency, (int, bytes))
+            if palette_has_alpha or has_indexed_transparency:
+                # Pillow applies index and table metadata in place during conversion.
+                indexed_image = pillow_image.copy()
+                if not has_indexed_transparency:
+                    # Keep palette alpha when metadata has no valid indexed override.
+                    indexed_image.info.pop("transparency", None)
+                return np.asarray(indexed_image.convert("RGBA"), dtype=np.uint8), True
+        if pillow_image.mode in {"RGBA", "RGBa", "LA", "PA"}:
             return np.asarray(pillow_image.convert("RGBA"), dtype=np.uint8), True
         return pillow_to_cv2(pillow_image), False
     return image, False

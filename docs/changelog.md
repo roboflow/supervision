@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: `sv.plot_image` and `sv.plot_images_grid` preserve palette transparency reported by Pillow in indexed PNGs instead of showing transparent entries as opaque.
+- **Video and utilities**: `sv.plot_image` and `sv.plot_images_grid` preserve transparency in indexed Pillow images, including PNGs with a transparent index or an alpha table, without changing the source palette. ([#3468](https://github.com/roboflow/supervision/pull/3468))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
