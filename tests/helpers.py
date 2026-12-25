@@ -705,6 +705,7 @@ class _FakeYoloNasKeyPoint:
         """Store `(N, K, 3)` poses with one score and optional label per pose."""
         self.poses = np.array(poses, dtype=np.float32)
         self.scores = np.array(scores, dtype=np.float32)
+        self.bboxes_xyxy: np.ndarray | None = None
         if labels is not None:
             self.labels = np.array(labels, dtype=int)
 

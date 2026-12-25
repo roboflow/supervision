@@ -37,6 +37,7 @@ from supervision.detection.shapes._typing import (
     _is_bool_list,
     _is_scalar_row_index,
 )
+from supervision.detection.shapes.converters import xcycwh_to_xyxy
 from supervision.utils.internal import _to_numpy, warn_deprecated
 from supervision.validators import _validate_keypoints_fields
 
@@ -566,7 +567,11 @@ class KeyPoints:
 
     @classmethod
     def from_inference(
-        cls, inference_result: Any, *, num_keypoints: int | None = None
+        cls,
+        inference_result: Any,
+        *,
+        num_keypoints: int | None = None,
+        include_boxes: bool = False,
     ) -> KeyPoints:
         """
         Create a :class:`~supervision.key_points.core.KeyPoints` object from the
@@ -583,6 +588,12 @@ class KeyPoints:
                 object kept. Supply it to keep trailing key points that every
                 object lost, so frames load with the same number of key points,
                 including when no objects are detected.
+            include_boxes: Store the box the model predicted for each object in
+                `data["xyxy"]`, where
+                :meth:`~supervision.detection.core.Detections.from_key_points`
+                uses it instead of fitting a box to the key points. Defaults to
+                False, so the result can still be merged with key points that have
+                no boxes.
 
         Returns:
             A :class:`~supervision.key_points.core.KeyPoints` object containing
@@ -594,6 +605,8 @@ class KeyPoints:
                 `as_detections()` uses keypoint-confidence means for all predictions.
                 Two-value keypoints have `keypoint_confidence=None`. Omitted key
                 points are zero-filled slots.
+                With `include_boxes`, `data["xyxy"]` holds the predicted boxes,
+                unless a prediction has none.
 
         Raises:
             ValueError: If `inference_result` is a list.
@@ -627,6 +640,31 @@ class KeyPoints:
 
             result = client.infer(image, model_id="<POSE_MODEL_ID>")
             key_points = sv.KeyPoints.from_inference(result, num_keypoints=17)
+            ```
+
+            Keep the box the model predicted:
+
+            ```pycon
+            >>> import supervision as sv
+            >>> result = {
+            ...     "predictions": [
+            ...         {
+            ...             "x": 50, "y": 60, "width": 80, "height": 100,
+            ...             "class_id": 0, "class": "person", "confidence": 0.9,
+            ...             "keypoints": [
+            ...                 {"x": 45, "y": 30, "confidence": 0.9, "class_id": 0},
+            ...                 {"x": 60, "y": 70, "confidence": 0.8, "class_id": 1},
+            ...             ],
+            ...         }
+            ...     ]
+            ... }
+            >>> key_points = sv.KeyPoints.from_inference(result)
+            >>> sv.Detections.from_key_points(key_points).xyxy.tolist()
+            [[45.0, 30.0, 60.0, 70.0]]
+            >>> key_points = sv.KeyPoints.from_inference(result, include_boxes=True)
+            >>> sv.Detections.from_key_points(key_points).xyxy.tolist()
+            [[10.0, 10.0, 90.0, 110.0]]
+
             ```
         """
         if isinstance(inference_result, list):
@@ -687,6 +725,17 @@ class KeyPoints:
         class_id = np.array([prediction["class_id"] for prediction in predictions])
         class_names = np.array([prediction["class"] for prediction in predictions])
         data: _DetectionDataType = {CLASS_NAME_DATA_FIELD: class_names}
+        box_fields = ("x", "y", "width", "height")
+        # One row per object is needed, so a single incomplete box leaves out all.
+        if include_boxes and all(
+            prediction.get(name) is not None
+            for prediction in predictions
+            for name in box_fields
+        ):
+            boxes_xywh = np.array(
+                [[item[name] for name in box_fields] for item in predictions]
+            )
+            data[XYXY_DATA_FIELD] = xcycwh_to_xyxy(boxes_xywh).astype(np.float32)
 
         # This batch-wide field cannot represent a partially missing score vector.
         detection_confidence = None
@@ -929,7 +978,9 @@ class KeyPoints:
         )
 
     @classmethod
-    def from_ultralytics(cls, ultralytics_results: Any) -> KeyPoints:
+    def from_ultralytics(
+        cls, ultralytics_results: Any, *, include_boxes: bool = False
+    ) -> KeyPoints:
         """
         Creates a :class:`~supervision.key_points.core.KeyPoints` instance from a
         [YOLOv8](https://github.com/ultralytics/ultralytics) pose inference result.
@@ -937,11 +988,18 @@ class KeyPoints:
         Args:
             ultralytics_results: The output Results instance from YOLOv8,
                 with tensor or NumPy properties (including `Results.numpy()`).
+            include_boxes: Store the box the model predicted for each object in
+                `data["xyxy"]`, where
+                :meth:`~supervision.detection.core.Detections.from_key_points`
+                uses it instead of fitting a box to the key points. Defaults to
+                False, so the result can still be merged with key points that have
+                no boxes.
 
         Returns:
             A :class:`~supervision.key_points.core.KeyPoints` object containing
             the keypoint coordinates, class IDs,
                 class names, detection confidences, and confidences of each keypoint.
+                With `include_boxes`, `data["xyxy"]` holds the predicted boxes.
 
         Examples:
             ```python
@@ -969,6 +1027,8 @@ class KeyPoints:
         confidence = None if keypoints_conf is None else _to_numpy(keypoints_conf)
         detection_confidence = _to_numpy(ultralytics_results.boxes.conf)
         data: _DetectionDataType = {CLASS_NAME_DATA_FIELD: class_names}
+        if include_boxes:
+            data[XYXY_DATA_FIELD] = _to_numpy(ultralytics_results.boxes.xyxy)
         return cls(
             xy=xy,
             class_id=class_id,
@@ -978,7 +1038,9 @@ class KeyPoints:
         )
 
     @classmethod
-    def from_yolo_nas(cls, yolo_nas_results: Any) -> KeyPoints:
+    def from_yolo_nas(
+        cls, yolo_nas_results: Any, *, include_boxes: bool = False
+    ) -> KeyPoints:
         """
         Create a :class:`~supervision.key_points.core.KeyPoints` instance from a
         [YOLO-NAS](https://github.com/Deci-AI/super-gradients/blob/master/YOLONAS-POSE.md)
@@ -986,11 +1048,19 @@ class KeyPoints:
 
         Args:
             yolo_nas_results: The output object from YOLO NAS.
+            include_boxes: Store the box the model predicted for each object in
+                `data["xyxy"]`, where
+                :meth:`~supervision.detection.core.Detections.from_key_points`
+                uses it instead of fitting a box to the key points. Defaults to
+                False, so the result can still be merged with key points that have
+                no boxes.
 
         Returns:
             A :class:`~supervision.key_points.core.KeyPoints` object containing
             the keypoint coordinates, class IDs,
                 class names, detection confidences, and confidences of each keypoint.
+                With `include_boxes`, `data["xyxy"]` holds the predicted boxes,
+                when the result has them.
 
         Examples:
             ```python
@@ -1030,6 +1100,9 @@ class KeyPoints:
                 name = yolo_nas_results.class_names[c_id]  # tuple[str]
                 class_names.append(name)
             data[CLASS_NAME_DATA_FIELD] = class_names
+        boxes = getattr(yolo_nas_results.prediction, "bboxes_xyxy", None)
+        if include_boxes and boxes is not None:
+            data[XYXY_DATA_FIELD] = boxes
 
         return cls(
             xy=xy,
@@ -1040,7 +1113,9 @@ class KeyPoints:
         )
 
     @classmethod
-    def from_detectron2(cls, detectron2_results: Any) -> KeyPoints:
+    def from_detectron2(
+        cls, detectron2_results: Any, *, include_boxes: bool = False
+    ) -> KeyPoints:
         """
         Create a :class:`~supervision.key_points.core.KeyPoints` object from the
         [Detectron2](https://github.com/facebookresearch/detectron2) inference result.
@@ -1048,11 +1123,19 @@ class KeyPoints:
         Args:
             detectron2_results: The output of a
                 Detectron2 model containing instances with prediction data.
+            include_boxes: Store the box the model predicted for each object in
+                `data["xyxy"]`, where
+                :meth:`~supervision.detection.core.Detections.from_key_points`
+                uses it instead of fitting a box to the key points. Defaults to
+                False, so the result can still be merged with key points that have
+                no boxes.
 
         Returns:
             A :class:`~supervision.key_points.core.KeyPoints` object containing
             the keypoint coordinates, class IDs,
                 detection confidences, and confidences of each keypoint.
+                With `include_boxes`, `data["xyxy"]` holds the predicted boxes,
+                when the result has them.
 
         Examples:
             ```python
@@ -1076,6 +1159,11 @@ class KeyPoints:
         if hasattr(detectron2_results["instances"], "pred_keypoints"):
             if detectron2_results["instances"].pred_keypoints.cpu().numpy().size == 0:
                 return cls.empty()
+            data: _DetectionDataType = {}
+            if include_boxes and hasattr(detectron2_results["instances"], "pred_boxes"):
+                data[XYXY_DATA_FIELD] = (
+                    detectron2_results["instances"].pred_boxes.tensor.cpu().numpy()
+                )
             return cls(
                 xy=detectron2_results["instances"]
                 .pred_keypoints.cpu()
@@ -1090,6 +1178,7 @@ class KeyPoints:
                 .pred_classes.cpu()
                 .numpy()
                 .astype(int),
+                data=data,
             )
         else:
             return cls.empty()

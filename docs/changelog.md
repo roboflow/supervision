@@ -73,6 +73,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Pass `include_class_names=True` to `sv.Detections.from_azure_analyze_image` to store the selected tag name for each retained detection in `data["class_name"]` for default annotation labels. Empty results omit this field. ([#3466](https://github.com/roboflow/supervision/pull/3466))
 
+- **Masks and key points**: Pass `include_boxes=True` to `sv.KeyPoints.from_inference`, `from_ultralytics`, `from_detectron2` or `from_yolo_nas` to keep the boxes the model predicted in `data["xyxy"]`. `sv.Detections.from_key_points` and `sv.KeyPointsDataset.as_yolo` then use them instead of boxes fitted to the key points, and `sv.metrics.KeyPointMeanAveragePrecision` uses them for object sizes. ([#PR_NUMBER](https://github.com/roboflow/supervision/pull/PR_NUMBER))
+
 ## Releases
 
 Each release links to its GitHub release page.
