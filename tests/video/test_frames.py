@@ -1,5 +1,6 @@
 """Tests for frame iteration, seeking and capture cleanup."""
 
+import sys
 import threading
 import time
 from collections.abc import Generator, Iterable, Sequence
@@ -931,6 +932,9 @@ class TestSeekToStart:
 
     @pytest.mark.skipif(
         cv2.BACKEND_NAME != "opencv", reason="The PyAV fallback counts frames"
+    )
+    @pytest.mark.skipif(
+        sys.platform == "win32", reason="Windows cannot remove a file that is open"
     )
     def test_raises_when_file_disappears_before_it_is_reopened(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
