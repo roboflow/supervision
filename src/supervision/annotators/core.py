@@ -3583,7 +3583,8 @@ class TraceAnnotator(BaseAnnotator):
         """Draws trace paths on the frame based on the detection coordinates provided.
 
         Detections with negative tracker IDs are unconfirmed: they are neither
-        stored in the trace nor drawn.
+        stored in the trace nor drawn. If a tracker ID repeats in one frame,
+        its first detection supplies both the anchor and the color.
 
         Args:
             scene: The image on which the traces will be drawn.
@@ -3774,11 +3775,16 @@ class TraceAnnotator(BaseAnnotator):
                     if stale_id not in active_ids:
                         del spline_cache[stale_id]
 
+        drawn_ids: set[int] = set()
         for detection_idx in range(len(filtered_detections)):
             tracker_id_val = filtered_detections.tracker_id[detection_idx]  # type: ignore
             if tracker_id_val is None:
                 continue
             tracker_id = int(tracker_id_val)
+            # Trace.get keeps the first anchor per frame, so use that row's color.
+            if tracker_id in drawn_ids:
+                continue
+            drawn_ids.add(tracker_id)
             color = _resolve_annotator_color(
                 color=self.color,
                 detections=filtered_detections,

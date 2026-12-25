@@ -141,7 +141,7 @@ To draw, [sv.LineZoneAnnotator][supervision.detection.zones.line_zone.LineZoneAn
 - `text_orient_to_line=True` rotates the text to follow the line.
 - `LineZoneAnnotatorMulticlass` draws a table of per-class counts.
 
-For a moving camera, pass a `coord_transform` to `trigger` and to the annotator on every frame; see the [LineZone reference](../detection/tools/line_zone.md).
+For a moving camera, pass the same `coord_transform` to `LineZone.trigger` and `LineZoneAnnotator.annotate` on each frame. `LineZoneAnnotatorMulticlass.annotate` draws a counts table and takes no transform. See the [LineZone reference](../detection/tools/line_zone.md).
 
 In a real pipeline the detector, the tracker, `trigger` and the annotators all run inside the callback of [sv.process_video][supervision.video.process.process_video], as described in [Read and Write Video Frames](process_video.md). The zone is stateful, so create it once outside the callback.
 

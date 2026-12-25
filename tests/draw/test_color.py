@@ -1,10 +1,15 @@
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
+from decimal import Decimal
+from typing import Any, cast
 
+import numpy as np
 import pytest
 from matplotlib import colormaps
 from matplotlib.colors import to_hex
 
+from supervision.annotators.core import BoxAnnotator
+from supervision.annotators.utils import is_valid_hex
 from supervision.draw.color import Color, ColorPalette, unify_to_bgr
 from tests.helpers import run_python_source
 
@@ -15,6 +20,17 @@ class _HexWithOverriddenStrip(str):
     def strip(self, chars: str | None = None, /) -> str:
         """Return a different valid hex color regardless of the stored text."""
         return "#00ff00"
+
+
+def test_annotator_uses_stored_hex_text() -> None:
+    """A strip override cannot change the drawing color or hide invalid digits."""
+    red = _HexWithOverriddenStrip(" #ff0000 ")
+    invalid = _HexWithOverriddenStrip(" bad! ")
+
+    annotator = BoxAnnotator(color=red)
+
+    assert annotator.color == Color.RED
+    assert not is_valid_hex(invalid)
 
 
 @pytest.mark.parametrize(
@@ -446,3 +462,86 @@ def test_draw_color_import_does_not_import_matplotlib_pyplot() -> None:
     result = run_python_source(code)
 
     assert result.returncode == 0, result.stderr
+
+
+class TestColorInputValidation:
+    """Color constructors diagnose invalid inputs and preserve valid channels."""
+
+    @pytest.mark.parametrize(
+        "bad_hex",
+        [
+            pytest.param(123456, id="int"),
+            pytest.param(None, id="none"),
+            pytest.param(b"#ff0000", id="bytes"),
+        ],
+    )
+    def test_from_hex_rejects_non_string(self, bad_hex: Any) -> None:
+        """Non-string hex inputs raise a clear `TypeError`."""
+        with pytest.raises(TypeError, match="Expected color_hex to be a string"):
+            Color.from_hex(bad_hex)
+
+    def test_from_rgba_tuple_preserves_boolean_alpha(self) -> None:
+        """A boolean alpha channel retains its released hex representation."""
+        color = Color.from_rgba_tuple((255, 0, 0, True))
+
+        assert color.a is True
+        assert color.as_hex() == "#ff000001"
+
+    def test_from_rgb_tuple_preserves_decimal_channel(self) -> None:
+        """An in-range decimal channel retains its value and type."""
+        red = Decimal("10.1")
+        channels: tuple[Any, int, int] = (red, 0, 0)
+
+        color = Color.from_rgb_tuple(channels)
+
+        assert cast(object, color.r) is red
+
+    def test_from_rgb_tuple_preserves_numpy_integer(self) -> None:
+        """A NumPy integer channel still produces its ordinary hex color."""
+        channels: tuple[Any, int, int] = (np.int64(1), 0, 0)
+
+        color = Color.from_rgb_tuple(channels)
+
+        assert color.as_hex() == "#010000"
+
+    @pytest.mark.parametrize(
+        ("factory", "bad_tuple", "match"),
+        [
+            pytest.param(
+                Color.from_rgb_tuple,
+                (np.timedelta64(1, "ns"), 0, 0),
+                "RGB channels cannot be durations",
+                id="rgb-duration",
+            ),
+            pytest.param(
+                Color.from_rgba_tuple,
+                (1 + 0j, 0, 0, 255),
+                "RGBA values must be real numbers",
+                id="rgba-complex",
+            ),
+            pytest.param(
+                Color.from_bgra_tuple,
+                ("10", 0, 0, 255),
+                "BGRA values must be real numbers",
+                id="bgra-string",
+            ),
+            pytest.param(
+                Color.from_rgb_tuple,
+                (float("nan"), 0, 0),
+                "RGB values must be in range 0-255",
+                id="rgb-nan",
+            ),
+            pytest.param(
+                Color.from_rgb_tuple,
+                (Decimal("NaN"), 0, 0),
+                "RGB values must be real numbers",
+                id="rgb-decimal-nan",
+            ),
+        ],
+    )
+    def test_from_tuple_rejects_invalid_channels(
+        self, factory: Any, bad_tuple: tuple[Any, ...], match: str
+    ) -> None:
+        """Duration, complex, string, and NaN channels raise `ValueError`."""
+        with pytest.raises(ValueError, match=match):
+            factory(bad_tuple)

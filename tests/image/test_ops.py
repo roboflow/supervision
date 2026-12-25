@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from decimal import Decimal
+from decimal import Decimal, Inexact, localcontext
 from fractions import Fraction
 from functools import partial
 from inspect import unwrap
@@ -42,6 +42,13 @@ from supervision.image.ops import (
 )
 from supervision.image.types import _is_bgra
 from tests.helpers import peak_traced_bytes
+
+
+def _object_wrapped(value: Any) -> npt.NDArray[np.object_]:
+    """Wrap a value in a zero-dimensional object array without NumPy unpacking it."""
+    wrapper = np.empty((), dtype=object)
+    wrapper[()] = value
+    return wrapper
 
 
 @pytest.mark.parametrize(
@@ -587,12 +594,16 @@ class TestScaleImage:
     @pytest.mark.parametrize(
         "scale_factor",
         [
-            pytest.param(True, id="bool-true"),
             pytest.param(False, id="bool-false"),
-            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(np.bool_(False), id="numpy-bool-false"),
             pytest.param(1 + 1j, id="complex"),
-            pytest.param(np.complex64(1), id="numpy-complex"),
+            pytest.param(np.complex64(1 + 1j), id="numpy-complex-imaginary"),
             pytest.param("2.0", id="string"),
+            pytest.param(np.array("2"), id="text-array"),
+            pytest.param(np.timedelta64(1, "s"), id="timedelta-seconds"),
+            pytest.param(np.timedelta64("NaT", "ns"), id="timedelta-nat"),
+            pytest.param(np.ma.masked, id="masked-constant"),
+            pytest.param(np.ma.array(2.0, mask=True), id="masked-scalar"),
             pytest.param(float("nan"), id="nan"),
             pytest.param(float("inf"), id="pos-inf"),
             pytest.param(float("-inf"), id="neg-inf"),
@@ -614,8 +625,59 @@ class TestScaleImage:
     @pytest.mark.parametrize(
         "scale_factor",
         [
+            pytest.param(np.timedelta64(0, "ns"), id="zero-nanoseconds"),
+            pytest.param(np.timedelta64(-2, "ns"), id="negative-nanoseconds"),
+            pytest.param(np.bool_(False), id="numpy-false"),
+        ],
+    )
+    def test_invalid_deprecated_type_raises_without_warning(
+        self, scale_factor: Any, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """A non-positive factor of a deprecated type fails and warns of nothing."""
+        image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="Scale factor must be"):
+            scale_image(image=image, scale_factor=scale_factor)
+
+        assert list(recwarn) == []
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
+            pytest.param(True, id="bool"),
+            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(np.array(True), id="zero-dim-bool-array"),
+            pytest.param(np.array([True]), id="one-element-bool-array"),
+            pytest.param(np.complex64(1), id="numpy-complex"),
+            pytest.param(np.timedelta64(1, "ns"), id="timedelta-nanosecond"),
+            pytest.param(np.timedelta64(1, "ps"), id="timedelta-picosecond"),
+            pytest.param(np.timedelta64(1, "Y"), id="timedelta-year"),
+            pytest.param(np.timedelta64(1), id="timedelta-generic"),
+            pytest.param(
+                np.timedelta64(1, cast(Any, "2ns")), id="timedelta-multiple-ticks"
+            ),
+            pytest.param(np.array(np.timedelta64(1, "ns")), id="timedelta-array"),
+        ],
+    )
+    def test_deprecated_scale_factors_keep_scaling_like_one(
+        self, scale_factor: Any
+    ) -> None:
+        """Boolean, real NumPy complex and nanosecond factors scale as in 0.34.1."""
+        image = np.arange(48, dtype=np.uint8).reshape(4, 4, 3)
+
+        result = scale_image(image=image, scale_factor=scale_factor)
+
+        np.testing.assert_array_equal(result, image)
+
+    @pytest.mark.parametrize(
+        "scale_factor",
+        [
             pytest.param(Decimal("0.5"), id="decimal-half"),
             pytest.param(Fraction(1, 2), id="fraction-half"),
+            pytest.param(_object_wrapped(np.array(0.5)), id="object-wrapped-array"),
         ],
     )
     def test_accepts_exact_real_scale_factors(self, scale_factor: Any) -> None:
@@ -1008,6 +1070,120 @@ def test_tint_image_accepts_grayscale_pillow_image(image: Image.Image) -> None:
     assert result.getpixel((0, 0)) == (128, 128, 128)
 
 
+@pytest.mark.parametrize(
+    "opacity",
+    [
+        pytest.param(0.5 + 0j, id="complex"),
+        pytest.param(np.complex64(0.5j), id="numpy-complex-imaginary"),
+        pytest.param(np.timedelta64(1, "ns"), id="timedelta-nanoseconds"),
+        pytest.param(np.timedelta64(1, "s"), id="timedelta-seconds"),
+        pytest.param(np.timedelta64("NaT"), id="timedelta-nat"),
+        pytest.param("0.5", id="string"),
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="pos-inf"),
+        pytest.param(float("-inf"), id="neg-inf"),
+        pytest.param(Decimal("NaN"), id="decimal-nan"),
+        pytest.param(Decimal("sNaN"), id="decimal-snan"),
+        pytest.param(Decimal("Infinity"), id="decimal-inf"),
+        pytest.param(Decimal("1.00000000000000000001"), id="decimal-above-one"),
+        pytest.param(-0.1, id="negative"),
+        pytest.param(1.1, id="above-one"),
+    ],
+)
+def test_tint_image_rejects_invalid_opacity(opacity: Any) -> None:
+    """Opacities outside the supported real range raise ValueError."""
+    image = np.zeros((4, 4, 3), dtype=np.uint8)
+
+    with pytest.raises(ValueError, match="opacity must be"):
+        tint_image(image=image, color=Color.RED, opacity=opacity)
+
+
+@pytest.mark.parametrize(
+    ("opacity", "expected"),
+    [
+        pytest.param(0, 0, id="integer-zero"),
+        pytest.param(1, 255, id="integer-one"),
+        pytest.param(Fraction(1, 2), 128, id="fraction"),
+        pytest.param(Decimal("0.5"), 128, id="decimal"),
+    ],
+)
+def test_tint_image_blends_exact_opacity(opacity: Any, expected: int) -> None:
+    """Integer, Fraction, and Decimal opacities produce the expected blend."""
+    image = np.zeros((1, 1, 3), dtype=np.uint8)
+
+    result = tint_image(image=image, color=Color.WHITE, opacity=opacity)
+
+    np.testing.assert_array_equal(result, np.full_like(image, expected))
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+@pytest.mark.parametrize(
+    ("opacity", "expected_alpha"),
+    [
+        pytest.param(False, 0, id="boolean-zero"),
+        pytest.param(True, 255, id="boolean-one"),
+        pytest.param(np.bool_(True), 255, id="numpy-boolean"),
+        pytest.param(np.complex64(0.5), 128, id="numpy-real-complex"),
+        pytest.param(np.array(0.5), 128, id="zero-dimensional-array"),
+        pytest.param(np.array([0.5]), 128, id="one-element-array"),
+        pytest.param(Fraction(1, 2), 128, id="fraction"),
+        pytest.param(Decimal("0.5"), 128, id="decimal"),
+    ],
+)
+def test_tint_image_blends_exact_bgra_opacity(
+    opacity: Any, expected_alpha: int
+) -> None:
+    """Exact and legacy BGRA opacities preserve transparent-pixel coverage."""
+    image = np.zeros((1, 1, 4), dtype=np.uint8)
+
+    result = tint_image(image=image, color=Color.BLACK, opacity=opacity)
+
+    np.testing.assert_array_equal(result, [[[0, 0, 0, expected_alpha]]])
+
+
+def test_tint_image_preserves_decimal_complement_under_low_precision() -> None:
+    """The BGR blend does not depend on the caller's Decimal arithmetic context."""
+    image = np.full((1, 1, 3), 100, dtype=np.uint8)
+    opacity: Any = Decimal("0.15")
+
+    with localcontext() as context:
+        context.prec = 1
+        context.traps[Inexact] = True
+        result = tint_image(image=image, color=Color.BLACK, opacity=opacity)
+
+    np.testing.assert_array_equal(result, np.full_like(image, 85))
+
+
+@pytest.mark.parametrize(
+    ("opacity", "scale"),
+    [
+        pytest.param(Fraction(2**54 - 1, 2**54), 2**54, id="fraction"),
+        pytest.param(Decimal("0.99999999999999999"), 10**17, id="decimal"),
+    ],
+)
+def test_tint_image_preserves_exact_bgr_complement(opacity: Any, scale: int) -> None:
+    """A positive original-image weight survives opacity rounding to one."""
+    image = np.full((1, 1, 3), scale, dtype=np.float64)
+
+    result = tint_image(image=image, color=Color.BLACK, opacity=opacity)
+
+    np.testing.assert_array_equal(result, np.ones_like(image))
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant < 60,
+    reason="This test needs a longdouble mantissa wide enough to cross the midpoint.",
+)
+def test_tint_image_rounds_wide_bgra_opacity_directly_to_float32() -> None:
+    """Wide opacity just below the float32 midpoint yields alpha 127."""
+    image = np.zeros((1, 1, 4), dtype=np.uint8)
+    opacity = np.longdouble(0.5) - np.longdouble(2**-26) - np.longdouble(2**-60)
+
+    result = tint_image(image=image, color=Color.BLACK, opacity=opacity)
+
+    np.testing.assert_array_equal(result, [[[0, 0, 0, 127]]])
+
+
 def test_grayscale_image_accepts_grayscale_array() -> None:
     """A single-channel array is broadcast to three channels instead of being fed to
     ``COLOR_BGR2GRAY``."""
@@ -1261,6 +1437,16 @@ def test_crop_image(
             np.array([[[1, 1, 3, 2]]]), (slice(1, 2), slice(1, 3)), id="rank-three"
         ),
         pytest.param(
+            np.array([0, 0, 2 + 0j, 3]),
+            (slice(0, 3), slice(0, 2)),
+            id="zero-imaginary-part",
+        ),
+        pytest.param(
+            np.array([0, 0, np.complex64(2), 3], dtype=object),
+            (slice(0, 3), slice(0, 2)),
+            id="object-zero-imaginary-part",
+        ),
+        pytest.param(
             (2, 1, np.inf, 3), (slice(1, 3), slice(2, 6)), id="positive-infinity"
         ),
         pytest.param(
@@ -1319,6 +1505,18 @@ def test_crop_image_clips_coordinates(
     actual = np.asarray(cropped)
     assert actual.shape == expected.shape
     np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
+def test_crop_image_accepts_zero_imaginary_part_among_text() -> None:
+    """Text in a coordinate list does not hide a real-valued complex coordinate."""
+    image = np.arange(24, dtype=np.uint8).reshape(4, 6)
+
+    xyxy: list[Any] = [0, 0, np.complex64(2), "3"]
+
+    cropped = crop_image(image, xyxy)
+
+    np.testing.assert_array_equal(cropped, image[0:3, 0:2])
 
 
 class TestCropImageEmptyResult:
@@ -1408,6 +1606,7 @@ class TestCropImageEmptyResult:
         assert cropped.size == expected_size
 
 
+@pytest.mark.filterwarnings("error::supervision.utils.internal.SupervisionWarnings")
 @pytest.mark.parametrize("as_pillow", [False, True])
 @pytest.mark.parametrize(
     "xyxy",
@@ -1415,12 +1614,15 @@ class TestCropImageEmptyResult:
         pytest.param((-(2**31) - 1, 0, 2**31 + 1, 3), id="past-int32"),
         pytest.param((-(2**32), 0, 2**32, 3), id="int32-wraparound"),
         pytest.param((-1e100, 0, 1e100, 3), id="large-float"),
+        pytest.param(
+            (Decimal("-1e400"), 0, Decimal("1e400"), 3), id="finite-decimal-overflow"
+        ),
     ],
 )
 def test_clips_before_converting_to_integer(
-    as_pillow: bool, xyxy: tuple[int | float, ...]
+    as_pillow: bool, xyxy: tuple[int | float | Decimal, ...]
 ) -> None:
-    """Finite crop bounds outside int32 retain the image pixels."""
+    """Finite crop bounds outside int32 retain the image pixels without warnings."""
     pixels = np.arange(12, dtype=np.uint8).reshape(3, 4)
     box = np.array(xyxy)
 
@@ -1430,6 +1632,13 @@ def test_clips_before_converting_to_integer(
         cropped = crop_image(image=pixels, xyxy=box)
 
     np.testing.assert_array_equal(cropped, pixels)
+
+
+def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
+    """Keep an array inside a scalar object wrapper at the right crop edge."""
+    wrapper = np.empty((), dtype=object)
+    wrapper[()] = value
+    return np.array([0, 0, wrapper, 3], dtype=object)
 
 
 @pytest.mark.parametrize(
@@ -1442,14 +1651,39 @@ def test_clips_before_converting_to_integer(
             [0, 0, 10 + 2j, 10], "finite real numeric values", id="complex-array"
         ),
         pytest.param(
-            np.array([0, 0, 10 + 0j, 10], dtype=object),
+            np.array([0, 0, 10 + 1j, 10], dtype=object),
             "finite real numeric values",
             id="object-array-complex-scalar",
         ),
         pytest.param(
-            np.array([0, 0, np.complex64(10), 10], dtype=object),
+            np.array([0, 0, np.complex64(10 + 1j), 10], dtype=object),
             "finite real numeric values",
             id="object-array-numpy-complex-scalar",
+        ),
+        pytest.param(
+            np.array([0, 0, np.array(2 + 3j), 3], dtype=object),
+            "finite real numeric values",
+            id="object-array-complex-coordinate",
+        ),
+        pytest.param(
+            _wrapped_crop_box(np.array(2 + 3j)),
+            "finite real numeric values",
+            id="nested-complex-coordinate",
+        ),
+        pytest.param(
+            _wrapped_crop_box(np.array("NaT", dtype="timedelta64[s]")),
+            "NaT",
+            id="nested-timedelta-nat",
+        ),
+        pytest.param(
+            np.array(["NaT", 0, 2, 3], dtype="timedelta64[s]"),
+            "NaT",
+            id="timedelta-nat",
+        ),
+        pytest.param(
+            np.array([np.datetime64("NaT"), 0, 2, 3], dtype=object),
+            "NaT",
+            id="object-array-datetime-nat",
         ),
         pytest.param([0, 0, "bad", 10], "exactly four finite", id="non-numeric"),
         pytest.param([0, 0, 10**400, 10], "exactly four finite", id="float64-overflow"),
@@ -1462,7 +1696,7 @@ def test_crop_image_rejects_invalid_xyxy(
     match: str,
     recwarn: pytest.WarningsRecorder,
 ) -> None:
-    """Reject malformed boxes and NaN coordinates even when infinity is present."""
+    """Reject malformed, non-real, NaN and NaT bounds before they can become pixels."""
     image = np.zeros((10, 10, 3), dtype=np.uint8)
 
     with pytest.raises(ValueError, match=match):
