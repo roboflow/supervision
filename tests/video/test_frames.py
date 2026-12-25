@@ -19,6 +19,12 @@ from supervision import _cv2 as cv2
 from supervision.video.frames import get_video_frames_generator
 
 
+@pytest.fixture
+def timestamp_seek(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise the non-macOS timestamp seek path on any OpenCV test host."""
+    monkeypatch.setattr("supervision.video.frames.platform", "linux")
+
+
 class TestVideoGeneratorSetupCleanup:
     @pytest.fixture
     def capture(
@@ -49,6 +55,7 @@ class TestVideoGeneratorSetupCleanup:
     @pytest.mark.parametrize("prefetch", [0, 2])
     @pytest.mark.parametrize("operation", ["isOpened", "get", "set", "grab"])
     @pytest.mark.parametrize("release_fails", [False, True])
+    @pytest.mark.usefixtures("timestamp_seek")
     def test_preserves_setup_error_and_releases_capture(
         self,
         tmp_path: Path,
@@ -818,6 +825,25 @@ class TestSeekToStart:
 
         assert _frame_indices(frames) == list(range(start, 60))
 
+    @pytest.mark.skipif(
+        cv2.BACKEND_NAME != "opencv", reason="Requires the OpenCV backend"
+    )
+    def test_local_seek_on_macos_avoids_pyav(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A local macOS seek returns the requested frames without opening PyAV."""
+        video_path = _write_timed_video(tmp_path / "slowing.mp4", _SLOWING_MS)
+        monkeypatch.setattr(
+            "supervision.video.frames.platform", "darwin", raising=False
+        )
+        av_open = Mock(wraps=av.open)
+        monkeypatch.setattr(av, "open", av_open)
+
+        indices = _frame_indices(get_video_frames_generator(video_path, start=25))
+
+        assert indices == list(range(25, 60))
+        av_open.assert_not_called()
+
     @pytest.mark.parametrize("start", [2, 9, 45, 46])
     @pytest.mark.parametrize(
         ("times", "ticks_per_second"),
@@ -948,7 +974,7 @@ class TestSeekToStart:
         cv2.BACKEND_NAME != "opencv", reason="The PyAV fallback needs a str path"
     )
     def test_accepts_bytes_path(self, tmp_path: Path) -> None:
-        """A path given as `bytes`, which OpenCV opens, is still sought by time."""
+        """A local bytes path returns frames beginning at the requested index."""
         video_path = _write_timed_video(tmp_path / "slowing.mp4", _SLOWING_MS)
 
         frames = get_video_frames_generator(
@@ -986,6 +1012,7 @@ class TestSeekToStart:
     @pytest.mark.skipif(
         cv2.BACKEND_NAME != "opencv", reason="The PyAV fallback counts frames"
     )
+    @pytest.mark.usefixtures("timestamp_seek")
     def test_counts_frames_when_position_is_unconfirmed(
         self,
         tmp_path: Path,
@@ -1019,6 +1046,7 @@ class TestSeekToStart:
     @pytest.mark.skipif(
         sys.platform == "win32", reason="Windows cannot remove a file that is open"
     )
+    @pytest.mark.usefixtures("timestamp_seek")
     def test_raises_when_file_disappears_before_it_is_reopened(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1065,6 +1093,7 @@ class TestSeekToStart:
         ],
     )
     @pytest.mark.parametrize("start", [60, 80, 110, 150, 199])
+    @pytest.mark.usefixtures("timestamp_seek")
     def test_does_not_step_through_every_skipped_frame(
         self,
         tmp_path: Path,

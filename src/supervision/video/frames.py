@@ -13,6 +13,7 @@ import os
 import threading
 from collections.abc import Generator
 from queue import Empty, Full, Queue
+from sys import platform
 from typing import cast
 
 import numpy as np
@@ -176,6 +177,9 @@ def _validate_and_setup_video(
             # local files are reopened, so a URL is not fetched twice.
             if not video.set(cv2.CAP_PROP_POS_FRAMES, start):
                 _raise_on_decode_error(video, source_path)
+        elif platform == "darwin":
+            # PyAV's timestamp reader would load a second libavdevice (GH-2505).
+            _grab_frames(video, source_path, int(start))
         # `seconds * fps` is a float; its fraction is dropped, as `set()` does. The
         # capture is already at frame 0.
         elif start >= 1 and not _seek_opencv_capture(

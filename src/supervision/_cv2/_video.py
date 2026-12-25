@@ -30,8 +30,8 @@ logger = logging.getLogger(__name__)
 # bundles its own `libavdevice`, which macOS's Objective-C runtime treats as
 # a duplicate of the one OpenCV's wheel already bundles when both are loaded
 # into the same process (GH-2505). Deferring the import until a PyAV-backed
-# capture/writer/remux call, or a seek that needs frame timestamps, actually
-# happens keeps an OpenCV-only import from ever touching PyAV's native libraries.
+# capture/writer/remux call or a timestamp seek outside macOS keeps OpenCV-only
+# imports and macOS OpenCV seeks from loading PyAV's native libraries.
 
 _CODECS = {
     "mp4v": ("mpeg4", "yuv420p"),
