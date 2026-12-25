@@ -1390,7 +1390,7 @@ class TestMeanAverageRecallCocoSizeBuckets:
             ).compute()
 
     def test_any_size_excludes_targets_above_coco_max_area(self) -> None:
-        """Overall mAR matches pycocotools by filtering areas outside [0, 1e5**2]."""
+        """Check pycocotools parity for one finite oversized target."""
         predictions = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
             class_id=np.array([0], dtype=np.int32),

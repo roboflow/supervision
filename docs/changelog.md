@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `MeanAverageRecall` now applies the COCO `[0, 1e5**2]` target area filter for overall (`ObjectSizeCategory.ANY`) recall, matching `MeanAveragePrecision` and `pycocotools`. ([#3443](https://github.com/roboflow/supervision/pull/3443))
+- **Datasets and metrics**: `MeanAverageRecall` now counts only targets with areas in the inclusive COCO range `[0, 1e5**2]` for overall (`ObjectSizeCategory.ANY`) recall. Targets with `NaN` area are excluded. ([#3443](https://github.com/roboflow/supervision/pull/3443))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
