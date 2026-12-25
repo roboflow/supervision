@@ -242,6 +242,11 @@ class TestBoxAnnotator:
         pytest.param(OrientedBoxAnnotator, Detections.empty(), id="oriented-box-empty"),
         pytest.param(
             OrientedBoxAnnotator,
+            Detections(xyxy=np.empty((0, 4)), data={ORIENTED_BOX_COORDINATES: []}),
+            id="oriented-box-empty-with-corners",
+        ),
+        pytest.param(
+            OrientedBoxAnnotator,
             _create_detections(xyxy=[[10, 10, 90, 90]]),
             id="oriented-box-without-obb-data",
         ),
@@ -1878,22 +1883,21 @@ class TestAnnotatorRoiAndStripOptimizations:
         assert result.shape == shape
 
 
-def test_oriented_box_annotator_accepts_flat_corners() -> None:
-    """Flat `(N, 8)` oriented boxes draw like nested `(N, 4, 2)` corners."""
-    scene = np.zeros((100, 100, 3), dtype=np.uint8)
-    corners = np.array([[[20, 20], [80, 20], [80, 80], [20, 80]]], dtype=np.float32)
-    xyxy = np.array([[20, 20, 80, 80]], dtype=np.float32)
-    nested = Detections(
-        xyxy=xyxy, class_id=np.array([0]), data={ORIENTED_BOX_COORDINATES: corners}
-    )
-    flat = Detections(
-        xyxy=xyxy,
+@pytest.mark.parametrize("flat", [False, True])
+def test_oriented_box_annotator_draws_ordered_corners(flat: bool) -> None:
+    """Flat and nested corners draw the same asymmetric outline."""
+    scene = np.zeros((60, 90, 3), dtype=np.uint8)
+    corners = np.array([[[35, 12], [59, 24], [49, 44], [25, 32]]], dtype=np.float32)
+    corners = corners.reshape(1, 8) if flat else corners
+    detections = Detections(
+        xyxy=np.array([[25, 12, 59, 44]], dtype=np.float32),
         class_id=np.array([0]),
-        data={ORIENTED_BOX_COORDINATES: corners.reshape(1, 8)},
+        data={ORIENTED_BOX_COORDINATES: corners},
     )
-    annotator = OrientedBoxAnnotator(color=Color.WHITE)
+    annotator = OrientedBoxAnnotator(color=Color.WHITE, thickness=1)
 
-    expected = annotator.annotate(scene=scene, detections=nested)
-    result = annotator.annotate(scene=scene.copy(), detections=flat)
+    result = annotator.annotate(scene=scene, detections=detections)
 
-    np.testing.assert_array_equal(result, expected)
+    np.testing.assert_array_equal(result[12, 35], [255, 255, 255])
+    np.testing.assert_array_equal(result[12, 25], [0, 0, 0])
+    np.testing.assert_array_equal(result[28, 42], [0, 0, 0])

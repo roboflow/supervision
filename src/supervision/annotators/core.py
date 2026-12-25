@@ -517,7 +517,8 @@ class OrientedBoxAnnotator(BaseAnnotator):
             scene: The image where bounding boxes will be drawn.
                 `ImageType` is a flexible type, accepting either `numpy.ndarray`
                 or `PIL.Image.Image`.
-            detections: Object detections to annotate.
+            detections: Object detections to annotate. Oriented corners may have
+                shape `(N, 4, 2)` or `(N, 8)`.
             custom_color_lookup: Custom color lookup array.
                 Allows to override the default color mapping strategy.
 
@@ -563,7 +564,7 @@ class OrientedBoxAnnotator(BaseAnnotator):
 
             ```
         """
-        if not isinstance(scene, np.ndarray):
+        if not isinstance(scene, np.ndarray) or detections.is_empty():
             return scene
         if detections.data is None or ORIENTED_BOX_COORDINATES not in detections.data:
             return scene
@@ -5307,14 +5308,19 @@ class ComparisonAnnotator:
     def _mask_from_obb(
         scene: npt.NDArray[np.uint8], detections: Detections
     ) -> npt.NDArray[np.bool_]:
+        """Rasterize the union of oriented polygons in either corner layout."""
         mask = np.zeros(scene.shape[:2], dtype=np.bool_)
         if detections.is_empty():
             return mask
 
         resolution_wh = scene.shape[1], scene.shape[0]
 
-        for polygon in _oriented_box_corners(detections):
-            polygon_mask = polygon_to_mask(polygon, resolution_wh=resolution_wh)
+        for polygon in detections.data[ORIENTED_BOX_COORDINATES]:
+            # Convert one row at a time so mixed polygon dtypes stay independent.
+            corners = np.asarray(polygon)
+            if corners.shape == (8,):
+                corners = corners.reshape(4, 2)
+            polygon_mask = polygon_to_mask(corners, resolution_wh=resolution_wh)
             mask |= polygon_mask.astype(np.bool_)
         return mask
 
