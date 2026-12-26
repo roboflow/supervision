@@ -202,6 +202,7 @@ def test_to_matplotlib_image_preserves_strided_mask() -> None:
     actual = _to_matplotlib_image(image, rgb_order=False)
 
     assert actual.flags.c_contiguous
+    assert np.ma.getmaskarray(actual).flags.c_contiguous
     assert actual.dtype == source.dtype
     np.testing.assert_array_equal(np.ma.getdata(actual), source[:, ::2])
     np.testing.assert_array_equal(np.ma.getmaskarray(actual), source[:, ::2] == 6)
@@ -232,25 +233,34 @@ class _FixedFrame(np.ndarray):
             np.arange(12, dtype=np.uint8).reshape(3, 4, 1).view(_FixedFrame),
             id="fixed-frame",
         ),
+        pytest.param(
+            np.ma.masked_equal(
+                np.arange(12, dtype=np.uint8).reshape(3, 4, 1).view(_FixedFrame), 6
+            ),
+            id="masked-fixed-frame",
+        ),
     ],
 )
 def test_plot_draws_array_like_grayscale_input(
     monkeypatch: pytest.MonkeyPatch,
-    plot: Callable[[memoryview | _FixedFrame], None],
-    image: memoryview | _FixedFrame,
+    plot: Callable[[memoryview | npt.NDArray[np.uint8]], None],
+    image: memoryview | npt.NDArray[np.uint8],
 ) -> None:
-    """Both plots normalize buffer inputs and frames with fixed axes."""
+    """Both plots normalize buffers and fixed-axis frames and keep their masks."""
     import matplotlib.pyplot as plt
 
     monkeypatch.setattr(plt, "show", lambda: None)
     expected = np.arange(12, dtype=np.uint8).reshape(3, 4)
+    hidden = np.ma.getmaskarray(np.asanyarray(image)).reshape(expected.shape)
 
     plot(image)
 
     figure = plt.gcf()
     (drawn,) = figure.axes[0].get_images()
+    actual = drawn.get_array()
     plt.close(figure)
-    np.testing.assert_array_equal(drawn.get_array(), expected)
+    np.testing.assert_array_equal(np.ma.getmaskarray(actual), hidden)
+    np.testing.assert_array_equal(np.ma.getdata(actual), expected)
 
 
 def test_plot_images_grid_rejects_excess_images_before_conversion() -> None:

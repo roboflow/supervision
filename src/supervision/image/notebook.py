@@ -64,7 +64,9 @@ def _to_matplotlib_image(
     if rgb_order or _is_single_channel(image_np):
         # Keep hidden pixels masked without passing subclass reshape overrides to plots.
         if isinstance(image_np, np.ma.MaskedArray):
-            return np.ma.asarray(image_np, order="C")
+            # Rebuild from a plain array and a C-ordered copy of the mask.
+            mask = np.ma.getmask(image_np).copy()
+            return np.ma.array(np.ascontiguousarray(image_np), mask=mask)
         return np.ascontiguousarray(image_np)
     if image_np.ndim == 3 and image_np.shape[2] == 4:
         return np.ascontiguousarray(image_np[..., [2, 1, 0, 3]])
