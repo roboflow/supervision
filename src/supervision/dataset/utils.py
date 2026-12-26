@@ -36,6 +36,26 @@ def _png_has_exif_after_pixels(image_path: str) -> bool:
     """Tell whether a PNG file has an `eXIf` chunk after its pixel data.
 
     Only the chunk headers up to `IEND` are read; the chunk contents are skipped.
+
+    Args:
+        image_path: Path to a PNG file.
+
+    Returns:
+        Whether an `eXIf` chunk follows the first `IDAT` chunk.
+
+    Examples:
+        ```pycon
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> from PIL import Image
+        >>> from supervision.dataset.utils import _png_has_exif_after_pixels
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     image_path = str(Path(directory) / "photo.png")
+        ...     Image.new("RGB", (12, 8)).save(image_path)
+        ...     _png_has_exif_after_pixels(image_path)
+        False
+
+        ```
     """
     with open(image_path, "rb") as file:
         file.seek(8)  # PNG signature
