@@ -1259,6 +1259,30 @@ def test_fallback_imdecode_matches_opencv_exif_orientation(
     )
 
 
+@pytest.mark.parametrize(
+    ("orientation", "method"),
+    [
+        pytest.param(5, Image.Transpose.TRANSPOSE, id="transpose"),
+        pytest.param(6, Image.Transpose.ROTATE_270, id="rotate-270"),
+        pytest.param(7, Image.Transpose.TRANSVERSE, id="transverse"),
+        pytest.param(8, Image.Transpose.ROTATE_90, id="rotate-90"),
+    ],
+)
+def test_fallback_imread_turns_uncompressed_tiff(
+    tmp_path: Path, orientation: int, method: Image.Transpose
+) -> None:
+    """Turn an uncompressed TIFF upright; OpenCV cannot read such files."""
+    image_path = tmp_path / "turned.tif"
+    stored = Image.fromarray(np.arange(6 * 9, dtype=np.uint8).reshape(6, 9))
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    stored.save(image_path, exif=exif)
+
+    result = _imread(str(image_path), _IMREAD_UNCHANGED)
+
+    np.testing.assert_array_equal(result, np.asarray(stored.transpose(method)))
+
+
 class TestFallbackEncoderChannels:
     """Image encoders accept OpenCV's one-, three- and four-channel layouts."""
 
