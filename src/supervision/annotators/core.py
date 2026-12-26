@@ -1577,6 +1577,33 @@ class ColorAnnotator(BaseAnnotator):
         return scene
 
 
+def _blend_weighted(
+    scene: npt.NDArray[np.uint8],
+    color: npt.NDArray[np.uint8],
+    weight: "npt.NDArray[np.floating[Any]]",
+) -> npt.NDArray[np.uint8]:
+    """Return `scene` blended toward `color` by `weight`, clipped to 0-255.
+
+    `weight` broadcasts against the two images, which have the same shape. Results are
+    truncated, not rounded.
+
+    Example:
+        ```pycon
+        >>> scene = np.array([[100, 0, 255]], dtype=np.uint8)
+        >>> color = np.array([[200, 255, 0]], dtype=np.uint8)
+        >>> _blend_weighted(scene, color, np.array([[0.5]])).tolist()
+        [[150, 127, 127]]
+
+        ```
+    """
+    blended: npt.NDArray[np.uint8] = np.clip(
+        scene.astype(np.float32) * (1 - weight) + color.astype(np.float32) * weight,
+        0,
+        255,
+    ).astype(np.uint8)
+    return blended
+
+
 def _blend_halo_pixels(
     scene: npt.NDArray[Any],
     color: npt.NDArray[np.uint8],
@@ -1942,27 +1969,40 @@ class HaloAnnotator(BaseAnnotator):
         # 3-channel temporaries while preserving exact arithmetic and skipping
         # rows with zero halo intensity.
         is_bgra = _is_bgra(scene)
+        # Only ordinary 8-bit color scenes can blend their halo pixels alone.
+        is_plain_bgr = (
+            # Masked arrays keep the full-strip path, which also updates their mask.
+            type(scene) is np.ndarray
+            # Other dtypes are blended by `_blend_halo_pixels`.
+            and scene.dtype == np.uint8
+            # Grayscale and BGRA scenes also record coverage or transparency.
+            and scene.shape[2:] == (3,)
+        )
         strip_rows = 64
         height = scene.shape[0]
         for start in range(0, height, strip_rows):
             stop = min(start + strip_rows, height)
             gray_strip = gray[start:stop]
-            if not gray_strip.any():
+            halo_pixels = np.count_nonzero(gray_strip)
+            if halo_pixels == 0:
+                continue
+            scene_strip = scene[start:stop]
+            color_strip = colored_mask[start:stop]
+            # Gathering pixels costs more than it saves once the halo fills the strip.
+            if is_plain_bgr and 2 * halo_pixels < gray_strip.size:
+                halo = gray_strip > 0
+                weight = self.opacity * gray_strip[halo] / gray_max
+                scene_strip[halo] = _blend_weighted(
+                    scene_strip[halo], color_strip[halo], weight[:, np.newaxis]
+                )
                 continue
             # Retain the original operation order before uint8 truncation.
             alpha = self.opacity * gray_strip / gray_max
             alpha_mask = alpha if scene.ndim == 2 else alpha[:, :, np.newaxis]
-            scene_strip = scene[start:stop]
-            color_strip = colored_mask[start:stop]
             if scene.dtype != np.uint8:
                 _blend_halo_pixels(scene_strip, color_strip, alpha)
                 continue
-            blended_strip = np.clip(
-                scene_strip.astype(np.float32) * (1 - alpha_mask)
-                + color_strip.astype(np.float32) * alpha_mask,
-                0,
-                255,
-            ).astype(np.uint8)
+            blended_strip = _blend_weighted(scene_strip, color_strip, alpha_mask)
             if is_bgra:
                 translucent = scene_strip[..., 3] < 255
                 if translucent.any():

@@ -35,6 +35,7 @@ from supervision.annotators.core import (
     TraceAnnotator,
     TriangleAnnotator,
     _blend_64_bit_exactly,
+    _blend_weighted,
     _heatmap_hsv_to_bgr_luts,
 )
 from supervision.annotators.utils import (
@@ -762,6 +763,72 @@ class TestHaloAnnotator:
 
         # then
         assert reads[-2:] == [1, 0]
+
+    @pytest.mark.parametrize(
+        "columns",
+        [
+            pytest.param(1, id="one-column"),
+            pytest.param(49, id="just-under-half"),
+            pytest.param(50, id="exactly-half"),
+            pytest.param(100, id="every-pixel"),
+        ],
+    )
+    @pytest.mark.parametrize("opacity", [0.3, 0.8, 1.0, 1.7])
+    @pytest.mark.parametrize("flipped", [False, True])
+    def test_strips_match_full_blend(
+        self, columns: int, opacity: float, flipped: bool
+    ) -> None:
+        """Sparse and dense halo strips give the pixels of a blend of every pixel."""
+        # given
+        rng = np.random.default_rng(0)
+        scene = rng.integers(0, 256, (130, 100, 3), dtype=np.uint8)
+        color = rng.integers(0, 256, scene.shape, dtype=np.uint8)
+        gray = np.zeros((130, 100), dtype=np.uint8)
+        # Two whole strips and a partial one; the second strip has no halo.
+        gray[:, :columns] = rng.integers(1, 201, (130, columns))
+        gray[64:128] = 0
+        alpha = (opacity * gray / 200)[..., np.newaxis]
+        expected = np.clip(
+            scene.astype(np.float32) * (1 - alpha) + color.astype(np.float32) * alpha,
+            0,
+            255,
+        ).astype(np.uint8)
+        view = _scene_view(scene, flipped)
+
+        # when
+        HaloAnnotator(opacity=opacity)._blend_strips(view, color, gray, gray_max=200)
+
+        # then
+        np.testing.assert_array_equal(view, expected)
+
+    @pytest.mark.parametrize(
+        ("columns", "blended_shape"),
+        [
+            pytest.param(10, (640, 3), id="small-halo"),
+            pytest.param(499, (31936, 3), id="just-under-half"),
+            pytest.param(500, (64, 1000, 3), id="exactly-half"),
+        ],
+    )
+    def test_blends_halo_pixels_alone_below_half_a_strip(
+        self, columns: int, blended_shape: tuple[int, ...]
+    ) -> None:
+        """A halo over less than half of a strip is blended without the rest of it."""
+        # given
+        scene = np.full((64, 1000, 3), 90, dtype=np.uint8)
+        gray = np.zeros((64, 1000), dtype=np.uint8)
+        gray[:, :columns] = 200
+        annotator = HaloAnnotator()
+
+        # when
+        with patch(
+            "supervision.annotators.core._blend_weighted",
+            side_effect=_blend_weighted,
+        ) as blend:
+            annotator._blend_strips(scene, np.zeros_like(scene), gray)
+
+        # then
+        shapes = [call.args[0].shape for call in blend.call_args_list]
+        assert shapes == [blended_shape]
 
     def test_regions_share_the_brightest_halo(self) -> None:
         """A dim halo far from a bright one is scaled by the bright one, as before."""
