@@ -30,8 +30,8 @@ logger = logging.getLogger(__name__)
 # bundles its own `libavdevice`, which macOS's Objective-C runtime treats as
 # a duplicate of the one OpenCV's wheel already bundles when both are loaded
 # into the same process (GH-2505). Deferring the import until a PyAV-backed
-# capture/writer/remux call actually happens keeps an OpenCV-only import
-# from ever touching PyAV's native libraries.
+# capture/writer/remux call or a timestamp seek outside macOS keeps OpenCV-only
+# imports and macOS OpenCV seeks from loading PyAV's native libraries.
 
 _CODECS = {
     "mp4v": ("mpeg4", "yuv420p"),
@@ -45,6 +45,11 @@ _CODECS = {
 # OpenCV caps the encoder bit rate at INT_MAX and copies it into the bit rate
 # tolerance, a C `int` that PyAV refuses to set any higher.
 _MAX_BIT_RATE = 2**31 - 1
+
+# H.264 and HEVC store a frame at most 16 places away from its display order.
+_MAX_REORDERED_FRAMES = 16
+# Decoding a 720p frame costs roughly this many times as much as reading its packet.
+_MAX_READ_AHEAD_RATIO = 8
 
 # Bits per pixel per frame that OpenCV's FFmpeg writer targets, keyed by PyAV
 # codec. libx264 is absent on purpose: OpenCV encodes it at CRF 23, libx264's
@@ -121,6 +126,121 @@ def _timed_frame_rate(
     return count / (span + last_duration)
 
 
+def _is_hidden_vp8_packet(packet: Any) -> bool:
+    """Return whether a VP8 packet holds a frame that is decoded but never displayed.
+
+    Bit 4 of a VP8 frame tag is show_frame (RFC 6386, section 9.1); a hidden frame such
+    as an alternate reference only updates the decoder.
+
+    Args:
+        packet: PyAV packet of a VP8 stream that holds at least one byte.
+
+    Returns:
+        `True` when the frame is never displayed.
+
+    Example:
+        ```python
+        shown = [packet for packet in packets if not _is_hidden_vp8_packet(packet)]
+        ```
+    """
+    return not memoryview(packet)[0] & 0x10
+
+
+# Containers in which a timestamp identifies the frame that OpenCV returns. In others,
+# such as MPEG program streams, it can name the neighbouring frame.
+_SEEKABLE_FORMATS = frozenset(
+    {"avi", "flv", "matroska", "mov", "mp4", "mpegts", "webm"}
+)
+
+
+def _leading_frame_times(path: str, count: int) -> tuple[list[float], list[int]] | None:
+    """Return the display times of a file's first `count` frames, and its keyframes.
+
+    Times are in milliseconds from the first frame, as `CAP_PROP_POS_MSEC` reports
+    them. Packets are demuxed without decoding, and only as far as needed. Formats whose
+    timestamps can restart, such as MPEG-TS recordings joined into one file, are read to
+    the end.
+
+    Args:
+        path: Path of the video file.
+        count: Number of frames, at least one.
+
+    Returns:
+        One time per frame in display order, and the indices of the keyframes among
+        them, at which decoding can begin. `None` when the file cannot be demuxed,
+        holds fewer frames, or its timestamps do not identify each frame: one is
+        missing, two frames share one, or they restart in the part read. Also
+        `None` when they can restart and the file is so long that counting is faster.
+
+    Example:
+        ```python
+        # A 25 fps video
+        _leading_frame_times("video.mp4", count=3)  # ([0.0, 40.0, 80.0], [0])
+        ```
+    """
+    import av
+
+    timestamps: list[int] = []
+    keyframe_timestamps: set[int] = set()
+    previous_dts: int | None = None
+    latest_pts: int | None = None
+    try:
+        # Tags are not needed, and one that is not UTF-8 must not raise.
+        with av.open(path, mode="r", metadata_errors="replace") as container:
+            if not set(container.format.name.split(",")) & _SEEKABLE_FORMATS:
+                return None
+            restart_flag = av.format.Flags.ts_discont.value
+            can_restart = bool(container.format.flags & restart_flag)
+            stream = container.streams.video[0]
+            time_base = stream.time_base
+            is_vp8 = stream.codec_context.name == "vp8"
+            for packet in container.demux(stream):
+                # Skip the empty flush packet and frames an edit list trims away.
+                if packet.size <= 0 or packet.is_discard:
+                    continue
+                if packet.dts is not None:
+                    # Timestamps restarted, so a later frame can repeat an earlier time.
+                    if previous_dts is not None and packet.dts < previous_dts:
+                        return None
+                    previous_dts = packet.dts
+                # A frame without a timestamp cannot be placed among the others.
+                if packet.pts is None:
+                    return None
+                # A hidden frame has a timestamp but is never returned by a reader.
+                if is_vp8 and _is_hidden_vp8_packet(packet):
+                    continue
+                # Earlier frames are all shown before a keyframe, so one with an earlier
+                # time belongs to another recording, joined to the first.
+                if latest_pts is None or packet.pts > latest_pts:
+                    latest_pts = packet.pts
+                elif packet.is_keyframe:
+                    return None
+                timestamps.append(packet.pts)
+                if packet.is_keyframe:
+                    keyframe_timestamps.add(packet.pts)
+                if can_restart:
+                    # Counting frames is cheaper than reading a far longer file.
+                    if len(timestamps) > _MAX_READ_AHEAD_RATIO * count:
+                        return None
+                # Packets are stored in decoding order, so read past `count` before
+                # sorting: a later packet can hold an earlier frame.
+                elif len(timestamps) >= count + _MAX_REORDERED_FRAMES:
+                    break
+    except (av.FFmpegError, OSError, IndexError) as exc:
+        logger.debug("Could not read frame timestamps of %s: %s", path, exc)
+        return None
+    if len(timestamps) < count or time_base is None:
+        return None
+    if len(set(timestamps)) != len(timestamps):
+        return None
+    timestamps.sort()
+    leading = timestamps[:count]
+    return (
+        [float((pts - timestamps[0]) * time_base * 1000) for pts in leading],
+        [index for index, pts in enumerate(leading) if pts in keyframe_timestamps],
+    )
+
+
 def _packet_timing(
     path: str,
     max_packets: int | None = None,
@@ -182,9 +302,7 @@ def _packet_timing(
             with_data += 1
             if max_packets is not None and with_data > max_packets:
                 return None
-            # Bit 4 of a VP8 frame tag is show_frame; a hidden frame such as an
-            # alternate reference only updates the decoder and is never displayed.
-            if is_vp8 and not memoryview(packet)[0] & 0x10:
+            if is_vp8 and _is_hidden_vp8_packet(packet):
                 continue
             packets.append((packet.pts, packet.duration or 0))
     finally:

@@ -9,19 +9,29 @@ The package-level video API and :func:`~supervision.video.process.process_video`
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Generator
 from queue import Empty, Full, Queue
+from sys import platform
 from typing import cast
 
 import numpy as np
 import numpy.typing as npt
 
 from supervision import _cv2 as cv2
-from supervision._cv2._video import _VideoCapture
+from supervision._cv2._video import _leading_frame_times, _VideoCapture
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
+
+# Largest difference, in milliseconds, between two timestamps of the same frame.
+_SAME_FRAME_TOLERANCE_MS = 1e-4
+# OpenCV searches for a keyframe 16 frames before the index it is given, then counts
+# frames from there.
+_FRAMES_BEHIND_KEYFRAME = 17
+# Keyframes tried before counting frames from the start of the file instead.
+_MAX_SEEK_ATTEMPTS = 3
 
 
 def _raise_on_decode_error(video: cv2.VideoCapture, source_path: str) -> None:
@@ -44,6 +54,86 @@ def _raise_on_decode_error(video: cv2.VideoCapture, source_path: str) -> None:
         error = video.error
         if error is not None:
             raise RuntimeError(f"Failed to decode video at {source_path}") from error
+
+
+def _grab_frames(video: cv2.VideoCapture, source_path: str, count: int) -> None:
+    """Skip `count` frames, or fewer when the stream ends first.
+
+    Args:
+        video: Open capture to advance.
+        source_path: Path used to identify the video in an error message.
+        count: Number of frames to skip.
+
+    Raises:
+        RuntimeError: If the fallback capture recorded a decoder error.
+
+    Example:
+        ```python
+        capture = cv2.VideoCapture("video.mp4")
+        _grab_frames(capture, "video.mp4", count=10)
+        success, frame = capture.read()  # frame 10
+        ```
+    """
+    for _ in range(count):
+        if not video.grab():
+            _raise_on_decode_error(video, source_path)
+            break
+
+
+def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) -> bool:
+    """Move a newly opened OpenCV capture so that its next read returns frame `start`.
+
+    OpenCV turns a frame index into a time with the average frame rate, so on a video
+    with a variable frame rate `CAP_PROP_POS_FRAMES` selects another frame, and it can
+    land a whole keyframe interval late in MPEG-TS. The capture is therefore moved just
+    behind an earlier keyframe, then forward to the timestamp of the frame before
+    `start`.
+
+    Args:
+        video: Capture from which no frame has been read yet.
+        source_path: Path of the file that `video` reads.
+        start: Index of the frame to read next, at least one.
+
+    Returns:
+        Whether the position is confirmed. If not, the capture is at an unknown frame
+        and has to be reopened.
+
+    Example:
+        ```python
+        capture = cv2.VideoCapture("video.mp4")
+        if _seek_opencv_capture(capture, "video.mp4", start=100):
+            success, frame = capture.read()  # frame 100
+        ```
+    """
+    timing = _leading_frame_times(source_path, start)
+    if timing is None:
+        return False
+    frame_times, keyframes = timing
+    # The timestamps count packets. Leading packets that cannot be decoded, or two
+    # packets per frame, show up as a mismatch in the first frames.
+    for frame_time in frame_times[:2]:
+        if not video.grab():
+            return False
+        position = video.get(cv2.CAP_PROP_POS_MSEC)
+        if abs(position - frame_time) > _SAME_FRAME_TOLERANCE_MS:
+            return False
+
+    target = frame_times[-1]
+    frames_per_ms = video.get(cv2.CAP_PROP_FPS) / 1000
+    # Without a keyframe to seek to, the capture is already as close as it can get.
+    last_usable = start - 1 - _FRAMES_BEHIND_KEYFRAME
+    usable = [index for index in keyframes if 0 < index <= last_usable]
+    # OpenCV can stop at a later keyframe, so go back one at a time.
+    for keyframe in reversed(usable[-_MAX_SEEK_ATTEMPTS:]):
+        index = round(frame_times[keyframe] * frames_per_ms) + _FRAMES_BEHIND_KEYFRAME
+        if not video.set(cv2.CAP_PROP_POS_FRAMES, index) or not video.grab():
+            return False
+        if video.get(cv2.CAP_PROP_POS_MSEC) <= target + _SAME_FRAME_TOLERANCE_MS:
+            break
+    remaining = target - float(video.get(cv2.CAP_PROP_POS_MSEC))
+    while remaining > _SAME_FRAME_TOLERANCE_MS and video.grab():
+        remaining = target - float(video.get(cv2.CAP_PROP_POS_MSEC))
+    return abs(remaining) <= _SAME_FRAME_TOLERANCE_MS
 
 
 def _validate_and_setup_video(
@@ -81,15 +171,26 @@ def _validate_and_setup_video(
         seek_by_grabbing = iterative_seek or not 0 < start <= total_frames
 
         if seek_by_grabbing:
-            # Count grabs separately: `start` is returned as the position of the first
-            # frame read, and the caller measures `end` from it.
-            for _ in range(start):
-                success = video.grab()
-                if not success:
-                    _raise_on_decode_error(video, source_path)
-                    break
-        elif not video.set(cv2.CAP_PROP_POS_FRAMES, start):
-            _raise_on_decode_error(video, source_path)
+            _grab_frames(video, source_path, start)
+        elif isinstance(video, _VideoCapture) or not os.path.isfile(source_path):
+            # The PyAV fallback counts decoded frames, so its position is exact. Only
+            # local files are reopened, so a URL is not fetched twice.
+            if not video.set(cv2.CAP_PROP_POS_FRAMES, start):
+                _raise_on_decode_error(video, source_path)
+        elif platform == "darwin":
+            # PyAV's timestamp reader would load a second libavdevice (GH-2505).
+            _grab_frames(video, source_path, int(start))
+        # `seconds * fps` is a float; its fraction is dropped, as `set()` does. The
+        # capture is already at frame 0.
+        elif start >= 1 and not _seek_opencv_capture(
+            video, os.fsdecode(source_path), int(start)
+        ):
+            video.release()
+            video = cv2.VideoCapture(source_path)
+            # The file can be removed or replaced between the two opens.
+            if not video.isOpened():
+                raise Exception(f"Could not open video at {source_path}")
+            _grab_frames(video, source_path, int(start))
     except BaseException:
         try:
             video.release()
@@ -144,6 +245,8 @@ def get_video_frames_generator(
         A generator that yields the frames of the video.
 
     Raises:
+        Exception: If the video cannot be opened (raised on first iteration). Wrapped
+            in `RuntimeError` when `prefetch` > 0.
         Exception: If `end` exceeds a positive frame count reported by the
             container (raised on first iteration). Wrapped in `RuntimeError` when
             `prefetch` > 0.

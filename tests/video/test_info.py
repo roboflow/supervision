@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import MagicMock, patch
@@ -11,7 +12,7 @@ import numpy as np
 import pytest
 
 from supervision import _cv2 as cv2
-from supervision._cv2._video import _packet_timing
+from supervision._cv2._video import _leading_frame_times, _packet_timing
 from supervision.video.frames import get_video_frames_generator
 from supervision.video.info import VideoInfo, _video_timing
 from tests.helpers import write_browser_recorded_webm
@@ -335,6 +336,166 @@ def _mock_packet_scan() -> Iterator[MagicMock]:
 
     with patch("av.open", side_effect=watch_demux, autospec=True):
         yield scan
+
+
+def _patch_demuxed_packets(
+    monkeypatch: pytest.MonkeyPatch,
+    timestamps: list[int | None],
+    discarded: int = 0,
+    format_flags: int = 0,
+    decoding_times: Sequence[int] | None = None,
+    keyframes: Sequence[int] = (0,),
+) -> None:
+    """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown."""
+    container = MagicMock()
+    container.__enter__.return_value = container
+    container.demux.return_value = [
+        MagicMock(
+            size=1,
+            is_discard=index < discarded,
+            is_keyframe=index in keyframes,
+            pts=pts,
+            dts=dts,
+        )
+        for index, (pts, dts) in enumerate(
+            zip(timestamps, decoding_times or range(len(timestamps)))
+        )
+    ]
+    container.streams.video[0].time_base = Fraction(1, 25)
+    container.format.name = "mpegts"
+    container.format.flags = format_flags
+    monkeypatch.setattr(av, "open", lambda path, **kwargs: container)
+
+
+class TestLeadingFrameTimes:
+    def test_sorts_delayed_frames_by_display_time(self, tmp_path: Path) -> None:
+        """B-frames stored out of order still give increasing times from zero."""
+        video_path = _write_constant_rate_video(
+            tmp_path / "delayed.mkv", frames=10, max_b_frames=2
+        )
+
+        timing = _leading_frame_times(video_path, count=4)
+
+        assert timing is not None
+        assert timing[0] == pytest.approx([0.0, 40.0, 80.0, 120.0])
+
+    def test_reads_file_with_undecodable_title(self, tmp_path: Path) -> None:
+        """A title that is not UTF-8 does not prevent reading the timestamps."""
+        path = tmp_path / "titled.mkv"
+        with av.open(str(path), mode="w") as container:
+            container.metadata["title"] = "ascii"
+            stream = container.add_stream("mpeg4", rate=25)
+            stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+            for _ in range(3):
+                pixels = np.zeros((48, 64, 3), dtype=np.uint8)
+                frame = av.VideoFrame.from_ndarray(pixels, format="bgr24")
+                container.mux(stream.encode(frame))
+            container.mux(stream.encode())
+        path.write_bytes(path.read_bytes().replace(b"ascii", b"\xe9" * 5))
+
+        timing = _leading_frame_times(str(path), count=3)
+
+        assert timing is not None
+        assert timing[0] == pytest.approx([0.0, 40.0, 80.0])
+
+    def test_skips_invisible_vp8_frame(self, tmp_path: Path) -> None:
+        """The fifth packet is never displayed, so its time belongs to no frame."""
+        video_path = _write_webm_with_invisible_frame(tmp_path)
+
+        timing = _leading_frame_times(video_path, count=6)
+
+        assert timing is not None
+        assert timing[0] == pytest.approx([0.0, 40.0, 80.0, 120.0, 200.0, 240.0])
+
+    def test_skips_frames_trimmed_by_an_edit_list(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Frames cut from the start of a trimmed MP4 are stored but never displayed."""
+        _patch_demuxed_packets(monkeypatch, timestamps=[-7, -3, 0, 1], discarded=2)
+
+        assert _leading_frame_times("video.mp4", count=2) == ([0.0, 40.0], [])
+
+    def test_finds_keyframes_in_display_order(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A keyframe stored before the frames it follows is indexed by its time."""
+        _patch_demuxed_packets(
+            monkeypatch, timestamps=[0, 2, 1, 5, 3, 4, 6], keyframes=(0, 3, 6)
+        )
+
+        assert _leading_frame_times("video.mp4", count=6) == (
+            [0.0, 40.0, 80.0, 120.0, 160.0, 200.0],
+            [0, 5],
+        )
+
+    def test_returns_none_when_frames_run_out(self, tmp_path: Path) -> None:
+        """A file with fewer frames than requested gives no times."""
+        video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
+
+        assert _leading_frame_times(video_path, count=11) is None
+
+    @pytest.mark.parametrize("name", ["video.mpg", "video.nut"])
+    def test_returns_none_for_untrusted_containers(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """In these containers a timestamp does not identify the decoded frame."""
+        video_path = _write_constant_rate_video(tmp_path / name, frames=10)
+
+        assert _leading_frame_times(video_path, count=4) is None
+
+    def test_returns_none_for_unreadable_file(self, tmp_path: Path) -> None:
+        """A source that PyAV cannot open gives no times instead of an error."""
+        path = tmp_path / "broken.mp4"
+        path.write_bytes(b"not a video")
+
+        assert _leading_frame_times(str(path), count=1) is None
+
+    @pytest.mark.parametrize(
+        "timestamps",
+        [
+            pytest.param([0, 1, None, 3], id="missing"),
+            pytest.param([0, 1, 1, 2], id="repeated"),
+        ],
+    )
+    def test_returns_none_when_timestamps_do_not_identify_frames(
+        self, monkeypatch: pytest.MonkeyPatch, timestamps: list[int | None]
+    ) -> None:
+        """A missing or repeated timestamp cannot be matched to one frame."""
+        _patch_demuxed_packets(monkeypatch, timestamps=timestamps)
+
+        assert _leading_frame_times("video.mp4", count=2) is None
+
+    def test_returns_none_when_decoding_times_restart(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A joined recording that was cut between keyframes is recognized as well."""
+        _patch_demuxed_packets(
+            monkeypatch, timestamps=[0, 1, 3, 2], decoding_times=[0, 1, 0, 1]
+        )
+
+        assert _leading_frame_times("video.ts", count=2) is None
+
+    @pytest.mark.parametrize(
+        ("frames", "expected"),
+        [
+            pytest.param(16, ([0.0, 40.0], [0]), id="read-to-end"),
+            pytest.param(17, None, id="too-long"),
+        ],
+    )
+    def test_limits_reading_when_timestamps_can_restart(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        frames: int,
+        expected: tuple[list[float], list[int]] | None,
+    ) -> None:
+        """A long MPEG-TS file is not read to its end to find an early frame."""
+        _patch_demuxed_packets(
+            monkeypatch,
+            timestamps=list(range(frames)),
+            format_flags=av.format.Flags.ts_discont.value,
+        )
+
+        assert _leading_frame_times("video.ts", count=2) == expected
 
 
 def _write_constant_rate_video(path: Path, frames: int, max_b_frames: int = 0) -> str:
