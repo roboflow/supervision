@@ -317,6 +317,28 @@ def test_preserves_rectangle_area_and_category(
     np.testing.assert_array_equal(categories, [expected_category])
 
 
+@pytest.mark.parametrize("dtype", [np.int64, np.float32])
+def test_flat_oriented_box_corners_keep_area_and_category(dtype: type) -> None:
+    """Flat (N, 8) corners are measured like nested (N, 4, 2) corners."""
+    corners: np.ndarray = np.array(
+        [[0, 0, 10, 0, 10, 10, 0, 10], [0, 0, 50, 0, 50, 50, 0, 50]], dtype=dtype
+    )
+    detections = Detections(
+        xyxy=np.array([[0, 0, 10, 10], [0, 0, 50, 50]], dtype=np.float32),
+        data={ORIENTED_BOX_COORDINATES: corners},
+    )
+
+    areas = get_detection_areas(detections, MetricTarget.ORIENTED_BOUNDING_BOXES)
+    categories = get_detection_size_category(
+        detections, MetricTarget.ORIENTED_BOUNDING_BOXES
+    )
+
+    np.testing.assert_array_equal(areas, [100.0, 2500.0])
+    np.testing.assert_array_equal(
+        categories, [ObjectSizeCategory.SMALL.value, ObjectSizeCategory.MEDIUM.value]
+    )
+
+
 def _box_detection_areas(xyxy: np.ndarray) -> np.ndarray:
     """Return the areas of detections built from the boxes `xyxy`."""
     return get_detection_areas(Detections(xyxy=xyxy), MetricTarget.BOXES)
