@@ -29,6 +29,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Video and utilities**: `plot_image` and `plot_images_grid` now preserve alpha when displaying BGRA NumPy arrays and Pillow images in `RGBA`, `RGBa`, `LA`, `La`, or `PA` mode. ([#3427](https://github.com/roboflow/supervision/pull/3427))
 
+- **Video and utilities**: `plot_image` and `plot_images_grid` keep masked pixels hidden in grayscale NumPy arrays, including arrays with a trailing singleton channel. ([#3474](https://github.com/roboflow/supervision/pull/3474))
+
 - **Video and utilities**: Fixed `Vector.cross_product` wrapping, flipping sign, or overflowing on NumPy integer and narrow floating-point scalar coordinates (`float16`, `float32`). Integer results widen as needed to preserve the value. Narrow floats widen to `float64` when the computed finite value exceeds the promoted type’s range or would round from nonzero to zero on conversion. Nonfinite mixed results again respect NumPy error settings and can raise `FloatingPointError`. ([#3424](https://github.com/roboflow/supervision/pull/3424), [#3475](https://github.com/roboflow/supervision/pull/3475))
 
 - **Detections**: `Detections.merge` and `Detections.with_nmm` treat hidden pixels in dense `MaskedArray` masks as background when stacking or unioning masks. ([#3425](https://github.com/roboflow/supervision/pull/3425))
