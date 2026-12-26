@@ -74,7 +74,11 @@ def _video_timing(video_path: str) -> tuple[float, int] | None:
                     if last_time is not None:
                         last_interval = frame.time - last_time
                     last_time = frame.time
-                    last_duration = float(frame.duration * frame.time_base)
+                    last_duration = (
+                        float(frame.duration * frame.time_base)
+                        if frame.duration is not None and frame.time_base is not None
+                        else 0.0
+                    )
     except (av.FFmpegError, OSError) as exc:
         logger.warning("Could not measure video timing for %s: %s", video_path, exc)
         return None
