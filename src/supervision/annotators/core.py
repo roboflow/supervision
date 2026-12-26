@@ -2435,7 +2435,8 @@ class LabelAnnotator(_BaseLabelAnnotator):
                 offset the text position from the anchor point, in pixels.
             border_radius: The radius to apply round edges. If the selected
                 value is higher than the lower dimension, width or height, is clipped.
-            smart_position: Spread out the labels to avoid overlapping.
+            smart_position: Shift label boxes into view and try to reduce overlap.
+                Labels may still overlap or be clipped.
             max_line_length: Maximum number of characters per line
                 before wrapping the text. None means no wrapping.
         """
@@ -2945,7 +2946,8 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
                 offset the text position from the anchor point, in pixels.
             border_radius: The radius to apply round edges. If the selected
                 value is higher than the lower dimension, width or height, is clipped.
-            smart_position: Spread out the labels to avoid overlapping.
+            smart_position: Shift label boxes into view and try to reduce overlap.
+                Labels may still overlap or be clipped.
             max_line_length: Maximum number of characters per line
                 before wrapping the text. None means no wrapping.
         """
