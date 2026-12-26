@@ -2,7 +2,7 @@
 comments: true
 title: Use Oriented Bounding Boxes with Supervision
 description: When rotated boxes help, as for objects seen from above, and principles for storing them in sv.Detections, loading them from Roboflow Inference or Ultralytics, drawing them with sv.OrientedBoxAnnotator, and removing duplicates with with_nms, with_nmm and sv.oriented_box_iou_batch.
-date_modified: 2026-12-21
+date_modified: 2026-12-22
 ---
 
 # Use Oriented Bounding Boxes with Supervision
@@ -38,6 +38,12 @@ An oriented bounding box (OBB) is a rectangle that can rotate, so it hugs an obj
 - Native Inference boxes keep their ordered corners, and for a class that has a front the first edge points toward it.
 - `data["heading"]` is a boolean per box, not an angle: it says whether the box's class has a meaningful front.
 - Boxes of two different rotations can both have `heading=True`, and a class with `heading=False` has no front, so read the direction from the ordered first edge, never from the flag.
+
+### Show orientation
+
+Set `sv.OrientedBoxAnnotator(show_chevron=True)` to draw a small, filled triangle at the midpoint of the facing edge. The triangle matches the box color. For rectangles, the base spans 40% of the shorter side and the tip extends outward by 30% of that side. For skewed quadrilaterals, both fractions use the shorter of the selected axis and the facing edge.
+
+With `heading=True`, the chevron points in the direction of the first edge, from corner 0 toward corner 1. If heading is false or missing, the chevron marks the long axis. It points up, or right for a horizontal axis. A square uses the first edge to break the tie. Use a model trained with heading if you need to distinguish the front from the back.
 
 ## Getting rotated boxes in
 

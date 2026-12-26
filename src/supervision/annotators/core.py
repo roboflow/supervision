@@ -37,7 +37,7 @@ from supervision.annotators.utils import (
     snap_boxes,
     wrap_text,
 )
-from supervision.config import ORIENTED_BOX_COORDINATES
+from supervision.config import HEADING_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes._footprints import _detections_to_union_mask
 from supervision.detection.shapes.boxes import clip_boxes, spread_out_boxes
@@ -478,6 +478,55 @@ class BoxAnnotator(BaseAnnotator):
             )
 
 
+def _oriented_box_chevrons(
+    boxes: npt.NDArray[np.float64], heading: npt.ArrayLike
+) -> npt.NDArray[np.int32]:
+    """Build triangular markers on the forward edges of oriented boxes.
+
+    Args:
+        boxes: Ordered corners with shape `(N, 4, 2)`.
+        heading: Whether each box has a labeled front, or `False` for all.
+
+    Returns:
+        Three vertices per chevron, with the tip last.
+
+    Example:
+        ```pycon
+        >>> boxes = np.array([[[0., 0.], [40., 0.], [40., 20.], [0., 20.]]])
+        >>> _oriented_box_chevrons(boxes, heading=False)[0].tolist()
+        [[40, 6], [40, 14], [46, 10]]
+
+        ```
+    """
+    width = boxes[:, 1] - boxes[:, 0]
+    height = boxes[:, 3] - boxes[:, 0]
+    # A labeled front follows the first edge even when it is shorter.
+    directed = np.asarray(heading, dtype=bool).reshape(-1)
+    wider = np.linalg.norm(width, axis=1) >= np.linalg.norm(height, axis=1)
+    use_width = directed | wider
+    axis = np.where(use_width[:, None], width, height)
+    # Choose the upper end (right for horizontal boxes) regardless of winding.
+    points_down = (axis[:, 1] > 0) | ((axis[:, 1] == 0) & (axis[:, 0] < 0))
+    flip = ~directed & points_down
+    axis[flip] *= -1
+
+    # The positive width faces edge 1-2 and the positive height faces 2-3.
+    # Use the actual edge midpoint so the chevron also meets skewed OCR boxes.
+    edge = (np.where(use_width, 1, 2) + 2 * flip) % 4
+    rows = np.arange(len(boxes))
+    start = boxes[rows, edge]
+    face = boxes[rows, (edge + 1) % 4] - start
+    midpoint = start + face * 0.5
+    # Cap the marker by both the chosen axis and the facing edge on skewed boxes.
+    axis_length = np.linalg.norm(axis, axis=1, keepdims=True)
+    face_length = np.linalg.norm(face, axis=1, keepdims=True)
+    size = np.minimum(axis_length, face_length)
+    half_base = face * (0.2 * size / np.where(face_length > 0, face_length, 1))
+    tip = midpoint + axis * (0.3 * size / np.where(axis_length > 0, axis_length, 1))
+    vertices = np.stack((midpoint - half_base, midpoint + half_base, tip), axis=1)
+    return np.asarray(np.rint(vertices), dtype=np.int32)
+
+
 class OrientedBoxAnnotator(BaseAnnotator):
     """A class for drawing oriented bounding boxes on an image using provided
     detections."""
@@ -487,18 +536,29 @@ class OrientedBoxAnnotator(BaseAnnotator):
         color: Color | ColorPalette | str = ColorPalette.DEFAULT,
         thickness: int = 2,
         color_lookup: ColorLookup = ColorLookup.CLASS,
+        show_chevron: bool = False,
     ):
-        """
+        """Configure the outline and optional front chevron.
+
         Args:
             color: The color or color palette to use for
                 annotating detections.
             thickness: Thickness of the bounding box lines.
             color_lookup: Strategy for mapping colors to annotations.
                 Options are `INDEX`, `CLASS`, `TRACK`.
+            show_chevron: Draw a filled triangle in the box color from the midpoint of
+                the facing edge. For boxes with `heading=True`, the chevron
+                points from corner 0 toward corner 1. Otherwise it follows
+                the long axis toward the top of the image (right for a
+                horizontal axis). The base spans 40% of the shorter side
+                of a rectangle and the tip extends 30% of that side. For
+                skewed boxes, both fractions use the shorter of the selected
+                axis and the facing edge. Defaults to `False`.
         """
         self.color: Color | ColorPalette = _normalize_color_input(color)
         self.thickness: int = thickness
         self.color_lookup: ColorLookup = color_lookup
+        self.show_chevron = show_chevron
 
     @ensure_cv2_image_for_class_method
     def annotate(
@@ -552,11 +612,13 @@ class OrientedBoxAnnotator(BaseAnnotator):
             ...     class_id=np.array([0]),
             ...     data={ORIENTED_BOX_COORDINATES: obb},
             ... )
-            >>> oriented_box_annotator = sv.OrientedBoxAnnotator()
+            >>> oriented_box_annotator = sv.OrientedBoxAnnotator(show_chevron=True)
             >>> annotated_frame = oriented_box_annotator.annotate(
             ...     scene=image.copy(),
             ...     detections=detections
             ... )
+            >>> bool(annotated_frame[50, 90].any())
+            True
 
             ```
         """
@@ -564,23 +626,30 @@ class OrientedBoxAnnotator(BaseAnnotator):
             return scene
         if detections.data is None or ORIENTED_BOX_COORDINATES not in detections.data:
             return scene
-        obb_boxes = np.array(detections.data[ORIENTED_BOX_COORDINATES]).astype(int)
+        corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+        obb_boxes = corners.astype(int)
+        chevrons = None
+        if self.show_chevron and corners.size:
+            chevrons = _oriented_box_chevrons(
+                boxes=corners.astype(np.float64, copy=False),
+                heading=detections.data.get(HEADING_DATA_FIELD, False),
+            )
+        coverage = _annotation_coverage_for(scene)
 
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
         ):
             obb = obb_boxes[detection_idx]
 
-            cv2.drawContours(
-                scene,
-                [obb],
-                0,
-                _color_for_canvas(color.as_bgr(), scene),
-                self.thickness,
-            )
-            coverage = _annotation_coverage_for(scene)
+            bgr = _color_for_canvas(color.as_bgr(), scene)
+            cv2.drawContours(scene, [obb], 0, bgr, self.thickness)
             if coverage is not None:
                 cv2.drawContours(coverage, [obb], 0, 255, self.thickness)
+            if chevrons is not None:
+                chevron = chevrons[detection_idx]
+                cv2.fillPoly(scene, [chevron], bgr)
+                if coverage is not None:
+                    cv2.fillPoly(coverage, [chevron], 255)
 
         return scene
 
