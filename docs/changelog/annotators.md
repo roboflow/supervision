@@ -1,11 +1,15 @@
 ---
 description: Release notes for annotators and drawing in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-22
+date_modified: 2026-12-26
 ---
 
 # Changelog: Annotators and drawing
 
 Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.3
+
+- **Fixed**: `sv.Color.from_hex` now raises a clearer `TypeError` for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with `ValueError` and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
 ### 0.34.2
 
