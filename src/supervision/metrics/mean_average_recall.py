@@ -420,10 +420,9 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             )
         base_target_class_ids = np.asarray(base_targets.class_id, dtype=np.int32)
 
-        needs_size = any(cat != ObjectSizeCategory.ANY for cat in size_categories)
         target_areas = (
             get_detection_areas(base_targets, self._metric_target)
-            if needs_size
+            if size_categories
             else None
         )
         small_area, medium_area = SIZE_THRESHOLDS
@@ -433,9 +432,9 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             size_category: ObjectSizeCategory,
         ) -> npt.NDArray[np.bool_] | None:
             """Return inclusive COCO target size mask for ``size_category``."""
-            if size_category == ObjectSizeCategory.ANY:
-                return None
             assert target_areas is not None
+            if size_category == ObjectSizeCategory.ANY:
+                return (target_areas >= 0) & (target_areas <= max_all_area)
             if size_category == ObjectSizeCategory.SMALL:
                 return (target_areas >= 0) & (target_areas <= small_area)
             if size_category == ObjectSizeCategory.MEDIUM:

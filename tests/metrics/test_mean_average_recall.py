@@ -1388,3 +1388,43 @@ class TestMeanAverageRecallCocoSizeBuckets:
             MeanAverageRecall(metric_target=MetricTarget.MASKS).update(
                 Detections.empty(), maskless_targets
             ).compute()
+
+    def test_any_size_excludes_targets_above_coco_max_area(self) -> None:
+        """Check pycocotools parity for one finite oversized target."""
+        predictions = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            confidence=np.array([0.9], dtype=np.float32),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [50, 50, 60, 60]], dtype=np.float32),
+            class_id=np.array([0, 0], dtype=np.int32),
+            data={AREA_DATA_FIELD: np.array([100.0, 1e5**2 + 1.0])},
+        )
+
+        coco_result = evaluate_detections(predictions, targets)
+        result = MeanAverageRecall().update(predictions, targets).compute()
+
+        assert result.mAR_at_100 == pytest.approx(float(coco_result.stats[8]))
+        assert result.mAR_at_100 == pytest.approx(1.0)
+        assert result.large_objects is not None
+        assert result.large_objects.mAR_at_100 == pytest.approx(-1.0)
+
+    def test_any_size_returns_minus_one_when_all_targets_exceed_coco_max_area(
+        self,
+    ) -> None:
+        """All oversized targets leave no evaluable objects for overall mAR."""
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            data={AREA_DATA_FIELD: np.array([1e5**2 + 1.0])},
+        )
+        predictions = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            confidence=np.array([0.9], dtype=np.float32),
+        )
+
+        result = MeanAverageRecall().update(predictions, targets).compute()
+
+        assert result.mAR_at_100 == pytest.approx(-1.0)
