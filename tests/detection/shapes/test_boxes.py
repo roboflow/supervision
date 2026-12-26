@@ -6,6 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import box_iou_batch
 from supervision.detection.shapes.boxes import (
     _box_midpoint as box_midpoint,
@@ -1066,6 +1067,48 @@ def test_obb_polygon_area_is_exact_at_large_origins(
     result = obb_polygon_area(corners[None])
 
     np.testing.assert_array_equal(result, np.array([expected]))
+
+
+def test_obb_polygon_area_accepts_flat_corners() -> None:
+    """Flat (N, 8) oriented-box corners match the (N, 4, 2) area result."""
+    nested = np.array(
+        [
+            [[0, 5], [5, 10], [10, 5], [5, 0]],
+            [[10, 10], [30, 10], [30, 30], [10, 30]],
+        ],
+        dtype=np.float32,
+    )
+    flat = nested.reshape(2, 8)
+
+    np.testing.assert_array_equal(obb_polygon_area(flat), obb_polygon_area(nested))
+    np.testing.assert_array_equal(
+        obb_polygon_area(np.empty((0, 8), dtype=np.float32)),
+        np.empty((0,), dtype=np.float64),
+    )
+
+
+def test_obb_polygon_area_rejects_invalid_corner_shapes() -> None:
+    """Malformed corner shapes still raise a clear ValueError."""
+    with pytest.raises(ValueError, match=r"\(N, 4, 2\) or \(N, 8\)"):
+        obb_polygon_area(np.zeros((1, 6), dtype=np.float32))
+    with pytest.raises(ValueError, match=r"\(N, 4, 2\) or \(N, 8\)"):
+        obb_polygon_area(np.zeros((8,), dtype=np.float32))
+
+
+def test_detections_area_accepts_flat_oriented_box_corners() -> None:
+    """Detections.area computes OBB area for flat (N, 8) xyxyxyxy arrays."""
+    corners = np.array([[[0, 5], [5, 10], [10, 5], [5, 0]]], dtype=np.float32)
+    flat_detections = Detections(
+        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+        data={"xyxyxyxy": corners.reshape(1, 8)},
+    )
+    nested_detections = Detections(
+        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+        data={"xyxyxyxy": corners},
+    )
+
+    np.testing.assert_array_equal(flat_detections.area, np.array([50.0]))
+    np.testing.assert_array_equal(flat_detections.area, nested_detections.area)
 
 
 @pytest.mark.parametrize(
