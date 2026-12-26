@@ -112,7 +112,7 @@ class TestDownloadToFile:
         response.raise_for_status.return_value = None
 
         # when
-        with patch("supervision.io.file.requests.get", return_value=response) as get:
+        with patch("requests.get", return_value=response) as get:
             _download_to_file("https://example.com/file.bin", target)
 
         # then
@@ -135,7 +135,7 @@ class TestDownloadToFile:
 
         # when / then
         with (
-            patch("supervision.io.file.requests.get", return_value=response),
+            patch("requests.get", return_value=response),
             pytest.raises(requests.HTTPError, match="404"),
         ):
             _download_to_file("https://example.com/file.bin", target)
