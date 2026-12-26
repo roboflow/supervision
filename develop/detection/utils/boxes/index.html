@@ -5817,7 +5817,7 @@ for both dimensions.</p>
   <summary>Notes</summary>
   <p>Boolean, non-real, and non-finite padding values that previously produced
 a result retain that result during deprecation. These inputs are deprecated
-in <code>0.35.0</code> and will raise <code>ValueError</code> from <code>0.38.0</code>. Use finite real
+in <code>0.34.3</code> and will raise <code>ValueError</code> from <code>0.37.0</code>. Use finite real
 padding values instead.</p>
 </details>
 
@@ -6034,7 +6034,7 @@ array([[ 5, 10, 35, 50],
 </span><span id="__span-0-190"><a id="__codelineno-0-190" name="__codelineno-0-190"></a><span class="sd">    Notes:</span>
 </span><span id="__span-0-191"><a id="__codelineno-0-191" name="__codelineno-0-191"></a><span class="sd">        Boolean, non-real, and non-finite padding values that previously produced</span>
 </span><span id="__span-0-192"><a id="__codelineno-0-192" name="__codelineno-0-192"></a><span class="sd">        a result retain that result during deprecation. These inputs are deprecated</span>
-</span><span id="__span-0-193"><a id="__codelineno-0-193" name="__codelineno-0-193"></a><span class="sd">        in `0.35.0` and will raise `ValueError` from `0.38.0`. Use finite real</span>
+</span><span id="__span-0-193"><a id="__codelineno-0-193" name="__codelineno-0-193"></a><span class="sd">        in `0.34.3` and will raise `ValueError` from `0.37.0`. Use finite real</span>
 </span><span id="__span-0-194"><a id="__codelineno-0-194" name="__codelineno-0-194"></a><span class="sd">        padding values instead.</span>
 </span><span id="__span-0-195"><a id="__codelineno-0-195" name="__codelineno-0-195"></a>
 </span><span id="__span-0-196"><a id="__codelineno-0-196" name="__codelineno-0-196"></a><span class="sd">    Returns:</span>
@@ -6114,8 +6114,8 @@ array([[ 5, 10, 35, 50],
 </span><span id="__span-0-270"><a id="__codelineno-0-270" name="__codelineno-0-270"></a>        <span class="n">names</span> <span class="o">=</span> <span class="s2">&quot; and &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">legacy_arguments</span><span class="p">)</span>
 </span><span id="__span-0-271"><a id="__codelineno-0-271" name="__codelineno-0-271"></a>        <span class="n">warn_deprecated</span><span class="p">(</span>
 </span><span id="__span-0-272"><a id="__codelineno-0-272" name="__codelineno-0-272"></a>            <span class="sa">f</span><span class="s2">&quot;Passing boolean, non-real, or non-finite padding as </span><span class="si">{</span><span class="n">names</span><span class="si">}</span><span class="s2"> to &quot;</span>
-</span><span id="__span-0-273"><a id="__codelineno-0-273" name="__codelineno-0-273"></a>            <span class="s2">&quot;`pad_boxes` is deprecated in `0.35.0` and will raise `ValueError` &quot;</span>
-</span><span id="__span-0-274"><a id="__codelineno-0-274" name="__codelineno-0-274"></a>            <span class="s2">&quot;from `0.38.0`. Pass finite real padding values instead.&quot;</span>
+</span><span id="__span-0-273"><a id="__codelineno-0-273" name="__codelineno-0-273"></a>            <span class="s2">&quot;`pad_boxes` is deprecated in `0.34.3` and will raise `ValueError` &quot;</span>
+</span><span id="__span-0-274"><a id="__codelineno-0-274" name="__codelineno-0-274"></a>            <span class="s2">&quot;from `0.37.0`. Pass finite real padding values instead.&quot;</span>
 </span><span id="__span-0-275"><a id="__codelineno-0-275" name="__codelineno-0-275"></a>        <span class="p">)</span>
 </span><span id="__span-0-276"><a id="__codelineno-0-276" name="__codelineno-0-276"></a>    <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="n">npt</span><span class="o">.</span><span class="n">NDArray</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">],</span> <span class="n">result</span><span class="p">)</span>
 </span></code></pre></div></td></tr></table></div>
