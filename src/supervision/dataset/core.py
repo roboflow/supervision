@@ -1717,13 +1717,15 @@ class DetectionDataset(BaseDataset):
         starting_image_id: int = 1,
         starting_annotation_id: int = 1,
         show_progress: bool = False,
+        *,
+        rle_masks: bool = False,
     ) -> tuple[int, int]:
         """Exports the dataset to COCO format. This method saves the images and their
         corresponding annotations in COCO format.
 
         !!! tip
 
-            The format of the mask is determined automatically based on its structure:
+            With the default `rle_masks=False`, the exporter selects the format:
 
             - If a mask contains multiple disconnected components or holes, it will be
             saved using the Run-Length Encoding (RLE) format for efficient storage and
@@ -1737,15 +1739,15 @@ class DetectionDataset(BaseDataset):
             `iscrowd=0` is always encoded as polygons, with holes joined to their
             outline along zero-width seams where a seam is found.
 
-        This automatic selection ensures that the masks are stored in the most
-        appropriate and space-efficient format, complying with COCO dataset
-        standards.
+        Set `rle_masks=True` for instance masks from sources such as YOLO.
+        This keeps disconnected parts and holes without marking the instance
+        as a crowd. Check that the reader accepts RLE for non-crowd objects.
 
         !!! note
 
-            When `detections.data` has no `iscrowd` field, the RLE fallback for
-            a single pixel or a line in one row or column sets `iscrowd=1`, even
-            for a single instance. By default,
+            By default, when `detections.data` has no `iscrowd` field, falling
+            back to RLE sets `iscrowd=1`, even for a single instance.
+            By default,
             :meth:`~supervision.dataset.core.DetectionDataset.from_coco` restores
             the pixels and the crowd flag. As a result,
             :meth:`~supervision.dataset.core.DetectionDataset.as_yolo` skips the
@@ -1782,6 +1784,9 @@ class DetectionDataset(BaseDataset):
                 exported file. Defaults to ``1``. Override for the same
                 multi-split reason as ``starting_image_id``.
             show_progress: If True, display a progress bar during saving.
+            rle_masks: Encode nonempty masks as uncompressed RLE, preserving
+                `iscrowd` and using `0` if absent. Polygon filters and
+                approximation do not apply. Defaults to False.
 
         Returns:
             A ``(next_image_id, next_annotation_id)`` tuple containing the
@@ -1866,6 +1871,7 @@ class DetectionDataset(BaseDataset):
                 starting_image_id=starting_image_id,
                 starting_annotation_id=starting_annotation_id,
                 show_progress=show_progress,
+                rle_masks=rle_masks,
             )
         return starting_image_id, starting_annotation_id
 

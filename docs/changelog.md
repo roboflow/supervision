@@ -43,6 +43,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Annotators**: `sv.Color.from_hex` now raises a clearer `TypeError` for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with `ValueError` and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
+- **Datasets and metrics**: Use `sv.DetectionDataset.as_coco(..., rle_masks=True)` to preserve mask pixels without inferring crowd status from shape. Existing crowd flags are kept. Default format selection and crowd inference are unchanged. In both modes, RLE encoding now splits runs longer than 2³¹ − 1 pixels to avoid overflow. ([#3392](https://github.com/roboflow/supervision/pull/3392))
+
 ## Releases
 
 Each release links to its GitHub release page.

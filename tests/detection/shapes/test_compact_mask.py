@@ -18,11 +18,11 @@ from supervision.detection.shapes.compact_mask import (
     _nearest_source_index,
     _resize_crop,
     _rle_area,
-    _rle_counts_int32,
     _rle_split_cols,
 )
 from supervision.detection.shapes.converters import (
     _mask_to_rle_counts,
+    _rle_counts_int32,
     _rle_counts_to_mask,
     mask_to_rle,
     mask_to_xyxy,

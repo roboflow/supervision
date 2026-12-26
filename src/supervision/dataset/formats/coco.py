@@ -579,6 +579,8 @@ def detections_to_coco_annotations(
     min_image_area_percentage: float = 0.0,
     max_image_area_percentage: float = 1.0,
     approximation_percentage: float = 0.75,
+    *,
+    rle_masks: bool = False,
 ) -> tuple[list[CocoDict], int]:
     """Convert :class:`~supervision.detection.core.Detections` to COCO ``annotations``
     entries.
@@ -603,6 +605,9 @@ def detections_to_coco_annotations(
             polygons. Parts are filtered one by one, so an object written with
             several parts can exceed this limit in total.
         approximation_percentage: Polygon-simplification ratio in ``[0, 1)``.
+        rle_masks: Encode nonempty masks as uncompressed RLE without polygon
+            filtering or simplification. Keep explicit ``iscrowd`` values and
+            use ``0`` when absent. Defaults to False.
 
     Returns:
         A ``(coco_annotations, next_annotation_id)`` tuple, where
@@ -612,7 +617,7 @@ def detections_to_coco_annotations(
         ValueError: If any detection has ``class_id`` equal to ``None``.
 
     Note:
-        For ``iscrowd=0`` annotations, ``segmentation`` is a
+        In the default mode, for ``iscrowd=0`` masks, ``segmentation`` is a
         ``list[list[float]]`` where each inner list encodes one polygon
         part as flat ``[x1, y1, x2, y2, ...]`` coordinates. A single
         object with *N* disjoint parts produces *N* inner lists. A hole is
@@ -621,14 +626,15 @@ def detections_to_coco_annotations(
         If no seam is found, a warning is issued and the hole stays a
         separate part.
 
-        When ``iscrowd`` is not in ``detections.data``, masks with holes
+        By default, when ``iscrowd`` is absent, masks with holes
         or multiple disjoint segments are auto-encoded as RLE
         (``iscrowd=1``); simple single-region masks use polygon format
         (``iscrowd=0``). A nonempty mask whose pixels lie in one row or
         column, such as a straight line one pixel thick, traces no polygon
         and is also encoded as RLE (``iscrowd=1``). Supply
-        ``data={"iscrowd": np.array([0])}`` to force polygon output
-        regardless of mask topology.
+        ``data={"iscrowd": np.array([0])}`` to select polygon encoding
+        when ``rle_masks=False``. If no polygon survives, the annotation has an
+        empty segmentation.
 
         The area limits filter only masks written as polygons: a mask with
         holes or multiple disjoint segments, written as RLE when ``iscrowd`` is
@@ -677,6 +683,9 @@ def detections_to_coco_annotations(
             mask_bool = mask
             if "iscrowd" in data:
                 iscrowd = int(np.asarray(data["iscrowd"]).item())
+            elif rle_masks:
+                # An encoding choice says nothing about the number of instances.
+                iscrowd = 0
             else:
                 # Unset: complex masks go to RLE (crowd), simple ones to polygons.
                 iscrowd = int(
@@ -685,7 +694,7 @@ def detections_to_coco_annotations(
                     or contains_multiple_segments(mask=mask_bool)
                 )
 
-            if not iscrowd:
+            if not iscrowd and not rle_masks:
                 approximate = partial(
                     approximate_mask_with_polygons,
                     mask=mask_bool,
@@ -730,7 +739,9 @@ def detections_to_coco_annotations(
                         "returned no polygons.",
                         stacklevel=2,
                     )
-            if iscrowd:
+            # Keep empty instance placeholders box-only, including their area.
+            encode_instance = rle_masks and np.asarray(mask_bool).any()
+            if iscrowd or encode_instance:
                 segmentation = {
                     "counts": cast(
                         list[int], mask_to_rle(mask=mask_bool, compressed=False)
@@ -1083,6 +1094,8 @@ def save_coco_annotations(
     starting_image_id: int = 1,
     starting_annotation_id: int = 1,
     show_progress: bool = False,
+    *,
+    rle_masks: bool = False,
 ) -> tuple[int, int]:
     """Save a DetectionDataset to a COCO-format ``annotations.json`` file.
 
@@ -1109,6 +1122,9 @@ def save_coco_annotations(
             file. Defaults to ``1``. Override for the same multi-split reason
             as ``starting_image_id``.
         show_progress: If ``True``, display a progress bar during saving.
+        rle_masks: Encode nonempty masks as uncompressed RLE without polygon
+            filtering or simplification. Keep explicit ``iscrowd`` values and
+            use ``0`` when absent. Defaults to False.
 
     Returns:
         A ``(next_image_id, next_annotation_id)`` tuple. The returned values
@@ -1197,6 +1213,7 @@ def save_coco_annotations(
             min_image_area_percentage=min_image_area_percentage,
             max_image_area_percentage=max_image_area_percentage,
             approximation_percentage=approximation_percentage,
+            rle_masks=rle_masks,
         )
 
         coco_annotations.extend(coco_annotation)
