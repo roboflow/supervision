@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `sv.process_video` no longer writes wrong frames when `callback` returns the same buffer for every frame. Frames waiting for the writer thread were overwritten by later ones; each returned frame is now copied before it is queued.
+
 ## Releases
 
 Each release links to its GitHub release page.
