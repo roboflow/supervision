@@ -553,6 +553,59 @@ def test_fallback_writer_default_codec_round_trips(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "frame_size",
+    [
+        pytest.param((65, 48), id="odd-width"),
+        pytest.param((64, 49), id="odd-height"),
+        pytest.param((65, 49), id="odd-width-and-height"),
+    ],
+)
+def test_fallback_writer_crops_odd_h264_frames(
+    tmp_path: Path, frame_size: tuple[int, int]
+) -> None:
+    """H.264 drops the last odd column and row, as `cv2.VideoWriter` does."""
+    target_path = tmp_path / "target.mp4"
+    width, height = frame_size
+    frame = np.full((height, width, 3), 255, dtype=np.uint8)
+    frame[:48, :64] = 60
+    writer = _VideoWriter(
+        str(target_path), _cv2.VideoWriter_fourcc(*"avc1"), 5.0, frame_size
+    )
+
+    writer.write(frame)
+    writer.release()
+
+    capture = _VideoCapture(str(target_path))
+    _, decoded = capture.read()
+    capture.release()
+    assert decoded is not None
+    assert decoded.shape == (48, 64, 3)
+    # A rescaled frame would keep some of the white border. The tolerance covers the
+    # color conversion, which rounds differently between PyAV versions.
+    np.testing.assert_allclose(decoded, 60, rtol=0, atol=8)
+
+
+@pytest.mark.parametrize(
+    "frame_size",
+    [
+        pytest.param((1, 48), id="one-pixel-wide"),
+        pytest.param((64, 1), id="one-pixel-high"),
+    ],
+)
+def test_fallback_writer_stays_closed_for_one_pixel_h264_side(
+    tmp_path: Path, frame_size: tuple[int, int]
+) -> None:
+    """H.264 has no even size to fall back to, so the writer does not open."""
+    target_path = tmp_path / "target.mp4"
+
+    writer = _VideoWriter(
+        str(target_path), _cv2.VideoWriter_fourcc(*"avc1"), 5.0, frame_size
+    )
+
+    assert not writer.isOpened()
+
+
+@pytest.mark.parametrize(
     ("codec", "fps", "frame_size", "bit_rate"),
     [
         pytest.param("mpeg4", 30.0, (96, 64), 368_640, id="mpeg4"),

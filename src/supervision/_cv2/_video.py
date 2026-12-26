@@ -447,6 +447,8 @@ class _VideoWriter:
 
         A frame rate that is not a positive finite number leaves the writer
         closed, as `cv2.VideoWriter` does, so `isOpened()` returns ``False``.
+        H.264 frames that are one pixel wide or high leave it closed too, as with
+        OpenCV's FFmpeg writer.
 
         Raises:
             NotImplementedError: If ``is_color`` is ``False``; grayscale
@@ -469,6 +471,13 @@ class _VideoWriter:
             if not math.isfinite(fps) or fps <= 0:
                 raise ValueError(f"Video frame rate must be positive, got {fps}")
             codec, pixel_format = _codec_details(fourcc)
+            width, height = frame_size
+            if codec == "libx264":
+                # H.264 with yuv420p needs even sides, so drop the last odd column and
+                # row, as `cv2.VideoWriter` does.
+                width, height = width // 2 * 2, height // 2 * 2
+                if width == 0 or height == 0:
+                    raise ValueError(f"H.264 cannot store frames of size {frame_size}")
             self._container = av.open(str(filename), mode="w")
             rate = Fraction(str(fps)).limit_denominator(100_000)
             # MPEG-4 limits the time-base denominator, which is the rate numerator.
@@ -476,8 +485,8 @@ class _VideoWriter:
                 rate = rate.limit_denominator(max(1, int(65_535 / fps)))
             self._stream = self._container.add_stream(codec, rate=rate)
             codec_context = self._stream.codec_context
-            codec_context.width = self._width
-            codec_context.height = self._height
+            codec_context.width = width
+            codec_context.height = height
             codec_context.pix_fmt = pixel_format
             encoder_options = _opencv_encoder_options(codec, fps, frame_size)
             if encoder_options:
@@ -508,8 +517,10 @@ class _VideoWriter:
 
         import av
 
+        codec_context = self._stream.codec_context
+        encoded = frame[: codec_context.height, : codec_context.width]
         video_frame = av.VideoFrame.from_ndarray(
-            np.ascontiguousarray(frame), format="bgr24"
+            np.ascontiguousarray(encoded), format="bgr24"
         )
         for packet in self._stream.encode(video_frame):
             self._container.mux(packet)
