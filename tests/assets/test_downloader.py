@@ -330,7 +330,7 @@ class TestDownloadAssets:
         target_directory = tmp_path / "nested" / "assets"
         response = _mock_streaming_response(b"asset-bytes")
 
-        with patch("supervision.io.file.requests.get", return_value=response):
+        with patch("requests.get", return_value=response):
             result = download_assets(filename, directory=target_directory)
 
         assert result == str(target_directory / filename)
