@@ -1338,8 +1338,10 @@ class LineZoneAnnotator:
         annotation_shape = (annotation_dim, annotation_dim)
         annotation_center = Point(annotation_dim // 2, annotation_dim // 2)
 
-        annotation: npt.NDArray[np.uint8] = np.zeros(
-            (*annotation_shape, 3), dtype=np.uint8
+        # The alpha channel alone fades the antialiased glyph edges, so the color under
+        # them must be the text color: black here would leave a dark outline.
+        annotation: npt.NDArray[np.uint8] = np.full(
+            (*annotation_shape, 3), text_color.as_bgr(), dtype=np.uint8
         )
         annotation_alpha: npt.NDArray[np.uint8] = np.zeros(
             (*annotation_shape, 1), dtype=np.uint8
