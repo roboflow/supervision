@@ -926,6 +926,124 @@ class TestCSVSinkArrayData:
         with path.open(newline="") as file:
             return list(csv.DictReader(file))
 
+    @staticmethod
+    def _read_timestamp_cell(path: Path) -> list[Any]:
+        """Decode the timestamp array from the first row in the selected format."""
+        if path.suffix == ".csv":
+            with path.open(newline="") as file:
+                row = next(csv.DictReader(file))
+            timestamps = json.loads(row["times"])
+        else:
+            timestamps = json.loads(path.read_text())[0]["times"]
+        assert isinstance(timestamps, list)
+        return timestamps
+
+    def test_long_timestamp_array_keeps_every_entry(self, tmp_path: Path) -> None:
+        """NumPy's display threshold must not shorten a CSV timestamp history."""
+        times = np.arange(1200).astype("datetime64[ms]")
+        times[500] = np.datetime64("NaT", "ms")
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, :]}
+        )
+
+        with np.printoptions(threshold=1000):
+            rows = self._write_rows(tmp_path / "times.csv", detections)
+
+        expected = np.datetime_as_string(times).tolist()
+        expected[500] = None
+        assert json.loads(rows[0]["times"]) == expected
+
+    @pytest.mark.parametrize(
+        ("times", "expected"),
+        [
+            pytest.param(
+                np.array([["2026-01-02", "NaT"]], dtype="M8[D]").astype(
+                    np.dtype("M8[D]").newbyteorder("S")
+                ),
+                [["2026-01-02", None]],
+                id="non-native-matrix",
+            ),
+            pytest.param(
+                np.ma.array(np.array([0, 1], dtype="M8[us]"), mask=[False, True]),
+                ["1970-01-01T00:00:00.000000", None],
+                id="masked-microseconds",
+            ),
+            pytest.param(
+                np.array([1, "NaT"], dtype="M8[ns]"), [1, None], id="nanoseconds"
+            ),
+            pytest.param(
+                np.array(["1970-01-01", "10000-01-01"], dtype="M8[D]"),
+                ["1970-01-01", 2932897],
+                id="out-of-range",
+            ),
+            pytest.param(
+                np.array([2**63 - 1, -1, "NaT"], dtype="datetime64[10ms]"),
+                [2**63 - 1, "1969-12-31T23:59:59.990", None],
+                id="positive-step-overflow",
+            ),
+            pytest.param(
+                np.ma.array(
+                    np.array([-(2**63) + 1, 1, 2**63 - 1], dtype="datetime64[10ms]"),
+                    mask=[False, False, True],
+                ),
+                [-(2**63) + 1, "1970-01-01T00:00:00.010", None],
+                id="negative-step-overflow-and-mask",
+            ),
+            pytest.param(
+                np.array([2**64 // 7, -(2**64 // 7), 1, "NaT"], dtype="M8[W]"),
+                [2**64 // 7, -(2**64 // 7), "1970-01-08", None],
+                id="week-to-day-overflow",
+            ),
+            pytest.param(
+                np.array([2**64 // 70, -(2**64 // 70), 1, "NaT"], dtype="M8[10W]"),
+                [2**64 // 70, -(2**64 // 70), "1970-03-12", None],
+                id="stepped-week-to-day-overflow",
+            ),
+            pytest.param(
+                np.array([0, 1, -(2**63)], dtype=np.int64).view("datetime64[0ms]"),
+                ["1970-01-01T00:00:00.000", "1970-01-01T00:00:00.000", None],
+                id="zero-step-and-nat",
+            ),
+            pytest.param(np.array([], dtype="M8[D]"), [], id="empty"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("sink_type", "suffix"),
+        [
+            pytest.param(sv.CSVSink, ".csv", id="csv"),
+            pytest.param(sv.JSONSink, ".json", id="json"),
+        ],
+    )
+    def test_timestamp_cells_preserve_values(
+        self,
+        tmp_path: Path,
+        times: np.ndarray,
+        expected: list[Any],
+        sink_type: type[sv.CSVSink] | type[sv.JSONSink],
+        suffix: str,
+    ) -> None:
+        """The sink writes the expected timestamps, preserving nested list structure."""
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, ...]}
+        )
+        path = tmp_path / f"times{suffix}"
+
+        with sink_type(str(path)) as sink:
+            sink.append(detections)
+
+        assert self._read_timestamp_cell(path) == expected
+
+    def test_scalar_timestamps_keep_plain_text(self, tmp_path: Path) -> None:
+        """A timestamp per detection stays an unquoted date after CSV parsing."""
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]),
+            data={"time": np.array(["2026-01-02"], dtype="M8[D]")},
+        )
+
+        rows = self._write_rows(tmp_path / "scalar.csv", detections)
+
+        assert rows[0]["time"] == "2026-01-02"
+
     def test_high_dimensional_embedding_round_trips_exactly(
         self, tmp_path: Path
     ) -> None:

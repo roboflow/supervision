@@ -116,6 +116,51 @@ def _extra_field_names(
     return extra_fields
 
 
+def _datetime_to_python(value: np.generic | np.ndarray) -> Any:
+    """Convert NumPy timestamps for JSON output and array-valued CSV cells.
+
+    Args:
+        value: A NumPy datetime64 scalar or array.
+
+    Returns:
+        A Python scalar or nested list following NumPy's ``tolist()`` conventions,
+        with ISO strings for Python dates, integer counts for other timestamps,
+        and None for missing values.
+
+    Example:
+        ```pycon
+        >>> _datetime_to_python(np.array(["2026-01-02", "NaT"], dtype="M8[D]"))
+        ['2026-01-02', None]
+
+        ```
+    """
+    dates = np.asarray(value)
+    # Native byte order is required for NumPy's date formatter.
+    dates = dates.astype(dates.dtype.newbyteorder("="), copy=False)
+    unit, step = np.datetime_data(dates.dtype)
+    # NumPy converts weeks to days before building Python dates.
+    scale = step * 7 if unit == "W" else step
+    # A zero-step dtype can be converted directly, just like a unit-step dtype.
+    if scale <= 1:
+        result = dates.astype(object)
+    else:
+        # Avoid wrapping into a plausible date or the reserved int64 minimum (NaT).
+        counts = dates.view(np.int64)
+        limit = np.iinfo(np.int64).max // scale
+        safe = (counts >= -limit) & (counts <= limit)
+        result = counts.astype(object)
+        result[safe] = dates[safe].astype(object)
+        result[np.isnat(dates)] = None
+    masked = np.ma.getmaskarray(value)
+    # Keep integer equivalents that were already valid JSON; only Python
+    # dates need the newly supported text representation.
+    is_date = np.frompyfunc(lambda item: isinstance(item, datetime.date), 1, 1)
+    format_as_iso = np.asarray(is_date(result), dtype=bool) & ~masked
+    result[format_as_iso] = np.datetime_as_string(dates[format_as_iso])
+    result[masked] = None
+    return result.tolist()
+
+
 class JSONSink:
     """A utility class for saving detection data to a JSON file. This class is designed
     to efficiently serialize detection objects into a JSON format, allowing for the
@@ -261,18 +306,7 @@ class JSONSink:
             ```
         """
         if value.dtype.kind == "M":
-            dates = np.asarray(value)
-            # Native byte order is required for NumPy's date formatter.
-            dates = dates.astype(dates.dtype.newbyteorder("="), copy=False)
-            result = dates.astype(object)
-            masked = np.ma.getmaskarray(value)
-            # Keep integer equivalents that were already valid JSON; only Python
-            # dates need the newly supported text representation.
-            is_date = np.frompyfunc(lambda item: isinstance(item, datetime.date), 1, 1)
-            format_as_iso = np.asarray(is_date(result), dtype=bool) & ~masked
-            result[format_as_iso] = np.datetime_as_string(dates[format_as_iso])
-            result[masked] = None
-            return result.tolist()
+            return _datetime_to_python(value)
         if not value.dtype.names:
             return value.tolist()
         if not isinstance(value, np.ndarray) or not value.ndim:
