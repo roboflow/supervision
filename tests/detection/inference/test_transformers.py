@@ -524,6 +524,67 @@ class TestProcessTransformersV5SemanticOrInstanceSegmentationResult:
         assert out["confidence"].shape == (0,)
 
     @pytest.mark.parametrize(
+        ("segments_info", "expected_class_ids", "expected_scores", "expected_xyxy"),
+        [
+            pytest.param(
+                [
+                    {"id": 1, "label_id": 7, "was_fused": True, "score": 0.8},
+                    {"id": 2, "label_id": 5, "was_fused": False, "score": 0.7},
+                    {"id": 1, "label_id": 7, "was_fused": True, "score": 0.9},
+                ],
+                [7, 5],
+                [0.9, 0.7],
+                [[0, 0, 1, 2], [2, 0, 3, 1]],
+                id="fused-segment-listed-per-query",
+            ),
+            pytest.param(
+                [
+                    {"id": 0, "label_id": 7, "was_fused": False, "score": 0.9},
+                    {"id": 1, "label_id": 7, "was_fused": False, "score": 0.8},
+                    {"id": 2, "label_id": 5, "was_fused": False, "score": 0.7},
+                ],
+                [7, 5],
+                [0.8, 0.7],
+                [[0, 0, 1, 2], [2, 0, 3, 1]],
+                id="instance-covered-by-later-one",
+            ),
+            pytest.param(
+                [
+                    {"id": 1, "label_id": 7, "was_fused": False, "score": 0.9},
+                    {"id": 1, "label_id": 7, "was_fused": False, "score": 0.8},
+                ],
+                [7, 7],
+                [0.9, 0.8],
+                [[0, 0, 1, 2], [0, 0, 1, 2]],
+                id="separate-instances-share-id",
+            ),
+        ],
+    )
+    def test_segment_map_drops_repeated_and_empty_segments(
+        self,
+        segments_info: list[dict[str, object]],
+        expected_class_ids: list[int],
+        expected_scores: list[float],
+        expected_xyxy: list[list[int]],
+    ) -> None:
+        """Fused entries become one detection, entries without pixels none."""
+        segment_map = np.full((3, 5), -1)
+        segment_map[:, :2] = 1
+        segment_map[:2, 2:4] = 2
+        seg_result = {
+            "segmentation": _FakeDetachTensor(segment_map),
+            "segments_info": segments_info,
+        }
+
+        out = process_transformers_v5_semantic_or_instance_segmentation_result(
+            seg_result, None
+        )
+
+        np.testing.assert_array_equal(out["class_id"], expected_class_ids)
+        np.testing.assert_array_equal(out["confidence"], expected_scores)
+        np.testing.assert_array_equal(out["xyxy"], expected_xyxy)
+
+    @pytest.mark.parametrize(
         "first_segment_id",
         [
             pytest.param(0, id="mask2former-ids-from-0"),

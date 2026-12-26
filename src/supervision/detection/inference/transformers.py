@@ -176,6 +176,8 @@ def process_transformers_v5_semantic_or_instance_segmentation_result(
     """
     segments_info = segmentation_result["segments_info"]
     segmentation_array = _to_numpy(segmentation_result["segmentation"].detach())
+    if segmentation_array.ndim == 2:
+        segments_info = _segments_in_map(segments_info, segmentation_array)
     scores = np.array([segment["score"] for segment in segments_info], dtype=float)
     class_ids = np.array([segment["label_id"] for segment in segments_info], dtype=int)
     if len(segments_info) == 0:
@@ -202,6 +204,52 @@ def process_transformers_v5_semantic_or_instance_segmentation_result(
         class_id=class_ids,
         data=data,
     )
+
+
+def _segments_in_map(
+    segments_info: list[dict[str, Any]], segmentation_map: npt.NDArray[Any]
+) -> list[dict[str, Any]]:
+    """Merge repeated fused entries of `segments_info` and drop empty ones.
+
+    Some image processors list a fused segment once per merged query, all with the
+    same id. Some keep the entry of an instance that a later one covers completely,
+    although no pixel has its id.
+
+    Args:
+        segments_info: Entries with the keys `id`, `label_id` and `score`. The key
+            `was_fused` marks entries of a fused segment.
+        segmentation_map: Map of segment ids with shape `(H, W)`.
+
+    Returns:
+        The entries whose id occurs in the map, in input order. Fused entries that
+        share an id and a label become one, with the highest score.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> segments_info = [
+        ...     {"id": 1, "label_id": 7, "was_fused": True, "score": 0.8},
+        ...     {"id": 1, "label_id": 7, "was_fused": True, "score": 0.9},
+        ...     {"id": 2, "label_id": 5, "was_fused": False, "score": 0.6},
+        ... ]
+        >>> _segments_in_map(segments_info, np.array([[0, 1], [1, 1]]))
+        [{'id': 1, 'label_id': 7, 'was_fused': True, 'score': 0.9}]
+
+        ```
+    """
+    segments: dict[Any, dict[str, Any]] = {}
+    for index, segment in enumerate(segments_info):
+        # Transformers can give separate instances the same id, so only entries
+        # marked as fused are merged.
+        is_fused = segment.get("was_fused", False)
+        key = (segment["id"], segment["label_id"]) if is_fused else index
+        if key not in segments or segment["score"] > segments[key]["score"]:
+            segments[key] = segment
+    return [
+        segment
+        for segment in segments.values()
+        if (segmentation_map == segment["id"]).any()
+    ]
 
 
 def process_transformers_v4_panoptic_segmentation_result(
