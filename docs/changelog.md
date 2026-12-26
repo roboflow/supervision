@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `sv.DetectionDataset.from_yolo`, `sv.KeyPointsDataset.from_yolo` and the COCO and YOLO pose exports no longer swap the width and height of TIFF images whose EXIF orientation turns them by 90 degrees. Pillow 11 and later already report the turned size of such files, so it was swapped twice.
+
 ## Releases
 
 Each release links to its GitHub release page.

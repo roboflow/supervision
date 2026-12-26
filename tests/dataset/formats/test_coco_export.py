@@ -942,12 +942,21 @@ class TestSaveCocoAnnotationsHeaderSizeReads:
         assert coco["images"][0]["height"] == 8
         assert coco["images"][0]["width"] == 12
 
-    def test_header_sizes_follow_exif_orientation(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "image_name",
+        [
+            pytest.param("photo.jpg", id="jpeg"),
+            pytest.param("photo.tif", id="tiff"),
+        ],
+    )
+    def test_header_sizes_follow_exif_orientation(
+        self, tmp_path: Path, image_name: str
+    ) -> None:
         """Sizes follow the EXIF rotation that loading the image applies."""
-        image_path = str(tmp_path / "photo.jpg")
+        image_path = str(tmp_path / image_name)
         exif = Image.Exif()
         exif[0x0112] = 6
-        Image.new("RGB", (12, 8)).save(image_path, exif=exif.tobytes())
+        Image.new("RGB", (12, 8)).save(image_path, exif=exif)
         dataset = DetectionDataset(
             classes=["object"],
             images=[image_path],
