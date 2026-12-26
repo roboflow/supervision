@@ -51,6 +51,32 @@ def _object_wrapped(value: Any) -> npt.NDArray[np.object_]:
     return wrapper
 
 
+class _NoUfuncArray(np.ndarray):
+    """Array subclass that refuses NumPy arithmetic."""
+
+    __array_ufunc__ = None  # type: ignore[assignment]
+
+
+class _Complex128Subclass(np.complex128):
+    """Subclass of the NumPy complex scalar."""
+
+
+class _EqualsComplex128(type):
+    """Metaclass whose classes compare equal to `np.complex128`."""
+
+    def __eq__(cls, other: object) -> bool:
+        """Claim equality with `np.complex128`."""
+        return other is np.complex128 or type.__eq__(cls, other)
+
+    __hash__ = type.__hash__
+
+
+class _EqualityArray(np.ndarray, metaclass=_EqualsComplex128):
+    """Array subclass whose type passes an equality test for a complex scalar."""
+
+    __array_ufunc__ = None  # type: ignore[assignment]
+
+
 @pytest.mark.parametrize(
     ("input_shape", "result_shape", "expected_shape"),
     [
@@ -511,6 +537,7 @@ class TestScaleImage:
             pytest.param((100, 100), 0.29, (29, 29), id="square-at-0.29"),
             pytest.param((600, 600), 0.57, (342, 342), id="square-at-0.57"),
             pytest.param((100, 100), 0.255, (25, 25), id="fractional-rounds-down"),
+            pytest.param((100, 100), 0.58, (58, 58), id="float-recovers-pixel"),
         ],
     )
     def test_keeps_whole_product_size(
@@ -522,6 +549,59 @@ class TestScaleImage:
         """A whole product of size and factor is kept despite float error."""
         # given
         image = np.zeros((*image_hw, 3), dtype=np.uint8)
+
+        # when
+        result = scale_image(image=image, scale_factor=scale_factor)
+
+        # then
+        assert result.shape == (*expected_hw, 3)
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        ("scale_factor", "expected_hw"),
+        [
+            pytest.param(np.complex128(0.58), (57, 115), id="complex128-scalar"),
+            pytest.param(np.array(0.58 + 0j), (57, 115), id="complex128-zero-dim"),
+            pytest.param(
+                np.complex64(0.58),
+                # Legacy promotion widens to complex128 and loses the pixel.
+                (57, 115)
+                if (1 * np.complex64(1)).dtype == np.complex128
+                else (58, 116),
+                id="complex64-scalar-promotion",
+            ),
+            pytest.param(np.array([0.58 + 0j]), (58, 116), id="one-element"),
+            pytest.param(
+                np.array([np.complex128(0.58)], dtype=object),
+                (58, 116),
+                id="object-one-element",
+            ),
+            pytest.param(
+                _object_wrapped(np.array([0.58 + 0j])),
+                (58, 116),
+                id="object-wrapped-one-element",
+            ),
+            pytest.param(
+                np.array(0.58 + 0j).view(_NoUfuncArray),
+                (58, 116),
+                id="subclass-zero-dim",
+            ),
+            pytest.param(
+                np.array(0.58 + 0j).view(_EqualityArray),
+                (58, 116),
+                id="type-equals-complex128",
+            ),
+            pytest.param(_Complex128Subclass(0.58), (58, 116), id="scalar-subclass"),
+        ],
+    )
+    def test_complex_factor_size(
+        self, scale_factor: Any, expected_hw: tuple[int, int]
+    ) -> None:
+        """Skip rounding correction for plain NumPy complex factors."""
+        # given
+        image = np.zeros((100, 200, 3), dtype=np.uint8)
 
         # when
         result = scale_image(image=image, scale_factor=scale_factor)
