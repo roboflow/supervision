@@ -1,8 +1,9 @@
 """Tests for notebook display helpers."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -145,6 +146,74 @@ def test_plot_image_makes_noncontiguous_grayscale_input_contiguous(
     plt.close(figure)
     assert actual.flags.c_contiguous
     np.testing.assert_array_equal(actual, image)
+
+
+@pytest.mark.parametrize(
+    "plot",
+    [
+        pytest.param(plot_image, id="single"),
+        pytest.param(
+            lambda image: plot_images_grid(images=[image], grid_size=(1, 1)),
+            id="grid",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "shape",
+    [
+        pytest.param((3, 4), id="two-dimensional"),
+        pytest.param((3, 4, 1), id="trailing-channel-axis"),
+    ],
+)
+def test_plot_preserves_strided_grayscale_mask(
+    monkeypatch: pytest.MonkeyPatch,
+    plot: Callable[[npt.NDArray[np.uint8]], None],
+    shape: tuple[int, ...],
+) -> None:
+    """Single and grid plots retain masked pixels in strided grayscale views."""
+    import matplotlib.pyplot as plt
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    source = np.arange(12, dtype=np.uint8).reshape(shape)
+    image = np.ma.masked_equal(source, 6)[:, ::2]
+    expected = image.reshape(3, 2)
+
+    plot(image)
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    actual = drawn.get_array()
+    plt.close(figure)
+    assert actual.flags.c_contiguous
+    np.testing.assert_array_equal(np.ma.getmaskarray(actual), expected.mask)
+    np.testing.assert_array_equal(np.ma.getdata(actual), expected.data)
+
+
+@pytest.mark.parametrize(
+    "plot",
+    [
+        pytest.param(plot_image, id="single"),
+        pytest.param(
+            lambda image: plot_images_grid([image], grid_size=(1, 1)), id="grid"
+        ),
+    ],
+)
+def test_plot_draws_array_like_grayscale_input(
+    monkeypatch: pytest.MonkeyPatch,
+    plot: Callable[[memoryview], None],
+) -> None:
+    """An array-like without NumPy flags is converted and drawn."""
+    import matplotlib.pyplot as plt
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    source = np.arange(12, dtype=np.uint8).reshape(3, 4)
+
+    plot(source.data)
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    plt.close(figure)
+    np.testing.assert_array_equal(drawn.get_array(), source)
 
 
 def test_plot_images_grid_rejects_excess_images_before_conversion() -> None:

@@ -62,7 +62,8 @@ def _to_matplotlib_image(
         ```
     """
     if rgb_order or _is_single_channel(image_np):
-        return np.ascontiguousarray(image_np)
+        # asanyarray keeps a MaskedArray mask and still converts array-likes.
+        return np.asanyarray(image_np, order="C")
     if image_np.ndim == 3 and image_np.shape[2] == 4:
         return np.ascontiguousarray(image_np[..., [2, 1, 0, 3]])
     return cast(npt.NDArray[np.uint8], cv2.cvtColor(image_np, cv2.COLOR_BGR2RGB))
