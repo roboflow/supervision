@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from supervision.detection.core import Detections
 from supervision.detection.overlap._fusion import _box_weighted_fusion_clusters
 from supervision.detection.overlap._mask_fusion import (
     _FusedMask,
@@ -14,6 +15,10 @@ from supervision.detection.overlap._mask_fusion import (
 )
 from supervision.detection.overlap.iou import OverlapMetric
 from supervision.detection.shapes.compact_mask import CompactMask
+
+
+class _MaskArray(np.ndarray):
+    """Represent a caller's dense array subclass."""
 
 
 def _rect_masks(
@@ -334,3 +339,54 @@ class TestMaskFusionEdgeCases:
         fused = fused_masks[0]
         assert fused is not None
         assert np.array_equal(_paint(fused, (20, 20)), masks[0])
+
+    def test_masked_array_hidden_pixels_count_as_background(self) -> None:
+        """Masked entries in dense MaskedArray masks are treated as background."""
+        raw = np.zeros((2, 10, 10), dtype=bool)
+        raw[:, 0:6, 0:6] = True
+        hidden = np.zeros((2, 10, 10), dtype=bool)
+        hidden[0, 0:4, 0:6] = True
+        masked = np.ma.array(raw, mask=hidden)
+        boxes = np.array([[0, 0, 5, 5], [0, 0, 5, 5]], dtype=np.float32)
+
+        _, _, labels, fused_masks = _mask_weighted_fusion_clusters(
+            boxes, np.array([0.9, 0.8]), None, 0.5, OverlapMetric.IOU, masked
+        )
+        painted = _paint_fused_masks(masked, np.array([0, 1]), fused_masks)
+
+        assert len(set(labels.tolist())) == 2
+        expected = raw.copy()
+        expected[hidden] = False
+        assert np.array_equal(painted, expected)
+        assert not isinstance(painted, np.ma.MaskedArray)
+
+    def test_singleton_preserves_dense_array_subclass(self) -> None:
+        """A singleton retains the type of its non-masked dense mask."""
+        masks = np.array([[[True, False], [False, True]]]).view(_MaskArray)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 2, 2]], dtype=float),
+            mask=masks,
+            confidence=np.array([0.9]),
+            class_id=np.array([0]),
+        )
+
+        result = detections.with_fusion()
+
+        assert isinstance(result.mask, _MaskArray)
+        assert np.array_equal(result.mask, masks)
+
+    def test_wide_mask_vote_treats_masked_array_entries_as_background(self) -> None:
+        """Direct _wide_mask_vote calls ignore hidden MaskedArray pixels."""
+        from supervision.detection.overlap._mask_fusion import _wide_mask_vote
+
+        raw = np.zeros((2, 10, 10), dtype=bool)
+        raw[:, 0:6, 0:6] = True
+        hidden = np.zeros((2, 10, 10), dtype=bool)
+        hidden[:, 0:4, 0:6] = True
+        masked = np.ma.array(raw, mask=hidden)
+
+        voted = _wide_mask_vote(masked, [(0, (1, 0)), (1, (1, 0))], [0, 0, 6, 6])
+
+        expected = np.zeros((6, 6), dtype=bool)
+        expected[4:6, :] = True
+        assert np.array_equal(voted, expected)
