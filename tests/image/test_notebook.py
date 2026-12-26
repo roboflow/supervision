@@ -215,6 +215,10 @@ class _FixedFrame(np.ndarray):
         """Reject reshaping a frame with fixed axes."""
         raise ValueError("Frame axes are fixed")
 
+    def copy(self, *args: object, **kwargs: object) -> NoReturn:
+        """Reject copying, which can change the layout."""
+        raise ValueError("Frame axes are fixed")
+
 
 @pytest.mark.parametrize(
     "plot",
@@ -239,6 +243,13 @@ class _FixedFrame(np.ndarray):
             ),
             id="masked-fixed-frame",
         ),
+        pytest.param(
+            np.ma.floor_divide(
+                np.arange(12, dtype=np.uint8).reshape(3, 4, 1).view(_FixedFrame),
+                (np.arange(12).reshape(3, 4, 1) != 6).astype(np.uint8),
+            ),
+            id="fixed-frame-mask",
+        ),
     ],
 )
 def test_plot_draws_array_like_grayscale_input(
@@ -251,7 +262,7 @@ def test_plot_draws_array_like_grayscale_input(
 
     monkeypatch.setattr(plt, "show", lambda: None)
     expected = np.arange(12, dtype=np.uint8).reshape(3, 4)
-    hidden = np.ma.getmaskarray(np.asanyarray(image)).reshape(expected.shape)
+    hidden = np.array(np.ma.getmaskarray(np.asanyarray(image))).reshape(expected.shape)
 
     plot(image)
 
