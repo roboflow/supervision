@@ -13,6 +13,7 @@ from supervision.detection.overlap.matching import (
     _match_detection_batch_with_target_indices,
     match_detections,
 )
+from supervision.detection.shapes.converters import mask_to_xyxy
 
 
 class TestGreedyMatch:
@@ -71,6 +72,13 @@ def _classified(xyxy: list[list[int]], class_id: list[int]) -> Detections:
     return Detections(
         xyxy=np.array(xyxy, dtype=np.float32), class_id=np.array(class_id)
     )
+
+
+def _diagonal_masks() -> Detections:
+    """Two disjoint diagonals have identical bounding boxes."""
+    diagonal = np.eye(4, dtype=bool)
+    masks = np.stack([diagonal, np.fliplr(diagonal)])
+    return Detections(xyxy=mask_to_xyxy(masks), mask=masks, class_id=np.array([0, 0]))
 
 
 class TestMatchDetections:
@@ -144,6 +152,33 @@ class TestMatchDetections:
                 [],
                 id="contested-assignment-stays-one-to-one",
             ),
+            pytest.param(
+                _diagonal_masks(),
+                _diagonal_masks()[::-1],
+                {},
+                [[0, 0], [1, 1]],
+                [],
+                [],
+                id="box-ties-keep-input-order-by-default",
+            ),
+            pytest.param(
+                _diagonal_masks(),
+                _diagonal_masks()[::-1],
+                {"use_shared_geometry": True},
+                [[0, 1], [1, 0]],
+                [],
+                [],
+                id="masks-resolve-box-ties",
+            ),
+            pytest.param(
+                _diagonal_masks(),
+                _classified([[0, 0, 3, 3]], [0]),
+                {"use_shared_geometry": True},
+                [[0, 0]],
+                [1],
+                [],
+                id="one-sided-masks-fall-back-to-boxes",
+            ),
         ],
     )
     def test_reports_matched_and_unmatched_indices(
@@ -163,6 +198,18 @@ class TestMatchDetections:
         assert matched_pairs.tolist() == expected_pairs
         assert unmatched_a.tolist() == expected_unmatched_a
         assert unmatched_b.tolist() == expected_unmatched_b
+
+    def test_incompatible_mask_sizes_raise(self) -> None:
+        """Shared masks must be in the same image dimensions."""
+        first = _diagonal_masks()
+        second = Detections(
+            xyxy=np.array([[0, 0, 3, 3]]),
+            mask=np.ones((1, 4, 5), dtype=bool),
+            class_id=np.array([0]),
+        )
+
+        with pytest.raises(ValueError, match="must share the same"):
+            match_detections(first, second, use_shared_geometry=True)
 
     def test_iou_threshold_filters_pairs(self) -> None:
         """Partial overlap below the threshold is not paired."""
