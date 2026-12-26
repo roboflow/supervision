@@ -56,13 +56,14 @@ def main(
 
     ### get the video fps
     cap = cv2.VideoCapture(source_video_path)
-    fps = int(cap.get(cv2.CAP_PROP_FPS))
+    fps = cap.get(cv2.CAP_PROP_FPS)
     cap.release()
 
     ### tracker config
+    # Trackers scales this buffer from 30 FPS units to the source frame rate.
     byte_tracker = ByteTrackTracker(
         track_activation_threshold=track_activation_threshold,
-        lost_track_buffer=track_seconds * fps,
+        lost_track_buffer=track_seconds * 30,
         minimum_iou_threshold=1 - minimum_matching_threshold,
         frame_rate=fps,
     )

@@ -43,6 +43,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Annotators**: `sv.Color.from_hex` now raises a clearer `TypeError` for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with `ValueError` and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
+- **Video and utilities**: Fix the lost-track timeout in both heatmap examples so `track_seconds` stays independent of video frame rate.
+
 ## Releases
 
 Each release links to its GitHub release page.
