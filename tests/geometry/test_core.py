@@ -187,6 +187,20 @@ def test_vector_cross_product(
             id="signed-unsigned-promotion-loses-unit",
         ),
         pytest.param(
+            object,
+            ((np.int8(0), 0), (256, 0), (0, float("inf"))),
+            np.inf,
+            np.float64,
+            id="nonfinite-out-of-range-python-int",
+        ),
+        pytest.param(
+            np.float16,
+            ((0, 0), (65504, -1), (1, 1)),
+            65505.0,
+            np.float64,
+            id="float16-above-maximum-rounds-to-finite",
+        ),
+        pytest.param(
             np.float16,
             ((0, 0), (300, 0), (0, 300)),
             90000.0,
@@ -222,7 +236,7 @@ def test_vector_cross_product_numpy_coordinates(
     expected_result: int | float,
     expected_type: type,
 ) -> None:
-    """Keep the promoted scalar type when it can represent the cross product."""
+    """Check scalar types from _cross_product and _box_integer_product."""
     start, end, point = np.array(points, dtype=dtype)
     vector = Vector(Point(*start), Point(*end))
 

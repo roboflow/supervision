@@ -44,13 +44,16 @@ def get_polygon_center(polygon: npt.NDArray[np.number]) -> Point:
     coords = polygon.astype(np.float64, copy=False)
     if not np.isfinite(coords).all():
         center = _float_polygon_center(coords)
+    # At this magnitude float64 loses half-unit resolution, even without overflow.
+    elif np.max(np.abs(coords)) >= 2**52:
+        center = _exact_polygon_center(coords)
     else:
         try:
             with np.errstate(over="raise", under="raise"):
                 center = _float_polygon_center(coords)
         except FloatingPointError:
             # float64 cannot hold the intermediate sums of this polygon.
-            center = _exact_polygon_center(coords).round()
+            center = _exact_polygon_center(coords)
 
     return Point(x=center[0], y=center[1])
 
@@ -89,13 +92,13 @@ def _float_polygon_center(
 
 
 def _exact_polygon_center(coords: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-    """Compute the centroid with exact sums before converting to float64.
+    """Round the exact centroid before converting it to float64.
 
     Args:
         coords: Finite polygon vertices before shifting, with shape `(n, 2)`.
 
     Returns:
-        The centroid or, for zero signed area, the mean of the vertices.
+        The rounded centroid or, for zero signed area, the rounded vertex mean.
 
     Example:
         ```pycon
@@ -127,7 +130,7 @@ def _exact_polygon_center(coords: npt.NDArray[np.float64]) -> npt.NDArray[np.flo
     center = np.empty(2, dtype=np.float64)
     for axis, value in enumerate((center_x, center_y)):
         try:
-            center[axis] = float(value)
+            center[axis] = float(round(value))
         except OverflowError:
             # Crossing edges can place the signed centroid outside the float64 range.
             center[axis] = np.inf if value > 0 else -np.inf

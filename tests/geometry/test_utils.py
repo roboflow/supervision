@@ -141,14 +141,28 @@ def test_get_polygon_center(polygon: np.ndarray, expected_result: Point) -> None
             id="shift-overflow-translated-trapezoid",
         ),
         pytest.param(
-            np.array([[7e110, 4], [3e110, 9], [2e110, 7], [8e110, 6]]),
-            Point(x=5e110, y=6.0),
+            np.array([[7, 4], [3, 9], [2, 7], [8, 6]]) * [2.0**365, 1.0],
+            Point(x=5 * 2.0**365, y=6.0),
             id="zero-area-extreme-span",
         ),
         pytest.param(
             np.array([[-1e308, 0.0], [1e308, 0.0], [1e308, 5e-324], [-1e308, 1.5]]),
-            Point(x=-1e308 / 3, y=0.0),
+            Point(x=-1e308 / 3, y=1.0),
             id="shift-overflow-subnormal-height",
+        ),
+        pytest.param(
+            np.array([[-1e308, 0.0], [1e308, 0.0], [-1e308, 1.5]]),
+            Point(x=-1e308 / 3, y=0.0),
+            id="exact-half-rounds-to-even",
+        ),
+        *(
+            pytest.param(
+                np.array([[-7.0, -1.0], [7.0, -1.0], [7.0, 1.0], [-7.0, 1.0]])
+                * [2.0**exponent, 1.0],
+                Point(x=0.0, y=0.0),
+                id=f"finite-weighted-sum-cancellation-{exponent}",
+            )
+            for exponent in (50, 350)
         ),
         # The crossing edges give a signed centroid at (3 * width, 5 / 8).
         pytest.param(
@@ -192,7 +206,7 @@ def test_get_polygon_center(polygon: np.ndarray, expected_result: Point) -> None
 def test_get_polygon_center_with_large_coordinates(
     polygon: np.ndarray, expected_result: Point
 ) -> None:
-    """Calculate centroids without overflow, underflow or precision loss."""
+    """Check rounded centers across _float_polygon_center and _exact_polygon_center."""
     with np.errstate(over="raise", under="raise"):
         result = get_polygon_center(polygon)
 

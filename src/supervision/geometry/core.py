@@ -246,8 +246,10 @@ class Vector:
                 vector. Python coordinates produce an int or float. NumPy scalars
                 retain their promoted type when possible. Integer results that
                 would lose precision widen to NumPy int64, then uint64, then
-                Python int. Narrow floats widen to float64 on overflow or if
-                rounding would erase a nonzero result.
+                Python int. Narrow floats widen to float64 if the computed
+                finite value exceeds their range or would round to zero.
+                This protects the final cast only. Earlier subtraction or
+                multiplication can still lose precision.
 
         Example:
             For a vector from ``start`` to ``end``, the cross product is positive
@@ -276,17 +278,18 @@ class Vector:
         # float64 and wider inputs keep NumPy's own warning and error settings.
         if isinstance(result, np.floating):
             return result
-        # Replay a non-finite result so NumPy reports it under the caller's settings.
-        if isinstance(result, float) and not isfinite(result):
-            _cross_product(*coords)
+        # Replay non-finite results under the caller's NumPy error settings.
+        try:
+            if isinstance(result, float) and not isfinite(result):
+                promoted = _cross_product(*coords)
+            else:
+                with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                    promoted = _cross_product(*coords)
+        except OverflowError:
+            # NumPy 2 can reject a Python integer before doing the arithmetic.
+            promoted = _cross_product(*(type(v)(0) for v in coords))
 
         with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            # NumPy 1.x uses the magnitude of Python integers for promotion.
-            try:
-                promoted = _cross_product(*coords)
-            except OverflowError:
-                # NumPy 2 can reject a Python integer before doing the arithmetic.
-                promoted = _cross_product(*(type(v)(0) for v in coords))
             # Fraction and other non-NumPy results have no scalar type to restore.
             if not isinstance(promoted, np.generic):
                 return result
@@ -294,7 +297,9 @@ class Vector:
                 return _box_integer_product(result, promoted)
 
             narrowed = cast(float, type(promoted)(result))
-            overflow = np.isinf(narrowed) and np.isfinite(result)
+            # A value just above the maximum can round back to a finite scalar.
+            max_value = float(np.finfo(promoted.dtype).max)
+            overflow = isfinite(result) and abs(result) > max_value
             lost_nonzero = narrowed == 0 and result != 0
             if overflow or lost_nonzero:
                 return cast(float, np.float64(result))
