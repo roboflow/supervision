@@ -1201,16 +1201,13 @@ class Detections:
             image_height, image_width = cast(
                 tuple[int, int], tuple(int(v) for v in first_segmentation["size"])
             )
-            mask = np.stack(
-                [
-                    rle_to_mask(
-                        segmentation["counts"],
-                        (image_width, image_height),
-                    )
-                    for segmentation in segmentations
-                ],
-                axis=0,
-            )
+            # Stacking a list of decoded masks would keep two full batches in memory.
+            mask = np.empty((len(segmentations), image_height, image_width), dtype=bool)
+            for i, segmentation in enumerate(segmentations):
+                mask[i] = rle_to_mask(
+                    rle=segmentation["counts"],
+                    resolution_wh=(image_width, image_height),
+                )
         else:
             raise ValueError(
                 "SAM segmentations must all be dense arrays or COCO RLE dictionaries."
