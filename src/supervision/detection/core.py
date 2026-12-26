@@ -670,8 +670,8 @@ class Detections:
         """
 
         return cls(
-            xyxy=mmdet_results.pred_instances.bboxes.cpu().numpy(),
-            confidence=mmdet_results.pred_instances.scores.cpu().numpy(),
+            xyxy=_to_numpy(mmdet_results.pred_instances.bboxes),
+            confidence=_to_numpy(mmdet_results.pred_instances.scores),
             class_id=mmdet_results.pred_instances.labels.cpu().numpy().astype(int),
             mask=(
                 mmdet_results.pred_instances.masks.cpu().numpy()
