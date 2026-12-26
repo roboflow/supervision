@@ -207,7 +207,7 @@ def test_to_matplotlib_image_preserves_strided_mask() -> None:
     np.testing.assert_array_equal(np.ma.getmaskarray(actual), source[:, ::2] == 6)
 
 
-class _FixedFrame(np.ndarray[tuple[int, ...], np.dtype[np.uint8]]):
+class _FixedFrame(np.ndarray):
     """Model a frame whose layout cannot change."""
 
     def reshape(self, *args: object, **kwargs: object) -> NoReturn:
