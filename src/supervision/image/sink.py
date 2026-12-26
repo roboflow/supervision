@@ -11,7 +11,6 @@ package-level image sink API.
 from __future__ import annotations
 
 import os
-import shutil
 from types import TracebackType
 
 import numpy as np
@@ -40,8 +39,9 @@ class ImageSink:
         Args:
             target_dir_path: Target directory path where images will be
                 saved.
-            overwrite: Whether to overwrite existing directory.
-                Also permits replacing an existing image file. Defaults to `False`.
+            overwrite: Whether to replace existing image files with the same
+                names. Existing unrelated files and directories are preserved.
+                Defaults to `False`.
             image_name_pattern: File name pattern for saved images.
                 Defaults to `"image_{:05d}.png"`.
 
@@ -69,9 +69,10 @@ class ImageSink:
 
     def __enter__(self) -> ImageSink:
         if os.path.exists(self.target_dir_path):
-            if self.overwrite:
-                shutil.rmtree(self.target_dir_path)
-                os.makedirs(self.target_dir_path)
+            if not os.path.isdir(self.target_dir_path):
+                raise NotADirectoryError(
+                    f"Target path is not a directory: {self.target_dir_path}"
+                )
         else:
             os.makedirs(self.target_dir_path)
 

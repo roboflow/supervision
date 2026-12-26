@@ -161,8 +161,8 @@ class TestImageSink:
         assert not target.exists()
         assert sink.image_count == 0
 
-    def test_overwrite_true_clears_existing_dir(self, tmp_path: Path) -> None:
-        """Overwrite=True removes pre-existing files before writing."""
+    def test_overwrite_true_preserves_unrelated_files(self, tmp_path: Path) -> None:
+        """Overwrite=True replaces matching images without clearing the directory."""
         target = tmp_path / "target"
         target.mkdir()
         sentinel = target / "old.txt"
@@ -172,7 +172,8 @@ class TestImageSink:
         with sv.ImageSink(target_dir_path=str(target), overwrite=True) as sink:
             sink.save_image(image=image)
 
-        assert not sentinel.exists(), "overwrite=True must clear pre-existing files"
+        assert sentinel.read_text() == "old"
+        assert (target / "image_00000.png").exists()
 
 
 def test_image_sink_raises_when_cv2_write_fails(
