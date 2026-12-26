@@ -15,7 +15,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
-- **Datasets and metrics**: Mean Average Precision now reuses dense boolean masks during metric preparation instead of copying each mask stack.
+- **Datasets and metrics**: Mean Average Precision now reuses dense boolean masks during metric preparation instead of copying each mask stack. ([#3426](https://github.com/roboflow/supervision/pull/3426))
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
