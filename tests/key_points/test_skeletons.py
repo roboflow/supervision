@@ -38,6 +38,31 @@ HAND = (
     (20, 21),
 )
 
+# `skeleton` of the person category in the COCO 2017 key point annotations
+# (`person_keypoints_val2017.json`), copied here so this test stays independent of
+# skeletons.py.
+COCO = (
+    (16, 14),
+    (14, 12),
+    (17, 15),
+    (15, 13),
+    (12, 13),
+    (6, 12),
+    (7, 13),
+    (6, 7),
+    (6, 8),
+    (7, 9),
+    (8, 10),
+    (9, 11),
+    (2, 3),
+    (1, 2),
+    (1, 3),
+    (2, 4),
+    (3, 5),
+    (4, 6),
+    (5, 7),
+)
+
 
 class TestSkeletons:
     def test_skeleton_enum_values(self) -> None:
@@ -112,6 +137,14 @@ class TestSkeletons:
         `skeletons.py`, so this fails loudly on a regression there.
         """
         assert Skeleton.HAND.value == HAND
+
+    def test_coco_skeleton_edges(self) -> None:
+        """Test COCO skeleton has the edges of the COCO person category."""
+        expected = {frozenset(edge) for edge in COCO}
+
+        actual = {frozenset(edge) for edge in Skeleton.COCO.value}
+
+        assert actual == expected
 
     @pytest.mark.integration
     @pytest.mark.skipif(
