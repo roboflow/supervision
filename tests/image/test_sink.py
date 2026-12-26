@@ -175,6 +175,19 @@ class TestImageSink:
         assert sentinel.read_text() == "old"
         assert (target / "image_00000.png").exists()
 
+    def test_existing_file_cannot_be_used_as_target_directory(
+        self, tmp_path: Path
+    ) -> None:
+        """An existing regular file is rejected before any image is written."""
+        target = tmp_path / "target"
+        target.write_text("existing")
+
+        with pytest.raises(NotADirectoryError, match="not a directory"):
+            with sv.ImageSink(target_dir_path=str(target), overwrite=True):
+                pass
+
+        assert target.read_text() == "existing"
+
 
 def test_image_sink_raises_when_cv2_write_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
