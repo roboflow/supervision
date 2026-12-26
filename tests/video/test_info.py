@@ -13,8 +13,8 @@ import pytest
 from supervision import _cv2 as cv2
 from supervision._cv2._video import _packet_timing
 from supervision.video.frames import get_video_frames_generator
-from supervision.video.info import VideoInfo, _video_timing
-from tests.helpers import write_browser_recorded_webm
+from supervision.video.info import VideoInfo, _is_matroska_file, _video_timing
+from tests.helpers import run_python_source, write_browser_recorded_webm
 
 
 def test_video_info(dummy_video_path: str) -> None:
@@ -164,6 +164,30 @@ class TestVideoInfoFrameRate:
         timing = _packet_timing(source_path, max_packets=64)
 
         assert (None if timing is None else timing[1]) == expected
+
+    def test_short_mp4_keeps_pyav_unloaded(self, tmp_path: Path) -> None:
+        """With OpenCV, a short MP4 does not load PyAV's FFmpeg libraries (GH-2505)."""
+        pytest.importorskip("cv2")
+        video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
+        source = f"""
+import sys
+from supervision.video.info import VideoInfo
+
+VideoInfo.from_video_path({video_path!r})
+assert "av" not in sys.modules
+"""
+
+        completed = run_python_source(source, timeout=60)
+
+        assert completed.returncode == 0, completed.stderr
+
+    def test_vanished_file_is_not_matroska(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A file removed after its metadata was read does not raise."""
+        monkeypatch.setattr("os.path.isfile", lambda path: True)
+
+        assert not _is_matroska_file(str(tmp_path / "removed.mkv"))
 
     def test_short_mp4_skips_packet_scan(self, tmp_path: Path) -> None:
         """A short MP4 keeps its metadata without scanning video packets."""

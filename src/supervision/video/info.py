@@ -95,6 +95,38 @@ def _video_timing(video_path: str) -> tuple[float, int] | None:
     return _timed_frame_rate(count, span, last_interval, last_duration), count
 
 
+def _is_matroska_file(path: str) -> bool:
+    """Tell whether a path is a local Matroska or WebM file, without loading PyAV.
+
+    Both containers start with the four-byte EBML header ID. Checking it first keeps
+    PyAV unloaded for other videos: next to OpenCV, it brings a second copy of the
+    FFmpeg libraries into the process (GH-2505).
+
+    Args:
+        path: Path or URL of a video.
+
+    Returns:
+        `True` for a local file that starts with the EBML header ID.
+
+    Example:
+        ```pycon
+        >>> from supervision.video.info import _is_matroska_file
+        >>> _is_matroska_file("https://example.com/video.webm")
+        False
+
+        ```
+    """
+    if not os.path.isfile(path):
+        return False
+    try:
+        with open(path, "rb") as file:
+            return file.read(4) == b"\x1a\x45\xdf\xa3"
+    except OSError:
+        # OpenCV has already read the metadata, so a file that is gone or locked by
+        # now must not fail the call.
+        return False
+
+
 @dataclass
 class VideoInfo:
     """A class to store video information, including width, height, fps and total number
@@ -172,7 +204,9 @@ class VideoInfo:
                     if total_frames > 0:
                         total_frames = round(total_frames * measured_fps / fps)
                     fps = measured_fps
-        elif 0 < total_frames <= _MAX_SHORT_VIDEO_FRAMES and os.path.isfile(video_path):
+        elif 0 < total_frames <= _MAX_SHORT_VIDEO_FRAMES and _is_matroska_file(
+            video_path
+        ):
             # Only local files are reopened, so a stream or URL is not fetched twice.
             # A packet count that differs from the metadata means its rate was
             # estimated, so use the timestamps; otherwise keep the metadata exactly.
