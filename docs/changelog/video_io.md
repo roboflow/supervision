@@ -1,11 +1,22 @@
 ---
 description: Release notes for video, images and utilities in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-22
+date_modified: 2026-12-26
 ---
 
 # Changelog: Video, images and utilities
 
 Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.3
+
+- **Deprecated**: Boolean `opacity`, and NumPy complex `opacity` with a zero imaginary part, in `sv.tint_image` warn from `0.34.3` and raise `ValueError` from `0.37.0`. Pass a real number instead. ([#3434](https://github.com/roboflow/supervision/pull/3434))
+- **Fixed**: `sv.tint_image` now raises a descriptive `ValueError` for invalid `opacity` values, including NumPy durations that previously failed during numeric operations and NumPy complex values whose nonzero imaginary component was previously discarded. With OpenCV installed, `Decimal`, `Fraction` and one-element array values now work on BGR images. Number-like objects that are not NumPy values, `numbers.Real` or `Decimal`, some of which worked on BGRA images, or on any image without OpenCV, now raise `ValueError`; pass `float(value)`. The blend computes the BGR complement before converting weights to Python floats and casts BGRA coverage directly to `float32`. ([#3434](https://github.com/roboflow/supervision/pull/3434))
+- **Fixed**: `sv.plot_image` and `sv.plot_images_grid` now preserve alpha when displaying BGRA NumPy arrays and Pillow images in `RGBA`, `RGBa`, `LA`, `La`, or `PA` mode. Pillow `LA` and `La` images are therefore drawn as RGBA and `cmap` no longer applies to them; to keep the colormap, convert an `LA` image to `L` first, and a `La` image to `LA` and then `L`; both drop the alpha. Masked grayscale NumPy arrays stay hidden, as in 0.34.2. ([#3427](https://github.com/roboflow/supervision/pull/3427), [#3474](https://github.com/roboflow/supervision/pull/3474))
+- **Fixed**: `Vector.cross_product` no longer wraps, flips sign or overflows on NumPy integer scalar coordinates; integer results widen as needed to preserve the value. For narrow floats (`float16`, `float32`), the final conversion widens to `float64` when the computed finite value exceeds the promoted type's range or would round from nonzero to zero, though earlier arithmetic can still lose precision. Nonfinite mixed results respect NumPy error settings and can raise `FloatingPointError`. ([#3424](https://github.com/roboflow/supervision/pull/3424), [#3475](https://github.com/roboflow/supervision/pull/3475))
+- **Fixed**: `sv.get_polygon_center` no longer returns `NaN`, infinite or inaccurate values when shoelace products overflow or underflow for extreme finite `float64` coordinates. A self-crossing polygon whose centroid lies outside the `float64` range gives infinity. For finite coordinates with magnitude at least `2**52`, or when intermediate arithmetic overflows or underflows, the centroid is calculated and rounded using exact fractions to avoid cancellation and double rounding. ([#3423](https://github.com/roboflow/supervision/pull/3423), [#3475](https://github.com/roboflow/supervision/pull/3475))
+- **Fixed**: `sv.ImageSink` and other image writes no longer lose the alpha channel of BGRA images saved as BMP when OpenCV is not installed. The file now declares its alpha channel, as OpenCV's does, instead of reading back as an opaque BGR image. ([#3420](https://github.com/roboflow/supervision/pull/3420))
+- **Fixed**: `sv.JSONSink` now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously these values raised `TypeError`; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. `NaT` values remain `null` and keys remain `"null"`. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. ([#3398](https://github.com/roboflow/supervision/pull/3398))
+- **Fixed**: The YOLO traffic analysis example now allows live preview without requiring `--target_video_path`. ([#3429](https://github.com/roboflow/supervision/pull/3429))
 
 ### 0.34.2
 
