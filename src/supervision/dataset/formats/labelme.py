@@ -25,7 +25,12 @@ from supervision.io.file import (
     read_json_file,
     save_json_file,
 )
-from supervision.utils.internal import unwrap_legacy_real_elements, warn_deprecated
+from supervision.utils.internal import (
+    has_masked_values,
+    reports_mask,
+    unwrap_legacy_real_elements,
+    warn_deprecated,
+)
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -92,10 +97,16 @@ def _validate_labelme_points(
     Raises:
         ValueError: If ``points_raw`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains complex values with a nonzero imaginary part, NaT values, or
-            non-finite / ``float32``-overflowing coordinates.
+            contains masked values as described below, non-real complex values,
+            NaT values, or non-finite / ``float32``-overflowing coordinates.
 
     Note:
+        Masked coordinates are rejected in NumPy masked arrays (including
+        `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples
+        up to NumPy's depth limit, or stored in object array cells. This covers
+        stored items of subclasses such as namedtuples. Other containers and
+        custom iteration, indexing or array protocols have no such guarantee.
+
         Boolean points, complex points with zero imaginary part and date or time
         points still convert to their real value or count. All are deprecated in
         `0.34.2` and raise `ValueError` from `0.37.0`.
@@ -108,34 +119,41 @@ def _validate_labelme_points(
 
         ```
     """
+    description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
+    if has_masked_values(points_raw):
+        raise ValueError(f"{description} has masked point coordinates.")
     try:
         raw_points = np.asarray(points_raw)
+    except np.ma.MaskError as exc:
+        raise ValueError(f"{description} has masked point coordinates.") from exc
     except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            f"malformed points: {exc}"
-        ) from exc
+        raise ValueError(f"{description} has malformed points: {exc}") from exc
     if raw_points.ndim != 2 or raw_points.shape[1] != 2:
         raise ValueError(
-            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-            f"malformed points: expected an (N, 2) array, got shape "
-            f"{raw_points.shape}."
+            f"{description} has malformed points: expected an (N, 2) array, "
+            f"got shape {raw_points.shape}."
         )
-    description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
+    # Keep numeric rows on the direct cast path, including tuple and list subclasses.
+    # Temporal and masked arrays are never such rows. The list test reads
+    # `__class__`, which a subclass can make raise, so they skip it.
+    real_type = type(points_raw)
+    # A real array of dates or durations.
+    temporal = issubclass(real_type, np.ndarray) and raw_points.dtype.kind in "mM"
+    masked = issubclass(real_type, np.ma.MaskedArray)
+    plain_numbers = not (temporal or masked) and isinstance(points_raw, (list, tuple))
+    if plain_numbers:
+        plain_numbers = set(map(type, chain.from_iterable(points_raw))) <= {int, float}
+    if reports_mask(points_raw):
+        raise ValueError(f"{description} has masked point coordinates.")
     # A temporal array goes straight to the float cast, as in 0.34.1, because object
     # conversion would turn its dates into `datetime` values. Lists are promoted to
     # one unit by `np.asarray`, so they take the element path below instead.
-    if np.ma.is_masked(points_raw):
-        raise ValueError(f"{description} has masked point coordinates.")
     if isinstance(points_raw, np.ndarray) and raw_points.dtype.kind in "mM":
         # NaT converts to the minimum integer, which is no coordinate.
         if np.isnat(raw_points).any():
             raise ValueError(f"{description} has a NaT point coordinate.")
         warn_deprecated(_DEPRECATED_POINT_TYPES)
-    # Plain numbers cannot hide a deprecated element type, so skip the slow scan.
-    elif isinstance(points_raw, (list, tuple)) and set(
-        map(type, chain.from_iterable(points_raw))
-    ) <= {int, float}:
+    elif plain_numbers:
         pass
     # Promotion hides the real element types: `np.asarray([[True, False], [5, 5]])`
     # is an int array and mixed text turns every number into text. Convert the
@@ -205,12 +223,17 @@ def labelme_shapes_to_detections(
         ValueError: If a shape is missing its ``label`` or ``points`` field.
         ValueError: If ``points`` is not an ``(N, 2)`` array convertible to
             finite real ``float32`` coordinates (including numeric strings), or
-            contains complex values with a nonzero imaginary part, NaT values,
-            or non-finite or ``float32``-overflowing coordinates.
+            contains masked values as described below, non-real complex values,
+            NaT values, or non-finite or ``float32``-overflowing coordinates.
         ValueError: If a ``polygon`` has fewer than 3 points.
         ValueError: If a ``rectangle`` has fewer than 2 points.
 
     Note:
+        Mask detection covers NumPy masked arrays passed directly, nested in
+        lists or tuples (including namedtuples), or stored in object array cells.
+        Other containers and custom iteration, indexing or array protocols are
+        outside this guarantee.
+
         Boolean points, complex points with zero imaginary part and date or time
         points still convert to their real value or count. All are deprecated in
         `0.34.2` and raise ``ValueError`` from `0.37.0`.

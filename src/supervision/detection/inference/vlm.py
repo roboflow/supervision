@@ -20,7 +20,12 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )
-from supervision.utils.internal import unwrap_legacy_real_elements, warn_deprecated
+from supervision.utils.internal import (
+    has_masked_values,
+    reports_mask,
+    unwrap_legacy_real_elements,
+    warn_deprecated,
+)
 from supervision.validators import _validate_resolution
 
 
@@ -793,6 +798,12 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
 def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     """Convert real Florence-2 coordinates without discarding imaginary values.
 
+    Mask detection covers NumPy masked arrays (including `np.ma.masked` and 0-D
+    arrays) passed directly, nested in lists or tuples up to NumPy's depth limit,
+    or stored in object array cells. This covers stored items of subclasses such
+    as namedtuples. Other containers and custom iteration, indexing or array
+    protocols have no such guarantee.
+
     Args:
         value: Raw box, quadrilateral, or polygon coordinates from the model.
 
@@ -813,8 +824,10 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     """
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            if has_masked_values(value):
+                return None
             coordinates = np.asarray(value)
-            if np.ma.is_masked(value):
+            if reports_mask(value):
                 return None
             if coordinates.dtype.kind in "OSUc":
                 # Object and text inference can conceal complex scalar types, and a
@@ -837,7 +850,7 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
                 value = elements
             # Cast the original values to preserve conversion of mixed real inputs.
             return np.asarray(value, dtype=np.float64)
-    except (TypeError, ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError, np.ma.MaskError):
         return None
 
 
@@ -1053,13 +1066,18 @@ def from_florence_2(
 
     For `<REFERRING_EXPRESSION_SEGMENTATION>` and `<REGION_TO_SEGMENTATION>`, each
     entry of `result["polygons"]` is one instance whose polygons are merged into a
-    single mask and a single box. Polygons that are malformed, non-finite, outside
-    `int32` range after rounding, or have fewer than three vertices are ignored, and
-    an instance left without any usable polygon is skipped.
+    single mask and a single box. Polygons with fewer than three vertices or with
+    malformed, masked, non-finite or out-of-range coordinates (`int32` after rounding)
+    are ignored. An instance left without any usable polygon is skipped.
 
-    Malformed, non-finite, or `float32`-overflowing boxes and OCR quadrilaterals are
-    skipped together with their paired labels. Empty box and OCR results preserve
-    the documented `(0, 4)` and `(0, 4, 2)` shapes.
+    Boxes and OCR quadrilaterals with malformed, masked, non-finite or
+    `float32`-overflowing coordinates are skipped together with their paired labels.
+    Empty results preserve the documented `(0, 4)` and `(0, 4, 2)` shapes.
+
+    Mask detection covers NumPy masked arrays passed directly, nested in lists
+    or tuples (including namedtuples), or stored in object array cells. Other
+    containers and custom iteration, indexing or array protocols are outside
+    this guarantee.
 
     Required labels must form a one-dimensional sequence, not a mapping. A
     `None` entry keeps its position, but the sequence itself cannot be `None`.

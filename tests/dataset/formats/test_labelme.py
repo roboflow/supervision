@@ -2,12 +2,14 @@
 
 import json
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, NamedTuple
 from unittest.mock import patch
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -19,6 +21,48 @@ from supervision.dataset.formats.labelme import (
     save_labelme_annotations,
 )
 from supervision.detection.core import Detections
+from tests.helpers import (
+    BrokenIterationList,
+    EndlessSequence,
+    MaskForwardingProxy,
+    SelfNestingSequence,
+    UnreadableClassArray,
+    UnreadableDtypeArray,
+    object_box_with_cell,
+)
+
+
+class _Point(NamedTuple):
+    """Store numeric point coordinates as a tuple subclass."""
+
+    x: int
+    y: int
+
+
+class _NumericRow(list[int]):
+    """Expose coordinates only as numeric arrays."""
+
+    def __array__(self, dtype: Any = None, copy: bool | None = None) -> np.ndarray:
+        """Reject object conversion while allowing numeric conversion."""
+        if dtype == np.dtype(object):
+            raise TypeError("expected numeric dtype")
+        return np.asarray(list(self), dtype=dtype)
+
+
+class _FilledRow(np.ma.MaskedArray):
+    """Hide the mask from iteration over a point row."""
+
+    def __iter__(self) -> Iterator[Any]:
+        """Yield plain numbers even for missing coordinates."""
+        return iter(self.filled(0).tolist())
+
+
+class _FilledListRow(list[Any]):
+    """Store a masked coordinate but yield finite coordinates."""
+
+    def __iter__(self) -> Iterator[int]:
+        """Yield the visible numeric row."""
+        return iter((1, 2))
 
 
 def _rectangle(
@@ -94,12 +138,29 @@ class TestLabelmeShapesToDetections:
         [
             pytest.param([[10, 20], [30, 40]], [[10, 20, 30, 40]], id="top-left-first"),
             pytest.param(
+                [_Point(10, 20), _Point(30, 40)],
+                [[10, 20, 30, 40]],
+                id="namedtuple-rows",
+            ),
+            pytest.param(
+                [_NumericRow([10, 20]), _NumericRow([30, 40])],
+                [[10, 20, 30, 40]],
+                id="numeric-only-rows",
+            ),
+            pytest.param(
+                np.ma.array([[10, 20], [30, 40]], mask=False),
+                [[10, 20, 30, 40]],
+                id="unmasked-array",
+            ),
+            pytest.param(
                 [[30, 40], [10, 20]], [[10, 20, 30, 40]], id="bottom-right-first"
             ),
         ],
     )
     def test_rectangle_normalizes_to_xyxy(
-        self, points: list[list[float]], expected_xyxy: list[list[float]]
+        self,
+        points: list[list[float]] | list[_Point] | npt.NDArray[Any],
+        expected_xyxy: list[list[float]],
     ) -> None:
         """Rectangle normalises to (x_min, y_min, x_max, y_max) regardless of order."""
         shapes = [{"label": "dog", "points": points, "shape_type": "rectangle"}]
@@ -1278,9 +1339,123 @@ class TestLabelMePointValidation:
     """`labelme_shapes_to_detections` rejects invalid point arrays cleanly."""
 
     @pytest.mark.parametrize(
+        "kind",
+        [
+            pytest.param(UnreadableClassArray, id="unreadable-class"),
+            pytest.param(UnreadableDtypeArray, id="unreadable-dtype"),
+        ],
+    )
+    @pytest.mark.parametrize("dtype", [np.int64, object])
+    def test_accepts_unmasked_array_subclass_row(
+        self, kind: type[np.ndarray], dtype: type
+    ) -> None:
+        """An unmasked row converts even when its class or dtype cannot be read."""
+        row = np.array([1, 2], dtype=dtype).view(kind)
+        shape = {"label": "cat", "shape_type": "rectangle", "points": [row, [5, 6]]}
+
+        detections = labelme_shapes_to_detections(
+            shapes=[shape],
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[1, 2, 5, 6]])
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_accepts_temporal_matrix_with_unreadable_class(self) -> None:
+        """A date matrix converts without its reported class being read."""
+        dates = np.array([[1, 2], [5, 6]], dtype="datetime64[D]")
+        points = dates.view(UnreadableClassArray)
+        shape = {"label": "cat", "shape_type": "rectangle", "points": points}
+
+        detections = labelme_shapes_to_detections(
+            shapes=[shape],
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[1, 2, 5, 6]])
+
+    @pytest.mark.parametrize(
         ("points", "match"),
         [
             pytest.param([[0, 0], [5]], "malformed points", id="ragged-points"),
+            pytest.param(
+                BrokenIterationList([1, 2]), "malformed points", id="broken-iterator"
+            ),
+            pytest.param(SelfNestingSequence(), "malformed points", id="self-nesting"),
+            pytest.param(
+                object_box_with_cell(BrokenIterationList([1])).reshape(2, 2),
+                "malformed points",
+                id="broken-list-cell",
+            ),
+            pytest.param(
+                object_box_with_cell(EndlessSequence()).reshape(2, 2),
+                "malformed points",
+                id="endless-sequence-cell",
+            ),
+            pytest.param(
+                [np.ma.array([1, 2], mask=[True, False]).view(_FilledRow), [5, 6]],
+                "masked",
+                id="filled-iterator",
+            ),
+            pytest.param(
+                [memoryview(bytes(4)).cast("B", (2, 2))],
+                r"expected an \(N, 2\) array",
+                id="multidimensional-memoryview",
+            ),
+            pytest.param([1, 2], r"got shape \(2,\)", id="flat-list"),
+            pytest.param(
+                np.ma.array([[1, 2], [5, 6]], mask=[[True, False], [False, False]]),
+                "masked",
+                id="masked-array",
+            ),
+            pytest.param(
+                MaskForwardingProxy(
+                    np.ma.array([[1, 2], [5, 6]], mask=[[True, False], [False, False]])
+                ),
+                "masked",
+                id="mask-forwarding-proxy",
+            ),
+            pytest.param(
+                [np.ma.array([1, 2], mask=[True, False]), [5, 6]],
+                "masked",
+                id="list-with-masked-row",
+            ),
+            pytest.param(
+                ((1, 2), np.ma.array([5, 6], mask=[False, True])),
+                "masked",
+                id="tuple-with-masked-row",
+            ),
+            pytest.param(
+                [[np.ma.array(1, mask=True), 2], [5, 6]],
+                "masked",
+                id="masked-scalar",
+            ),
+            pytest.param(
+                [[np.ma.masked, 2], [5, 6]],
+                "masked",
+                id="masked-constant",
+            ),
+            pytest.param(
+                [_FilledListRow([np.ma.masked, 2]), [5, 6]],
+                "masked",
+                id="masked-stored-list-row",
+            ),
+            pytest.param(
+                [[np.array([1]), 2], [5, 6]],
+                "malformed points",
+                id="wrapped-mix",
+                # NumPy 1.x builds a ragged object array here and accepts it.
+                marks=pytest.mark.skipif(
+                    np.lib.NumpyVersion(np.__version__) < "2.0.0",
+                    reason="NumPy 1.x accepts a ragged point list",
+                ),
+            ),
             pytest.param(
                 [[0, 0], [5 + 1j, 5]],
                 "complex point coordinates",
@@ -1320,7 +1495,7 @@ class TestLabelMePointValidation:
         match: str,
         recwarn: pytest.WarningsRecorder,
     ) -> None:
-        """Imaginary, NaT, non-numeric, non-finite, and overflowing points raise."""
+        """Missing, non-real, non-numeric, and out-of-range points raise."""
         shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
 
         with pytest.raises(ValueError, match=match):
@@ -1332,6 +1507,10 @@ class TestLabelMePointValidation:
             )
 
         assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+        mask_warnings = [
+            w for w in recwarn if "converting a masked element" in str(w.message)
+        ]
+        assert match != "masked" or not mask_warnings
 
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"

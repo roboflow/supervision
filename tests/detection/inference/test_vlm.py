@@ -25,6 +25,15 @@ from supervision.detection.inference.vlm import (
     from_paligemma,
     from_qwen_2_5_vl,
 )
+from tests.helpers import (
+    BrokenIterationList,
+    EndlessSequence,
+    MaskForwardingProxy,
+    SelfNestingSequence,
+    UnreadableClassArray,
+    UnreadableDtypeArray,
+    object_box_with_cell,
+)
 
 
 @pytest.mark.parametrize(
@@ -879,6 +888,28 @@ class TestFromFlorence2Segmentation:
         "bad_part",
         [
             pytest.param([0, 0, 10], id="odd-length"),
+            pytest.param(
+                np.ma.array(
+                    _SQUARE_COORDINATES,
+                    mask=[True, False, False, False, False, False, False, False],
+                ),
+                id="masked-polygon",
+            ),
+            pytest.param(
+                [[[[np.ma.array([1, 1, 5, 1, 5, 5], mask=True)]]]],
+                id="deep-masked-polygon",
+            ),
+            pytest.param(
+                [[1, 1], np.ma.array([5, 1], mask=[False, True]), [5, 5]],
+                id="masked-row",
+            ),
+            pytest.param(
+                [np.ma.array(1, mask=True), 1, 5, 1, 5, 5], id="masked-scalar"
+            ),
+            pytest.param(
+                np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),
+                id="structured",
+            ),
             pytest.param([0, 0, float("nan"), 5, 5, 5], id="nan-vertex"),
             pytest.param([0, 0, float("inf"), 5, 5, 5], id="inf-vertex"),
             pytest.param([0, 0, 1e308, 0, 0, 10], id="huge-float-vertex"),
@@ -1189,8 +1220,72 @@ class TestFromFlorence2Validation:
     @pytest.mark.parametrize(
         "bad_box",
         [
+            pytest.param(BrokenIterationList([1, 2, 5, 6]), id="broken-iterator"),
+            pytest.param(SelfNestingSequence(), id="self-nesting"),
+            pytest.param(
+                [np.ma.masked, 2, 5, 6],
+                id="masked-constant",
+                marks=pytest.mark.filterwarnings(
+                    "error:.*converting a masked element to nan:UserWarning"
+                ),
+            ),
+        ],
+    )
+    def test_from_vlm_preserves_sibling_of_invalid_sequence(self, bad_box: Any) -> None:
+        """An invalid box leaves its valid sibling and paired label intact."""
+        result = {"<OD>": {"bboxes": [bad_box, [2, 3, 6, 7]], "labels": ["bad", "cat"]}}
+
+        detections = Detections.from_vlm(
+            vlm=VLM.FLORENCE_2, result=result, resolution_wh=(10, 10)
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[2, 3, 6, 7]])
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+
+    @pytest.mark.parametrize(
+        "kind",
+        [
+            pytest.param(UnreadableClassArray, id="unreadable-class"),
+            pytest.param(UnreadableDtypeArray, id="unreadable-dtype"),
+        ],
+    )
+    def test_keeps_unmasked_array_subclass_box(self, kind: type[np.ndarray]) -> None:
+        """An unmasked box converts even when its class or dtype cannot be read."""
+        box = np.array([1, 2, 5, 6]).view(kind)
+        result = {"<OD>": {"bboxes": [box], "labels": ["cat"]}}
+
+        detections = Detections.from_vlm(
+            vlm=VLM.FLORENCE_2, result=result, resolution_wh=(10, 10)
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[1, 2, 5, 6]])
+
+    @pytest.mark.parametrize(
+        "bad_box",
+        [
             None,
             pytest.param([1, 2, 3], id="three-coordinates"),
+            pytest.param(
+                np.ma.array([1, 2, 5, 6], mask=[True, False, False, False]),
+                id="masked-box",
+            ),
+            pytest.param(
+                MaskForwardingProxy(
+                    np.ma.array([1, 2, 5, 6], mask=[True, False, False, False])
+                ),
+                id="mask-forwarding-proxy",
+            ),
+            pytest.param([np.ma.array(1, mask=True), 2, 5, 6], id="masked-scalar"),
+            pytest.param(
+                object_box_with_cell(BrokenIterationList([1])), id="broken-list-cell"
+            ),
+            pytest.param(
+                object_box_with_cell(EndlessSequence()), id="endless-sequence-cell"
+            ),
+            pytest.param(
+                np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),
+                id="structured-box",
+            ),
             pytest.param([1, 2, 3, 4, 5], id="five-coordinates"),
             pytest.param([1, 2, "bad", 4], id="non-numeric"),
             pytest.param([1, 2, float("nan"), 4], id="nan"),

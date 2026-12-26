@@ -32,7 +32,11 @@ from supervision.image.conversion import (
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
-from supervision.utils.internal import unwrap_legacy_real_scalar, warn_deprecated
+from supervision.utils.internal import (
+    has_masked_values,
+    unwrap_legacy_real_scalar,
+    warn_deprecated,
+)
 
 
 def _color_for_canvas(
@@ -559,7 +563,7 @@ def crop_image(
     Raises:
         TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
         ValueError: If ``xyxy`` cannot be interpreted as exactly four real numeric
-            coordinates or contains NaN or NaT.
+            coordinates or contains NaN, NaT or a masked coordinate as described below.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -567,6 +571,12 @@ def crop_image(
         negative-index wrap-around on NumPy arrays.
         A box with no pixels inside the image (outside it, or with no area)
         returns an empty image of the input type.
+
+        Masked coordinates are rejected in NumPy masked arrays (including
+        `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples
+        up to NumPy's depth limit, or stored in object array cells. This covers
+        stored items of subclasses such as namedtuples. Other containers and
+        custom iteration, indexing or array protocols have no such guarantee.
 
         Infinite coordinates clip to the image edges. Complex coordinates with
         zero imaginary part use their real part. Passing either is deprecated
@@ -600,8 +610,12 @@ def crop_image(
 
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
+    if has_masked_values(xyxy):
+        raise ValueError("xyxy contains a masked coordinate.")
     try:
         raw_xyxy = np.asarray(xyxy)
+    except np.ma.MaskError as exc:
+        raise ValueError("xyxy contains a masked coordinate.") from exc
     except (TypeError, ValueError) as exc:
         raise ValueError(
             "xyxy must contain exactly four finite numeric values."
