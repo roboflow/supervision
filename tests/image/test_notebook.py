@@ -1,13 +1,18 @@
 """Tests for notebook display helpers."""
 
 from collections.abc import Callable, Iterator
+from typing import NoReturn
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 from PIL import Image
 
-from supervision.image.notebook import plot_image, plot_images_grid
+from supervision.image.notebook import (
+    _to_matplotlib_image,
+    plot_image,
+    plot_images_grid,
+)
 from supervision.image.types import ImageType
 from tests.helpers import run_python_source
 
@@ -176,7 +181,7 @@ def test_plot_preserves_strided_grayscale_mask(
     monkeypatch.setattr(plt, "show", lambda: None)
     source = np.arange(12, dtype=np.uint8).reshape(shape)
     image = np.ma.masked_equal(source, 6)[:, ::2]
-    expected = image.reshape(3, 2)
+    expected = image.reshape(3, 2).copy()
 
     plot(image)
 
@@ -189,6 +194,27 @@ def test_plot_preserves_strided_grayscale_mask(
     np.testing.assert_array_equal(np.ma.getdata(actual), expected.data)
 
 
+def test_to_matplotlib_image_preserves_strided_mask() -> None:
+    """Conversion retains grayscale values, dtype and mask in C order."""
+    source = np.arange(12, dtype=np.uint8).reshape(3, 4)
+    image = np.ma.masked_equal(source, 6)[:, ::2]
+
+    actual = _to_matplotlib_image(image, rgb_order=False)
+
+    assert actual.flags.c_contiguous
+    assert actual.dtype == source.dtype
+    np.testing.assert_array_equal(np.ma.getdata(actual), source[:, ::2])
+    np.testing.assert_array_equal(np.ma.getmaskarray(actual), source[:, ::2] == 6)
+
+
+class _FixedFrame(np.ndarray[tuple[int, ...], np.dtype[np.uint8]]):
+    """Model a frame whose layout cannot change."""
+
+    def reshape(self, *args: object, **kwargs: object) -> NoReturn:
+        """Reject reshaping a frame with fixed axes."""
+        raise ValueError("Frame axes are fixed")
+
+
 @pytest.mark.parametrize(
     "plot",
     [
@@ -198,22 +224,33 @@ def test_plot_preserves_strided_grayscale_mask(
         ),
     ],
 )
+@pytest.mark.parametrize(
+    "image",
+    [
+        pytest.param(np.arange(12, dtype=np.uint8).reshape(3, 4).data, id="memoryview"),
+        pytest.param(
+            np.arange(12, dtype=np.uint8).reshape(3, 4, 1).view(_FixedFrame),
+            id="fixed-frame",
+        ),
+    ],
+)
 def test_plot_draws_array_like_grayscale_input(
     monkeypatch: pytest.MonkeyPatch,
-    plot: Callable[[memoryview], None],
+    plot: Callable[[memoryview | _FixedFrame], None],
+    image: memoryview | _FixedFrame,
 ) -> None:
-    """An array-like without NumPy flags is converted and drawn."""
+    """Both plots normalize buffer inputs and frames with fixed axes."""
     import matplotlib.pyplot as plt
 
     monkeypatch.setattr(plt, "show", lambda: None)
-    source = np.arange(12, dtype=np.uint8).reshape(3, 4)
+    expected = np.arange(12, dtype=np.uint8).reshape(3, 4)
 
-    plot(source.data)
+    plot(image)
 
     figure = plt.gcf()
     (drawn,) = figure.axes[0].get_images()
     plt.close(figure)
-    np.testing.assert_array_equal(drawn.get_array(), source)
+    np.testing.assert_array_equal(drawn.get_array(), expected)
 
 
 def test_plot_images_grid_rejects_excess_images_before_conversion() -> None:
