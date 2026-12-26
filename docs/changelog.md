@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `obb_polygon_area` and `Detections.area` now accept oriented-box corners in flat `(N, 8)` layout as well as `(N, 4, 2)`.
+- **Detections**: `obb_polygon_area` and `Detections.area` now accept oriented-box corners in flat `(N, 8)` layout as well as `(N, 4, 2)`. ([#3473](https://github.com/roboflow/supervision/pull/3473))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
