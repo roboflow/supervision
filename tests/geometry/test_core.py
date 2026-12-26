@@ -1,3 +1,4 @@
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -53,49 +54,118 @@ def test_vector_cross_product(
     assert result == expected_result
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
 @pytest.mark.parametrize(
-    ("dtype", "points", "expected_result"),
+    ("dtype", "points", "expected_result", "expected_type"),
     [
+        *(
+            pytest.param(dtype, ((0, 0), (2, 0), (0, 3)), 6, dtype, id=dtype.__name__)
+            for dtype in (
+                np.int8,
+                np.uint8,
+                np.int16,
+                np.int64,
+                np.uint64,
+                np.float16,
+                np.float32,
+            )
+        ),
+        pytest.param(
+            object,
+            ((0, 0), (np.int16(2), 0), (0, 3)),
+            6,
+            type(np.int16(2) - 0),
+            id="int16-python-int",
+        ),
+        pytest.param(
+            object,
+            ((0.0, 0.0), (np.float32(2), 0.0), (0.0, 3.0)),
+            6.0,
+            type(np.float32(2) - 0.0),
+            id="float32-python-float",
+        ),
+        pytest.param(
+            object,
+            ((0.0, 0.0), (np.int16(2), 0.0), (0.0, 3.0)),
+            6.0,
+            np.float64,
+            id="int16-python-float",
+        ),
+        pytest.param(
+            object,
+            ((np.uint64(0), 0), (np.uint64(1), 2**63), (np.uint64(0), 2**63)),
+            2**63,
+            type(np.uint64(1) * 2**63),
+            id="uint64-large-python-int",
+        ),
+        pytest.param(
+            object,
+            ((np.int8(100), 0), (200, 0), (100, 1)),
+            100,
+            type(np.int8(1) - 0),
+            id="int8-python-coordinate-out-of-range",
+        ),
+        pytest.param(
+            object,
+            ((np.int64(0), 0), (Fraction(1, 2), 0), (0, 3)),
+            Fraction(3, 2),
+            Fraction,
+            id="numpy-int-with-fraction",
+        ),
         pytest.param(
             np.uint8,
             ((100, 100), (10, 100), (10, 50)),
             4500,
+            np.int64,
             id="uint8-subtract-and-multiply-wrap",
         ),
         pytest.param(
             np.int8,
             ((100, 100), (10, 100), (10, 50)),
             4500,
+            np.int64,
             id="int8-sign-flip-wrap",
         ),
         pytest.param(
             np.int16,
             ((0, 0), (300, 0), (0, 200)),
             60000,
+            np.int64,
             id="int16-product-sign-flip",
         ),
         pytest.param(
             np.uint16,
             ((400, 100), (100, 100), (100, 200)),
             -30000,
+            np.int64,
             id="uint16-negative-displacement",
         ),
         pytest.param(
             np.int32,
             ((0, 0), (50000, 0), (0, 50000)),
             2_500_000_000,
+            np.int64,
             id="int32-product-overflow",
         ),
         pytest.param(
             np.uint32,
             ((0, 0), (70000, 0), (0, 70000)),
             4_900_000_000,
+            np.int64,
             id="uint32-product-overflow",
+        ),
+        pytest.param(
+            np.int64,
+            ((0, 0), (2**32, 0), (0, 2**31)),
+            2**63,
+            np.uint64,
+            id="int64-widens-to-uint64",
         ),
         pytest.param(
             np.int64,
             ((0, 0), (2**40, 0), (0, 2**40)),
             2**80,
+            int,
             id="int64-product-overflow",
         ),
         pytest.param(
@@ -106,19 +176,43 @@ def test_vector_cross_product(
                 (2**63 + 100, 2**63 + 200),
             ),
             -30000,
+            np.int64,
             id="uint64-large-origin",
+        ),
+        pytest.param(
+            object,
+            ((np.uint64(0), 0), (np.int64(2**53 + 1), 0), (0, 1)),
+            2**53 + 1,
+            np.int64,
+            id="signed-unsigned-promotion-loses-unit",
         ),
         pytest.param(
             np.float16,
             ((0, 0), (300, 0), (0, 300)),
             90000.0,
+            np.float64,
             id="float16-product-overflow",
         ),
         pytest.param(
             np.float32,
             ((0, 0), (1e20, 0), (0, 1e20)),
-            1e40,
+            float(np.float32(1e20)) ** 2,
+            np.float64,
             id="float32-product-overflow",
+        ),
+        pytest.param(
+            np.float16,
+            ((0, 0), (2**-13, 0), (0, 2**-13)),
+            2**-26,
+            np.float64,
+            id="float16-product-underflow",
+        ),
+        pytest.param(
+            np.float32,
+            ((0, 0), (2**-80, 0), (0, 2**-80)),
+            2**-160,
+            np.float64,
+            id="float32-product-underflow",
         ),
     ],
 )
@@ -126,18 +220,42 @@ def test_vector_cross_product_numpy_coordinates(
     dtype: type,
     points: tuple[tuple[int | float, int | float], ...],
     expected_result: int | float,
+    expected_type: type,
 ) -> None:
-    """Compute cross product without wrapping or overflowing NumPy scalars."""
+    """Keep the promoted scalar type when it can represent the cross product."""
     start, end, point = np.array(points, dtype=dtype)
     vector = Vector(Point(*start), Point(*end))
 
-    with np.errstate(over="raise"):
+    with np.errstate(over="raise", under="raise"):
         result = vector.cross_product(Point(*point))
 
-    if np.issubdtype(dtype, np.floating):
-        assert result == pytest.approx(expected_result)
-    else:
-        assert result == expected_result
+    assert type(result) is expected_type
+    assert result == expected_result
+
+
+def test_vector_cross_product_keeps_float64_error_settings() -> None:
+    """A float64 overflow still follows the caller's NumPy error settings."""
+    zero, large = np.float64(0), np.float64(1e200)
+    vector = Vector(Point(zero, zero), Point(large, zero))
+
+    with np.errstate(over="raise"), pytest.raises(FloatingPointError):
+        vector.cross_product(Point(zero, large))
+
+
+@pytest.mark.parametrize(
+    "large",
+    [
+        pytest.param(1e200, id="int-with-float-overflow"),
+        pytest.param(np.float32(np.inf), id="float32-infinity"),
+    ],
+)
+def test_vector_cross_product_reports_non_finite_results(large: float) -> None:
+    """A non-finite narrow or mixed result still follows NumPy error settings."""
+    zero = np.int64(0)
+    vector = Vector(Point(zero, zero), Point(large, large))
+
+    with np.errstate(all="raise"), pytest.raises(FloatingPointError):
+        vector.cross_product(Point(large, large))
 
 
 def test_vector_cross_product_preserves_float64_result() -> None:

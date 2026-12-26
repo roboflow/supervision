@@ -3,8 +3,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from math import hypot
-from typing import Protocol
+from math import hypot, isfinite
+from sys import float_info
+from typing import Protocol, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -91,6 +92,50 @@ def _unbox_coordinate(value: float) -> float:
     # Keep NumPy arithmetic for double precision and wider input types.
     if isinstance(value, np.floating) and value.dtype.itemsize < 8:
         return float(value)
+    return value
+
+
+def _cross_product(
+    start_x: float, start_y: float, end_x: float, end_y: float, x: float, y: float
+) -> float:
+    """Evaluate the determinant in the arithmetic of the supplied coordinates.
+
+    Example:
+        ```pycon
+        >>> _cross_product(0, 0, 2, 0, 0, 3)
+        6
+
+        ```
+    """
+    dx_vector = end_x - start_x
+    dy_vector = end_y - start_y
+    dx_point = x - start_x
+    dy_point = y - start_y
+    return (dx_vector * dy_point) - (dy_vector * dx_point)
+
+
+def _box_integer_product(value: int, promoted: float) -> float:
+    """Restore NumPy promotion without rounding or wrapping an exact integer.
+
+    Example:
+        ```pycon
+        >>> type(_box_integer_product(-1, np.uint8(0))).__name__
+        'int64'
+
+        ```
+    """
+    if isinstance(promoted, np.integer):
+        bounds = np.iinfo(promoted.dtype)
+        if bounds.min <= value <= bounds.max:
+            return cast(float, type(promoted)(value))
+    # Mixed signed and unsigned integers can promote to an inexact float64.
+    elif abs(value) <= float_info.max and float(value) == value:
+        return type(promoted)(value)
+
+    for scalar in (np.int64, np.uint64):
+        bounds = np.iinfo(scalar)
+        if bounds.min <= value <= bounds.max:
+            return cast(float, scalar(value))
     return value
 
 
@@ -198,7 +243,11 @@ class Vector:
             The scalar value of the cross product. It is positive if 'point'
                 lies to the left of the vector (when moving from 'start' to 'end'),
                 negative if it lies to the right, and 0 if it is collinear with the
-                vector.
+                vector. Python coordinates produce an int or float. NumPy scalars
+                retain their promoted type when possible. Integer results that
+                would lose precision widen to NumPy int64, then uint64, then
+                Python int. Narrow floats widen to float64 on overflow or if
+                rounding would erase a nonzero result.
 
         Example:
             For a vector from ``start`` to ``end``, the cross product is positive
@@ -219,13 +268,37 @@ class Vector:
 
             ```
         """
-        start_x = _unbox_coordinate(self.start.x)
-        start_y = _unbox_coordinate(self.start.y)
-        dx_vector = _unbox_coordinate(self.end.x) - start_x
-        dy_vector = _unbox_coordinate(self.end.y) - start_y
-        dx_point = _unbox_coordinate(point.x) - start_x
-        dy_point = _unbox_coordinate(point.y) - start_y
-        return (dx_vector * dy_point) - (dy_vector * dx_point)
+        coords = (self.start.x, self.start.y, self.end.x, self.end.y, point.x, point.y)
+        if not any(isinstance(v, np.generic) for v in coords):
+            return _cross_product(*coords)
+
+        result = _cross_product(*map(_unbox_coordinate, coords))
+        # float64 and wider inputs keep NumPy's own warning and error settings.
+        if isinstance(result, np.floating):
+            return result
+        # Replay a non-finite result so NumPy reports it under the caller's settings.
+        if isinstance(result, float) and not isfinite(result):
+            _cross_product(*coords)
+
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            # NumPy 1.x uses the magnitude of Python integers for promotion.
+            try:
+                promoted = _cross_product(*coords)
+            except OverflowError:
+                # NumPy 2 can reject a Python integer before doing the arithmetic.
+                promoted = _cross_product(*(type(v)(0) for v in coords))
+            # Fraction and other non-NumPy results have no scalar type to restore.
+            if not isinstance(promoted, np.generic):
+                return result
+            if isinstance(result, int):
+                return _box_integer_product(result, promoted)
+
+            narrowed = cast(float, type(promoted)(result))
+            overflow = np.isinf(narrowed) and np.isfinite(result)
+            lost_nonzero = narrowed == 0 and result != 0
+            if overflow or lost_nonzero:
+                return cast(float, np.float64(result))
+            return narrowed
 
 
 @dataclass
