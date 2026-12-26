@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: The RF-DETR time-in-zone examples no longer fail on the first frame with `--model_size large` for most `--resolution` values, such as 640. They rounded the resolution to a multiple of 56, but the Large model needs a multiple of 32 since `rfdetr` 1.4.0.
+
 ## Releases
 
 Each release links to its GitHub release page.
