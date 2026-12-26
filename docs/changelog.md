@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: Fixed `Vector.center` wrapping on NumPy integer scalar coordinates and overflowing to `inf` on extreme floating-point coordinates (`float16`, `float32`, `float64`, `np.longdouble`, and Python `float`). The usual NumPy scalar type is preserved when casting back stays within its range. The fallback also handles a sum of finite mixed coordinates that overflows when the Python integer can be converted to the working floating-point type. ([#3459](https://github.com/roboflow/supervision/pull/3459))
+
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
 - **Video and utilities**: `sv.tint_image` raises a descriptive `ValueError` for invalid opacity values, including NumPy durations that previously failed during numeric operations and NumPy complex values whose nonzero imaginary component was previously discarded. Boolean and NumPy complex values with zero imaginary part are deprecated in `0.35.0` and will raise `ValueError` from `0.38.0`. The blend computes the BGR complement before converting weights to Python floats and casts BGRA coverage directly to float32. ([#3434](https://github.com/roboflow/supervision/pull/3434))

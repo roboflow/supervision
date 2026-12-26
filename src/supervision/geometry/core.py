@@ -183,6 +183,50 @@ def _coordinate_delta(end: float, start: float) -> float:
     return end - start
 
 
+def _midpoint(start: float, end: float) -> float:
+    """Average coordinates while avoiding wraparound or overflow of their sum.
+
+    Converting a Python integer outside the floating-point range can still raise
+    before addition. Preserve the usual NumPy scalar type when it can represent
+    the result without overflow.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> float(_midpoint(np.uint8(200), np.uint8(200)))
+        200.0
+
+        ```
+    """
+    a = _unbox_coordinate(start)
+    b = _unbox_coordinate(end)
+    # Sum before dividing so subnormal midpoints stay exact; halve each operand
+    # only when a finite sum overflows.
+    with np.errstate(over="ignore"):
+        total = a + b
+    midpoint = total / 2
+    if not np.isfinite(midpoint):
+        # Python integers are finite even when NumPy cannot classify them.
+        a_is_finite = isinstance(a, int) or np.isfinite(a)
+        b_is_finite = isinstance(b, int) or np.isfinite(b)
+        if a_is_finite and b_is_finite:
+            midpoint = a / 2 + b / 2
+
+    numpy_number = (np.integer, np.floating)
+    if isinstance(start, numpy_number) or isinstance(end, numpy_number):
+        # Ask NumPy which scalar type ordinary addition and division produce.
+        # Probe division with zero to avoid redoing the potentially overflowing sum.
+        dtype = np.result_type(start, end)
+        if dtype.kind in "iuf":
+            result_type = type(dtype.type(0) / 2)
+            # Unbox narrow limits so the range comparison itself cannot overflow.
+            # item() leaves a genuinely wider longdouble boxed.
+            maximum = np.finfo(result_type).max.item()
+            if not np.isfinite(midpoint) or abs(midpoint) <= maximum:
+                return result_type(midpoint)
+    return midpoint
+
+
 @dataclass
 class Vector:
     """Represents a vector in 2D space, defined by a start and an end point.
@@ -227,8 +271,8 @@ class Vector:
             The center point of the vector.
         """
         return Point(
-            x=(self.start.x + self.end.x) / 2,
-            y=(self.start.y + self.end.y) / 2,
+            x=_midpoint(self.start.x, self.end.x),
+            y=_midpoint(self.start.y, self.end.y),
         )
 
     def cross_product(self, point: Point) -> float:

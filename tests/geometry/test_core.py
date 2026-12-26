@@ -364,3 +364,124 @@ def test_vector_magnitude_numpy_coordinates(dtype: type, offset: int) -> None:
         result = vector.magnitude
 
     assert result == 500.0
+
+
+class TestVectorCenter:
+    @pytest.mark.parametrize(
+        ("vector", "expected_center"),
+        [
+            pytest.param(
+                Vector(Point(0.0, 0.0), Point(3.0, 4.0)),
+                Point(1.5, 2.0),
+                id="basic-floats",
+            ),
+            pytest.param(
+                Vector(Point(-4, -2), Point(2, 6)),
+                Point(-1.0, 2.0),
+                id="negative-and-positive-ints",
+            ),
+            pytest.param(
+                Vector(Point(1e308, -1e308), Point(1e308, -1e308)),
+                Point(1e308, -1e308),
+                id="python-float-overflow",
+            ),
+            pytest.param(
+                Vector(Point(2**1023, 2**64), Point(float(2**1023), float("inf"))),
+                Point(float(2**1023), float("inf")),
+                id="large-int-float",
+            ),
+            pytest.param(
+                Vector(Point(float(2**1023), float("-inf")), Point(2**1023, 2**64)),
+                Point(float(2**1023), float("-inf")),
+                id="float-large-int",
+            ),
+            pytest.param(
+                Vector(Point(np.float32(0.0), 0.0), Point(1e308, 0.0)),
+                Point(5e307, 0.0),
+                id="finite-midpoint-exceeds-narrow-dtype",
+            ),
+            pytest.param(
+                Vector(Point(5e-324, 5e-324), Point(5e-324, 5e-324)),
+                Point(5e-324, 5e-324),
+                id="subnormal-float-preserved",
+            ),
+        ],
+    )
+    def test_computes_midpoint_for_mixed_and_python_coordinates(
+        self, vector: Vector, expected_center: Point
+    ) -> None:
+        """Compute exact midpoints for ordinary, extreme, and subnormal coordinates."""
+        with np.errstate(over="raise"):
+            result = vector.center
+
+        assert result == expected_center
+
+    @pytest.mark.parametrize(
+        ("dtype", "value", "expected"),
+        [
+            pytest.param(np.int8, 100, 100.0, id="int8-wraparound"),
+            pytest.param(np.uint8, 200, 200.0, id="uint8-wraparound"),
+            pytest.param(np.int16, 20000, 20000.0, id="int16-wraparound"),
+            pytest.param(np.uint16, 50000, 50000.0, id="uint16-wraparound"),
+            pytest.param(np.int32, 2_000_000_000, 2_000_000_000.0, id="int32-wrap"),
+            pytest.param(np.uint32, 3_000_000_000, 3_000_000_000.0, id="uint32-wrap"),
+            pytest.param(np.int64, 2**62, float(2**62), id="int64-wraparound"),
+            pytest.param(np.uint64, 2**63, float(2**63), id="uint64-wraparound"),
+            pytest.param(np.float16, 60000, 60000.0, id="float16-overflow"),
+            pytest.param(np.float32, 3e38, 3e38, id="float32-overflow"),
+            pytest.param(np.float64, 1e308, 1e308, id="float64-overflow"),
+        ],
+    )
+    def test_avoids_wraparound_and_overflow_for_numpy_coordinates(
+        self, dtype: type, value: int | float, expected: float
+    ) -> None:
+        """Compute midpoints without wrapping or overflowing NumPy scalars."""
+        coord = dtype(value)
+        vector = Vector(Point(coord, coord), Point(coord, coord))
+
+        with np.errstate(over="raise"):
+            result = vector.center
+
+        if np.issubdtype(dtype, np.floating):
+            assert result.x == pytest.approx(expected)
+            assert result.y == pytest.approx(expected)
+        else:
+            assert result == Point(expected, expected)
+
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            pytest.param(np.float16(2), np.float16(4), id="float16"),
+            pytest.param(np.float32(2), np.float32(4), id="float32"),
+            pytest.param(np.float64(2), np.float64(4), id="float64"),
+            pytest.param(np.int16(2), np.int16(4), id="int16"),
+            pytest.param(np.float32(2), 4.0, id="float32-python-float"),
+        ],
+    )
+    def test_preserves_numpy_scalar_type(self, start: float, end: float) -> None:
+        """Preserve the scalar type of an ordinary NumPy midpoint."""
+        expected_type = type((start + end) / 2)
+        vector = Vector(Point(start, 0.0), Point(end, 0.0))
+
+        midpoint = vector.center.x
+
+        assert type(midpoint) is expected_type
+        assert midpoint == 3.0
+
+    def test_averages_unequal_longdouble_coordinates_without_overflow(self) -> None:
+        """Average unequal endpoints even when their sum exceeds the dtype maximum."""
+        largest = np.longdouble(np.finfo(np.longdouble).max)
+        vector = Vector(Point(largest, 0.0), Point(largest / 2, 0.0))
+
+        with np.errstate(over="raise"):
+            midpoint = vector.center.x
+
+        assert type(midpoint) is np.longdouble
+        assert midpoint == largest * 0.75
+
+    def test_preserves_non_finite_coordinates(self) -> None:
+        """Keep IEEE non-finite behavior for infinite and NaN endpoints."""
+        inf_center = Vector(Point(np.inf, 0.0), Point(1.0, np.nan)).center
+
+        assert np.isposinf(inf_center.x)
+        assert np.isnan(inf_center.y)
