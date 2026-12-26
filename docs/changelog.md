@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.Detections.get_anchors_coordinates` now accepts oriented box coordinates in the flat `(N, 8)` layout, so `sv.PolygonZone.trigger`, `sv.LineZone.trigger` and the annotators that place by anchor, such as `sv.LabelAnnotator`, no longer raise `ValueError` for it.
+- **Detections**: `sv.Detections.get_anchors_coordinates` now accepts oriented box coordinates in the flat `(N, 8)` layout, so `sv.PolygonZone.trigger`, `sv.LineZone.trigger` and the annotators that place by anchor, such as `sv.LabelAnnotator`, no longer raise `ValueError` for it. ([#3472](https://github.com/roboflow/supervision/pull/3472))
 
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
