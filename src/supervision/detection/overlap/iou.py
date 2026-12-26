@@ -2063,6 +2063,119 @@ def _try_compact_masks(
     return compact_true, compact_detection
 
 
+def _compact_crop_boxes(compact: CompactMask) -> npt.NDArray[np.int64]:
+    """Compute exclusive crop edges in int64 before an int32 sum can overflow.
+
+    Args:
+        compact: Masks with (x, y) origins and (height, width) crop sizes.
+
+    Returns:
+        An `(N, 4)` array of (left, top, right, bottom) crop bounds.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> import supervision as sv
+        >>> from supervision.detection.overlap.iou import _compact_crop_boxes
+        >>> masks = sv.CompactMask.from_crops(
+        ...     [np.ones((2, 3), dtype=bool)], np.array([[5, 1]]), (4, 8)
+        ... )
+        >>> _compact_crop_boxes(masks).tolist()
+        [[5, 1, 8, 3]]
+
+        ```
+    """
+    boxes = np.empty((len(compact), 4), dtype=np.int64)
+    boxes[:, :2] = compact.offsets
+    boxes[:, 2:] = boxes[:, :2] + compact._crop_shapes[:, ::-1]
+    return boxes
+
+
+def _mixed_mask_iou(
+    compact: CompactMask,
+    dense: npt.NDArray[np.bool_],
+    overlap_metric: OverlapMetric,
+    memory_limit: int,
+    filled_bytes: int,
+) -> npt.NDArray[np.floating]:
+    """Compare compact crops against dense masks without expanding the compact stack.
+
+    Args:
+        compact: Compressed masks, one per output row.
+        dense: Boolean masks on the same canvas, one per output column.
+        overlap_metric: Pairwise overlap measure.
+        memory_limit: Working memory budget in MiB.
+        filled_bytes: Bytes already used to fill hidden pixels of the dense stack.
+
+    Returns:
+        Pairwise overlap of shape `(len(compact), len(dense))`.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> import supervision as sv
+        >>> from supervision.detection.overlap.iou import _mixed_mask_iou, OverlapMetric
+        >>> compact = sv.CompactMask.from_crops(
+        ...     [np.ones((2, 2), dtype=bool)], np.array([[2, 1]]), (4, 6)
+        ... )
+        >>> dense = np.zeros((1, 4, 6), dtype=bool)
+        >>> dense[0, 1, 2:4] = True
+        >>> _mixed_mask_iou(compact, dense, OverlapMetric.IOU, 1, 0).tolist()
+        [[0.5]]
+
+        ```
+    """
+    height, width = dense.shape[1:]
+    count_dtype = _count_dtype(height * width)
+    result = np.zeros((len(compact), len(dense)), dtype=float)
+    dense_boxes = _foreground_boxes(dense)
+    dense_areas = np.fromiter(
+        (
+            np.count_nonzero(mask[top:bottom, left:right])
+            for mask, (left, top, right, bottom) in zip(dense, dense_boxes.tolist())
+        ),
+        dtype=count_dtype,
+        count=len(dense),
+    )
+    boxes = _compact_crop_boxes(compact)
+    limit_bytes = memory_limit * 1024 * 1024
+    peak_bytes = filled_bytes
+    for row, (left, top, right, bottom) in enumerate(boxes.tolist()):
+        # Gate one row at a time to avoid allocating more pairwise matrices.
+        _, columns = _overlapping_envelope_pairs(boxes[row : row + 1], dense_boxes)
+        if not len(columns):
+            continue
+        # Decode once. Align the column-major crop to dense image rows so each
+        # comparison scans contiguous pixels even when several masks overlap.
+        crop = np.ascontiguousarray(compact.crop(row))
+        peak_bytes = max(peak_bytes, filled_bytes + 2 * crop.nbytes)
+        intersections = np.fromiter(
+            (
+                np.count_nonzero(crop & dense[col, top:bottom, left:right])
+                for col in columns
+            ),
+            dtype=count_dtype,
+            count=len(columns),
+        )
+        crop_area = np.array([np.count_nonzero(crop)], dtype=count_dtype)
+        del crop
+        result[row, columns] = _overlap_from_areas(
+            intersection_area=intersections[None, :],
+            masks_true_area=crop_area,
+            masks_detection_area=dense_areas[columns],
+            overlap_metric=overlap_metric,
+            binary_counts=True,
+        )[0]
+    if peak_bytes > limit_bytes > 0:
+        warnings.warn(
+            f"filled masks and crop buffers ({peak_bytes:,} bytes) exceed "
+            f"memory_limit ({memory_limit} MiB).",
+            UserWarning,
+            stacklevel=3,
+        )
+    return result
+
+
 def _as_dense_masks(masks: npt.NDArray[Any] | CompactMask) -> npt.NDArray[Any]:
     """Treat masked pixels as background before dropping ndarray subclasses.
 
@@ -2098,8 +2211,10 @@ def mask_iou_batch(
     :class:`~supervision.detection.shapes.compact_mask.CompactMask` objects. When both
     inputs are :class:`~supervision.detection.shapes.compact_mask.CompactMask`, the
     computation uses :func:`~supervision.detection.overlap.iou.compact_mask_iou_batch`
-    to avoid materialising full ``(N, H, W)`` arrays. Masked pixels in NumPy
-    masked arrays count as background.
+    to avoid materialising full ``(N, H, W)`` arrays. When only one input is compact
+    and the other is boolean, only compact crops whose boxes overlap a dense
+    foreground box are decoded, one at a time. Masked pixels in NumPy masked
+    arrays count as background.
 
     Args:
         masks_true: 3D `np.ndarray` representing ground-truth masks.
@@ -2110,7 +2225,11 @@ def mask_iou_batch(
             case-insensitive name.
         memory_limit: Working memory budget in MiB (default 5120). Copies made
             when filling masked inputs count toward the estimate. The budget
-            does not impose a hard cap on allocations. When the estimated
+            does not impose a hard cap on allocations. For a compact input paired
+            with a dense boolean array, a positive limit triggers a warning if the
+            filled copy plus two buffers the size of the largest decoded crop
+            exceed the limit. This estimate excludes RLE decoding temporaries.
+            For other inputs that use the dense path, when the estimated
             float working set fits, larger boolean masks are compared
             inside their foreground boxes on NumPy >= 2.0, unless comparing the
             rows of all intersecting boxes is estimated to cost more than a float
@@ -2159,16 +2278,22 @@ def mask_iou_batch(
     if isinstance(masks_true, CompactMask) and isinstance(masks_detection, CompactMask):
         return compact_mask_iou_batch(masks_true, masks_detection, overlap_metric)
 
-    # Validate shapes before filling masked inputs so empty comparisons need no copy.
+    # Keep crop metadata through validation so even an empty comparison with
+    # a large compact batch needs no stack allocation.
     symmetric = masks_true is masks_detection
     true_input, detection_input = masks_true, masks_detection
-    masks_true = np.asarray(true_input)
-    masks_detection = masks_true if symmetric else np.asarray(detection_input)
+    if not isinstance(masks_true, CompactMask):
+        masks_true = np.asarray(true_input)
+    if symmetric:
+        masks_detection = masks_true
+    elif not isinstance(masks_detection, CompactMask):
+        masks_detection = np.asarray(detection_input)
 
-    if masks_true.ndim != 3 or masks_detection.ndim != 3:
+    true_ndim, detection_ndim = len(masks_true.shape), len(masks_detection.shape)
+    if true_ndim != 3 or detection_ndim != 3:
         raise ValueError(
             "masks_true and masks_detection must be 3D (N, H, W); got "
-            f"ndim={masks_true.ndim} and ndim={masks_detection.ndim}."
+            f"ndim={true_ndim} and ndim={detection_ndim}."
         )
     if masks_true.shape[1:] != masks_detection.shape[1:]:
         raise ValueError(
@@ -2192,6 +2317,22 @@ def mask_iou_batch(
         masks_detection = _as_dense_masks(detection_input)
         if not np.may_share_memory(masks_detection, detection_input):
             filled_bytes += masks_detection.nbytes
+
+    # Non-boolean masks can carry weights, so keep their dense arithmetic.
+    if isinstance(masks_true, CompactMask):
+        assert isinstance(masks_detection, np.ndarray)
+        if masks_detection.dtype == np.bool_:
+            return _mixed_mask_iou(
+                masks_true, masks_detection, overlap_metric, memory_limit, filled_bytes
+            )
+        masks_true = np.asarray(masks_true)
+    if isinstance(masks_detection, CompactMask):
+        if masks_true.dtype == np.bool_:
+            overlap = _mixed_mask_iou(
+                masks_detection, masks_true, overlap_metric, memory_limit, filled_bytes
+            )
+            return cast(npt.NDArray[np.floating], overlap.T)
+        masks_detection = np.asarray(masks_detection)
 
     # Peak memory of a single matmul pass: the flattened detection masks (shared
     # across chunks) plus, per true-mask row, its flattened pixels and the three

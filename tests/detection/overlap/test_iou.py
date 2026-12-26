@@ -1257,16 +1257,117 @@ class TestMaskIouBatch:
         result = mask_iou_batch(mask, mask)
         assert result[0, 0] == pytest.approx(1.0)
 
-    def test_compact_mask_mixed_input_gives_same_result(self) -> None:
-        """CompactMask + dense mixed dispatch must match dense + dense."""
+    @pytest.mark.parametrize("compact_first", [True, False])
+    @pytest.mark.parametrize("metric", ["iou", "ios"])
+    @pytest.mark.parametrize("memory_limit", [0, 5120])
+    def test_mixed_masks_match_dense_without_expanding_the_stack(
+        self,
+        compact_first: bool,
+        metric: str,
+        memory_limit: int,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Offset crops, holes and empty masks match the dense overlap exactly."""
         rng = np.random.default_rng(3)
-        masks = (rng.random((4, 20, 24)) > 0.3).astype(bool)
-        xyxy = mask_to_xyxy(masks)
-        cm = CompactMask.from_dense(masks, xyxy, image_shape=(20, 24))
+        pixels = np.zeros((4, 20, 24), dtype=bool)
+        pixels[0, 4:12, 6:14] = rng.random((8, 8)) > 0.3
+        pixels[1, -1, -1] = True
+        pixels[2, :3, 8:10] = True
+        compact = CompactMask.from_dense(pixels, mask_to_xyxy(pixels), (20, 24))
+        dense = np.zeros((3, 20, 24), dtype=bool)[:, :, ::-1]
+        dense[0, 1:11, 8:15] = True
+        dense[1, -2:, -5:] = True
+        expected = mask_iou_batch(pixels, dense, metric)
+        inputs = (compact, dense) if compact_first else (dense, compact)
+        expand = Mock(side_effect=AssertionError("expanded compact masks"))
+        monkeypatch.setattr(CompactMask, "to_dense", expand)
 
-        dense_vs_dense = mask_iou_batch(masks, masks)
-        np.testing.assert_allclose(mask_iou_batch(cm, masks), dense_vs_dense, rtol=1e-5)
-        np.testing.assert_allclose(mask_iou_batch(masks, cm), dense_vs_dense, rtol=1e-5)
+        result = mask_iou_batch(
+            inputs[0], inputs[1], overlap_metric=metric, memory_limit=memory_limit
+        )
+
+        np.testing.assert_array_equal(result, expected if compact_first else expected.T)
+        assert result.dtype == np.float64
+        expand.assert_not_called()
+
+    @pytest.mark.parametrize("count", [0, 1])
+    def test_mixed_masks_skip_disjoint_crops(
+        self, count: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Empty batches and disjoint boxes need no crop decoding."""
+        compact = CompactMask.from_crops(
+            [np.ones((3, 4), dtype=bool)], np.array([[3, 2]]), (10, 12)
+        )
+        dense = np.zeros((count, 10, 12), dtype=bool)
+        dense[:, 2:5, 7:] = True
+        decode = Mock(side_effect=AssertionError("decoded a disjoint mask"))
+        monkeypatch.setattr(CompactMask, "to_dense", decode)
+        monkeypatch.setattr(CompactMask, "crop", decode)
+
+        result = mask_iou_batch(compact, dense)
+
+        np.testing.assert_array_equal(result, np.zeros((1, count)))
+        decode.assert_not_called()
+
+    @pytest.mark.parametrize("hidden", [True, False])
+    def test_mixed_mask_buffers_count_filled_copies(
+        self, hidden: bool, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """A filled 1 MiB mask leaves no space for the overlapping crop."""
+        compact = CompactMask.from_crops(
+            [np.ones((2, 2), dtype=bool)], np.array([[12, 10]]), (1024, 1024)
+        )
+        pixels = np.zeros((1, 1024, 1024), dtype=bool)
+        pixels[0, 10:12, 12:14] = True
+        mask = np.zeros_like(pixels)
+        mask[0, 10, 12] = hidden
+        dense = np.ma.array(pixels, mask=mask)
+
+        result = mask_iou_batch(compact, dense, memory_limit=1)
+
+        warnings_seen = sum("exceed memory_limit" in str(w.message) for w in recwarn)
+        assert warnings_seen == int(hidden)
+        np.testing.assert_array_equal(result, [[0.75 if hidden else 1.0]])
+
+    def test_compact_crop_boxes_cross_int32_limit(self) -> None:
+        """The exclusive crop edge can exceed int32 even when the origin fits."""
+        left = 2**31 - 1
+        compact = CompactMask(
+            rles=[np.array([1, 1], dtype=np.int32)],
+            crop_shapes=np.array([[1, 2]], dtype=np.int32),
+            offsets=np.array([[left, 0]], dtype=np.int32),
+            image_shape=(1, left + 2),
+        )
+
+        boxes = iou._compact_crop_boxes(compact)
+
+        np.testing.assert_array_equal(boxes, [[left, 0, left + 2, 1]])
+
+    def test_mixed_mask_iou_counts_large_canvases_exactly(self) -> None:
+        """The mixed kernel chooses count precision from the canvas, not the crop."""
+        shape = (4096, 4097)
+        compact = CompactMask.from_crops(
+            [np.ones((1, 1), dtype=bool)], np.array([[2, 1]]), shape
+        )
+        dense = np.ones((1, *shape), dtype=bool)
+        dense[0, 0, 0] = False
+
+        result = iou._mixed_mask_iou(compact, dense, OverlapMetric.IOU, 1, 0)
+
+        assert result[0, 0] == 1 / (dense.size - 1)
+
+    @pytest.mark.parametrize("compact_first", [True, False])
+    def test_mixed_masks_keep_non_binary_weights(self, compact_first: bool) -> None:
+        """Floating point masks retain their weights against compact masks."""
+        pixels = np.array([[[True, False, True]]])
+        compact = CompactMask.from_dense(pixels, mask_to_xyxy(pixels), (1, 3))
+        weights = np.array([[[0.5, 0.25, 1.0]], [[0.0, 1.0, 0.0]]])
+        inputs = (compact, weights) if compact_first else (weights, compact)
+        expected = mask_iou_batch(pixels, weights)
+
+        result = mask_iou_batch(*inputs)
+
+        np.testing.assert_array_equal(result, expected if compact_first else expected.T)
 
     @pytest.mark.parametrize(
         ("dtype", "side"),
