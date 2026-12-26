@@ -1354,3 +1354,27 @@ def test_process_video_no_audio_by_default(
         callback=lambda frame, idx: frame,
     )
     mock_mux.assert_not_called()
+
+
+@patch(
+    "supervision.video.process._mux_audio",
+    side_effect=RuntimeError("unsupported audio codec"),
+)
+def test_process_video_raises_when_audio_remux_fails(
+    mock_mux: MagicMock, dummy_video_path: str, tmp_path: Path
+) -> None:
+    """Audio failure must not be reported as a successful silent output."""
+    target_path = str(tmp_path / "target_audio_failure.mp4")
+
+    with pytest.raises(RuntimeError, match="Audio remuxing failed") as error:
+        process_video(
+            source_path=dummy_video_path,
+            target_path=target_path,
+            callback=lambda frame, idx: frame,
+            preserve_audio=True,
+        )
+
+    assert isinstance(error.value.__cause__, RuntimeError)
+    mock_mux.assert_called_once_with(
+        source_path=dummy_video_path, video_path=target_path
+    )
