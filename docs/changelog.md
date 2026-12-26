@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: When `sv.Detections.to_compact_masks` converts masks, its result no longer shares boxes, confidence, class ids, tracker ids and `data` with the original detections, so editing the result does not change them. Values in `metadata`, and the contents of `data` values that cannot be deep-copied, are still shared.
+
 ## Releases
 
 Each release links to its GitHub release page.

@@ -3548,16 +3548,19 @@ class Detections:
         if self.mask is None or isinstance(self.mask, CompactMask):
             return self
         image_shape = (int(self.mask.shape[1]), int(self.mask.shape[2]))
+        xyxy, confidence, class_id, tracker_id = deepcopy(
+            (self.xyxy, self.confidence, self.class_id, self.tracker_id)
+        )
         new = self.__class__(
-            xyxy=self.xyxy,
+            xyxy=xyxy,
             mask=CompactMask._from_dense_tight(
                 masks=self.mask,
                 image_shape=image_shape,
             ),
-            confidence=self.confidence,
-            class_id=self.class_id,
-            tracker_id=self.tracker_id,
-            data=self.data,
+            confidence=confidence,
+            class_id=class_id,
+            tracker_id=tracker_id,
+            data={key: copy_or_share(value) for key, value in self.data.items()},
             metadata=dict(self.metadata),
         )
         return new
