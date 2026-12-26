@@ -1384,6 +1384,24 @@ class TestGetAnchorsObbDispatch:
         anchor_b = det_b.get_anchors_coordinates(Position.BOTTOM_CENTER)
         assert not np.allclose(anchor_a, anchor_b)
 
+    @pytest.mark.parametrize(
+        "anchor", [Position.CENTER, Position.BOTTOM_CENTER, Position.TOP_LEFT]
+    )
+    def test_flat_corners_anchor_like_nested_corners(self, anchor: Position) -> None:
+        """Corners stored as `(N, 8)` give the anchors of the same `(N, 4, 2)` boxes."""
+        quads = [
+            _rotated_rect(100, 100, 120, 36, 35),
+            _rotated_rect(50, 50, 80, 20, -30),
+        ]
+        nested = _make_obb_detections(quads, [0.9, 0.8], [0, 0])
+        expected = nested.get_anchors_coordinates(anchor)
+        flat = _make_obb_detections(quads, [0.9, 0.8], [0, 0])
+        flat.data[ORIENTED_BOX_COORDINATES] = np.stack(quads).reshape(2, 8)
+
+        result = flat.get_anchors_coordinates(anchor)
+
+        np.testing.assert_array_equal(result, expected)
+
     def test_center_of_mass_of_empty_detections_has_no_anchors(self) -> None:
         """An empty batch without a mask returns no anchors instead of raising."""
         anchors = Detections.empty().get_anchors_coordinates(Position.CENTER_OF_MASS)

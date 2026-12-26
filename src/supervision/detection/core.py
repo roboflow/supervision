@@ -2983,6 +2983,8 @@ class Detections:
             ValueError: If the provided `anchor` is not supported.
             ValueError: If `anchor` is ``Position.CENTER_OF_MASS`` and a non-empty
                 batch has no mask.
+            ValueError: If ``data[ORIENTED_BOX_COORDINATES]`` is read and its corners
+                have neither shape `(N, 4, 2)` nor `(N, 8)`.
 
         Examples:
             Axis-aligned detection:
@@ -3019,9 +3021,7 @@ class Detections:
         if ORIENTED_BOX_COORDINATES in self.data and anchor != Position.CENTER_OF_MASS:
             return cast(
                 npt.NDArray[np.generic],
-                _oriented_box_anchors(
-                    np.asarray(self.data[ORIENTED_BOX_COORDINATES]), anchor
-                ),
+                _oriented_box_anchors(_oriented_box_corners(self), anchor),
             )
 
         xyxy = self.xyxy
