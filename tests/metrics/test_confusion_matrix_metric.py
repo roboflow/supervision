@@ -319,7 +319,10 @@ class TestConfusionMatrixMetricIgnoreRegions:
 
         np.testing.assert_allclose(result.precision_scores, 1.0)
 
-    def test_ignore_and_crowd_matching_uses_confidence_order(self) -> None:
+    @pytest.mark.parametrize("higher_confidence", [0.9, 0.80000001])
+    def test_ignore_and_crowd_matching_uses_confidence_order(
+        self, higher_confidence: float
+    ) -> None:
         """An ignore target does not steal a prediction that a crowd can absorb."""
         targets = Detections(
             xyxy=np.array([[30, 0, 40, 10], [0, 0, 10, 10], [5, 0, 10, 10]]),
@@ -330,9 +333,9 @@ class TestConfusionMatrixMetricIgnoreRegions:
             },
         )
         predictions = Detections(
-            xyxy=np.array([[30, 0, 40, 10], [0, 0, 6, 10], [0, 0, 10, 10]]),
+            xyxy=np.array([[30, 0, 40, 10], [0, 0, 10, 10], [0, 0, 6, 10]]),
             class_id=np.array([0, 0, 0]),
-            confidence=np.array([0.99, 0.9, 0.8]),
+            confidence=np.array([0.99, 0.8, higher_confidence], dtype=np.float64),
         )
 
         result = Precision().update(predictions, targets).compute()

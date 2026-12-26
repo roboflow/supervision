@@ -600,7 +600,12 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                 f"{self._metric_name} metric requires `confidence` on predictions."
             )
         base_pred_classes = np.asarray(predictions.class_id, dtype=np.int32)
-        base_pred_conf = np.asarray(predictions.confidence, dtype=np.float32)
+        # Keep close scores distinct when predictions compete for an ignore region.
+        confidence = predictions.confidence
+        confidence_dtype = np.dtype(np.float32)
+        if np.issubdtype(confidence.dtype, np.floating):
+            confidence_dtype = np.result_type(confidence_dtype, confidence.dtype)
+        base_pred_conf = np.asarray(confidence, dtype=confidence_dtype)
         iou = self._compute_iou_matrix(target_contents, prediction_contents)
         if target_crowd.any():
             # Crowd overlap uses prediction area as the denominator. Round it like
@@ -772,7 +777,7 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
         self,
         matches: npt.NDArray[np.bool_],
         ignored_matches: npt.NDArray[np.bool_],
-        prediction_confidence: npt.NDArray[np.float32],
+        prediction_confidence: npt.NDArray[np.floating],
         prediction_class_ids: npt.NDArray[np.int32],
         true_class_ids: npt.NDArray[np.int32],
     ) -> tuple[
