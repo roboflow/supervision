@@ -758,6 +758,25 @@ class TestMaskToXyxy:
         assert result.dtype == reference.dtype
         np.testing.assert_array_equal(result, reference)
 
+    @pytest.mark.parametrize("coordinate_convention", ["inclusive", "exclusive"])
+    def test_mask_to_xyxy_large_sparse_masks(
+        self, coordinate_convention: Literal["inclusive", "exclusive"]
+    ) -> None:
+        """Each column scan must include both occupied edge rows of its own mask."""
+        masks = np.zeros((4, 540, 960), dtype=bool)
+        masks[0, 0, -1] = True
+        masks[1, -1, 0] = True
+        masks[2, 220, 30:50] = True
+        masks[2, 300, 700:800] = True
+
+        result = mask_to_xyxy(masks, coordinate_convention=coordinate_convention)
+        reference = _mask_to_xyxy_reference(
+            masks, coordinate_convention=coordinate_convention
+        )
+
+        assert result.dtype == reference.dtype
+        np.testing.assert_array_equal(result, reference)
+
     def test_mask_to_xyxy_exclusive_matches_reference(self) -> None:
         """Exclusive bounds should return one-past-the-end coordinates."""
         masks = np.array(
