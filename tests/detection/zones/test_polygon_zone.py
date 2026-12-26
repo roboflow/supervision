@@ -220,6 +220,25 @@ class TestPolygonZoneTrigger:
         np.testing.assert_array_equal(in_zone, [True, True, False])
         assert zone.current_count == 2
 
+    @pytest.mark.parametrize("flat", [False, True])
+    def test_oriented_box_triggers_by_anchor_on_its_body(self, flat: bool) -> None:
+        """A rotated box is in the zone when the anchor on its own body is.
+
+        The bottom center of the enclosing `xyxy` box is below the zone, so only the
+        anchor read from the oriented corners is inside.
+        """
+        zone = sv.PolygonZone(np.array([[40, 45], [60, 45], [60, 60], [40, 60]]))
+        corners = np.array([[25, 32], [32, 25], [75, 68], [68, 75]], dtype=np.float32)
+        stored_corners = corners.reshape(1, 8) if flat else corners[np.newaxis]
+        detections = sv.Detections(
+            xyxy=np.array([[25, 25, 75, 75]], dtype=np.float32),
+            data={ORIENTED_BOX_COORDINATES: stored_corners},
+        )
+
+        in_zone = zone.trigger(detections)
+
+        np.testing.assert_array_equal(in_zone, [True])
+
     @pytest.mark.parametrize(
         ("detections", "polygon_zone", "expected_results", "exception"),
         [
