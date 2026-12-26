@@ -242,6 +242,11 @@ class TestBoxAnnotator:
         pytest.param(OrientedBoxAnnotator, Detections.empty(), id="oriented-box-empty"),
         pytest.param(
             OrientedBoxAnnotator,
+            Detections(xyxy=np.empty((0, 4)), data={ORIENTED_BOX_COORDINATES: []}),
+            id="oriented-box-empty-with-corners",
+        ),
+        pytest.param(
+            OrientedBoxAnnotator,
             _create_detections(xyxy=[[10, 10, 90, 90]]),
             id="oriented-box-without-obb-data",
         ),
@@ -1876,3 +1881,23 @@ class TestAnnotatorRoiAndStripOptimizations:
         result = HeatMapAnnotator().annotate(scene=scene, detections=detections)
 
         assert result.shape == shape
+
+
+@pytest.mark.parametrize("flat", [False, True])
+def test_oriented_box_annotator_draws_ordered_corners(flat: bool) -> None:
+    """Flat and nested corners draw the same asymmetric outline."""
+    scene = np.zeros((60, 90, 3), dtype=np.uint8)
+    corners = np.array([[[35, 12], [59, 24], [49, 44], [25, 32]]], dtype=np.float32)
+    corners = corners.reshape(1, 8) if flat else corners
+    detections = Detections(
+        xyxy=np.array([[25, 12, 59, 44]], dtype=np.float32),
+        class_id=np.array([0]),
+        data={ORIENTED_BOX_COORDINATES: corners},
+    )
+    annotator = OrientedBoxAnnotator(color=Color.WHITE, thickness=1)
+
+    result = annotator.annotate(scene=scene, detections=detections)
+
+    np.testing.assert_array_equal(result[12, 35], [255, 255, 255])
+    np.testing.assert_array_equal(result[12, 25], [0, 0, 0])
+    np.testing.assert_array_equal(result[28, 42], [0, 0, 0])

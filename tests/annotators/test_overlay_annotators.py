@@ -1954,6 +1954,50 @@ class TestComparisonAnnotator:
 
         np.testing.assert_array_equal(result, expected)
 
+    @pytest.mark.parametrize("flat", [False, True])
+    def test_annotate_fills_ordered_obb_corners(self, flat: bool) -> None:
+        """Flat and nested corners fill the same asymmetric shape."""
+        scene = np.zeros((60, 90, 3), dtype=np.uint8)
+        corners = np.array([[[35, 12], [59, 24], [49, 44], [25, 32]]], dtype=np.float32)
+        corners = corners.reshape(1, 8) if flat else corners
+        detections = _create_detections(
+            xyxy=[[25, 12, 59, 44]],
+            class_id=[0],
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+        annotator = ComparisonAnnotator(color_1=Color.RED, opacity=1.0)
+
+        result = annotator.annotate(
+            scene=scene, detections_1=detections, detections_2=Detections.empty()
+        )
+
+        np.testing.assert_array_equal(result[28, 42], [0, 0, 255])
+        np.testing.assert_array_equal(result[12, 25], [0, 0, 0])
+        np.testing.assert_array_equal(result[42, 28], [0, 0, 0])
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_annotate_preserves_each_obb_polygon_dtype(self) -> None:
+        """Mixed polygon dtypes preserve legacy handling and draw the valid box."""
+        scene = np.zeros((32, 48, 3), dtype=np.uint8)
+        float_corners = np.array([[np.nan, 3], [12, 3], [12, 11], [4, 11]])
+        object_corners = np.array(
+            [[20, 10], [32, 10], [32, 20], [20, 20]], dtype=object
+        )
+        detections = Detections(
+            xyxy=np.array([[4, 3, 12, 11], [20, 10, 32, 20]]),
+            data={ORIENTED_BOX_COORDINATES: [float_corners, object_corners]},
+        )
+        annotator = ComparisonAnnotator(color_1=Color.RED, opacity=1.0)
+
+        with np.errstate(invalid="ignore"):
+            result = annotator.annotate(
+                scene=scene, detections_1=detections, detections_2=Detections.empty()
+            )
+
+        np.testing.assert_array_equal(result[15, 25], [0, 0, 255])
+
 
 class TestSingleChannelComparisonAnnotator:
     """Verify ComparisonAnnotator on grayscale scenes."""
