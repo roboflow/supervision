@@ -547,7 +547,7 @@ def obb_polygon_area(corners: npt.NDArray[np.number]) -> npt.NDArray[np.float64]
     """Compute the area of N oriented bounding boxes using the shoelace formula.
 
     Args:
-        corners: OBB corner coordinates with shape `(N, 4, 2)`.
+        corners: OBB corner coordinates with shape `(N, 4, 2)` or flat `(N, 8)`.
 
     Returns:
         Area of each box as a 1-D float64 array of shape `(N,)`.
@@ -558,7 +558,7 @@ def obb_polygon_area(corners: npt.NDArray[np.number]) -> npt.NDArray[np.float64]
 
     Raises:
         ValueError:
-            - If `corners` does not have shape `(N, 4, 2)`.
+            - If `corners` does not have shape `(N, 4, 2)` or `(N, 8)`.
 
     Examples:
         ```pycon
@@ -571,8 +571,12 @@ def obb_polygon_area(corners: npt.NDArray[np.number]) -> npt.NDArray[np.float64]
         ```
     """
     corners = cast(npt.NDArray[np.number], np.asarray(corners))
-    if corners.ndim != 3 or corners.shape[-2:] != (4, 2):
-        raise ValueError(f"corners must have shape (N, 4, 2); got {corners.shape}")
+    if corners.ndim == 2 and corners.shape[1] == 8:
+        corners = corners.reshape(-1, 4, 2)
+    elif corners.ndim != 3 or corners.shape[-2:] != (4, 2):
+        raise ValueError(
+            f"corners must have shape (N, 4, 2) or (N, 8); got {corners.shape}"
+        )
     return _polygon_areas(corners)
 
 
