@@ -2,7 +2,6 @@ from typing import cast
 
 import numpy as np
 import numpy.typing as npt
-from scipy.spatial import cKDTree
 
 from supervision import _cv2 as cv2
 
@@ -195,6 +194,8 @@ def _find_min_distance_indices(
             do not lie within ``[-2**53, 2**53]``, to avoid lossy float64
             conversion.
     """
+    import scipy
+
     # Integer coordinates take the exact path; any float input goes to `else`.
     if np.issubdtype(polygon1.dtype, np.integer) and np.issubdtype(
         polygon2.dtype, np.integer
@@ -229,7 +230,7 @@ def _find_min_distance_indices(
                 )
         p1 = np.asarray(polygon1, dtype=np.float64)
         p2 = np.asarray(polygon2, dtype=np.float64)
-    tree2 = cKDTree(p2)
+    tree2 = scipy.spatial.cKDTree(p2)
     dists, indices = tree2.query(p1)
     min_p1_idx = int(np.argmin(dists))
     min_p2_idx = int(indices[min_p1_idx])

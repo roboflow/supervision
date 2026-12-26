@@ -16,7 +16,6 @@ from unicodedata import normalize
 import numpy as np
 import numpy.typing as npt
 from PIL import Image
-from scipy.spatial import cKDTree
 from tqdm.auto import tqdm
 
 from supervision import _cv2 as cv2
@@ -95,6 +94,8 @@ def _validate_flip_idx(flip_idx: object, keypoint_count: int) -> list[int]:
 
 
 if TYPE_CHECKING:
+    from scipy.spatial import cKDTree
+
     from supervision.dataset.core import DetectionDataset, KeyPointsDataset
     from supervision.key_points.core import KeyPoints
 
@@ -272,6 +273,8 @@ def _splice_holes_in_order(
     attached vertices stay in one spatial index that is rebuilt only after
     `_RECENT_VERTEX_LIMIT` new vertices, not once per hole.
     """
+    import scipy
+
     contours = [outer, *holes]
     sizes = np.array([len(contour) for contour in contours])
     starts = np.concatenate([[0], np.cumsum(sizes)])
@@ -279,7 +282,7 @@ def _splice_holes_in_order(
     owners = np.repeat(np.arange(len(contours)), sizes)
 
     members = np.arange(sizes[0])
-    tree = cKDTree(points[members])
+    tree = scipy.spatial.cKDTree(points[members])
     recent: list[int] = []
     # entry[c] is the vertex where hole c joins its parent, and children[p] lists the
     # (vertex of p, hole) pairs hanging from contour p.
@@ -293,7 +296,7 @@ def _splice_holes_in_order(
         recent.extend(hole.tolist())
         if len(recent) > _RECENT_VERTEX_LIMIT:
             members = np.concatenate([members, recent])
-            tree = cKDTree(points[members])
+            tree = scipy.spatial.cKDTree(points[members])
             recent = []
 
     # Walk each contour from its entry vertex; right after a vertex that a child hangs
