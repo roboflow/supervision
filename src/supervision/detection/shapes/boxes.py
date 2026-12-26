@@ -190,7 +190,7 @@ def pad_boxes(
     Notes:
         Boolean, non-real, and non-finite padding values that previously produced
         a result retain that result during deprecation. These inputs are deprecated
-        in `0.35.0` and will raise `ValueError` from `0.38.0`. Use finite real
+        in `0.34.3` and will raise `ValueError` from `0.37.0`. Use finite real
         padding values instead.
 
     Returns:
@@ -270,8 +270,8 @@ def pad_boxes(
         names = " and ".join(legacy_arguments)
         warn_deprecated(
             f"Passing boolean, non-real, or non-finite padding as {names} to "
-            "`pad_boxes` is deprecated in `0.35.0` and will raise `ValueError` "
-            "from `0.38.0`. Pass finite real padding values instead."
+            "`pad_boxes` is deprecated in `0.34.3` and will raise `ValueError` "
+            "from `0.37.0`. Pass finite real padding values instead."
         )
     return cast(npt.NDArray[np.number], result)
 

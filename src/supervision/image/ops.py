@@ -1235,7 +1235,7 @@ def tint_image(
     Note:
         One-element arrays containing a valid opacity are accepted. Passing a boolean
         or a NumPy complex scalar with zero imaginary part is deprecated in
-        `0.35.0` and will raise `ValueError` from `0.38.0`.
+        `0.34.3` and will raise `ValueError` from `0.37.0`.
 
     Examples:
         ```pycon
@@ -1278,7 +1278,7 @@ def tint_image(
     if is_deprecated_type:
         warn_deprecated(
             "Passing a boolean or NumPy complex `opacity` to `tint_image` is "
-            "deprecated in `0.35.0` and will raise `ValueError` from `0.38.0`. "
+            "deprecated in `0.34.3` and will raise `ValueError` from `0.37.0`. "
             "Pass a real number instead."
         )
 
