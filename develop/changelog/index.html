@@ -4466,6 +4466,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Video and utilities</strong>: <code>plot_image</code> and <code>plot_images_grid</code> now preserve alpha when displaying BGRA NumPy arrays and Pillow images in <code>RGBA</code>, <code>RGBa</code>, <code>LA</code>, <code>La</code>, or <code>PA</code> mode. (<a href="https://github.com/roboflow/supervision/pull/3427">#3427</a>)</p>
 </li>
 <li>
+<p><strong>Video and utilities</strong>: <code>plot_image</code> and <code>plot_images_grid</code> keep masked pixels hidden in grayscale NumPy arrays, including arrays with a trailing singleton channel. (<a href="https://github.com/roboflow/supervision/pull/3474">#3474</a>)</p>
+</li>
+<li>
 <p><strong>Video and utilities</strong>: Fixed <code>Vector.cross_product</code> wrapping, flipping sign, or overflowing on NumPy integer and narrow floating-point scalar coordinates (<code>float16</code>, <code>float32</code>). Integer results widen as needed to preserve the value. Narrow floats widen to <code>float64</code> when the computed finite value exceeds the promoted type’s range or would round from nonzero to zero on conversion. Nonfinite mixed results again respect NumPy error settings and can raise <code>FloatingPointError</code>. (<a href="https://github.com/roboflow/supervision/pull/3424">#3424</a>, <a href="https://github.com/roboflow/supervision/pull/3475">#3475</a>)</p>
 </li>
 <li>
@@ -4615,7 +4618,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 14:39:03 UTC">December 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 15:40:45 UTC">December 26, 2026</span>
   </span>
 
     
