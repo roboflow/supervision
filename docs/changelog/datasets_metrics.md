@@ -1,11 +1,16 @@
 ---
 description: Release notes for datasets and metrics in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-22
+date_modified: 2026-12-26
 ---
 
 # Changelog: Datasets and metrics
 
 Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.3
+
+- **Fixed**: `sv.DetectionDataset.as_pascal_voc` now adds the 1-based offset to `float16` and `float32` coordinates in double precision, so rounding no longer moves a box corner. ([#3438](https://github.com/roboflow/supervision/pull/3438))
+- **Fixed**: `sv.DetectionDataset.from_pascal_voc` now raises a descriptive `ValueError` instead of `IndexError` for a `<polygon>` element with an odd number of coordinate values. ([#3422](https://github.com/roboflow/supervision/pull/3422))
 
 ### 0.34.2
 
