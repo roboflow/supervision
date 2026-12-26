@@ -1474,10 +1474,9 @@ class COCOEvaluator:
             self.stats = _summarize_predictions().tolist()
 
     def evaluate(self) -> None:
-        """Start the per image evaluation on all images and keeep results in
-        self.eval_imgs (a list of dictionaries)."""
-        # Select all parameters to evaluate
-        self.params.img_ids = list(np.unique(self.params.img_ids))
+        """Evaluate all images and retain the per-image results."""
+        # Keep integer keys exact when NumPy would promote mixed ranges to float.
+        self.params.img_ids = sorted(set(self.params.img_ids))
         self.params.cat_ids = list(np.unique(self.params.cat_ids))
         self.params.max_dets = sorted(self.params.max_dets)
 
@@ -1563,7 +1562,9 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 `class_agnostic=True` and any input that has class IDs, it must
                 contain key `-1`, which maps the single merged class. It is not
                 used when no input has class IDs.
-            image_indices: The indices of the images to use.
+            image_indices: One unique ID per image, in update order. Only IDs
+                for images accumulated since the last reset are used. Omit this
+                argument to assign sequential IDs automatically.
             max_detection_thresholds: Exactly three strictly increasing positive
                 integer limits, defaulting to COCO's `(1, 10, 100)`. AP uses the
                 largest limit: the highest-confidence predictions per image and
@@ -1703,7 +1704,16 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
         evaluator."""
         images: list[_TypeCocoDict] = [{"id": img_id} for img_id in range(len(targets))]
         if self._image_indices is not None:
-            images = [{"id": self._image_indices[img["id"]]} for img in images]
+            try:
+                images = [{"id": self._image_indices[img["id"]]} for img in images]
+            except IndexError as exc:
+                raise ValueError(
+                    "Not enough image_indices: provide one per image."
+                ) from exc
+            # COCO groups detections by image ID. A repeated ID would let a
+            # prediction match a target from a different image.
+            if len({img["id"] for img in images}) != len(images):
+                raise ValueError("image_indices must be unique across images.")
         # Annotations list
         annotations: list[_TypeCocoDict] = []
         for image_id, image_targets in enumerate(targets):
@@ -1864,6 +1874,11 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
 
         Returns:
             The Mean Average Precision result.
+
+        Raises:
+            ValueError: If the accumulated prediction and target counts differ,
+                or if `image_indices` is too short or repeats an ID among the
+                accumulated images.
         """
         total_images_predictions = len(self._predictions_list)
         total_images_targets = len(self._targets_list)
