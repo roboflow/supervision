@@ -1504,6 +1504,19 @@ def test_image_mask_to_rle_counts_matches_full_scan(
     assert int(counts.sum()) == mask.size
 
 
+@pytest.mark.parametrize("top", [0, 100, 448])
+def test_image_rle_restores_row_gaps_between_cropped_columns(top: int) -> None:
+    """Restore full-image run lengths even at the first and last image pixels."""
+    mask = np.zeros((512, 256), dtype=bool)
+    mask[top : top + 64, :] = True
+    mask[top + 3 : top + 7, 10:20] = False
+    mask[:, 42:47] = False
+
+    counts = _image_mask_to_rle_counts(mask)
+
+    np.testing.assert_array_equal(counts, _mask_to_rle_counts(mask))
+
+
 # ---------------------------------------------------------------------------
 # _mask_to_rle_counts / _rle_counts_to_mask
 # ---------------------------------------------------------------------------

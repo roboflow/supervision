@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: Speed up COCO RLE encoding in `sv.mask_to_rle` for large masks with foreground confined to a short vertical span.
+
 ## Releases
 
 Each release links to its GitHub release page.
