@@ -43,6 +43,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Annotators**: `sv.Color.from_hex` now raises a clearer `TypeError` for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with `ValueError` and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
+- **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
+
 ## Releases
 
 Each release links to its GitHub release page.

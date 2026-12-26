@@ -248,7 +248,9 @@ class RecallResult(MetricResult):
             Shape: `(num_iou_thresholds,)`
         recall_per_class: the recall scores per class and IoU threshold.
             Shape: `(num_classes, num_iou_thresholds)`
-        iou_thresholds: the IoU thresholds used in the calculations.
+        iou_thresholds: nominal IoU thresholds, stored as `float32`.
+            Matching compares each threshold in the image overlap matrix's
+            computation precision, which can differ from this grid.
         matched_classes: the class IDs present in either predictions or ground
             truth. Corresponds to the rows of `recall_per_class`. Classes that
             appear only in predictions (no ground-truth instances) are included;
