@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -5,6 +6,7 @@ import pytest
 
 from supervision.detection.core import Detections
 from supervision.detection.shapes.converters import mask_to_rle
+from supervision.utils.internal import SupervisionWarnings
 
 SERVERLESS_SAM3_DICT = {
     "prompt_results": [
@@ -289,6 +291,107 @@ def test_from_sam3_clips_polygon_vertices(right: int, top: int) -> None:
     detections = Detections.from_sam3(result, resolution_wh=(10, 10))
 
     np.testing.assert_array_equal(detections.mask, expected)
+
+
+class TestFromSam3Rle:
+    """Check RLE masks in :meth:`~supervision.detection.core.Detections.from_sam3`."""
+
+    @staticmethod
+    def _prediction(mask: np.ndarray, **fields: Any) -> dict[str, Any]:
+        """Build one prediction that holds ``mask`` as a compressed COCO RLE."""
+        height, width = mask.shape
+        rle = {"size": [height, width], "counts": mask_to_rle(mask, compressed=True)}
+        return {"masks": rle, "confidence": 0.9, "format": "rle", **fields}
+
+    @pytest.mark.parametrize("as_objects", [False, True])
+    def test_decodes_rle_next_to_polygons(self, as_objects: bool) -> None:
+        """An RLE keeps its hole, prompt index and place among polygon predictions."""
+        ring = np.zeros((8, 12), dtype=bool)
+        ring[1:7, 2:9] = True
+        ring[3:5, 4:6] = False
+        square = np.zeros((8, 12), dtype=bool)
+        square[2:5, 3:6] = True
+        polygon = {
+            "masks": [[[3, 2], [5, 2], [5, 4], [3, 4]]],
+            "confidence": 0.8,
+            "format": "polygon",
+        }
+        prompts: list[Any] = [
+            {"prompt_index": 7, "predictions": [polygon, self._prediction(ring)]},
+            {"prompt_index": 3, "predictions": [self._prediction(square)]},
+        ]
+        result: Any = {"prompt_results": prompts}
+        if as_objects:
+            for prompt in prompts:
+                prompt["predictions"] = [
+                    SimpleNamespace(**item) for item in prompt["predictions"]
+                ]
+            result = SimpleNamespace(
+                prompt_results=[SimpleNamespace(**prompt) for prompt in prompts]
+            )
+
+        detections = Detections.from_sam3(result, resolution_wh=(12, 8))
+
+        np.testing.assert_array_equal(detections.mask, [square, ring, square])
+        np.testing.assert_array_equal(
+            detections.xyxy, [[3, 2, 5, 4], [2, 1, 8, 6], [3, 2, 5, 4]]
+        )
+        np.testing.assert_array_equal(detections.class_id, [7, 7, 3])
+        assert detections.confidence is not None
+        np.testing.assert_allclose(detections.confidence, [0.8, 0.9, 0.9])
+
+    def test_skips_mask_without_foreground(self) -> None:
+        """An empty RLE gives no detection, like a prediction without polygons."""
+        empty = self._prediction(np.zeros((8, 12), dtype=bool))
+        full = self._prediction(np.ones((8, 12), dtype=bool), confidence=0.7)
+
+        detections = Detections.from_sam3(
+            {"predictions": [empty, full]}, resolution_wh=(12, 8)
+        )
+
+        np.testing.assert_array_equal(detections.xyxy, [[0, 0, 11, 7]])
+        assert detections.confidence is not None
+        np.testing.assert_allclose(detections.confidence, [0.7])
+
+    @pytest.mark.parametrize(
+        "undecodable",
+        [
+            pytest.param({"size": [8, 12], "counts": [5]}, id="wrong-pixel-count"),
+            pytest.param({"size": [0, 12], "counts": [0]}, id="zero-height"),
+            pytest.param({"size": [8, 0], "counts": [0]}, id="zero-width"),
+            pytest.param({"size": [8, 12]}, id="no-counts"),
+            pytest.param([[[1, 1], [4, 1], [4, 4]]], id="polygons"),
+        ],
+    )
+    def test_warns_and_skips_undecodable_mask(self, undecodable: Any) -> None:
+        """A malformed RLE is reported and leaves the other predictions alone."""
+        full = self._prediction(np.ones((8, 12), dtype=bool))
+        result = {"predictions": [{"masks": undecodable, "format": "rle"}, full]}
+
+        with pytest.warns(SupervisionWarnings, match="RLE mask could not be decoded"):
+            detections = Detections.from_sam3(result, resolution_wh=(12, 8))
+
+        np.testing.assert_array_equal(detections.xyxy, [[0, 0, 11, 7]])
+
+    def test_skips_prediction_of_unknown_format(self) -> None:
+        """A format that is neither `polygon` nor `rle` is left out."""
+        full = self._prediction(np.ones((8, 12), dtype=bool))
+        result = {"predictions": [{"masks": "...", "format": "png"}, full]}
+
+        detections = Detections.from_sam3(result, resolution_wh=(12, 8))
+
+        np.testing.assert_array_equal(detections.xyxy, [[0, 0, 11, 7]])
+
+    def test_resizes_mask_of_another_resolution(self) -> None:
+        """An RLE on a smaller grid is scaled to `resolution_wh`."""
+        mask = np.zeros((4, 6), dtype=bool)
+        mask[1:3, 2:5] = True
+        result = {"predictions": [self._prediction(mask)]}
+
+        detections = Detections.from_sam3(result, resolution_wh=(12, 8))
+
+        expected = np.kron(mask, np.ones((2, 2), dtype=bool))
+        np.testing.assert_array_equal(detections.mask, [expected])
 
 
 def test_from_sam3_invalid_resolution() -> None:

@@ -43,6 +43,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Annotators**: `sv.Color.from_hex` now raises a clearer `TypeError` for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with `ValueError` and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. ([#3432](https://github.com/roboflow/supervision/pull/3432))
 
+- **Detections**: Fixed `sv.Detections.from_sam3` silently dropping predictions sent with `format="rle"`. Their masks are now decoded like polygon predictions and resized when they differ from `resolution_wh`. RLE masks that cannot be decoded, including zero-sized grids, are skipped with a warning. Downsampling can remove all foreground pixels and skip a detection. ([#3465](https://github.com/roboflow/supervision/pull/3465))
+
 ## Releases
 
 Each release links to its GitHub release page.
