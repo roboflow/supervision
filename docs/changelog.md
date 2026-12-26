@@ -29,11 +29,13 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Video and utilities**: `plot_image` and `plot_images_grid` now preserve alpha when displaying BGRA NumPy arrays and Pillow images in `RGBA`, `RGBa`, `LA`, `La`, or `PA` mode. ([#3427](https://github.com/roboflow/supervision/pull/3427))
 
-- **Video and utilities**: Fixed `Vector.cross_product` wrapping, flipping sign, or overflowing on NumPy integer and narrow floating-point scalar coordinates (`float16`, `float32`). Calculations using only `float64` coordinates still return a NumPy scalar. ([#3424](https://github.com/roboflow/supervision/pull/3424))
+- **Video and utilities**: `plot_image` and `plot_images_grid` keep masked pixels hidden in grayscale NumPy arrays, including arrays with a trailing singleton channel. ([#3474](https://github.com/roboflow/supervision/pull/3474))
+
+- **Video and utilities**: Fixed `Vector.cross_product` wrapping, flipping sign, or overflowing on NumPy integer and narrow floating-point scalar coordinates (`float16`, `float32`). Integer results widen as needed to preserve the value. Narrow floats widen to `float64` when the computed finite value exceeds the promoted type’s range or would round from nonzero to zero on conversion. Nonfinite mixed results again respect NumPy error settings and can raise `FloatingPointError`. ([#3424](https://github.com/roboflow/supervision/pull/3424), [#3475](https://github.com/roboflow/supervision/pull/3475))
 
 - **Detections**: `Detections.merge` and `Detections.with_nmm` treat hidden pixels in dense `MaskedArray` masks as background when stacking or unioning masks. ([#3425](https://github.com/roboflow/supervision/pull/3425))
 
-- **Video and utilities**: Fixed `sv.get_polygon_center` overflowing to `NaN` (with `RuntimeWarning`) or underflowing shoelace products for extreme finite `float64` coordinates by rescaling each axis independently before computing the centroid. Back-scaling also handles subnormal spans when NumPy is configured to raise underflow errors. ([#3423](https://github.com/roboflow/supervision/pull/3423))
+- **Video and utilities**: Fixed `sv.get_polygon_center` overflowing to `NaN` (with `RuntimeWarning`) or underflowing shoelace products for extreme finite `float64` coordinates. For finite coordinates with magnitude at least `2**52` or when intermediate arithmetic overflows or underflows, the centroid is calculated and rounded using exact fractions to avoid cancellation and double rounding. ([#3423](https://github.com/roboflow/supervision/pull/3423), [#3475](https://github.com/roboflow/supervision/pull/3475))
 
 - **Datasets and metrics**: `parse_polygon_points` now raises a descriptive `ValueError` for Pascal VOC `<polygon>` elements with an odd number of coordinate values instead of `IndexError`, and returns an empty `(0, 2)` `float64` array instead of a 1D `(0,)` array for an empty `<polygon/>`. ([#3422](https://github.com/roboflow/supervision/pull/3422))
 
