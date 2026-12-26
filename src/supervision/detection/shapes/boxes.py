@@ -634,38 +634,31 @@ _ANCHOR_OFFSETS: dict[Position, tuple[float, float]] = {
 def _oriented_box_anchors(
     xyxyxyxy: npt.NDArray[np.number], anchor: Position
 ) -> npt.NDArray[np.float64]:
-    """Locate an anchor point on each oriented bounding box.
+    """Locate an anchor point on each oriented quadrilateral via bilinear interpolation.
 
-    The returned point always lies on the oriented rectangle itself: corners map
-    to corners, side anchors to side midpoints, and `CENTER` to the box center.
-    For an axis-aligned box the result matches the anchor derived from the
-    envelope, so this is a drop-in replacement that stops the anchor from drifting
-    off a rotated body.
+    Bilinear corner anchors are vertices, side anchors are edge midpoints, and
+    `CENTER` is the average of all four corners. This keeps anchors on or
+    inside convex quadrilaterals, including rotated rectangles. On an
+    axis-aligned rectangle the result matches the envelope anchor.
 
     Args:
-        xyxyxyxy: OBB corner coordinates with shape `(N, 4, 2)` in winding order,
-            each box as `[[x1, y1], [x2, y2], [x3, y3], [x4, y4]]`.
-        anchor: The anchor position to locate. `Position.CENTER_OF_MASS` is not
-            supported here, as it is defined on a mask rather than a box.
+        xyxyxyxy: Quadrilateral corner coordinates with shape `(N, 4, 2)`
+            in consecutive clockwise or counter-clockwise order.
+        anchor: The anchor position to locate. `Position.CENTER_OF_MASS`
+            requires a mask and is unsupported here.
 
     Returns:
-        Anchor coordinates as an array of shape `(N, 2)`.
+        Float64 anchor coordinates as an array of shape `(N, 2)`.
 
     Raises:
         ValueError: If `xyxyxyxy` does not have shape `(N, 4, 2)`.
         ValueError: If the anchor is not supported.
 
     Note:
-        Corners must be in consecutive winding order (clockwise or
-        counter-clockwise). Non-sequential ordering (e.g. diagonal pairs)
-        silently produces incorrect results.
-
-        Width and height are determined by x-axis projection of each half-side
-        vector. When a box rotates past ``arctan(w/h)`` (approx. 68 deg for a
-        10 x 4 box) the assigned *width* side flips discontinuously, producing
-        a jump in anchor position (~``|w - h|`` pixels for ``BOTTOM_CENTER``).
-        The anchor always lies on the box; the effect is cosmetic for static
-        images but visible on rotating objects in video.
+        The width axis has the larger absolute horizontal projection of
+        the two averaged opposite-edge directions. When projections tie,
+        the right-pointing candidate with the greater downward component
+        is the width axis. The chosen axis can change as a box rotates.
 
     Examples:
         ```pycon
@@ -687,22 +680,144 @@ def _oriented_box_anchors(
         raise ValueError(f"{anchor} is not supported.")
     sx, sy = _ANCHOR_OFFSETS[anchor]
 
-    center = corners.mean(axis=1)
-    # Two perpendicular half-side vectors per box.
-    half_side_a = (corners[:, 1] - corners[:, 0]) / 2
-    half_side_b = (corners[:, 2] - corners[:, 1]) / 2
+    p0, p1, p2, p3 = corners.transpose(1, 0, 2)
+    if anchor == Position.CENTER:
+        return _quadrilateral_center(corners)
 
-    # Map each box's own sides onto the image axes: the side more aligned with
-    # the x-axis plays the role of width, the other of height. This makes the
-    # offsets collapse to the axis-aligned frame when the box is not rotated.
-    is_width = np.abs(half_side_a[:, 0]) >= np.abs(half_side_b[:, 0])
-    width = np.where(is_width[:, None], half_side_a, half_side_b)
-    height = np.where(is_width[:, None], half_side_b, half_side_a)
-    # Point width toward +x and height toward +y so the offset signs are stable.
-    width = np.where((width[:, 0] < 0)[:, None], -width, width)
-    height = np.where((height[:, 1] < 0)[:, None], -height, height)
+    # The sum and difference of the two edge directions are proportional to
+    # the diagonals. Their x signs order the edge projections without rounding
+    # the edge lengths first: equal signs give u the larger absolute x value.
+    x02_increases = p2[:, 0] > p0[:, 0]
+    x13_increases = p1[:, 0] > p3[:, 0]
+    x02_ties = p2[:, 0] == p0[:, 0]
+    x13_ties = p1[:, 0] == p3[:, 0]
+    # At equal x projections, orient both candidates toward +x. Their
+    # difference in y is one of the diagonals, with sign set by the other.
+    u_points_down_on_tie = np.where(
+        x02_ties,
+        np.where(x13_increases, p2[:, 1] > p0[:, 1], p2[:, 1] < p0[:, 1]),
+        np.where(x02_increases, p1[:, 1] > p3[:, 1], p1[:, 1] < p3[:, 1]),
+    )
+    u_is_width = np.where(
+        x02_ties | x13_ties, u_points_down_on_tie, x02_increases == x13_increases
+    )
 
-    return cast(npt.NDArray[np.float64], center + sx * width + sy * height)
+    # Compare opposing edge centers to orient each axis without subtracting
+    # large coordinates or rounding away a small nonzero projection.
+    axis_u = _opposite_edge_direction(p1, p2, p0, p3)
+    axis_v = _opposite_edge_direction(p3, p2, p0, p1)
+    width = np.where(u_is_width[:, None], axis_u, axis_v)
+    height = np.where(u_is_width[:, None], axis_v, axis_u)
+    # A zero primary projection uses the other coordinate to orient the axis.
+    width_direction = np.where(width[:, 0] == 0, width[:, 1], width[:, 0])
+    height_direction = np.where(height[:, 1] == 0, height[:, 0], height[:, 1])
+    width_sign = np.where(width_direction < 0, -1.0, 1.0)
+    height_sign = np.where(height_direction < 0, -1.0, 1.0)
+
+    u = np.where(u_is_width, sx * width_sign, sy * height_sign)
+    v = np.where(u_is_width, sy * height_sign, sx * width_sign)
+    rows = np.arange(len(corners))
+    first_u = (u > 0).astype(np.intp)
+    first = corners[rows, np.where(v > 0, 3 - first_u, first_u)]
+    if abs(sx) + abs(sy) == 2:
+        return first
+
+    # An edge anchor spans its zero-offset axis. Average its endpoints
+    # directly so neither coordinate is prematurely rounded at half weight.
+    second_u = (u >= 0).astype(np.intp)
+    second = corners[rows, np.where(v >= 0, 3 - second_u, second_u)]
+    return cast(npt.NDArray[np.float64], _box_midpoint(first, second))
+
+
+def _opposite_edge_direction(
+    start_a: npt.NDArray[np.float64],
+    start_b: npt.NDArray[np.float64],
+    end_a: npt.NDArray[np.float64],
+    end_b: npt.NDArray[np.float64],
+) -> npt.NDArray[np.int8]:
+    """Compare edge midpoint coordinates, resolving rounded ties exactly.
+
+    For example, edges with y coordinates (0, 4) and (-2**-54, 4)
+    have different vertical projections even though both midpoints round to 2.
+
+    Args:
+        start_a: First endpoint of the starting edge.
+        start_b: Second endpoint of the starting edge.
+        end_a: First endpoint of the ending edge.
+        end_b: Second endpoint of the ending edge.
+
+    Returns:
+        Per-coordinate directions from the ending edge to the starting edge,
+        encoded as -1, 0, or 1.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.boxes import _opposite_edge_direction
+        >>> start = np.array([[0.0, 0.0], [1.0, 2.0]])
+        >>> end = np.array([[0.0, -1.0], [1.0, 1.0]])
+        >>> _opposite_edge_direction(start[:1], start[1:], end[:1], end[1:]).tolist()
+        [[0, 1]]
+
+        ```
+    """
+    with np.errstate(under="ignore"):
+        start = _box_midpoint(start_a, start_b)
+        end = _box_midpoint(end_a, end_b)
+    direction = (start > end).astype(np.int8) - (start < end).astype(np.int8)
+
+    # Identical unordered pairs have no residual. Check exact arithmetic only
+    # for different pairs whose rounded, finite midpoints coincide.
+    different_pairs = (np.minimum(start_a, start_b) != np.minimum(end_a, end_b)) | (
+        np.maximum(start_a, start_b) != np.maximum(end_a, end_b)
+    )
+    rounded_tie = (
+        (direction == 0) & different_pairs & np.isfinite(start) & np.isfinite(end)
+    )
+    if np.any(rounded_tie):
+        exact = np.frompyfunc(Fraction, 1, 1)
+        start_sum = exact(start_a[rounded_tie]) + exact(start_b[rounded_tie])
+        end_sum = exact(end_a[rounded_tie]) + exact(end_b[rounded_tie])
+        direction[rounded_tie] = (start_sum > end_sum).astype(np.int8) - (
+            start_sum < end_sum
+        ).astype(np.int8)
+    return direction
+
+
+def _quadrilateral_center(
+    corners: npt.NDArray[np.float64],
+) -> npt.NDArray[np.float64]:
+    """Average four vertices in a fixed order without rounding each pair midpoint.
+
+    Pairing the coordinate extremes retains the smaller pair when large
+    opposing coordinates cancel. Divide only after summing, unless the sum
+    would overflow.
+
+    Args:
+        corners: Float64 quadrilateral corners of shape `(N, 4, 2)`.
+
+    Returns:
+        Centers of shape `(N, 2)`.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.boxes import _quadrilateral_center
+        >>> _quadrilateral_center(np.array([[[0., 0.], [4., 0.], [3., 2.], [1., 2.]]]))
+        array([[2., 1.]])
+
+        ```
+    """
+    ordered = np.sort(corners, axis=1)
+    low, inner_low, inner_high, high = ordered.transpose(1, 0, 2)
+    with np.errstate(over="ignore", invalid="ignore"):
+        summed = (low + high) + (inner_low + inner_high)
+    center: npt.NDArray[np.float64] = summed / 4
+    overflow = ~np.isfinite(center) & np.isfinite(ordered).all(axis=1)
+    if np.any(overflow):
+        scaled = ordered.transpose(0, 2, 1)[overflow] / 4
+        center[overflow] = scaled.sum(axis=1)
+    return center
 
 
 def _box_midpoint(
