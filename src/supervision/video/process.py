@@ -3,10 +3,10 @@
 Purpose: Provide :func:`~supervision.video.process.process_video`. Scope: Read and write
 frames on worker threads and apply the callback up to the requested frame limit. Usage:
 Call with a source path, target path and callback. Outputs: A processed video with
-optional audio remuxing. Failure: Setup errors propagate before processing.
-After worker shutdown, a callback error takes precedence over reader and writer errors,
-which are reported as `RuntimeError` when raised. Failed audio remuxing raises after
-frame processing. Used by: The package-level video API.
+optional audio remuxing. Failure: Setup errors propagate before processing. After worker
+shutdown, a callback error takes precedence over reader and writer errors, which are
+reported as `RuntimeError` when raised. Failed audio remuxing raises after frame
+processing. Used by: The package-level video API.
 """
 
 from __future__ import annotations
