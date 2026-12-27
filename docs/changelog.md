@@ -17,6 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 - **Video and utilities**: `sv.DetectionsSmoother` now smooths oriented-box corners supplied in the flat `(N, 8)` layout instead of raising, keeps corners when a track's history mixes `(N, 4, 2)` and `(N, 8)` representations, and emits the representation the track's latest frame used; the axis-aligned fallback envelope for merged frames also follows the frame's representation. ([#3500](https://github.com/roboflow/supervision/pull/3500))
 - **Annotators**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` accept oriented-box corners stored in the flat `(N, 8)` layout, which the rest of the library already accepts. ([#3500](https://github.com/roboflow/supervision/pull/3500))
 
