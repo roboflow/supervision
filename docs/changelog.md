@@ -25,7 +25,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
-- **Video and utilities**: The speed estimation examples (`examples/speed_estimation/`) no longer round vehicle positions down to whole metres before measuring the distance. A vehicle at a steady 20 km/h was shown at 15 to 22 km/h. The speed is now also rounded to the nearest km/h instead of down.
+- **Video and utilities**: The speed estimation examples (`examples/speed_estimation/`) no longer round vehicle positions down to whole metres before measuring the distance. A vehicle at a steady 20 km/h was shown at 15 to 22 km/h. The speed is now also rounded to the nearest km/h instead of down. ([#3527](https://github.com/roboflow/supervision/pull/3527))
 
 ## Releases
 
