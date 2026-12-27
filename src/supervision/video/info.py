@@ -151,6 +151,22 @@ class VideoInfo:
             ```
         """
         video = cv2.VideoCapture(video_path)
+        try:
+            info = cls._read_metadata(video, video_path)
+        except BaseException:
+            try:
+                video.release()
+            except Exception:
+                logger.exception(
+                    "Failed to release video capture after a metadata error."
+                )
+            raise
+        video.release()
+        return info
+
+    @staticmethod
+    def _read_metadata(video: cv2.VideoCapture, video_path: str) -> VideoInfo:
+        """Read metadata and probe timing while the caller owns the capture."""
         if not video.isOpened():
             raise Exception(f"Could not open video at {video_path}")
 
@@ -202,7 +218,6 @@ class VideoInfo:
                 and timing[0] <= _MAX_PLAUSIBLE_FPS
             ):
                 fps, total_frames = timing
-        video.release()
         return VideoInfo(width, height, fps, total_frames)
 
     @property
