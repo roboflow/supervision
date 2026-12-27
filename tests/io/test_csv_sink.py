@@ -1097,6 +1097,67 @@ class TestCSVSinkArrayData:
         assert [row["values"] for row in rows] == [str(values)] * 2
 
 
+class TestCSVSinkNestedValues:
+    """NumPy values inside dict, list and tuple cells are written like Python ones."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param({"car": np.int64(4)}, {"car": 4}, id="integer-value"),
+            pytest.param({np.int64(2): 5}, {2: 5}, id="integer-key"),
+            pytest.param([np.float32(0.5), 1], [0.5, 1], id="float-in-list"),
+            pytest.param((np.bool_(True), 1, 2), (True, 1, 2), id="bool-in-tuple"),
+            pytest.param({"name": np.str_("cat")}, {"name": "cat"}, id="string"),
+            pytest.param(
+                {"boxes": [{"score": np.float32(0.5)}]},
+                {"boxes": [{"score": 0.5}]},
+                id="deeply-nested",
+            ),
+            pytest.param(
+                {"embedding": np.arange(2000)},
+                {"embedding": list(range(2000))},
+                id="long-array",
+            ),
+            pytest.param(
+                {"mixed": np.array([np.int64(1), "a"], dtype=object)},
+                {"mixed": [1, "a"]},
+                id="object-array",
+            ),
+            pytest.param(
+                [np.longdouble(1.5), np.int64(1)],
+                [np.longdouble(1.5), 1],
+                id="no-python-equivalent",
+            ),
+            pytest.param({"a": None, "b": "x"}, {"a": None, "b": "x"}, id="plain"),
+        ],
+    )
+    def test_written_as_python_literals(
+        self, tmp_path: Path, value: Any, expected: Any
+    ) -> None:
+        """A cell holds the text of the equivalent container of Python values."""
+        file_name = tmp_path / "nested.csv"
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with sv.CSVSink(str(file_name)) as sink:
+            sink.append(detections, custom_data={"value": value})
+
+        with file_name.open(encoding="utf-8", newline="") as file:
+            assert next(csv.DictReader(file))["value"] == str(expected)
+
+    def test_container_holding_itself_does_not_raise(self, tmp_path: Path) -> None:
+        """A circular list keeps Python's own abbreviated text."""
+        file_name = tmp_path / "circular.csv"
+        circular: list[Any] = [np.int64(1)]
+        circular.extend([circular, 2])
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with sv.CSVSink(str(file_name)) as sink:
+            sink.append(detections, custom_data={"value": circular})
+
+        with file_name.open(encoding="utf-8", newline="") as file:
+            assert next(csv.DictReader(file))["value"] == str(circular)
+
+
 class TestCSVSinkReservedColumns:
     """Cover collisions with built-in detection columns."""
 
