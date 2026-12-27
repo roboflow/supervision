@@ -579,21 +579,15 @@ def filter_segments_by_distance(
         nearby = 1 + np.where(distances <= threshold)[0]
         keep_labels[nearby] = True
     elif mode == "edge":
-        main_mask = labels == main_label
+        if num_labels == 2 or np.isposinf(threshold):
+            return cast(npt.NDArray[np.bool_], labels != 0)
+        main_mask: npt.NDArray[np.bool_] = labels == main_label
         if np.isnan(threshold) or threshold < 0:
-            nearby_main = np.zeros_like(main_mask)
-        elif np.isposinf(threshold):
-            nearby_main = np.ones_like(main_mask)
-        else:
-            nearby_main = _within_edge_distance(main_mask, threshold)
-        for label in range(1, num_labels):
-            if label == main_label:
-                continue
-            component = labels == label
-            if not np.any(component):
-                continue
-            if np.any(nearby_main & component):
-                keep_labels[label] = True
+            return main_mask
+        nearby_main = _within_edge_distance(main_mask, threshold)
+        # Gather only nearby foreground labels outside the main component.
+        nearby_main &= np.asarray(mask) & ~main_mask
+        keep_labels[labels[nearby_main]] = True
     else:
         raise ValueError("mode must be 'edge' or 'centroid'")
 
