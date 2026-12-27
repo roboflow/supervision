@@ -5,7 +5,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, NamedTuple
 from unittest.mock import Mock, patch
 
@@ -361,6 +361,64 @@ class TestSaveJsonFile:
         result = json.loads(file_path.read_text(encoding="utf-8"))["value"]
         assert result == expected
         assert type(result) is type(expected)
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            pytest.param({np.int64(1): 2}, {"1": 2}, id="integer-key"),
+            pytest.param({np.float32(0.5): 2}, {"0.5": 2}, id="float-key"),
+            pytest.param({np.bool_(True): 2}, {"true": 2}, id="boolean-key"),
+            pytest.param({np.str_("cat"): 2}, {"cat": 2}, id="string-key"),
+            pytest.param(
+                {"counts": [{np.int64(1): np.int64(2)}]},
+                {"counts": [{"1": 2}]},
+                id="nested-key",
+            ),
+            pytest.param(
+                {"counts": np.array([{np.int64(1): 2}], dtype=object)},
+                {"counts": [{"1": 2}]},
+                id="key-in-object-array",
+            ),
+            pytest.param({PurePosixPath("a/b"): 1}, {"a/b": 1}, id="path-key"),
+            pytest.param({"p": PurePosixPath("a/b")}, {"p": "a/b"}, id="posix-path"),
+            pytest.param(
+                {"p": [PureWindowsPath("a/b")]}, {"p": ["a\\b"]}, id="windows-path"
+            ),
+            pytest.param({1: "a", None: "b"}, {"1": "a", "null": "b"}, id="plain-keys"),
+        ],
+    )
+    def test_saves_numpy_keys_and_paths(
+        self, tmp_path: Path, data: dict[Any, Any], expected: dict[str, Any]
+    ) -> None:
+        """NumPy keys use the names of their Python values, and paths are strings."""
+        file_path = tmp_path / "data.json"
+
+        save_json_file(data, file_path)
+
+        assert json.loads(file_path.read_text(encoding="utf-8")) == expected
+
+    def test_rejects_keys_that_become_equal(self, tmp_path: Path) -> None:
+        """Two keys written with one name raise instead of dropping an entry."""
+        data: dict[Any, Any] = {PurePosixPath("a"): 1, "a": 2}
+
+        with pytest.raises(ValueError, match="collision"):
+            save_json_file(data, tmp_path / "data.json")
+
+    def test_does_not_change_input(self, tmp_path: Path) -> None:
+        """Converting keys leaves the caller's dictionary as it was."""
+        data = {"counts": {np.int64(1): 2}}
+
+        save_json_file(data, tmp_path / "data.json")
+
+        assert [type(key) for key in data["counts"]] == [np.int64]
+
+    def test_reports_circular_data(self, tmp_path: Path) -> None:
+        """Data that holds itself keeps the error of the json module."""
+        data: dict[str, Any] = {}
+        data["self"] = data
+
+        with pytest.raises(ValueError, match="Circular reference"):
+            save_json_file(data, tmp_path / "data.json")
 
 
 class _Point(NamedTuple):

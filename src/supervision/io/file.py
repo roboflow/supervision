@@ -2,8 +2,8 @@ import json
 import os
 import tempfile
 import urllib.parse
-from collections.abc import Mapping, Sequence
-from pathlib import Path
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path, PurePath
 from shutil import copyfileobj
 from typing import Any, TextIO, cast
 
@@ -100,9 +100,73 @@ def _download_to_file(
         temp_path.unlink(missing_ok=True)
 
 
+def _with_plain_json_keys(value: Any) -> Any:
+    """Replace NumPy and path keys of nested dictionaries by plain Python keys.
+
+    :mod:`json` never passes keys to the ``default`` hook of an encoder and raises on
+    a key such as the ``np.int64`` class IDs from ``np.unique``. Containers are copied
+    only where a key changes, so large exports without such keys are not duplicated.
+
+    Args:
+        value: Data to encode, possibly nested in dictionaries, lists or tuples.
+
+    Returns:
+        ``value`` itself when no key changes, otherwise a copy of the changed parts.
+
+    Raises:
+        ValueError: If two keys of a dictionary become equal.
+
+    Example:
+        ```pycon
+        >>> _with_plain_json_keys({"counts": {np.int64(1): 2}})
+        {'counts': {1: 2}}
+
+        ```
+    """
+    if isinstance(value, dict):
+        plain: dict[Any, Any] = {}
+        is_changed = False
+        for key, item in value.items():
+            plain_key = key
+            if isinstance(key, np.generic):
+                plain_key = key.item()
+            elif isinstance(key, PurePath):
+                plain_key = str(key)
+            plain_item = _with_plain_json_keys(item)
+            is_changed |= plain_key is not key or plain_item is not item
+            plain[plain_key] = plain_item
+        if not is_changed:
+            return value
+        if len(plain) != len(value):
+            raise ValueError("Normalized dictionary keys have a collision.")
+        return plain
+    if isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            # Most items are numbers or strings, which hold no keys.
+            if isinstance(item, (dict, list, tuple)):
+                plain_item = _with_plain_json_keys(item)
+                if plain_item is not item:
+                    rest = map(_with_plain_json_keys, value[index + 1 :])
+                    return [*value[:index], plain_item, *rest]
+    return value
+
+
 class NumpyJsonEncoder(json.JSONEncoder):
+    """JSON encoder that writes NumPy values and paths as plain JSON values."""
+
+    def iterencode(self, o: Any, _one_shot: bool = False) -> Iterator[str]:
+        """Encode data whose dictionary keys may be NumPy scalars or paths."""
+        try:
+            o = _with_plain_json_keys(o)
+        except RecursionError:
+            # Data that holds itself: let `json` raise its circular reference error.
+            pass
+        return super().iterencode(o, _one_shot)
+
     def default(self, obj: Any) -> Any:
-        """Convert supported NumPy values to JSON-compatible Python values."""
+        """Convert supported NumPy values and paths to JSON-compatible values."""
+        if isinstance(obj, PurePath):
+            return str(obj)
         if isinstance(obj, np.bool_):
             return bool(obj)
         if isinstance(obj, np.integer):
@@ -110,7 +174,8 @@ class NumpyJsonEncoder(json.JSONEncoder):
         if isinstance(obj, np.floating):
             return float(obj)
         if isinstance(obj, np.ndarray):
-            return obj.tolist()
+            # An object array can hold dictionaries, whose keys were not seen yet.
+            return _with_plain_json_keys(obj.tolist())
         return super().default(obj)
 
 
@@ -649,10 +714,17 @@ def save_json_file(
 ) -> None:
     """Write a dict to a json file.
 
+    NumPy numbers, booleans and arrays are written as plain JSON values, and a
+    ``pathlib.Path`` as a string. Both also work as dictionary keys, so
+    ``{np.int64(1): 2}`` is written as ``{"1": 2}``.
+
     Args:
         data: dict with unique keys and value as pair.
         file_path: The file path as a string or Path object.
-        indent:
+        indent: Number of spaces used to indent each nesting level.
+
+    Raises:
+        ValueError: If a NumPy or path key becomes equal to another key.
     """
     with open(str(file_path), "w") as fp:
         json.dump(data, fp, cls=NumpyJsonEncoder, indent=indent)
