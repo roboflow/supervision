@@ -354,11 +354,17 @@ class Rect:
 
     def pad(self, padding: int) -> Rect:
         """Return a rectangle expanded by `padding` pixels on every side."""
+        x, y, width, height = self.x, self.y, self.width, self.height
+        # Unsigned arithmetic can wrap as padding moves an edge past the dtype range.
+        x = int(x) if isinstance(x, np.unsignedinteger) else x
+        y = int(y) if isinstance(y, np.unsignedinteger) else y
+        width = int(width) if isinstance(width, np.unsignedinteger) else width
+        height = int(height) if isinstance(height, np.unsignedinteger) else height
         return Rect(
-            x=self.x - padding,
-            y=self.y - padding,
-            width=self.width + 2 * padding,
-            height=self.height + 2 * padding,
+            x=x - padding,
+            y=y - padding,
+            width=width + 2 * padding,
+            height=height + 2 * padding,
         )
 
     def as_xyxy_int_tuple(self) -> tuple[int, int, int, int]:
