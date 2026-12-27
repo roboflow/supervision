@@ -1582,7 +1582,7 @@ class TestOrientedCornerRepresentations:
 
         corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
         assert corners.shape == (2, 8)
-        assert_allclose(corners, frame.data[ORIENTED_BOX_COORDINATES])
+        assert_allclose(corners, np.asarray(frame.data[ORIENTED_BOX_COORDINATES]))
 
     def test_unconfirmed_fallback_envelope_matches_flat_representation(self) -> None:
         """Rows that lose their corners get the flat envelope the frame uses."""
