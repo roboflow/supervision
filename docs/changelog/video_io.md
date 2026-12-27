@@ -17,7 +17,6 @@ Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs 
 - **Fixed**: `sv.ImageSink` and other image writes no longer lose the alpha channel of BGRA images saved as BMP when OpenCV is not installed. The file now declares its alpha channel, as OpenCV's does, instead of reading back as an opaque BGR image. ([#3420](https://github.com/roboflow/supervision/pull/3420))
 - **Fixed**: `sv.JSONSink` now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously these values raised `TypeError`; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. `NaT` values remain `null` and keys remain `"null"`. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. ([#3398](https://github.com/roboflow/supervision/pull/3398))
 - **Fixed**: The YOLO traffic analysis example now allows live preview without requiring `--target_video_path`. ([#3429](https://github.com/roboflow/supervision/pull/3429))
-- **Fixed**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
 
 ### 0.34.2
 
