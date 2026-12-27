@@ -25,7 +25,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
-**Video and utilities**: `save_json_file` now accepts NumPy scalars and `pathlib.Path` objects as dictionary keys and `pathlib.Path` objects as values. Both raised `TypeError` and left a cut-off file. Keys that become equal raise `ValueError`. ([#3510](https://github.com/roboflow/supervision/pull/3510))
+- **Video and utilities**: `save_json_file` now accepts NumPy scalars and `pathlib.Path` objects as dictionary keys and `pathlib.Path` objects as values. Both raised `TypeError` and left a cut-off file. Keys that become equal raise `ValueError`. ([#3510](https://github.com/roboflow/supervision/pull/3510))
 
 ## Releases
 
