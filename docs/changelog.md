@@ -17,7 +17,13 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: Speed up COCO RLE encoding in `sv.mask_to_rle` for large masks with foreground confined to a short vertical span. ([#3482](https://github.com/roboflow/supervision/pull/3482))
+- **Masks and key points**: Speed up COCO RLE encoding in `sv.mask_to_rle` when the foreground bounding box spans less than half the image height and its width times the image height is at least 65,536 pixels. ([#3482](https://github.com/roboflow/supervision/pull/3482))
+
+- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
+
+- **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
+
+- **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders. ([#3440](https://github.com/roboflow/supervision/pull/3440))
 
 ## Releases
 
