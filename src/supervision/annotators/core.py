@@ -569,7 +569,7 @@ class OrientedBoxAnnotator(BaseAnnotator):
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
         ):
-            obb = obb_boxes[detection_idx]
+            obb = obb_boxes[detection_idx].reshape(-1, 2)
 
             cv2.drawContours(
                 scene,
@@ -5311,7 +5311,9 @@ class ComparisonAnnotator:
         resolution_wh = scene.shape[1], scene.shape[0]
 
         for polygon in detections.data[ORIENTED_BOX_COORDINATES]:
-            polygon_mask = polygon_to_mask(polygon, resolution_wh=resolution_wh)
+            polygon_mask = polygon_to_mask(
+                np.asarray(polygon).reshape(-1, 2), resolution_wh=resolution_wh
+            )
             mask |= polygon_mask.astype(np.bool_)
         return mask
 

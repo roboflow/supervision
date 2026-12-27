@@ -242,15 +242,16 @@ class DetectionsSmoother:
             if unsmoothed.confidence is None:
                 smoothed.confidence = None
             if ORIENTED_BOX_COORDINATES in unsmoothed.data:
+                frame_corners = np.asarray(unsmoothed.data[ORIENTED_BOX_COORDINATES])
                 # A merged data field needs one row per detection. If history cannot
-                # supply oriented corners, use the smoothed axis-aligned envelope.
+                # supply oriented corners, use the smoothed axis-aligned envelope,
+                # in the representation this frame uses.
                 if ORIENTED_BOX_COORDINATES not in smoothed.data:
-                    smoothed.data[ORIENTED_BOX_COORDINATES] = smoothed.xyxy[
-                        :, [[0, 1], [2, 1], [2, 3], [0, 3]]
-                    ]
-                unsmoothed.data[ORIENTED_BOX_COORDINATES] = np.asarray(
-                    unsmoothed.data[ORIENTED_BOX_COORDINATES]
-                )
+                    corners = smoothed.xyxy[:, [[0, 1], [2, 1], [2, 3], [0, 3]]]
+                    if frame_corners.ndim == 2:
+                        corners = corners.reshape(-1, 8)
+                    smoothed.data[ORIENTED_BOX_COORDINATES] = corners
+                unsmoothed.data[ORIENTED_BOX_COORDINATES] = frame_corners
             # Both parts come from this frame, so their metadata cannot conflict.
             metadata = smoothed.metadata
             smoothed.metadata = {}
@@ -314,14 +315,20 @@ class DetectionsSmoother:
             for d in valid
             if ORIENTED_BOX_COORDINATES in d.data
         ]
-        if len(corner_sets) == len(valid) and len({c.shape for c in corner_sets}) == 1:
-            reference = corner_sets[0]
+        if len(corner_sets) == len(valid):
+            # The library accepts oriented corners as `(N, 4, 2)` or flat `(N, 8)`;
+            # normalize to `(N, 4, 2)` for alignment and averaging, then emit the
+            # representation the track's latest frame used.
+            normalized = [corners.reshape(-1, 4, 2) for corners in corner_sets]
+            reference = normalized[0]
             aligned = [
-                _align_oriented_corners(corners, reference) for corners in corner_sets
+                _align_oriented_corners(corners, reference) for corners in normalized
             ]
             smoothed_corners = np.mean(np.stack(aligned, axis=0), axis=0)
-            data[ORIENTED_BOX_COORDINATES] = smoothed_corners
             xyxy = xyxyxyxy_to_xyxy(smoothed_corners)
+            if corner_sets[-1].ndim == 2:
+                smoothed_corners = smoothed_corners.reshape(-1, 8)
+            data[ORIENTED_BOX_COORDINATES] = smoothed_corners
         else:
             data.pop(ORIENTED_BOX_COORDINATES, None)
 
