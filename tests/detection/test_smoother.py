@@ -1607,3 +1607,28 @@ class TestOrientedCornerRepresentations:
         corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
         assert corners.shape == (2, 8)
         assert_allclose(corners[0], [0, 0, 10, 0, 10, 10, 0, 10])
+
+    def test_tracks_last_seen_in_different_layouts_merge_without_error(self) -> None:
+        """Cached tracks ending in different layouts merge into one layout."""
+        smoother = DetectionsSmoother(length=2)
+        smoother.update_with_detections(
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                tracker_id=np.array([7]),
+                data={
+                    ORIENTED_BOX_COORDINATES: np.array(
+                        [[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=np.float32
+                    )
+                },
+            )
+        )
+        smoother.update_with_detections(self._flat_track(40, tracker_id=8))
+
+        result = smoother.get_smoothed_detections()
+
+        corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        assert corners.shape == (2, 4, 2)
+        assert_allclose(
+            corners.reshape(2, 8),
+            [[0, 0, 10, 0, 10, 10, 0, 10], [40, 0, 50, 0, 50, 10, 40, 10]],
+        )

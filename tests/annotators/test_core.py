@@ -1920,3 +1920,21 @@ class TestFlatOrientedBoxCorners:
         )
 
         assert annotated.sum() > 0
+
+
+class TestFlatOrientedBoxCornersValidation:
+    """Malformed oriented corners must raise, not render silently."""
+
+    SCENE = np.zeros((100, 100, 3), dtype=np.uint8)
+
+    def test_oriented_box_annotator_rejects_malformed_corners(self) -> None:
+        """Corner counts other than 4 points raise the documented error."""
+        detections = Detections(
+            xyxy=np.array([[20, 20, 80, 80]], dtype=np.float32),
+            data={ORIENTED_BOX_COORDINATES: np.zeros((1, 6), dtype=np.float32)},
+        )
+
+        with pytest.raises(ValueError, match=r"4, 2.*8"):
+            OrientedBoxAnnotator().annotate(
+                scene=self.SCENE.copy(), detections=detections
+            )

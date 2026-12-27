@@ -356,8 +356,10 @@ class DetectionsSmoother:
         `confidence` is averaged only over frames that carry it; frames with
         `confidence=None` are excluded. When every valid frame carries compatible
         oriented-box corners, those corners are aligned and averaged too, and
-        `xyxy` is derived from their resulting envelope. Mixed or incompatible
-        oriented-box metadata is dropped to keep the returned geometry consistent.
+        `xyxy` is derived from their resulting envelope. Mixed `(N, 4, 2)` and
+        `(N, 8)` representations are accepted; only genuinely incompatible or
+        malformed oriented-box metadata is dropped to keep the returned geometry
+        consistent.
         Every other field, such as `class_id`, `data` and `metadata`, is taken from
         the track's most recent frame.
         Returns `None` when the track is unknown or its entire window is empty.
@@ -465,6 +467,27 @@ class DetectionsSmoother:
                 for key in list(track.data):
                     if key not in common_data_keys:
                         del track.data[key]
+
+            if ORIENTED_BOX_COORDINATES in common_data_keys:
+                # Oriented corners arrive as `(N, 4, 2)` or flat `(N, 8)`, and
+                # each cached track may end in a different representation.
+                # `Detections.merge` vstacks data rows, which fails on mixed
+                # ranks, so normalize all rows to the first track's layout.
+                layouts = {
+                    np.asarray(track.data[ORIENTED_BOX_COORDINATES]).ndim
+                    for track in tracked_detections
+                }
+                if len(layouts) > 1:
+                    target_ndim = np.asarray(
+                        tracked_detections[0].data[ORIENTED_BOX_COORDINATES]
+                    ).ndim
+                    for track in tracked_detections:
+                        corners = np.asarray(track.data[ORIENTED_BOX_COORDINATES])
+                        track.data[ORIENTED_BOX_COORDINATES] = (
+                            corners.reshape(-1, 4, 2)
+                            if target_ndim == 3
+                            else corners.reshape(-1, 8)
+                        )
 
         metadata = tracked_detections[0].metadata if tracked_detections else {}
         # Whether all tracks hold the same objects, which need no comparison to merge.

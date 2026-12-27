@@ -39,7 +39,10 @@ from supervision.annotators.utils import (
 )
 from supervision.config import ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
-from supervision.detection.shapes._footprints import _detections_to_union_mask
+from supervision.detection.shapes._footprints import (
+    _detections_to_union_mask,
+    _oriented_box_corners,
+)
 from supervision.detection.shapes.boxes import clip_boxes, spread_out_boxes
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import (
@@ -564,12 +567,12 @@ class OrientedBoxAnnotator(BaseAnnotator):
             return scene
         if detections.data is None or ORIENTED_BOX_COORDINATES not in detections.data:
             return scene
-        obb_boxes = np.array(detections.data[ORIENTED_BOX_COORDINATES]).astype(int)
+        obb_boxes = _oriented_box_corners(detections).astype(int)
 
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
         ):
-            obb = obb_boxes[detection_idx].reshape(-1, 2)
+            obb = obb_boxes[detection_idx]
 
             cv2.drawContours(
                 scene,
@@ -5310,10 +5313,8 @@ class ComparisonAnnotator:
 
         resolution_wh = scene.shape[1], scene.shape[0]
 
-        for polygon in detections.data[ORIENTED_BOX_COORDINATES]:
-            polygon_mask = polygon_to_mask(
-                np.asarray(polygon).reshape(-1, 2), resolution_wh=resolution_wh
-            )
+        for polygon in _oriented_box_corners(detections):
+            polygon_mask = polygon_to_mask(polygon, resolution_wh=resolution_wh)
             mask |= polygon_mask.astype(np.bool_)
         return mask
 
