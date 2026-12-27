@@ -12,6 +12,7 @@ from supervision.detection.overlap._mask_fusion import (
     _mask_weighted_fusion_clusters,
     _MaskCluster,
     _paint_fused_masks,
+    _wide_mask_vote,
 )
 from supervision.detection.overlap.iou import OverlapMetric
 from supervision.detection.shapes.compact_mask import CompactMask
@@ -377,8 +378,6 @@ class TestMaskFusionEdgeCases:
 
     def test_wide_mask_vote_treats_masked_array_entries_as_background(self) -> None:
         """Direct _wide_mask_vote calls ignore hidden MaskedArray pixels."""
-        from supervision.detection.overlap._mask_fusion import _wide_mask_vote
-
         raw = np.zeros((2, 10, 10), dtype=bool)
         raw[:, 0:6, 0:6] = True
         hidden = np.zeros((2, 10, 10), dtype=bool)
