@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: Without OpenCV, uncompressed TIFF files that are stored in one strip and turned by 90 degrees through their EXIF orientation are now read correctly. Pillow 11.0 to 13.0 returned scrambled pixels, without an error, for 8-bit grayscale, palette, RGBA and CMYK files and for 16-bit grayscale files.
+- **Video and utilities**: Without OpenCV, uncompressed TIFF files that are stored in one strip and turned by 90 degrees through their EXIF orientation are now read correctly. Pillow 11.0 to 13.0 returned scrambled pixels, without an error, for 8-bit grayscale, palette, RGBA and CMYK files and for 16-bit grayscale files. ([#3491](https://github.com/roboflow/supervision/pull/3491))
 
 ## Releases
 
