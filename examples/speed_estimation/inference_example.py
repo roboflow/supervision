@@ -107,7 +107,7 @@ def main(
         window = sv.ImageWindow("frame")
         for frame_index, frame in enumerate(frame_generator):
             results = model.infer(
-                frame, confidence=confidence_threshold, iou=iou_threshold
+                frame, confidence=confidence_threshold, iou_threshold=iou_threshold
             )[0]
             detections = sv.Detections.from_inference(results)
             detections = detections[polygon_zone.trigger(detections)]

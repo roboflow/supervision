@@ -83,7 +83,9 @@ def detect(
         This function is specifically tailored for an Inference model and assumes class
         ID 0 for filtering.
     """
-    results = model.infer(frame, confidence=confidence_threshold, iou=iou_threshold)[0]
+    results = model.infer(
+        frame, confidence=confidence_threshold, iou_threshold=iou_threshold
+    )[0]
     detections = sv.Detections.from_inference(results)
     filter_by_class = detections.class_id == 0
     filter_by_confidence = detections.confidence > confidence_threshold
