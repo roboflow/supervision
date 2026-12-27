@@ -19,6 +19,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: `sv.Detections.get_anchors_coordinates` now accepts oriented box coordinates in the flat `(N, 8)` layout, so `sv.PolygonZone.trigger`, `sv.LineZone.trigger` and the annotators that place by anchor, such as `sv.LabelAnnotator`, no longer raise `ValueError` for it. ([#3472](https://github.com/roboflow/supervision/pull/3472))
 
+- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
+
 ## Releases
 
 Each release links to its GitHub release page.
