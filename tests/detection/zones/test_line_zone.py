@@ -17,6 +17,7 @@ from supervision import (
     LineZoneAnnotator,
     LineZoneAnnotatorMulticlass,
     _cv2,
+    pillow_to_cv2,
 )
 from supervision.detection.zones.line_zone import cross_product
 from supervision.draw.color import Color
@@ -2944,3 +2945,40 @@ def test_line_zone_distinguishes_large_signed_offset_from_touch(
 
     assert crossed_out.tolist() == [bool(expected_out)]
     assert zone.out_count == expected_out
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L"])
+@pytest.mark.parametrize(
+    ("annotator", "arguments"),
+    [
+        pytest.param(
+            LineZoneAnnotator(),
+            {"line_counter": LineZone(Point(10, 60), Point(190, 60))},
+            id="line",
+        ),
+        pytest.param(
+            LineZoneAnnotator(text_orient_to_line=True),
+            {"line_counter": LineZone(Point(10, 20), Point(190, 100))},
+            id="oriented-labels",
+        ),
+        pytest.param(
+            LineZoneAnnotatorMulticlass(),
+            {"line_zones": [LineZone(Point(10, 60), Point(190, 60))]},
+            id="multiclass-table",
+        ),
+    ],
+)
+def test_line_zone_annotators_draw_on_pillow_frame_in_place(
+    annotator: LineZoneAnnotator | LineZoneAnnotatorMulticlass,
+    arguments: dict[str, Any],
+    mode: str,
+) -> None:
+    """A Pillow frame gets the same drawing as an array and is returned itself."""
+    frame = Image.new(mode, (200, 120), color="gray")
+    expected = annotator.annotate(frame=pillow_to_cv2(frame), **arguments)
+
+    result = annotator.annotate(frame=frame, **arguments)
+
+    assert result is frame
+    assert result.mode == mode
+    np.testing.assert_array_equal(pillow_to_cv2(result), expected)

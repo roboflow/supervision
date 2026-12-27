@@ -1,7 +1,7 @@
 from collections import Counter
 from collections.abc import Iterable
 from fractions import Fraction
-from typing import Any, cast
+from typing import cast
 
 import numpy as np
 import numpy.typing as npt
@@ -36,6 +36,8 @@ from supervision.geometry.core import (
     _transform_points,
 )
 from supervision.geometry.utils import get_polygon_center
+from supervision.image.conversion import _draw_into_pillow_scene
+from supervision.image.types import ImageType
 
 #: Largest timestamp magnitude ``PolygonZone.trigger`` accepts: the difference of
 #: any two timestamps within it, and so any dwell time, is a finite float.
@@ -1099,14 +1101,16 @@ class PolygonZoneAnnotator:
 
     def annotate(
         self,
-        scene: npt.NDArray[Any],
+        scene: ImageType,
         label: str | None = None,
         coord_transform: CoordinatesTransformation | None = None,
-    ) -> npt.NDArray[Any]:
+    ) -> ImageType:
         """Annotates the polygon zone within a frame with a count of detected objects.
 
         Args:
-            scene: The image on which the polygon zone will be annotated
+            scene: The image on which the polygon zone will be annotated, a NumPy
+                array or a Pillow image. It is updated in place when `opacity` is
+                `0`, and copied when the zone is filled.
             label: A label for the count of detected objects
                 within the polygon zone (default: None)
             coord_transform: Optional per-frame camera motion, the same one
@@ -1150,6 +1154,21 @@ class PolygonZoneAnnotator:
 
             ```
         """
+        if self.opacity != 0:
+            scene = scene.copy()
+        if isinstance(scene, np.ndarray):
+            return self._draw_zone(scene, label, coord_transform)
+        return _draw_into_pillow_scene(
+            lambda image: self._draw_zone(image, label, coord_transform), scene
+        )
+
+    def _draw_zone(
+        self,
+        scene: npt.NDArray[np.uint8],
+        label: str | None,
+        coord_transform: CoordinatesTransformation | None,
+    ) -> npt.NDArray[np.uint8]:
+        """Draw the zone and its label into `scene` and return it."""
         polygon = self.zone.polygon
         center = self.center
         if coord_transform is not None:
@@ -1158,8 +1177,7 @@ class PolygonZoneAnnotator:
                 reference_points = np.vstack([polygon, [[center.x, center.y]]])
             mapped = _map_to_drawing_coordinates(reference_points, coord_transform)
             if mapped is None:
-                # Alias the result like the drawn path: a copy when filling.
-                return scene if self.opacity == 0 else scene.copy()
+                return scene
             mapped_pixels = np.rint(mapped).astype(np.int64)
             polygon = mapped_pixels[: len(self.zone.polygon)]
             if self.display_in_zone_count:
@@ -1175,7 +1193,7 @@ class PolygonZoneAnnotator:
             )
         else:
             annotated_frame = draw_filled_polygon(
-                scene=scene.copy(),
+                scene=scene,
                 polygon=polygon,
                 color=self.color,
                 opacity=self.opacity,
@@ -1200,4 +1218,4 @@ class PolygonZoneAnnotator:
                 text_font=self.font,
             )
 
-        return cast(npt.NDArray[Any], annotated_frame)
+        return annotated_frame
