@@ -1,7 +1,10 @@
 """Tests for `LabelAnnotator` and `RichLabelAnnotator`."""
 
+import copy
 import importlib
+import pickle
 import sys
+from collections.abc import Callable
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -338,6 +341,32 @@ class TestRichLabelAnnotator:
         assert right_edges
         assert all(0 < edge <= scene.shape[1] for edge in right_edges)
         assert np.any(np.all(result == 255, axis=-1))
+
+    @pytest.mark.parametrize(
+        "duplicate",
+        [
+            pytest.param(copy.deepcopy, id="deepcopy"),
+            pytest.param(
+                lambda annotator: pickle.loads(pickle.dumps(annotator)),  # noqa: S301
+                id="pickle",
+            ),
+        ],
+    )
+    def test_duplicate_draws_the_same_label(
+        self,
+        test_image: np.ndarray,
+        duplicate: Callable[[RichLabelAnnotator], RichLabelAnnotator],
+    ) -> None:
+        """A copy keeps the default font, and can itself be copied."""
+        detections = _create_detections(xyxy=[[10, 40, 60, 80]], class_id=[0])
+        annotator = RichLabelAnnotator(font_size=17)
+        expected = annotator.annotate(test_image.copy(), detections, labels=["label"])
+
+        duplicated = duplicate(duplicate(annotator))
+        result = duplicated.annotate(test_image.copy(), detections, labels=["label"])
+
+        assert not np.array_equal(expected, test_image)
+        np.testing.assert_array_equal(result, expected)
 
     def test_annotate_with_no_detections(self, test_image: np.ndarray) -> None:
         """Test that annotate method returns unmodified image when no detections."""
