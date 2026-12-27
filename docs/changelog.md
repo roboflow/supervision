@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: With OpenCV installed, `sv.VideoInfo.from_video_path` no longer loads PyAV to find out whether a video of up to 64 frames is a Matroska or WebM file; it checks the first bytes of the file instead. On macOS, loading PyAV next to OpenCV prints duplicate `libavdevice` class warnings.
+- **Video and utilities**: With OpenCV installed, `sv.VideoInfo.from_video_path` no longer loads PyAV to find out whether a video of up to 64 frames is a Matroska or WebM file; it checks the first bytes of the file instead. On macOS, loading PyAV next to OpenCV prints duplicate `libavdevice` class warnings. ([#3496](https://github.com/roboflow/supervision/pull/3496))
 
 ## Releases
 
