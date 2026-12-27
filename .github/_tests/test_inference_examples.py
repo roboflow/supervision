@@ -11,6 +11,7 @@ import pytest
 @pytest.mark.parametrize(
     "script",
     [
+        "compact_mask/bench_inference_api.py",
         "count_people_in_zone/inference_example.py",
         "speed_estimation/inference_example.py",
         "time_in_zone/inference_file_example.py",
