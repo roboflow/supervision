@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: Without OpenCV, `sv.VideoSink` with `codec="avc1"` or `"h264"` no longer raises an encoder error when the frame width or height is odd. The last odd column or row is dropped, as with OpenCV. Frames that are one pixel wide or high cannot be stored as H.264; the sink now refuses them when it opens.
+- **Video and utilities**: Without OpenCV, `sv.VideoSink` with `codec="avc1"` or `"h264"` no longer raises an encoder error when the frame width or height is odd. The last odd column or row is dropped, as with OpenCV. Frames that are one pixel wide or high cannot be stored as H.264; the sink now refuses them when it opens. ([#3495](https://github.com/roboflow/supervision/pull/3495))
 
 ## Releases
 
