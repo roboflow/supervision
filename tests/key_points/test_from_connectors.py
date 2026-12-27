@@ -831,6 +831,7 @@ def test_frame_without_poses_can_be_filtered_by_class_name(
 
     filtered = result[result["class_name"] == "person"]
 
+    assert isinstance(filtered, KeyPoints)
     assert filtered.is_empty()
     assert filtered.xy.shape == result.xy.shape
 
