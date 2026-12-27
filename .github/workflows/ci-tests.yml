@@ -144,7 +144,8 @@ jobs:
     timeout-minutes: 10
     env:
       # Also reaches the pytest subprocesses that tests start.
-      PYTEST_ADDOPTS: -m "not metrics"
+      # The scikit-learn version in the dev group needs a newer NumPy than the minimum.
+      PYTEST_ADDOPTS: --ignore=tests/metrics/test_sklearn_parity.py
     steps:
       - name: 📥 Checkout the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,7 +162,11 @@ jobs:
 
       - name: 📌 Pin dependencies to their declared minimum versions
         # Python 3.12 only parses pyproject.toml; the package itself installs on 3.10 below.
-        run: uv run --no-project --python 3.12 --with packaging .github/scripts/pin_minimum_dependencies.py > minimum-requirements.txt
+        run: >-
+          uv run --no-project --python 3.12 --with packaging
+          .github/scripts/pin_minimum_dependencies.py
+          --extra coco --extra geotiff --extra metrics --extra rtl
+          > minimum-requirements.txt
 
       - name: 🚀 Install test dependencies
         # The dev group cannot resolve next to the minimum pins (some tools need newer

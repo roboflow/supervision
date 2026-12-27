@@ -7,7 +7,7 @@ from pathlib import Path
 import augment_links
 import pytest
 from check_doctest_fences import _check_content
-from pin_minimum_dependencies import pin_minimum
+from pin_minimum_dependencies import main, pin_minimum
 from verify_clean_wheel import _validate_manifest
 
 
@@ -149,3 +149,67 @@ class TestPinMinimum:
         """A minimum that the full requirement excludes is not pinned."""
         with pytest.raises(ValueError, match="is excluded by"):
             pin_minimum(requirement, set())
+
+
+class TestPinMinimumMain:
+    """Command line that prints the pinned dependencies of a ``pyproject.toml``."""
+
+    @pytest.fixture
+    def pyproject(self, tmp_path: Path) -> Path:
+        """Write a project with one core dependency and two optional extras."""
+        path = tmp_path / "pyproject.toml"
+        path.write_text(
+            "[project]\n"
+            'dependencies = ["numpy>=1.21.2"]\n'
+            'optional-dependencies.coco = ["pycocotools>=2.0.11"]\n'
+            'optional-dependencies.metrics = ["pandas>=2"]\n',
+            encoding="utf-8",
+        )
+        return path
+
+    @pytest.mark.parametrize(
+        ("arguments", "expected"),
+        [
+            pytest.param([], ["numpy==1.21.2"], id="core-only"),
+            pytest.param(
+                ["--extra", "metrics"], ["numpy==1.21.2", "pandas==2"], id="one-extra"
+            ),
+            pytest.param(
+                ["--extra", "coco", "--extra", "metrics"],
+                ["numpy==1.21.2", "pycocotools==2.0.11", "pandas==2"],
+                id="two-extras",
+            ),
+        ],
+    )
+    def test_prints_core_and_requested_extras(
+        self,
+        pyproject: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        arguments: list[str],
+        expected: list[str],
+    ) -> None:
+        """Extras are printed after the core dependencies, only when requested."""
+        monkeypatch.setattr(
+            "sys.argv", ["pin", "--pyproject", str(pyproject), *arguments]
+        )
+
+        main()
+
+        assert capsys.readouterr().out.splitlines() == expected
+
+    def test_rejects_unknown_extra(
+        self,
+        pyproject: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A mistyped extra fails the command instead of being skipped."""
+        monkeypatch.setattr(
+            "sys.argv", ["pin", "--pyproject", str(pyproject), "--extra", "metric"]
+        )
+
+        with pytest.raises(SystemExit):
+            main()
+
+        assert "unknown extra 'metric'" in capsys.readouterr().err

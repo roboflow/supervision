@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Print the project dependencies with ``>=`` lower bounds pinned to ``==``.
 
-Usage: ``pin_minimum_dependencies.py [PACKAGE ...]``. Without packages every dependency
-is pinned, otherwise only the named ones. The output is a requirements list that
+Usage: ``pin_minimum_dependencies.py [--extra EXTRA ...] [PACKAGE ...]``. Without
+packages every dependency is pinned, otherwise only the named ones. Each ``--extra``
+adds the dependencies of that optional extra. The output is a requirements list that
 installs the oldest versions the package claims to support.
 
 Requires ``packaging``, plus ``tomli`` on Python 3.10.
@@ -58,13 +59,23 @@ def main() -> None:
     """Print the pinned dependencies of ``pyproject.toml``, one per line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packages", nargs="*", help="only pin these packages")
+    parser.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        help="also include this optional extra; can be repeated",
+    )
     parser.add_argument("--pyproject", type=Path, default=Path("pyproject.toml"))
     args = parser.parse_args()
 
     selected = {_normalize(package) for package in args.packages}
-    dependencies = tomllib.loads(args.pyproject.read_text("utf-8"))["project"][
-        "dependencies"
-    ]
+    project = tomllib.loads(args.pyproject.read_text("utf-8"))["project"]
+    dependencies = list(project["dependencies"])
+    optional_dependencies = project.get("optional-dependencies", {})
+    for extra in args.extra:
+        if extra not in optional_dependencies:
+            parser.error(f"unknown extra {extra!r}")
+        dependencies.extend(optional_dependencies[extra])
     for dependency in dependencies:
         print(pin_minimum(dependency, selected))
 
