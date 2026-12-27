@@ -2,6 +2,7 @@ import sys
 import warnings
 from collections import defaultdict, deque
 from copy import deepcopy
+from functools import partial
 from operator import index
 from typing import Any
 
@@ -140,8 +141,9 @@ class DetectionsSmoother:
             raise ValueError(
                 f"length must be a positive integer at most {sys.maxsize}."
             )
+        # A lambda here would keep the smoother from being pickled.
         self.tracks: defaultdict[int, deque[Detections | None]] = defaultdict(
-            lambda: deque(maxlen=window_length)
+            partial(deque, maxlen=window_length)
         )
 
     def reset(self) -> None:

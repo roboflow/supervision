@@ -1,5 +1,6 @@
 """Tests for DetectionsSmoother bounding-box and confidence smoothing."""
 
+import pickle
 import re
 import sys
 import warnings
@@ -903,6 +904,18 @@ class TestDetectionsSmoother:
         )
 
         assert smoother.tracks[9].maxlen == 2
+
+    def test_pickled_smoother_continues_from_its_history(self) -> None:
+        """A restored smoother keeps its tracks and window, apart from the original."""
+        smoother = DetectionsSmoother(length=2)
+        smoother.update_with_detections(_track(0, 0.5))
+
+        restored = pickle.loads(pickle.dumps(smoother))  # noqa: S301
+        result = restored.update_with_detections(_track(100, 0.9))
+
+        assert_allclose(result.xyxy, [[50, 0, 60, 10]])
+        assert restored.tracks[9].maxlen == 2
+        assert [len(track) for track in smoother.tracks.values()] == [1]
 
     def test_warning_raised_as_error_leaves_history_unchanged(self) -> None:
         """A raised warning aborts the update before history ages, keeping it atomic."""

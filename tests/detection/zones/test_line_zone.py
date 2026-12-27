@@ -1,3 +1,5 @@
+import copy
+import pickle
 import sys
 import warnings
 from collections.abc import Callable, Iterable
@@ -1305,6 +1307,38 @@ def _count_crossing_after_high_threshold_occlusion(line_zone: LineZone) -> int:
     for _ in range(30):
         line_zone.trigger(above)
     return line_zone.in_count
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        pytest.param(
+            lambda zone: pickle.loads(pickle.dumps(zone)),  # noqa: S301
+            id="pickle",
+        ),
+        pytest.param(copy.deepcopy, id="deepcopy"),
+    ],
+)
+def test_line_zone_duplicate_continues_crossing(
+    duplicate: Callable[[LineZone], LineZone],
+) -> None:
+    """A duplicate made mid-crossing finishes it without changing the original."""
+    zone = LineZone(start=Point(0, 0), end=Point(10, 0), minimum_crossing_threshold=2)
+    below, above = (
+        _create_detections(xyxy=[[4, y, 6, y + 2]], tracker_id=[1]) for y in (4, -6)
+    )
+    for detections in (below, below, above):
+        zone.trigger(detections)
+
+    restored = duplicate(zone)
+    restored.trigger(above)
+    # A track first seen after the copy needs a new history of the same length.
+    restored.trigger(_create_detections(xyxy=[[4, 4, 6, 6]], tracker_id=[2]))
+
+    assert restored.in_count + restored.out_count == 1
+    assert restored.crossing_state_history[2].maxlen == 3
+    assert zone.in_count + zone.out_count == 0
+    assert list(zone.crossing_state_history) == [1]
 
 
 def test_line_zone_high_threshold_default_preserves_crossing_history() -> None:
