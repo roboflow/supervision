@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: `Skeleton.COCO` now has the two ear-to-shoulder edges `(4, 6)` and `(5, 7)` of the COCO person skeleton, 19 edges instead of 17. `sv.EdgeAnnotator` uses it for poses with 17 key points unless `edges` is passed, so it now connects the head to the body. The old list did not match the COCO annotations, so it changes without a deprecation period.
+- **Masks and key points**: `Skeleton.COCO` now has the two ear-to-shoulder edges `(4, 6)` and `(5, 7)` of the COCO person skeleton, 19 edges instead of 17. `sv.EdgeAnnotator` uses it for poses with 17 key points unless `edges` is passed, so it now connects the head to the body. The old list did not match the COCO annotations, so it changes without a deprecation period. ([#3493](https://github.com/roboflow/supervision/pull/3493))
 
 ## Releases
 
