@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Detections**: `sv.Detections.from_transformers` now returns each fused segment of a Transformers v5 segment map once, and no instances without pixels. MaskFormer, Mask2Former, OneFormer, DETR and Conditional DETR list a fused segment (`label_ids_to_fuse`) once for every merged query, which gave as many copies of its mask; it now gives one detection with the highest score of those queries. An instance completely covered by a later one could give an empty mask with the box `[0, 0, 0, 0]`; it is now left out. The extra detections were wrong, so they go away without a deprecation period. Results of `return_binary_maps=True` are unchanged.
+- **Detections**: `sv.Detections.from_transformers` now returns each fused segment of a Transformers v5 segment map once, and no instances without pixels. MaskFormer, Mask2Former, OneFormer, DETR and Conditional DETR list a fused segment (`label_ids_to_fuse`) once for every merged query, which gave as many copies of its mask; it now gives one detection with the highest score of those queries. An instance completely covered by a later one could give an empty mask with the box `[0, 0, 0, 0]`; it is now left out. The extra detections were wrong, so they go away without a deprecation period. Results of `return_binary_maps=True` are unchanged. ([#3490](https://github.com/roboflow/supervision/pull/3490))
 
 ## Releases
 
