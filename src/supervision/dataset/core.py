@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import os
 import shutil
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from copy import copy, deepcopy
@@ -23,6 +24,7 @@ from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.dataset.formats.coco import (
     _COCO_MISSING_CLASS_ID,
     _load_coco_annotations,
+    _require_oriented_corners,
     _validate_coco_starting_ids,
     save_coco_annotations,
 )
@@ -1272,8 +1274,6 @@ class DetectionDataset(BaseDataset):
             or max_image_area_percentage != 1.0
             or approximation_percentage != 0.0
         ):
-            import warnings
-
             warnings.warn(
                 "`min_image_area_percentage`, `max_image_area_percentage`, and "
                 "`approximation_percentage` have no effect when `is_obb=True`; "
@@ -1717,6 +1717,7 @@ class DetectionDataset(BaseDataset):
         starting_image_id: int = 1,
         starting_annotation_id: int = 1,
         show_progress: bool = False,
+        is_obb: bool = False,
     ) -> tuple[int, int]:
         """Exports the dataset to COCO format. This method saves the images and their
         corresponding annotations in COCO format.
@@ -1782,6 +1783,13 @@ class DetectionDataset(BaseDataset):
                 exported file. Defaults to ``1``. Override for the same
                 multi-split reason as ``starting_image_id``.
             show_progress: If True, display a progress bar during saving.
+            is_obb: If True, writes the oriented corners stored in
+                `detections.data["xyxyxyxy"]` as four-point `segmentation`
+                polygons and uses the rotated area, unless `detections.data`
+                holds `area`. `bbox` stays axis-aligned, as COCO requires. Masks
+                are ignored.
+                :meth:`~supervision.dataset.core.DetectionDataset.from_coco` reads
+                these polygons as masks, not as oriented boxes.
 
         Returns:
             A ``(next_image_id, next_annotation_id)`` tuple containing the
@@ -1802,6 +1810,9 @@ class DetectionDataset(BaseDataset):
                 ``1``. Nothing is written in that case.
             ValueError: If annotations are requested and non-empty detections
                 lack ``class_id``. Nothing is written in that case.
+            ValueError: If annotations are requested with ``is_obb=True`` and
+                non-empty detections lack ``data["xyxyxyxy"]`` shaped
+                ``(N, 4, 2)`` or ``(N, 8)``. Nothing is written in that case.
 
         Example:
             ```pycon
@@ -1842,6 +1853,20 @@ class DetectionDataset(BaseDataset):
 
             ```
         """
+        # Warn on polygon options with OBB export, which writes corners directly.
+        if is_obb and (
+            # Any polygon filtering or simplification option moved off its default.
+            min_image_area_percentage != 0.0
+            or max_image_area_percentage != 1.0
+            or approximation_percentage != 0.0
+        ):
+            warnings.warn(
+                "`min_image_area_percentage`, `max_image_area_percentage`, and "
+                "`approximation_percentage` have no effect when `is_obb=True`; "
+                "OBB annotations use corner coordinates directly.",
+                UserWarning,
+                stacklevel=2,
+            )
         # Reject invalid ids before copying any image, so the error does not
         # leave a partial export behind.
         if annotations_path is not None:
@@ -1850,6 +1875,9 @@ class DetectionDataset(BaseDataset):
                 starting_annotation_id=starting_annotation_id,
             )
             _check_detections_carry_class_id(self.annotations, _COCO_MISSING_CLASS_ID)
+            if is_obb:
+                for detections in self.annotations.values():
+                    _require_oriented_corners(detections)
         if images_directory_path is not None:
             save_dataset_images(
                 dataset=self,
@@ -1866,6 +1894,7 @@ class DetectionDataset(BaseDataset):
                 starting_image_id=starting_image_id,
                 starting_annotation_id=starting_annotation_id,
                 show_progress=show_progress,
+                is_obb=is_obb,
             )
         return starting_image_id, starting_annotation_id
 
