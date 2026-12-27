@@ -800,6 +800,7 @@ def test_from_yolo_nas_poses_can_be_filtered_by_class_name() -> None:
     key_points = KeyPoints.from_yolo_nas(results)
     people = key_points[key_points["class_name"] == "person"]
 
+    assert isinstance(people, KeyPoints)
     np.testing.assert_array_equal(people.xy, [[[10.0, 20.0]], [[50.0, 60.0]]])
     np.testing.assert_array_equal(people["class_name"], ["person", "person"])
 
