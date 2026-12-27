@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `sv.LineZoneAnnotator(text_orient_to_line=True, display_text_box=False)` no longer draws a dark outline around the count labels when OpenCV is installed. The label's antialiased edge pixels were blended with black before the label was pasted onto the frame.
+- **Annotators**: `sv.LineZoneAnnotator(text_orient_to_line=True, display_text_box=False)` no longer draws a dark outline around the count labels when OpenCV is installed. The label's antialiased edge pixels were blended with black before the label was pasted onto the frame. ([#3494](https://github.com/roboflow/supervision/pull/3494))
 
 ## Releases
 
