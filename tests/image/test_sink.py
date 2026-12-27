@@ -175,6 +175,62 @@ class TestImageSink:
         assert not sentinel.exists(), "overwrite=True must clear pre-existing files"
 
 
+class TestImageSinkPillowImages:
+    """ImageSink saves Pillow images with the colors they show."""
+
+    @pytest.mark.parametrize(
+        ("image", "expected_mode"),
+        [
+            pytest.param(Image.new("RGB", (8, 8), (250, 100, 5)), "RGB", id="rgb"),
+            pytest.param(
+                Image.new("RGBA", (8, 8), (250, 100, 5, 128)), "RGBA", id="rgba"
+            ),
+            pytest.param(Image.new("LA", (8, 8), (90, 128)), "RGBA", id="gray-alpha"),
+            pytest.param(Image.new("La", (8, 8), (45, 128)), "RGBA", id="gray-la"),
+            pytest.param(Image.new("L", (8, 8), 90), "L", id="gray"),
+            pytest.param(Image.new("1", (8, 8), 1), "L", id="one-bit"),
+            pytest.param(
+                Image.new("RGB", (8, 8), (255, 0, 0)).quantize(2), "RGB", id="palette"
+            ),
+        ],
+    )
+    def test_keeps_colors_and_alpha(
+        self, tmp_path: Path, image: Image.Image, expected_mode: str
+    ) -> None:
+        """The PNG shows the pixels of the Pillow image, transparency included."""
+        straight = image.convert("LA") if image.mode == "La" else image
+
+        with sv.ImageSink(target_dir_path=str(tmp_path)) as sink:
+            sink.save_image(image=image)
+
+        with Image.open(tmp_path / "image_00000.png") as saved:
+            assert saved.mode == expected_mode
+            np.testing.assert_array_equal(
+                np.asarray(saved.convert("RGBA")), np.asarray(straight.convert("RGBA"))
+            )
+
+    def test_saves_transparent_image_as_jpeg(self, tmp_path: Path) -> None:
+        """JPEG has no alpha channel, so only the colors are written."""
+        image = Image.new("RGBA", (16, 16), (250, 100, 5, 128))
+
+        with sv.ImageSink(target_dir_path=str(tmp_path)) as sink:
+            sink.save_image(image=image, image_name="image.jpg")
+
+        with Image.open(tmp_path / "image.jpg") as saved:
+            assert saved.mode == "RGB"
+            np.testing.assert_allclose(saved.getpixel((8, 8)), (250, 100, 5), atol=4)
+
+    def test_does_not_change_input(self, tmp_path: Path) -> None:
+        """Saving leaves the Pillow image as it was."""
+        image = Image.new("RGB", (8, 8), (250, 100, 5))
+
+        with sv.ImageSink(target_dir_path=str(tmp_path)) as sink:
+            sink.save_image(image=image)
+
+        assert image.mode == "RGB"
+        assert image.getpixel((0, 0)) == (250, 100, 5)
+
+
 def test_image_sink_raises_when_cv2_write_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

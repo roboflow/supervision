@@ -16,8 +16,39 @@ from types import TracebackType
 
 import numpy as np
 import numpy.typing as npt
+from PIL import Image
 
 from supervision import _cv2 as cv2
+from supervision.image.conversion import pillow_to_cv2
+from supervision.image.types import ImageType
+
+
+def _pillow_to_writable(image: Image.Image) -> npt.NDArray[np.uint8]:
+    """Convert a Pillow image to the channel order that `cv2.imwrite` expects.
+
+    :func:`~supervision.image.conversion.pillow_to_cv2` drops alpha, which a saved
+    file can hold, so images with an alpha channel become BGRA here instead.
+
+    Args:
+        image: Pillow image in any mode.
+
+    Returns:
+        Grayscale, BGR or BGRA `uint8` array.
+
+    Example:
+        ```pycon
+        >>> _pillow_to_writable(Image.new("RGBA", (1, 1), (1, 2, 3, 4))).tolist()
+        [[[3, 2, 1, 4]]]
+
+        ```
+    """
+    if image.mode == "La":
+        # Pillow converts premultiplied `La` to other modes only through `LA`.
+        image = image.convert("LA")
+    if image.mode in {"RGBA", "RGBa", "LA", "PA"}:
+        rgba = np.asarray(image.convert("RGBA"), dtype=np.uint8)
+        return np.ascontiguousarray(rgba[..., [2, 1, 0, 3]])
+    return pillow_to_cv2(image)
 
 
 class ImageSink:
@@ -77,9 +108,7 @@ class ImageSink:
 
         return self
 
-    def save_image(
-        self, image: npt.NDArray[np.uint8], image_name: str | None = None
-    ) -> None:
+    def save_image(self, image: ImageType, image_name: str | None = None) -> None:
         """Save image to target directory with optional custom filename.
 
         Without OpenCV, saving boolean images as 0 and 1 is deprecated in
@@ -88,8 +117,9 @@ class ImageSink:
         to use 0 and 255 now.
 
         Args:
-            image: Image to save with shape `(height, width, 3)`
-                in BGR format.
+            image: Image to save, either an array with shape `(height, width, 3)`
+                in BGR format or a Pillow image. A Pillow image keeps its colors
+                and, if the file format has an alpha channel, its transparency.
             image_name: Custom filename for saved image. If
                 `None`, generates name using `image_name_pattern`. Defaults to
                 `None`.
@@ -108,6 +138,8 @@ class ImageSink:
             raise ValueError("Image path contains an embedded null character")
         if not self.overwrite and os.path.lexists(image_path):
             raise FileExistsError(f"Image already exists: {image_path}")
+        if isinstance(image, Image.Image):
+            image = _pillow_to_writable(image)
         if not cv2.imwrite(image_path, image):
             raise OSError(f"Failed to save image to path: {image_path}")
         self.image_count += 1
