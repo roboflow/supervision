@@ -786,6 +786,24 @@ def test_from_yolo_nas_input(
     assert key_points == expected_key_points
 
 
+def test_from_yolo_nas_poses_can_be_filtered_by_class_name() -> None:
+    """Class names are an array, so comparing them selects poses."""
+    results = _FakeYoloNasKeyPointResults(
+        _FakeYoloNasKeyPoint(
+            poses=[[[10.0, 20.0, 0.9]], [[30.0, 40.0, 0.8]], [[50.0, 60.0, 0.7]]],
+            scores=[0.9, 0.8, 0.7],
+            labels=[0, 1, 0],
+        ),
+        class_names=["person", "dog"],
+    )
+
+    key_points = KeyPoints.from_yolo_nas(results)
+    people = key_points[key_points["class_name"] == "person"]
+
+    np.testing.assert_array_equal(people.xy, [[[10.0, 20.0]], [[50.0, 60.0]]])
+    np.testing.assert_array_equal(people["class_name"], ["person", "person"])
+
+
 @pytest.mark.parametrize(
     ("mediapipe_results", "resolution_wh", "expected_key_points"),
     [

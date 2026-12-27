@@ -1025,11 +1025,9 @@ class KeyPoints:
 
         data: _DetectionDataType = {}
         if class_id is not None and yolo_nas_results.class_names is not None:
-            class_names = []
-            for c_id in class_id:
-                name = yolo_nas_results.class_names[c_id]  # tuple[str]
-                class_names.append(name)
-            data[CLASS_NAME_DATA_FIELD] = class_names
+            data[CLASS_NAME_DATA_FIELD] = np.array(
+                [yolo_nas_results.class_names[c_id] for c_id in class_id], dtype=str
+            )
 
         return cls(
             xy=xy,
