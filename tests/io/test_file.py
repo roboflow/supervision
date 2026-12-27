@@ -5,7 +5,7 @@ import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, NamedTuple
 from unittest.mock import Mock, patch
 
@@ -650,6 +650,55 @@ class TestSaveYamlFile:
         save_yaml_file(data, file_path)
 
         assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}
+
+
+class TestSaveYamlFilePaths:
+    """Paths are written as the plain strings a safe loader reads."""
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            pytest.param(
+                {"path": PurePosixPath("data/cars")}, {"path": "data/cars"}, id="posix"
+            ),
+            pytest.param(
+                {"path": PureWindowsPath("data/cars")},
+                {"path": "data\\cars"},
+                id="windows",
+            ),
+            pytest.param({"path": Path("cars")}, {"path": "cars"}, id="concrete"),
+            pytest.param(
+                {"train": [PurePosixPath("a/b"), PurePosixPath("c")]},
+                {"train": ["a/b", "c"]},
+                id="list",
+            ),
+            pytest.param({PurePosixPath("a/b"): 1}, {"a/b": 1}, id="key"),
+            pytest.param({"path": PurePosixPath("007")}, {"path": "007"}, id="digits"),
+            pytest.param(
+                {"paths": np.array([PurePosixPath("a/b"), 1], dtype=object)},
+                {"paths": ["a/b", 1]},
+                id="object-array",
+            ),
+        ],
+    )
+    def test_round_trips_as_strings(
+        self, tmp_path: Path, data: dict[Any, Any], expected: dict[Any, Any]
+    ) -> None:
+        """A saved path loads back as its string form."""
+        file_path = tmp_path / "data.yaml"
+
+        save_yaml_file(data, file_path)
+
+        assert read_yaml_file(file_path) == expected
+
+    def test_shared_path_is_written_without_alias(self, tmp_path: Path) -> None:
+        """A path used twice is written twice, like a string."""
+        file_path = tmp_path / "data.yaml"
+        images = PurePosixPath("images")
+
+        save_yaml_file({"train": images, "val": images}, file_path)
+
+        assert file_path.read_text() == "{train: images, val: images}\n"
 
 
 def test_import_succeeds_when_numpy_raises_on_every_float_error() -> None:

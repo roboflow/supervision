@@ -3,7 +3,7 @@ import os
 import tempfile
 import urllib.parse
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePath
 from shutil import copyfileobj
 from typing import Any, TextIO, cast
 
@@ -234,7 +234,7 @@ def _keeps_key_tag(key: Any) -> bool:
 
 
 class _NumpyYamlDumper(yaml.Dumper):
-    """YAML dumper that writes common NumPy values and tuples as plain YAML values.
+    """YAML dumper that writes common NumPy values, tuples and paths as plain values.
 
     NumPy strings, booleans, integers and real floating-point numbers, and arrays of
     them, are written as plain YAML values. PyYAML picks a representer by exact type,
@@ -250,6 +250,10 @@ class _NumpyYamlDumper(yaml.Dumper):
     ``NaN`` mapping keys keep their tags too, which only an unsafe loader reads: as
     plain ``.nan``, distinct ``NaN`` keys would load back as one key. A tuple or an
     object array reached more than once is written once and then as an alias.
+
+    A :class:`pathlib.PurePath`, as a value or a mapping key, is written as its string
+    form instead of a ``!!python/object/apply:pathlib...`` tag, which names the class
+    of one platform and which ``yaml.safe_load`` refuses to read.
 
     Other NumPy values, such as complex numbers, datetimes or bytes, and arrays of
     them, are written with the Python-specific tags that PyYAML gives them, which keep
@@ -275,9 +279,11 @@ class _NumpyYamlDumper(yaml.Dumper):
     _representing_tagged = False
 
     def represent_data(self, data: Any) -> yaml.Node:
-        """Represent tuples and supported NumPy values as plain Python values."""
+        """Represent tuples, paths and supported NumPy values as plain values."""
         if self._representing_tagged:
             return super().represent_data(data)
+        if isinstance(data, PurePath):
+            return super().represent_data(str(data))
         if isinstance(data, (tuple, np.ndarray)):
             plain_key = ("plain", id(data))
             aliases = cast(Mapping[object, yaml.Node], self.represented_objects)
@@ -682,6 +688,7 @@ def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
     :func:`~supervision.io.file.read_yaml_file` and other safe YAML loaders can
     read. A ``tuple`` value, including an instance of a ``tuple`` subclass such as a
     ``NamedTuple``, is written as a plain YAML sequence and loads back as a ``list``.
+    A path, such as a ``pathlib.Path``, is written as a string and loads back as one.
     Tuple mapping keys retain Python-specific tags and may require a full or unsafe
     YAML loader, depending on their contents. NumPy ``NaN`` mapping keys, such as
     ``np.float32("nan")``, keep their tags too, which only an unsafe YAML loader
