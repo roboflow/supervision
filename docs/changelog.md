@@ -18,6 +18,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Detections**: `sv.match_detections(..., use_shared_geometry=True)` compares masks when both inputs have them, then oriented boxes if available on both sides, otherwise `xyxy`. Matching still uses `xyxy` by default. ([#3362](https://github.com/roboflow/supervision/pull/3362))
+- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 
 ## Releases
 
