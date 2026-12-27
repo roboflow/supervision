@@ -19,6 +19,12 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Masks and key points**: Speed up `filter_segments_by_distance` in edge mode on masks with many disconnected regions. ([#3488](https://github.com/roboflow/supervision/pull/3488))
 
+- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
+
+- **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
+
+- **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders. ([#3440](https://github.com/roboflow/supervision/pull/3440))
+
 ## Releases
 
 Each release links to its GitHub release page.
