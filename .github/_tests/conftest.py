@@ -72,12 +72,6 @@ def load_script() -> Callable[[str], ModuleType]:
 
 
 @pytest.fixture
-def updater(load_script: Callable[[str], ModuleType]) -> ModuleType:
-    """Load the docs-stat refresh utility exercised by the star-count tests."""
-    return load_script("update_docs_stats")
-
-
-@pytest.fixture
 def workflow_step(
     workflows_dir: Path,
 ) -> Callable[[str, str, str], dict[str, Any]]:

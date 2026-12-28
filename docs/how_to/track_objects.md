@@ -1,6 +1,7 @@
 ---
 comments: true
-description: Track objects across video frames with ByteTrack in supervision — assign persistent IDs and analyze motion from any object detection model.
+title: Track Objects on Video
+description: Follow objects across video frames by pairing supervision detections with the external trackers package, then trace paths, label track IDs and analyze motion from any detection model.
 authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
@@ -130,11 +131,22 @@ We will define a `callback` function, which will process each frame of the video
 
 ### Tracking
 
-After running inference and obtaining predictions, the next step is to track the detected objects throughout the video. The code samples below use `ByteTrackTracker` (see the removal note below). It assigns each confirmed track a unique tracker ID, enabling the continuous following of the object's motion path across different frames. A detection whose track is not confirmed yet, or that matches no track, gets `tracker_id=-1`, so not every detection has a unique ID.
+After running inference and obtaining predictions, the next step is to track the detected objects throughout the video. The code samples below use `ByteTrackTracker` (see the removal note below). It assigns each confirmed track a unique tracker ID, enabling the continuous following of the object's motion path across different frames.
+
+A detection whose track is not confirmed yet, or that matches no track, gets `tracker_id=-1`, so not every detection has a unique ID.
 
 !!! warning "Removed tracker wrapper"
 
-    `sv.ByteTrack` was removed as of `supervision-0.31.0`. The samples below already use `ByteTrackTracker` from the external `trackers` package — install it with `pip install trackers` before running them. They pass the wrapper's defaults, `track_activation_threshold=0.25` and `minimum_consecutive_frames=1`, but the two trackers start tracks differently: `sv.ByteTrack` started a track from a detection with a confidence of at least `0.35` (`0.25 + 0.1`), while `ByteTrackTracker` needs at least `high_conf_det_threshold` (`0.6` by default) as well as `track_activation_threshold`, so track IDs and counts can differ. If you're migrating your own code from `sv.ByteTrack`, note that the external tracker's update method is `update()`, not `update_with_detections()`.
+    `sv.ByteTrack` was removed as of `supervision-0.31.0`. The samples below already use `ByteTrackTracker` from the external `trackers` package — install it with `pip install trackers` before running them.
+
+    They pass the wrapper's defaults, `track_activation_threshold=0.25` and `minimum_consecutive_frames=1`, but the two trackers start tracks differently, so track IDs and counts can differ.
+
+    | Tracker            | Detection confidence needed to start a track                                           |
+    | ------------------ | -------------------------------------------------------------------------------------- |
+    | `sv.ByteTrack`     | at least `0.35` (`0.25 + 0.1`)                                                         |
+    | `ByteTrackTracker` | at least `high_conf_det_threshold` (`0.6` by default) and `track_activation_threshold` |
+
+    If you're migrating your own code from `sv.ByteTrack`, note that the external tracker's update method is `update()`, not `update_with_detections()`.
 
 === "RF-DETR"
 
@@ -481,9 +493,7 @@ download_assets(VideoAssets.SKIING)
 
 First, obtain predictions from your keypoint detection model. This tutorial uses the [RF-DETR keypoint preview model](https://rfdetr.roboflow.com/latest/learn/run/keypoints/), with Roboflow Inference and Ultralytics alternatives. Install RF-DETR with `pip install rfdetr`. See the [KeyPoints documentation](https://supervision.roboflow.com/latest/keypoint/core/) for other supported models.
 
-We will define a `callback` function, which will process each frame of the video by obtaining model predictions and then annotating the frame based on these predictions.
-
-Let's immediately visualize the results with our [`EdgeAnnotator`](https://supervision.roboflow.com/latest/keypoint/annotators/#supervision.key_points.annotators.EdgeAnnotator) and [`VertexAnnotator`](https://supervision.roboflow.com/latest/keypoint/annotators/#supervision.key_points.annotators.VertexAnnotator).
+We will define a `callback` function, which will process each frame of the video by obtaining model predictions and then annotating the frame based on these predictions. Let's immediately visualize the results with our [`EdgeAnnotator`](https://supervision.roboflow.com/latest/keypoint/annotators/#supervision.key_points.annotators.EdgeAnnotator) and [`VertexAnnotator`](https://supervision.roboflow.com/latest/keypoint/annotators/#supervision.key_points.annotators.VertexAnnotator).
 
 === "RF-DETR"
 
@@ -955,7 +965,12 @@ We could stop here as we have successfully tracked the object detected by the ke
 
 ### Attach Tracker IDs to Keypoints
 
-The samples above track boxes. For per-person pose analysis you need the tracker ID on each skeleton. Do not copy `detections.tracker_id` into `key_points` by position: `as_detections()` leaves out skeletons without any usable keypoint, and the tracker may return rows in a different order (matched tracks first), so positional copies can put IDs on the wrong person. Instead, store each skeleton's row index in `key_points.data` before the conversion. `as_detections()` copies `data` to the detections, so the index comes back with every tracked row.
+The samples above track boxes. For per-person pose analysis you need the tracker ID on each skeleton. Do not copy `detections.tracker_id` into `key_points` by position, or IDs can land on the wrong person:
+
+- `as_detections()` leaves out skeletons without any usable keypoint.
+- The tracker may return rows in a different order (matched tracks first).
+
+Instead, store each skeleton's row index in `key_points.data` before the conversion. `as_detections()` copies `data` to the detections, so the index comes back with every tracked row.
 
 === "RF-DETR"
 
@@ -1073,7 +1088,12 @@ The samples above track boxes. For per-person pose analysis you need the tracker
     )
     ```
 
-On frames without tracked detections, the assignment is skipped because older Supervision releases can omit the `row` field from empty results. Each skeleton in `key_points` now has its ID in `key_points.data["tracker_id"]`; new tracks start with `tracker_id=-1`. With these tracker settings, a track started by a detection that meets the activation threshold can receive an ID on its next successfully matched frame. The filter keeps only skeletons that have been assigned an ID. Inference can omit low-confidence joints, including the last COCO joint; the example filters the COCO edges to the available keypoint indices so that the remaining edges can still be drawn.
+Each skeleton in `key_points` now has its ID in `key_points.data["tracker_id"]`. Details that matter:
+
+- On frames without tracked detections, the assignment is skipped because older Supervision releases can omit the `row` field from empty results.
+- New tracks start with `tracker_id=-1`. With these tracker settings, a track started by a detection that meets the activation threshold can receive an ID on its next successfully matched frame.
+- The filter keeps only skeletons that have been assigned an ID.
+- Inference can omit low-confidence joints, including the last COCO joint. The example filters the COCO edges to the available keypoint indices so that the remaining edges can still be drawn.
 
 This structured walkthrough should give a detailed pathway to annotate videos effectively using Supervision’s various functionalities, including object tracking and trace annotations.
 
@@ -1094,6 +1114,12 @@ Yes. ByteTrack tracks bounding boxes. For instance masks, use `sv.MaskAnnotator`
 ### Does ByteTrack work with any detection model?
 
 Yes. ByteTrack is model-agnostic - it accepts any `Detections` object with bounding boxes, regardless of the supported converter or model output that produced it.
+
+## Related
+
+- Guides: [Read and Write Frames](process_video.md), [Count in Zone](count_in_zone.md), [Count Line Crossings](count_line_crossings.md), [Draw Key Point Skeletons](key_points.md)
+- Cookbook: [Object Tracking](../notebooks/object-tracking.ipynb)
+- API reference: [Detection Smoother](../detection/tools/smoother.md)
 
 ## Authors
 

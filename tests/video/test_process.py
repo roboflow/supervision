@@ -3,6 +3,7 @@
 import os
 import threading
 from collections.abc import Callable, Generator
+from fractions import Fraction
 from pathlib import Path
 from queue import Queue as StdQueue
 from types import SimpleNamespace, TracebackType
@@ -916,6 +917,62 @@ def test_process_video_max_frames(dummy_video_path: str, tmp_path: Path) -> None
     assert processed_indices == [0, 1, 2, 3, 4]
 
 
+def _write_slow_start_video(path: Path) -> str:
+    """Write a Matroska file whose OpenCV frame count is below its real one.
+
+    FFmpeg estimates the rate from the slow first frames, so the count derived from the
+    duration misses the fast frames after them.
+    """
+    with av.open(str(path), mode="w") as container:
+        stream = container.add_stream("mpeg4", rate=10)
+        stream.width, stream.height, stream.pix_fmt = 64, 64, "yuv420p"
+        stream.codec_context.time_base = Fraction(1, 1000)
+        timestamp = 0
+        for gap in [100] * 32 + [10] * 30:
+            frame = av.VideoFrame.from_ndarray(
+                np.zeros((64, 64, 3), np.uint8), format="bgr24"
+            )
+            frame.pts, frame.time_base = timestamp, Fraction(1, 1000)
+            container.mux(stream.encode(frame))
+            timestamp += gap
+        container.mux(stream.encode())
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    ("max_frames", "expected"),
+    [pytest.param(50, 50, id="stop-at-limit"), pytest.param(100, 62, id="stop-at-eof")],
+)
+def test_process_video_max_frames_above_opencv_count(
+    tmp_path: Path, max_frames: int, expected: int
+) -> None:
+    """Process up to the limit or EOF even when OpenCV undercounts or has no count."""
+    source = _write_slow_start_video(tmp_path / "slow_start.mkv")
+    capture = cv2.VideoCapture(source)
+    opencv_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    capture.release()
+    total_frames = VideoInfo.from_video_path(source).total_frames
+    assert total_frames is not None
+    # Only positive estimates trigger packet counting for this short video.
+    undercounted = 0 < opencv_count < 50
+    assert not undercounted or total_frames == 62
+    processed: list[int] = []
+
+    def record(frame: npt.NDArray[np.uint8], index: int) -> npt.NDArray[np.uint8]:
+        """Record every processed frame index."""
+        processed.append(index)
+        return frame
+
+    process_video(
+        source_path=source,
+        target_path=str(tmp_path / "target.mp4"),
+        callback=record,
+        max_frames=max_frames,
+    )
+
+    assert len(processed) == expected
+
+
 def _run_process_video_with_deadline(
     deadline_seconds: float,
     *,
@@ -980,6 +1037,36 @@ def test_process_video_max_frames_larger_than_video_processes_whole_video(
 
     assert processed_indices == list(range(10))
     assert os.path.exists(target_path)
+
+
+@pytest.mark.parametrize(
+    ("max_frames", "expected"),
+    [
+        pytest.param(2.5, 3, id="float"),
+        pytest.param(2**64, 10, id="beyond-platform-int"),
+        pytest.param(-1, 0, id="negative"),
+    ],
+)
+def test_process_video_max_frames_numeric_edge_cases(
+    dummy_video_path: str, tmp_path: Path, max_frames: int, expected: int
+) -> None:
+    """Check fractional, oversized, and negative frame limits."""
+    processed: list[int] = []
+
+    def record(frame: npt.NDArray[np.uint8], index: int) -> npt.NDArray[np.uint8]:
+        """Record every processed frame index."""
+        processed.append(index)
+        return frame
+
+    _run_process_video_with_deadline(
+        30,
+        source_path=dummy_video_path,
+        target_path=str(tmp_path / "target.mp4"),
+        callback=record,
+        max_frames=max_frames,
+    )
+
+    assert len(processed) == expected
 
 
 def test_process_video_max_frames_caps_read_when_frame_count_is_unknown(
