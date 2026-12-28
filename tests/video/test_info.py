@@ -453,6 +453,29 @@ class TestLeadingFrameTimes:
         assert timing is not None
         assert timing[0] == pytest.approx([0.0, 40.0, 80.0])
 
+    def test_reads_file_when_pyav_rejects_metadata_errors(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PyAV 19 removed the `metadata_errors` option that older versions accept."""
+        video_path = _write_constant_rate_video(tmp_path / "video.mp4", frames=4)
+        open_video = av.open
+        requested: list[dict[str, str]] = []
+
+        def open_like_pyav_19(file: str, **options: str) -> Any:
+            """Record the options and refuse the one that PyAV 19 removed."""
+            requested.append(options)
+            if "metadata_errors" in options:
+                raise TypeError("unexpected keyword argument 'metadata_errors'")
+            return open_video(file, **options)
+
+        monkeypatch.setattr(av, "open", open_like_pyav_19)
+
+        timing = _leading_frame_times(video_path, count=3)
+
+        assert requested == [{"mode": "r", "metadata_errors": "replace"}, {"mode": "r"}]
+        assert timing is not None
+        assert timing[0] == pytest.approx([0.0, 40.0, 80.0])
+
     def test_skips_invisible_vp8_frame(self, tmp_path: Path) -> None:
         """The fifth packet is never displayed, so its time belongs to no frame."""
         video_path = _write_webm_with_invisible_frame(tmp_path)
