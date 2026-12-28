@@ -25,7 +25,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
-- **Video and utilities**: `sv.CSVSink` writes NumPy numbers, strings and arrays inside a dictionary, list or tuple cell as plain Python values, such as `{'car': 4}` instead of `{'car': np.int64(4)}`. Nested arrays of more than 1000 items are no longer cut to `...`. Cells without NumPy values are unchanged. ([#3506](https://github.com/roboflow/supervision/pull/3506))
+- **Video and utilities**: `sv.CSVSink` writes NumPy numbers, strings and arrays inside a dictionary, list or tuple cell as plain Python values, such as `{'car': 4}` instead of `{'car': np.int64(4)}`. Nested arrays of more than 1000 numbers or strings are no longer cut to `...`. NumPy dates, time spans and numbers without a Python equivalent keep their text form, and cells without NumPy values are unchanged. ([#3506](https://github.com/roboflow/supervision/pull/3506))
 
 ## Releases
 

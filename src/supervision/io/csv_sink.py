@@ -53,7 +53,10 @@ class CSVSink:
         instead.
         A dictionary, list or tuple in a cell is written as Python's text form, with
         the NumPy numbers, strings and arrays inside it as plain Python values, so
-        ``{"car": np.int64(4)}`` is written as ``{'car': 4}``.
+        ``{"car": np.int64(4)}`` is written as ``{'car': 4}``. NumPy dates and time
+        spans, NumPy numbers without a Python equivalent such as ``np.longdouble``,
+        subclasses of the three containers, and containers that hold themselves keep
+        their own text form.
 
         Built-in columns (`x_min`, `y_min`, `x_max`, `y_max`, `class_id`,
         `confidence`, and `tracker_id`) are reserved. Rename additional fields
@@ -154,7 +157,7 @@ class CSVSink:
 
     @staticmethod
     def _format_cell(value: Any) -> Any:
-        """Return a CSV cell value without NumPy-specific or abbreviated text.
+        """Return a CSV cell value, with arrays and containers as plain values.
 
         ``csv.writer`` calls ``str()``, which abbreviates arrays of more than 1000
         elements with ``...`` and uses a space-separated, multi-line layout.
@@ -165,7 +168,8 @@ class CSVSink:
         :class:`~supervision.io.json_sink.JSONSink` writes ``null``.
         Dictionaries, lists and tuples keep Python's text layout, with nested NumPy
         values replaced by
-        :meth:`~supervision.io.csv_sink.CSVSink._to_plain_container`.
+        :meth:`~supervision.io.csv_sink.CSVSink._to_plain_container`, which lists the
+        values it leaves as they are.
         Other values pass through unchanged, as do arrays JSON cannot represent
         (e.g. object arrays).
 
@@ -186,7 +190,8 @@ class CSVSink:
             try:
                 return CSVSink._to_plain_container(value)
             except RecursionError:
-                # A container that holds itself; `str()` abbreviates the cycle.
+                # Holds itself, or is nested beyond the recursion limit: `str()`
+                # writes it as it did before, abbreviating a cycle.
                 return value
         return value
 
