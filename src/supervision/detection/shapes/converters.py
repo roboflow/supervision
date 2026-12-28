@@ -486,17 +486,27 @@ def mask_to_xyxy(
     # tight bounds straight off those 1D profiles instead of scanning every
     # pixel of every mask with `np.where`.
     rows_any = cast(npt.NDArray[np.bool_], masks.any(axis=2))  # (N, H)
-    cols_any = cast(npt.NDArray[np.bool_], masks.any(axis=1))  # (N, W)
+    y_min = rows_any.argmax(axis=1)
+    y_stop = height - rows_any[:, ::-1].argmax(axis=1)
+    empty = ~rows_any.any(axis=1)
+    y_stop[empty] = 0
+
+    # Only scan occupied row spans when the saved work pays for a reduction
+    # per mask. Keep the batched reduction for small or mostly full-height masks.
+    if height * width >= 512 * 512 and (y_stop - y_min).sum() < n * height // 2:
+        cols_any = np.empty((n, width), dtype=bool)
+        for mask, top, stop, cols in zip(masks, y_min, y_stop, cols_any):
+            mask[top:stop].any(axis=0, out=cols)
+    else:
+        cols_any = cast(npt.NDArray[np.bool_], masks.any(axis=1))
 
     x_min = cols_any.argmax(axis=1)
-    y_min = rows_any.argmax(axis=1)
-
     if coordinate_convention == "inclusive":
         x_max = width - 1 - cols_any[:, ::-1].argmax(axis=1)
-        y_max = height - 1 - rows_any[:, ::-1].argmax(axis=1)
+        y_max = y_stop - 1
     elif coordinate_convention == "exclusive":
         x_max = width - cols_any[:, ::-1].argmax(axis=1)
-        y_max = height - rows_any[:, ::-1].argmax(axis=1)
+        y_max = y_stop
     else:
         raise ValueError(
             "coordinate_convention must be 'inclusive' or 'exclusive', "
@@ -505,7 +515,7 @@ def mask_to_xyxy(
 
     xyxy = np.stack((x_min, y_min, x_max, y_max), axis=1).astype(int)
     # Empty masks have no bounds; keep the original all-zeros box for them.
-    xyxy[~rows_any.any(axis=1)] = 0
+    xyxy[empty] = 0
     return xyxy
 
 
