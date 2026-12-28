@@ -4448,6 +4448,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
+<p><strong>Video and utilities</strong>: <code>sv.crop_image</code> now raises <code>ValueError</code> for masked coordinates without a deprecation window because using the hidden value could crop the wrong pixels. This covers NumPy masked arrays (including <code>np.ma.masked</code> and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</p>
+</li>
+<li>
+<p><strong>Datasets and metrics</strong>: LabelMe parsing now raises <code>ValueError</code> for masked point coordinates without a deprecation window because using hidden values could produce incorrect boxes and masks. This covers NumPy masked arrays (including <code>np.ma.masked</code> and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</p>
+</li>
+<li>
+<p><strong>Detections</strong>: Florence-2 parsing in <code>sv.Detections.from_vlm</code> now skips boxes, OCR quadrilaterals and polygon parts with masked coordinates without a deprecation window because hidden values could place detections incorrectly. This covers NumPy masked arrays (including <code>np.ma.masked</code> and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</p>
+</li>
+<li>
+<p><strong>Detections</strong>: <code>sv.LineZone</code> now keeps <code>np.longdouble</code> line directions at their original precision when computing endpoint projections and retries non-finite extended-precision projections with exact arithmetic. When the side calculation returns NaN and all values in the exact fallback are finite, it computes the determinant sign from the original values. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</p>
+</li>
+<li>
+<p><strong>Datasets and metrics</strong>: Preserve narrow <code>float16</code> box and polygon coordinates when applying the 1-based Pascal VOC export offset. (<a href="https://github.com/roboflow/supervision/pull/3438">#3438</a>)</p>
+</li>
+<li>
 <p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.from_coco</code> treats empty polygon lists such as <code>[[]]</code> and RLE dictionaries missing <code>counts</code> as box-only annotations. It skips mask allocation when masks are optional and no annotation in the image requires decoding. When area metadata is enabled, missing areas for these annotations fall back to bounding-box area even if masks are decoded for the image. Box-only export writes empty segmentation for the skipped encodings and preserves finite stored areas. (<a href="https://github.com/roboflow/supervision/pull/3444">#3444</a>)</p>
 </li>
 <li>
@@ -4460,6 +4475,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Datasets and metrics</strong>: Treat hidden entries in NumPy <code>MaskedArray</code> masks as background during <code>MeanAveragePrecision</code> mask evaluation. (<a href="https://github.com/roboflow/supervision/pull/3439">#3439</a>)</p>
 </li>
 <li>
+<p><strong>Video and utilities</strong>: Fixed wraparound and overflow in <code>Vector.center</code> for NumPy integer scalars, Python floats, and NumPy floating-point coordinates. NumPy integers and narrow floats (<code>float16</code>, <code>float32</code>) are converted to Python numbers. A NumPy <code>float64</code> operand yields a <code>float64</code> midpoint unless paired with <code>longdouble</code>, which takes precedence. Large Python integers also work with floating-point coordinates when representable in the floating-point type. (<a href="https://github.com/roboflow/supervision/pull/3448">#3448</a>)</p>
+</li>
+<li>
 <p><strong>Video and utilities</strong>: <code>--target_video_path</code> is now optional in the <code>traffic_analysis</code> <code>inference</code> example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. (<a href="https://github.com/roboflow/supervision/pull/3435">#3435</a>)</p>
 </li>
 <li>
@@ -4467,6 +4485,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
 <li>
 <p><strong>Datasets and metrics</strong>: Preserve exact IoU threshold matches for large dense and <code>CompactMask</code> masks in <code>Precision</code>, <code>Recall</code>, <code>F1Score</code>, and <code>MeanAverageRecall</code>. Matching uses the mask overlap precision and the public <code>iou_thresholds</code> grid remains <code>float32</code>. (<a href="https://github.com/roboflow/supervision/pull/3441">#3441</a>)</p>
+</li>
+<li>
+<p><strong>Detections</strong>: <code>Detections.get_anchors_coordinates</code> uses actual vertices and edge midpoints for perspective quadrilaterals such as EasyOCR boxes. Anchors are stable under cyclic shifts and winding reversal of consecutive convex quadrilateral corners. (<a href="https://github.com/roboflow/supervision/pull/3447">#3447</a>)</p>
 </li>
 </ul>
 <h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
@@ -4601,7 +4622,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 18:11:22 UTC">December 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 18:20:18 UTC">December 28, 2026</span>
   </span>
 
     
@@ -4629,9 +4650,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+        <a href="https://github.com/Uzumaki-na" class="md-author" title="@Uzumaki-na">
           
-          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
+          <img src="https://avatars.githubusercontent.com/u/105093982?v=4&size=72" alt="Uzumaki-na">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4639,14 +4660,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/Pranav-Vinodh" class="md-author" title="@Pranav-Vinodh">
-          
-          <img src="https://avatars.githubusercontent.com/u/144201810?v=4&size=72" alt="Pranav-Vinodh">
-        </a>
-      
         <a href="https://github.com/LeonEvo1103" class="md-author" title="@LeonEvo1103">
           
           <img src="https://avatars.githubusercontent.com/u/278697308?v=4&size=72" alt="LeonEvo1103">
+        </a>
+      
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
+          
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
       
