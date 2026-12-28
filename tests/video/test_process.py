@@ -1,5 +1,6 @@
 """Tests for video processing, pipeline shutdown and audio preservation."""
 
+import logging
 import os
 import threading
 from collections.abc import Callable, Generator
@@ -8,7 +9,7 @@ from pathlib import Path
 from queue import Queue as StdQueue
 from types import SimpleNamespace, TracebackType
 from typing import NoReturn, cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import av
 import numpy as np
@@ -1316,13 +1317,7 @@ class TestVideoInfoFrameRate:
 def test_process_video_preserve_audio_calls_mux(
     mock_mux: MagicMock, dummy_video_path: str, tmp_path: Path
 ) -> None:
-    """Verify that process_video calls _mux_audio when preserve_audio=True.
-
-    Scenario: Processing a video with preserve_audio=True, with the PyAV muxer
-    replaced by a mock.
-    Expected: _mux_audio is called exactly once with the correct source and target
-    paths, confirming the audio muxing step is triggered after frame writing completes.
-    """
+    """Call the muxer in best-effort mode after processing the frames."""
     target_path = str(tmp_path / "target_audio.mp4")
 
     process_video(
@@ -1332,7 +1327,7 @@ def test_process_video_preserve_audio_calls_mux(
         preserve_audio=True,
     )
     mock_mux.assert_called_once_with(
-        source_path=dummy_video_path, video_path=target_path
+        source_path=dummy_video_path, video_path=target_path, raise_on_failure=False
     )
 
 
@@ -1356,25 +1351,92 @@ def test_process_video_no_audio_by_default(
     mock_mux.assert_not_called()
 
 
-@patch(
-    "supervision.video.process._mux_audio",
-    side_effect=RuntimeError("unsupported audio codec"),
-)
-def test_process_video_raises_when_audio_remux_fails(
-    mock_mux: MagicMock, dummy_video_path: str, tmp_path: Path
-) -> None:
-    """Audio failure must not be reported as a successful silent output."""
-    target_path = str(tmp_path / "target_audio_failure.mp4")
+@pytest.fixture
+def source_with_audio(tmp_path: Path) -> str:
+    """Write a short video with an Opus audio stream."""
+    source_path = str(tmp_path / "source.webm")
+    write_browser_recorded_webm(source_path, frame_count=12, audio_seconds=0.25)
+    return source_path
 
-    with pytest.raises(RuntimeError, match="Audio remuxing failed") as error:
+
+class TestProcessVideoAudioRemuxFailure:
+    """Check strict and default handling of a mux failure."""
+
+    def test_raises_on_remux_failure(
+        self, source_with_audio: str, tmp_path: Path
+    ) -> None:
+        """Raise with the original error and keep the processed video playable."""
+        target_path = str(tmp_path / "target.mp4")
+        failure = PermissionError("could not replace output video")
+
+        with patch(
+            "supervision._cv2._video.os.replace", autospec=True, side_effect=failure
+        ):
+            with pytest.raises(RuntimeError, match="Audio remuxing failed") as error:
+                process_video(
+                    source_path=source_with_audio,
+                    target_path=target_path,
+                    callback=lambda frame, idx: frame,
+                    preserve_audio=True,
+                    strict_audio=True,
+                )
+
+        assert error.value.__cause__ is failure
+        with av.open(target_path) as output:
+            assert sum(1 for _ in output.decode(video=0)) == 12
+            assert not output.streams.audio
+        assert {path.name for path in tmp_path.iterdir()} == {
+            "source.webm",
+            "target.mp4",
+        }
+
+    def test_falls_back_by_default_on_remux_failure(
+        self,
+        source_with_audio: str,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Warn and keep the video available when strict audio is omitted."""
+        target_path = str(tmp_path / "target.mp4")
+        failure = PermissionError("could not replace output video")
+        mux_logger = logging.getLogger("supervision._cv2._video")
+        # The mux logger has its own handlers and can disable propagation.
+        monkeypatch.setattr(mux_logger, "handlers", [caplog.handler])
+
+        with patch(
+            "supervision._cv2._video.os.replace", autospec=True, side_effect=failure
+        ):
+            process_video(
+                source_path=source_with_audio,
+                target_path=target_path,
+                callback=lambda frame, idx: frame,
+                preserve_audio=True,
+            )
+
+        assert "Audio remuxing failed: could not replace output video." in caplog.text
+        with av.open(target_path) as output:
+            assert sum(1 for _ in output.decode(video=0)) == 12
+            assert not output.streams.audio
+
+
+def test_process_video_strict_audio_skips_silent_source(
+    dummy_video_path: str, tmp_path: Path
+) -> None:
+    """Skip reading the processed target for a source with no audio stream."""
+    target_path = str(tmp_path / "target.mp4")
+
+    with patch("av.open", wraps=av.open) as open_container:
         process_video(
             source_path=dummy_video_path,
             target_path=target_path,
             callback=lambda frame, idx: frame,
             preserve_audio=True,
+            strict_audio=True,
         )
 
-    assert isinstance(error.value.__cause__, RuntimeError)
-    mock_mux.assert_called_once_with(
-        source_path=dummy_video_path, video_path=target_path
-    )
+    assert call(dummy_video_path, mode="r") in open_container.call_args_list
+    assert call(target_path, mode="r") not in open_container.call_args_list
+    with av.open(target_path) as output:
+        assert sum(1 for _ in output.decode(video=0)) == 10
+        assert not output.streams.audio
