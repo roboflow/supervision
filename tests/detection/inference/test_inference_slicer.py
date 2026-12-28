@@ -12,6 +12,9 @@ import pytest
 from PIL import Image
 
 from supervision.config import (
+    KEYPOINTS_CLASS_NAME_DATA_FIELD,
+    KEYPOINTS_VISIBLE_DATA_FIELD,
+    KEYPOINTS_XY_DATA_FIELD,
     NATIVE_OBB_DATA_FIELD,
     ORIENTED_BOX_COORDINATES,
     SOURCE_IMAGE_METADATA_FIELD,
@@ -24,6 +27,7 @@ from supervision.detection.inference.inference_slicer import (
 from supervision.detection.overlap.iou import OverlapFilter
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.image.types import ImageType
+from supervision.key_points.core import KeyPoints
 from supervision.utils.internal import SupervisionWarnings
 
 
@@ -1287,6 +1291,300 @@ class TestInferenceSlicerBatch:
 
         np.testing.assert_array_equal(detections.xyxy, original_xyxy)
         np.testing.assert_array_equal(moved.xyxy, np.array([[11.0, 22.0, 13.0, 24.0]]))
+
+    def test_move_detections_translates_flat_oriented_boxes(self) -> None:
+        """Translating detections keeps oriented box corners flat."""
+        corners = np.array([[1.0, 2.0, 3.0, 2.0, 3.0, 4.0, 1.0, 4.0]], dtype=np.float32)
+        detections = Detections(
+            xyxy=np.array([[1.0, 2.0, 3.0, 4.0]], dtype=np.float32),
+            data={ORIENTED_BOX_COORDINATES: corners},
+        )
+
+        moved = move_detections(detections=detections, offset=np.array([10, 20]))
+
+        np.testing.assert_array_equal(
+            np.asarray(moved.data[ORIENTED_BOX_COORDINATES]),
+            np.array([[11.0, 22.0, 13.0, 22.0, 13.0, 24.0, 11.0, 24.0]]),
+        )
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_inference_slicer_translates_flat_oriented_boxes(self) -> None:
+        """Each tile shifts flat oriented box corners to full-image coordinates."""
+        image = np.zeros((20, 20, 3), dtype=np.uint8)
+        corners = np.array([[1.0, 2.0, 3.0, 2.0, 3.0, 4.0, 1.0, 4.0]], dtype=np.float32)
+        slicer = InferenceSlicer(
+            callback=lambda _: Detections(
+                xyxy=np.array([[1.0, 2.0, 3.0, 4.0]], dtype=np.float32),
+                data={ORIENTED_BOX_COORDINATES: corners},
+            ),
+            slice_wh=(10, 10),
+            overlap_wh=0,
+            overlap_filter=OverlapFilter.KEEP_ALL,
+        )
+
+        result = slicer(image)
+
+        np.testing.assert_array_equal(
+            np.asarray(result.data[ORIENTED_BOX_COORDINATES]),
+            np.array(
+                [
+                    [1, 2, 3, 2, 3, 4, 1, 4],
+                    [11, 2, 13, 2, 13, 4, 11, 4],
+                    [1, 12, 3, 12, 3, 14, 1, 14],
+                    [11, 12, 13, 12, 13, 14, 11, 14],
+                ]
+            ),
+        )
+
+
+class TestMoveDetectionsKeypoints:
+    """Packed pose coordinates follow detection offsets without moving padding."""
+
+    @pytest.mark.parametrize(
+        ("names", "expected"),
+        [
+            pytest.param(
+                None,
+                [[[0, 0], [11, 22], [13, 24]]],
+                id="unnamed-zero-padding",
+            ),
+            pytest.param(
+                [["origin", "joint", ""]],
+                [[[10, 20], [11, 22], [3, 4]]],
+                id="text-names-are-authoritative",
+            ),
+            pytest.param(
+                [[b"origin", b"joint", b""]],
+                [[[10, 20], [11, 22], [3, 4]]],
+                id="byte-names-are-authoritative",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("as_list", [False, True])
+    def test_translates_present_joints_and_preserves_source(
+        self,
+        names: list[list[str | bytes]] | None,
+        expected: list[list[list[int]]],
+        as_list: bool,
+    ) -> None:
+        """Names select real joints, including invisible joints at the origin."""
+        points = np.array([[[0, 0], [1, 2], [3, 4]]], dtype=np.float32)
+        visible = np.array([[False, False, True]])
+        data: dict[str, Any] = {
+            KEYPOINTS_XY_DATA_FIELD: points.tolist() if as_list else points,
+            KEYPOINTS_VISIBLE_DATA_FIELD: visible,
+            "label": np.array(["person"]),
+        }
+        if names is not None:
+            data[KEYPOINTS_CLASS_NAME_DATA_FIELD] = np.array(names, dtype=object)
+        detections = Detections(
+            xyxy=np.array([[0, 0, 3, 4]], dtype=np.float32),
+            data=data,
+            metadata={"source": "tile"},
+        )
+
+        moved = move_detections(detections=detections, offset=np.array([10, 20]))
+
+        np.testing.assert_array_equal(moved.data[KEYPOINTS_XY_DATA_FIELD], expected)
+        np.testing.assert_array_equal(moved.xyxy, [[10, 20, 13, 24]])
+        np.testing.assert_array_equal(
+            detections.data[KEYPOINTS_XY_DATA_FIELD], [[[0, 0], [1, 2], [3, 4]]]
+        )
+        np.testing.assert_array_equal(
+            moved.data[KEYPOINTS_VISIBLE_DATA_FIELD], [[False, False, True]]
+        )
+        np.testing.assert_array_equal(moved.data["label"], ["person"])
+        assert moved.metadata == {"source": "tile"}
+        assert detections.metadata == {"source": "tile"}
+        if names is not None:
+            np.testing.assert_array_equal(
+                moved.data[KEYPOINTS_CLASS_NAME_DATA_FIELD], names
+            )
+        assert not np.shares_memory(moved.data[KEYPOINTS_XY_DATA_FIELD], points)
+
+    @pytest.mark.parametrize(
+        "offset",
+        [
+            pytest.param((0, 0), id="zero"),
+            pytest.param((10, -10), id="signed-integer"),
+        ],
+    )
+    @pytest.mark.parametrize("as_list", [False, True])
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64])
+    def test_preserves_large_integer_coordinates(
+        self, offset: tuple[int, int], as_list: bool, dtype: Any
+    ) -> None:
+        """Integer offsets retain precision for large real joints and padding."""
+        coordinate = 2**53 + 1
+        points = np.array([[[coordinate, 2], [coordinate, 1]]], dtype=dtype)
+        detections = Detections(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            data={
+                KEYPOINTS_XY_DATA_FIELD: points.tolist() if as_list else points,
+                KEYPOINTS_CLASS_NAME_DATA_FIELD: np.array([["joint", ""]]),
+            },
+        )
+
+        moved = move_detections(detections=detections, offset=np.array(offset))
+
+        moved_points = np.asarray(moved.data[KEYPOINTS_XY_DATA_FIELD])
+        assert moved_points.tolist() == [
+            [[coordinate + offset[0], 2 + offset[1]], [coordinate, 1]]
+        ]
+        assert moved_points.dtype == np.int64
+        source_points = np.asarray(detections.data[KEYPOINTS_XY_DATA_FIELD])
+        assert source_points.tolist() == [[[coordinate, 2], [coordinate, 1]]]
+
+    def test_keeps_unsigned_padding_above_int64_range(self) -> None:
+        """Unsigned padding determines the output dtype before any conversion."""
+        coordinate = 2**63 + 1
+        detections = Detections(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            data={
+                KEYPOINTS_XY_DATA_FIELD: np.array(
+                    [[[3, 2], [coordinate, 1]]], dtype=np.uint64
+                ),
+                KEYPOINTS_CLASS_NAME_DATA_FIELD: np.array([["joint", ""]]),
+            },
+        )
+
+        moved = move_detections(detections=detections, offset=np.array([-2, 0]))
+
+        moved_points = np.asarray(moved.data[KEYPOINTS_XY_DATA_FIELD])
+        assert moved_points.tolist() == [[[1.0, 2.0], [float(coordinate), 1.0]]]
+        assert moved_points.dtype == np.float64
+
+    def test_avoids_integer_wraparound(self) -> None:
+        """Key points beyond the int64 range use the box translation fallback."""
+        coordinate = np.iinfo(np.int64).max
+        detections = Detections(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            data={
+                KEYPOINTS_XY_DATA_FIELD: np.array(
+                    [[[coordinate, 2], [0, 0]]], dtype=np.int64
+                )
+            },
+        )
+
+        moved = move_detections(detections=detections, offset=np.array([1, 0]))
+
+        moved_points = np.asarray(moved.data[KEYPOINTS_XY_DATA_FIELD])
+        assert moved_points.tolist() == [[[float(2**63), 2.0], [0.0, 0.0]]]
+        assert moved_points.dtype == np.float64
+
+    @pytest.mark.parametrize(
+        "dtype", [np.int32, np.float16, np.float32, np.float64, np.longdouble]
+    )
+    def test_applies_fractional_negative_offset(self, dtype: Any) -> None:
+        """Fractional offsets translate real joints while zero padding stays zero."""
+        detections = Detections(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            data={KEYPOINTS_XY_DATA_FIELD: np.array([[[1, 2], [0, 0]]], dtype=dtype)},
+        )
+
+        moved = move_detections(detections=detections, offset=np.array([-1.5, 0.5]))
+
+        np.testing.assert_array_equal(
+            moved.data[KEYPOINTS_XY_DATA_FIELD], [[[-0.5, 2.5], [0, 0]]]
+        )
+
+    @pytest.mark.parametrize(
+        ("count", "width"),
+        [
+            pytest.param(0, 0, id="empty"),
+            pytest.param(0, 3, id="no-detections"),
+            pytest.param(2, 0, id="no-joints"),
+        ],
+    )
+    @pytest.mark.parametrize("as_list", [False, True])
+    def test_preserves_empty_joint_axes(
+        self, count: int, width: int, as_list: bool
+    ) -> None:
+        """Empty detection or joint axes keep their shapes as arrays or bare lists."""
+        points = np.zeros((count, width, 2), dtype=np.float32)
+        keypoints_xy = points.tolist() if as_list else points
+        expected_shape = np.shape(keypoints_xy)
+        detections = Detections(
+            xyxy=np.zeros((count, 4), dtype=np.float32),
+            data={KEYPOINTS_XY_DATA_FIELD: keypoints_xy},
+        )
+
+        moved = move_detections(detections=detections, offset=np.array([10, 20]))
+
+        assert np.shape(moved.data[KEYPOINTS_XY_DATA_FIELD]) == expected_shape
+        assert np.shape(detections.data[KEYPOINTS_XY_DATA_FIELD]) == expected_shape
+
+
+@pytest.mark.parametrize(
+    "empty_tiles",
+    [
+        pytest.param((), id="every-tile-has-pose"),
+        pytest.param((0,), id="first-tile-empty-list"),
+        pytest.param((1, 2, 3), id="later-tiles-empty-list"),
+    ],
+)
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_inference_slicer_restores_keypoints(
+    batch_size: int, empty_tiles: tuple[int, ...]
+) -> None:
+    """Tiles return poses aligned with full-image boxes; bare `[]` tiles drop out."""
+    points = KeyPoints(
+        xy=np.array([[[1, 2], [0, 0], [3, 4]]], dtype=np.float32),
+        visible=np.array([[True, False, True]]),
+    )
+    tile_detections = Detections.from_key_points(points)
+    empty_detections = Detections(
+        xyxy=np.empty((0, 4), dtype=np.float32), data={KEYPOINTS_XY_DATA_FIELD: []}
+    )
+    # Each 10x10 tile holds its source index, so callbacks can tell tiles apart.
+    image = np.zeros((20, 20, 3), dtype=np.uint8)
+    image[:10, 10:], image[10:, :10], image[10:, 10:] = 1, 2, 3
+    kept = [index for index in range(4) if index not in empty_tiles]
+
+    def callback(tile: np.ndarray) -> Detections:
+        """Reuse a callback-owned pose, or an empty list payload, for each tile."""
+        return empty_detections if tile[0, 0, 0] in empty_tiles else tile_detections
+
+    def batch_callback(tiles: list[np.ndarray]) -> list[Detections]:
+        """Answer each tile of a callback batch as the single-tile callback does."""
+        return [callback(tile) for tile in tiles]
+
+    slicer = InferenceSlicer(
+        callback=callback if batch_size == 1 else batch_callback,
+        batch_size=batch_size,
+        slice_wh=(10, 10),
+        overlap_wh=0,
+        overlap_filter=OverlapFilter.KEEP_ALL,
+    )
+
+    detections = slicer(image)
+
+    restored = KeyPoints.from_detections(detections)
+    np.testing.assert_array_equal(
+        restored.xy,
+        np.array(
+            [
+                [[1, 2], [0, 0], [3, 4]],
+                [[11, 2], [0, 0], [13, 4]],
+                [[1, 12], [0, 0], [3, 14]],
+                [[11, 12], [0, 0], [13, 14]],
+            ]
+        )[kept],
+    )
+    np.testing.assert_array_equal(
+        detections.xyxy,
+        np.array([[1, 2, 3, 4], [11, 2, 13, 4], [1, 12, 3, 14], [11, 12, 13, 14]])[
+            kept
+        ],
+    )
+    np.testing.assert_array_equal(
+        restored.visible, np.tile([[True, False, True]], (len(kept), 1))
+    )
+    np.testing.assert_array_equal(
+        tile_detections.data[KEYPOINTS_XY_DATA_FIELD], [[[1, 2], [3, 4], [0, 0]]]
+    )
 
 
 class TestInferenceSlicerOrdering:

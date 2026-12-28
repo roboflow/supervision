@@ -37,6 +37,7 @@ on:
       - .github/scripts/inject_outdated_banner.py
       - .github/scripts/inject_tracking_carrier.py
       - .github/scripts/pin_cdn_scripts.py
+      - .github/scripts/dedupe_docs_pages.py
 
 permissions:
   contents: read
@@ -85,6 +86,20 @@ jobs:
           path: _scripts
           persist-credentials: false
 
+      # A deduplicated notebook page loads from another version tree and is only valid
+      # while that page stays as it was. Make them real pages, so the rewrites below
+      # reach them too, and deduplicate again before the commit.
+      - name: ♻️ Restore deduplicated notebook pages
+        run: |
+          # The scripts that order version directories need `packaging`. Install it into
+          # a throwaway venv rather than the runner's system Python, which is marked
+          # externally managed and refuses a plain `pip install`.
+          python3 -m venv "$RUNNER_TEMP/backfill-venv"
+          "$RUNNER_TEMP/backfill-venv/bin/pip" install --quiet packaging
+          "$RUNNER_TEMP/backfill-venv/bin/python" \
+            "$GITHUB_WORKSPACE/_scripts/.github/scripts/dedupe_docs_pages.py" . --restore all
+          git diff --stat | tail -5
+
       - name: 🔗 Rewrite canonical tags
         run: |
           shopt -s nullglob
@@ -109,11 +124,6 @@ jobs:
           # highest-numbered version tree is skipped, and un-patched if an earlier run
           # reached it: it holds the current release that /latest/ serves, which is
           # not an older version.
-          # The script orders version directories with `packaging`. Install it into a
-          # throwaway venv rather than the runner's system Python, which is marked
-          # externally managed and refuses a plain `pip install`.
-          python3 -m venv "$RUNNER_TEMP/backfill-venv"
-          "$RUNNER_TEMP/backfill-venv/bin/pip" install --quiet packaging
           "$RUNNER_TEMP/backfill-venv/bin/python" \
             "$GITHUB_WORKSPACE/_scripts/.github/scripts/inject_outdated_banner.py" .
           git diff --stat | tail -5
@@ -188,12 +198,20 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: 🗜️ Deduplicate unchanged notebook pages again
+        run: |
+          "$RUNNER_TEMP/backfill-venv/bin/python" \
+            "$GITHUB_WORKSPACE/_scripts/.github/scripts/dedupe_docs_pages.py" .
+          git diff --stat | tail -5
+
       - name: 📤 Commit and push
         if: github.event_name == 'workflow_dispatch'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -u
+          # The banner rewrite can add assets inside numbered release trees.
+          git add -- [0-9]*
           if git diff --cached --quiet; then
             echo "canonicals already point at /latest/ — nothing to do"
             exit 0

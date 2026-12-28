@@ -16,6 +16,7 @@ from supervision.utils.internal import (
     SupervisionWarnings,
     format_warning,
     get_instance_variables,
+    unwrap_legacy_real_scalar,
 )
 
 
@@ -280,3 +281,54 @@ def test_deprecation_template_import_raises_no_future_warning() -> None:
     completed = subprocess.run(command, capture_output=True, text=True, check=False)
 
     assert completed.returncode == 0, completed.stderr
+
+
+@pytest.mark.parametrize(
+    ("value", "options", "expected", "is_deprecated_type"),
+    [
+        pytest.param(np.array(True), {}, 1, True, id="bool-array"),
+        pytest.param(np.complex64(2), {}, 2.0, True, id="numpy-complex"),
+        pytest.param(2 + 0j, {}, 2 + 0j, False, id="python-complex-unchanged"),
+        pytest.param(
+            2 + 0j, {"python_complex": True}, 2.0, True, id="python-complex-converted"
+        ),
+        pytest.param(
+            np.timedelta64(3, "Y"), {"temporal": "timedelta"}, 3, True, id="year-count"
+        ),
+        pytest.param(
+            np.timedelta64(3, "D"),
+            {"temporal": "timedelta"},
+            np.timedelta64(3, "D"),
+            False,
+            id="day-timedelta-unchanged",
+        ),
+        pytest.param(
+            np.datetime64(3, "D"), {"temporal": "any"}, 3, True, id="datetime-count"
+        ),
+        pytest.param(
+            np.timedelta64(3, "ns"), {}, np.timedelta64(3, "ns"), False, id="off"
+        ),
+        pytest.param(7, {}, 7, False, id="plain-number"),
+    ],
+)
+def test_unwrap_legacy_real_scalar(
+    value: Any, options: dict[str, Any], expected: Any, is_deprecated_type: bool
+) -> None:
+    """Types that 0.34.1 converted come back as numbers with the deprecation flag."""
+    result, flagged = unwrap_legacy_real_scalar(value, **options)
+
+    assert result == expected
+    assert flagged is is_deprecated_type
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(np.ma.masked, id="masked-constant"),
+        pytest.param(np.ma.array([3.0], mask=[True]), id="masked-element"),
+    ],
+)
+def test_unwrap_legacy_real_scalar_rejects_masked_values(value: Any) -> None:
+    """A masked value never supplies its hidden data."""
+    with pytest.raises(ValueError, match="masked"):
+        unwrap_legacy_real_scalar(value)

@@ -18,6 +18,13 @@ from supervision.dataset.formats.createml import (
 from supervision.detection.core import Detections
 
 
+def _object_scalar(value: Any) -> np.ndarray:
+    """Wrap a value without NumPy expanding a nested array into its elements."""
+    wrapper = np.empty((), dtype=object)
+    wrapper[()] = value
+    return wrapper
+
+
 class TestCreatemlAnnotationsToDetections:
     @pytest.mark.parametrize(
         ("image_annotations", "class_to_index", "expected_result"),
@@ -526,3 +533,155 @@ class TestCreatemlBoxExtent:
         ]["coordinates"]
 
         assert coordinates == {"x": 50.0, "y": 50.0, "width": 40.0, "height": 40.0}
+
+    @pytest.mark.parametrize(
+        ("coordinates", "match"),
+        [
+            pytest.param(
+                {
+                    "x": np.complex128(complex(10, float("inf"))),
+                    "y": 10,
+                    "width": 5,
+                    "height": 10,
+                },
+                "must be a real number",
+                id="non-finite-complex-coordinate",
+            ),
+            pytest.param(
+                {"x": np.ma.masked, "y": 10, "width": 5, "height": 10},
+                "masked value",
+                id="masked-constant",
+            ),
+            pytest.param(
+                {"x": np.ma.array(3.0, mask=True), "y": 10, "width": 5, "height": 10},
+                "masked value",
+                id="masked-scalar",
+            ),
+            pytest.param(
+                {
+                    "x": np.ma.array([3.0], mask=[True]),
+                    "y": 10,
+                    "width": 5,
+                    "height": 10,
+                },
+                "masked value",
+                id="masked-one-element-array",
+            ),
+            pytest.param(
+                {"x": _object_scalar(np.ma.masked), "y": 10, "width": 5, "height": 10},
+                "masked value",
+                id="wrapped-masked-constant",
+            ),
+            pytest.param(
+                {"x": "bad", "y": 10, "width": 5, "height": 10},
+                "coordinate 'x'.*cannot convert",
+                id="non-numeric-x",
+            ),
+            pytest.param(
+                {"x": 10, "y": 10, "width": 5, "height": 10**5000},
+                "coordinate 'height'.*cannot convert",
+                id="oversized-integer-diagnostic",
+            ),
+            pytest.param(
+                {"x": 10**400, "y": 10, "width": 5, "height": 10},
+                "Malformed CreateML annotation",
+                id="float-conversion-overflow",
+            ),
+            pytest.param(
+                {"x": float("nan"), "y": 10, "width": 5, "height": 10},
+                "Non-finite coordinate",
+                id="nan-x",
+            ),
+            pytest.param(
+                {"x": float("inf"), "y": 10, "width": 5, "height": 10},
+                "Non-finite coordinate",
+                id="inf-x",
+            ),
+            pytest.param(
+                {"x": 1e308, "y": 10, "width": 1e308, "height": 10},
+                "Overflowing box coordinates",
+                id="float32-overflow",
+            ),
+            pytest.param(
+                {"x": 3e38, "y": 10, "width": 3e38, "height": 10},
+                "Overflowing box coordinates",
+                id="corner-sum-overflows-float32",
+            ),
+        ],
+    )
+    def test_rejects_invalid_or_overflowing_coordinates(
+        self,
+        coordinates: dict[str, Any],
+        match: str,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Reject invalid coordinates without warnings."""
+        annotations = [{"label": "thing", "coordinates": coordinates}]
+
+        with pytest.raises(ValueError, match=match):
+            createml_annotations_to_detections(
+                image_annotations=annotations, class_to_index={"thing": 0}
+            )
+
+        assert list(recwarn) == []
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "x",
+        [
+            pytest.param(True, id="bool"),
+            pytest.param(np.bool_(True), id="numpy-bool"),
+            pytest.param(np.array(True), id="scalar-bool-array"),
+            pytest.param(np.array(True, dtype=object), id="object-scalar-bool-array"),
+            pytest.param(np.array([True]), id="single-element-bool-array"),
+            pytest.param(_object_scalar(np.array(True)), id="nested-scalar-bool-array"),
+            pytest.param(np.complex128(1), id="numpy-complex"),
+            pytest.param(np.complex64(1), id="numpy-complex-single"),
+            pytest.param(_object_scalar(np.complex128(1)), id="wrapped-complex"),
+        ],
+    )
+    def test_deprecated_coordinate_types_keep_their_value(self, x: Any) -> None:
+        """Boolean and real NumPy complex coordinates convert to 1.0 as in 0.34.1."""
+        annotations = [
+            {
+                "label": "thing",
+                "coordinates": {"x": x, "y": 10, "width": 2, "height": 10},
+            }
+        ]
+
+        result = createml_annotations_to_detections(
+            image_annotations=annotations, class_to_index={"thing": 0}
+        )
+
+        np.testing.assert_array_equal(result.xyxy, [[0, 5, 2, 15]])
+
+    @pytest.mark.parametrize(
+        "x",
+        [
+            pytest.param(np.array(0.0), id="scalar"),
+            pytest.param(_object_scalar(np.array(0.0)), id="nested-scalar"),
+        ],
+    )
+    def test_accepts_wide_extent_with_finite_corners(self, x: np.ndarray) -> None:
+        """Accept numeric strings and wrapped real scalars when the corners fit."""
+        annotations = [
+            {
+                "label": "thing",
+                "coordinates": {
+                    "x": x,
+                    "y": 10,
+                    "width": "4e38",
+                    "height": 0,
+                },
+            }
+        ]
+
+        result = createml_annotations_to_detections(
+            image_annotations=annotations, class_to_index={"thing": 0}
+        )
+
+        expected_xyxy = np.array([[-2e38, 10, 2e38, 10]], dtype=np.float32)
+        np.testing.assert_array_equal(result.xyxy, expected_xyxy)
+        assert result.xyxy.dtype == np.float32

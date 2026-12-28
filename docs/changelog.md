@@ -1,11 +1,11 @@
 ---
-description: Unreleased changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-16
+description: Pending changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
+date_modified: 2026-12-26
 ---
 
 # Changelog
 
-Unreleased changes are listed below. Released changes are grouped by topic, newest release first:
+Pending changes are listed below. Released changes are grouped by topic, newest release first:
 
 - [Detections, tracking and zones](changelog/detections.md) — `Detections`, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing.
 - [Masks and key points](changelog/masks_key_points.md) — Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`.
@@ -13,9 +13,17 @@ Unreleased changes are listed below. Released changes are grouped by topic, newe
 - [Video, images and utilities](changelog/video_io.md) — Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples.
 - [Datasets and metrics](changelog/datasets_metrics.md) — Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices.
 
-## Unreleased
+## Pending
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+
+- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
+
+- **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
+
+- **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders. ([#3440](https://github.com/roboflow/supervision/pull/3440))
+
+- **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
 - **Annotators**: On eligible 8-bit BGR and BGRA images, `sv.ComparisonAnnotator` blends only covered pixels in short row bands. Output is identical, and grayscale and other inputs keep the previous blend. With two sets of 10 dense masks spread over a 1080p BGR frame, annotation is about 6× faster and peak traced memory drops from about 19 MiB to 6 MiB. ([#3354](https://github.com/roboflow/supervision/pull/3354))
 
@@ -25,6 +33,11 @@ Each release links to its GitHub release page.
 
 - <a id="0340-dec-16-2026"></a>[0.34.0](https://github.com/roboflow/supervision/releases/tag/0.34.0) · *Dec 16, 2026* · **Key point conversion, background annotation and faster masks and annotators**
     - **Deprecations**: Pillow tiles and non-integer slice sizes in `sv.InferenceSlicer`, `bool` resolutions, boolean row indexing and non-finite polygon vertices now warn and change in `0.37.0`.
+    - <a id="0341-dec-18-2026"></a>[0.34.1](https://github.com/roboflow/supervision/releases/tag/0.34.1) · *Dec 18, 2026* · **Slicer key points, pycocotools-exact IoU and input-ordered smoothing**
+    - <a id="0342-dec-22-2026"></a>[0.34.2](https://github.com/roboflow/supervision/releases/tag/0.34.2) · *Dec 22, 2026* · **Checked inputs, exact `LineZone` counts and YOLO prediction loading**
+        - **Deprecations**: Boolean, complex and date or time values accepted by `sv.crop_image`, `sv.scale_image`, `labelme_shapes_to_detections`, CreateML import and `from_florence_2` now warn and raise `ValueError` from `0.37.0`.
+    - <a id="0343-dec-26-2026"></a>[0.34.3](https://github.com/roboflow/supervision/releases/tag/0.34.3) · *Dec 26, 2026* · **Dates in JSON output, alpha-preserving plots and overflow-safe geometry**
+        - **Deprecations**: Boolean, non-real and non-finite padding in `sv.pad_boxes` and boolean or NumPy complex `opacity` in `sv.tint_image` now warn and raise `ValueError` from `0.37.0`.
 - <a id="0330-dec-5-2026"></a>[0.33.0](https://github.com/roboflow/supervision/releases/tag/0.33.0) · *Dec 5, 2026* · **Detection fusion and faster Inference parsing**
     - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.
     - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**

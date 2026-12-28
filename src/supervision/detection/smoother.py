@@ -193,9 +193,10 @@ class DetectionsSmoother:
             detections: The detections to add to the smoother.
 
         Returns:
-            Smoothed detections for the tracks present in this frame, followed by
-            the detections with a negative `tracker_id`. When `detections` has no
-            `tracker_id`, the input object itself is returned.
+            Smoothed detections for the tracks present in this frame, in the order
+            of their rows in `detections`, followed by the detections with a
+            negative `tracker_id`. When `detections` has no `tracker_id`, the input
+            object itself is returned.
         """
         tracker_ids = detections.tracker_id
         if tracker_ids is None:
@@ -211,13 +212,14 @@ class DetectionsSmoother:
         # Unconfirmed tracks share a negative ID; pooling them would average unrelated
         # boxes, so they skip the history and are returned unchanged.
         unconfirmed = tracker_ids < 0
-        active_ids: set[int] = set()
+        # A dict keeps insertion order, so smoothed rows follow the input rows.
+        active_ids: dict[int, None] = {}
         for detection_idx in np.flatnonzero(~unconfirmed):
             idx = int(detection_idx)
             tracker_id = int(tracker_ids[idx])
             if tracker_id in active_ids:
                 continue
-            active_ids.add(tracker_id)
+            active_ids[tracker_id] = None
             track = self.tracks[tracker_id]
             # Older history frames only contribute xyxy/confidence/OBB corners;
             # release stale masks on superseded entries so each track retains at
@@ -228,8 +230,8 @@ class DetectionsSmoother:
                     break
             track.append(detections.select(idx))
 
-        self._age_tracks(active_ids=active_ids)
-        smoothed = self.get_smoothed_detections(track_ids=active_ids)
+        self._age_tracks(active_ids=set(active_ids))
+        smoothed = self._merge_smoothed_tracks(track_ids=list(active_ids))
         if not unconfirmed.any():
             return smoothed
 
@@ -249,6 +251,13 @@ class DetectionsSmoother:
                 unsmoothed.data[ORIENTED_BOX_COORDINATES] = np.asarray(
                     unsmoothed.data[ORIENTED_BOX_COORDINATES]
                 )
+            # Both parts come from this frame, so their metadata cannot conflict.
+            metadata = smoothed.metadata
+            smoothed.metadata = {}
+            unsmoothed.metadata = {}
+            merged = Detections.merge([smoothed, unsmoothed])
+            merged.metadata = metadata
+            return merged
         return Detections.merge([smoothed, unsmoothed])
 
     def _age_tracks(self, active_ids: set[int]) -> None:
@@ -268,9 +277,12 @@ class DetectionsSmoother:
                 del self.tracks[track_id]
 
     def _build_smoothed_track(
-        self, track_id: int, *, copy_mask: bool
+        self, track_id: int, *, copy_buffers: bool
     ) -> Detections | None:
-        """Build a smoothed single-track Detections without redundant deep copies."""
+        """Build a single track, copying its mask and metadata for direct callers.
+
+        When building temporary rows, defer both copies until the tracks merge.
+        """
         track = self.tracks.get(track_id, None)
         if track is None:
             return None
@@ -314,7 +326,7 @@ class DetectionsSmoother:
             data.pop(ORIENTED_BOX_COORDINATES, None)
 
         mask = latest.mask
-        if copy_mask and mask is not None:
+        if copy_buffers and mask is not None:
             mask = mask.copy() if isinstance(mask, np.ndarray) else deepcopy(mask)
 
         return Detections(
@@ -326,7 +338,7 @@ class DetectionsSmoother:
                 latest.tracker_id.copy() if latest.tracker_id is not None else None
             ),
             data=data,
-            metadata=deepcopy(latest.metadata),
+            metadata=deepcopy(latest.metadata) if copy_buffers else latest.metadata,
         )
 
     def get_track(self, track_id: int) -> Detections | None:
@@ -351,7 +363,7 @@ class DetectionsSmoother:
             track, or `None` if the track is unknown or all frames in its window
             are empty.
         """
-        return self._build_smoothed_track(track_id, copy_mask=True)
+        return self._build_smoothed_track(track_id, copy_buffers=True)
 
     def get_smoothed_detections(self, track_ids: set[int] | None = None) -> Detections:
         """Return the smoothed detections for the requested cached tracks.
@@ -378,13 +390,48 @@ class DetectionsSmoother:
 
             ```
         """
+        cached_ids = [
+            track_id
+            for track_id in self.tracks
+            if track_ids is None or track_id in track_ids
+        ]
+        return self._merge_smoothed_tracks(track_ids=cached_ids)
+
+    def _merge_smoothed_tracks(self, track_ids: list[int]) -> Detections:
+        """Merge the smoothed tracks into one detections object, in `track_ids` order.
+
+        Args:
+            track_ids: IDs of the cached tracks to include, in output order. IDs
+                with no cached detections are skipped.
+
+        Returns:
+            A :class:`~supervision.detection.core.Detections` with one smoothed row
+            per included track. Optional `confidence`, `class_id`, `mask`, and
+            per-detection `data` keys are kept only when every included track
+            has them.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> import supervision as sv
+            >>> smoother = sv.DetectionsSmoother(length=2)
+            >>> detections = sv.Detections(
+            ...     xyxy=np.array([[0, 0, 10, 10], [50, 0, 60, 10]], dtype=float),
+            ...     tracker_id=np.array([1, 2]),
+            ... )
+            >>> _ = smoother.update_with_detections(detections)
+            >>> smoother._merge_smoothed_tracks(track_ids=[2, 1]).tracker_id.tolist()
+            [2, 1]
+            >>> smoother.get_smoothed_detections().tracker_id.tolist()
+            [1, 2]
+
+            ```
+        """
         tracked_detections = []
-        for track_id in self.tracks:
-            if track_ids is not None and track_id not in track_ids:
-                continue
+        for track_id in track_ids:
             # `Detections.merge` copies mask buffers into the merged array, so
             # avoid an extra per-track mask copy here.
-            track = self._build_smoothed_track(track_id, copy_mask=False)
+            track = self._build_smoothed_track(track_id, copy_buffers=False)
             if track is not None:
                 tracked_detections.append(track)
 
@@ -412,7 +459,22 @@ class DetectionsSmoother:
                     if key not in common_data_keys:
                         del track.data[key]
 
+        metadata = tracked_detections[0].metadata if tracked_detections else {}
+        # Whether all tracks hold the same objects, which need no comparison to merge.
+        shared_metadata = all(
+            # Missing or extra keys must still trigger the usual merge error.
+            track.metadata.keys() == metadata.keys()
+            # Only identical objects can bypass comparison across cached tracks.
+            and all(track.metadata[key] is metadata[key] for key in metadata)
+            for track in tracked_detections
+        )
+        for track in tracked_detections:
+            # Compare private copies so custom equality cannot mutate history.
+            track.metadata = {} if shared_metadata else deepcopy(track.metadata)
+
         detections = Detections.merge(tracked_detections)
+        if shared_metadata and metadata:
+            detections.metadata = deepcopy(metadata)
         if len(detections) == 0:
             detections.tracker_id = np.array([], dtype=int)
 

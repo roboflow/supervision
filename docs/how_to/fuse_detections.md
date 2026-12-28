@@ -24,7 +24,13 @@ All three remove duplicate detections of one object. They differ in what happens
 
 For native oriented boxes parsed by `from_inference` from an `oriented-object-detection` response, `with_nmm` returns the highest-confidence observed detection unchanged. It keeps that detection's box and confidence, so the result excludes any area covered only by the other members.
 
-The `fuse` behavior in the table also applies to `with_fusion` when you pass `sources` and `num_models`. A bare `with_fusion()` averages the members of each cluster and does not penalize a missed model. With `num_models` but no `sources`, it counts detections rather than models, so two overlapping boxes from one model can stand in for a model that missed.
+Whether `with_fusion` behaves like `fuse` in the table depends on what you pass:
+
+| `with_fusion` arguments     | A missed model                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------- |
+| `sources` and `num_models`  | Penalized, as with `fuse`                                                                         |
+| none (bare `with_fusion()`) | Not penalized; the members of each cluster are averaged                                           |
+| `num_models`, no `sources`  | Counts detections, not models: two overlapping boxes from one model can stand in for a missed one |
 
 Fusion is the right choice when every source sees the whole object and the sources disagree a little about where it is. Averaging their boxes usually localizes the object better than any single source, and with `fuse` a source that missed the object lowers the fused confidence.
 
@@ -69,7 +75,11 @@ With a list of `Detections`, unpack it: `sv.Detections.fuse(*detections_list)`.
 
 The fused confidence is a mean, not a maximum, so it does not exceed the highest score in the cluster and is often lower. A confidence threshold that you tuned for one model or for NMS usually needs to be lowered, or applied before fusion.
 
-The fused confidence does not tell you how many models agreed, because the member scores enter the same number. A filter such as `fused[fused.confidence > 0.5]` can drop a box that both models found with low scores, and can keep a box that only one model found, since fusion accepts scores above `1`. To select by agreement, count the members of each cluster with [fusion_groups][supervision.detection.core.Detections.fusion_groups]. With `sources`, a cluster holds at most one detection per model:
+### Select by agreement
+
+The fused confidence does not tell you how many models agreed, because the member scores enter the same number. A filter such as `fused[fused.confidence > 0.5]` can drop a box that both models found with low scores, and can keep a box that only one model found, since fusion accepts scores above `1`.
+
+To select by agreement, count the members of each cluster with [fusion_groups][supervision.detection.core.Detections.fusion_groups]. With `sources`, a cluster holds at most one detection per model:
 
 ```python
 merged = sv.Detections.merge([model_a, model_b])
@@ -217,7 +227,14 @@ Fusion follows the geometry the detections carry:
 
 `with_fusion` raises `ValueError` if nonempty detections carry both masks and oriented boxes. `Detections.fuse` first keeps only fields present in every nonempty input, so it drops masks if any nonempty input lacks them. If both masks and oriented boxes survive this step, drop one of the two before fusing.
 
-When every input is empty, the result keeps only fields and `data` keys present in all inputs. A `metadata` key must also have equal values across all inputs. The result uses the first input's dtypes, mask type and shape, `data` containers and corner layout for the retained fields. Each `data` and `metadata` value is deep-copied when possible. A shallow copy shares nested objects if deep copying fails. If neither copy works, the result shares the original value.
+When every input is empty, the result keeps only what the inputs share:
+
+- Fields and `data` keys present in all inputs.
+- A `metadata` key only if it also has equal values across all inputs.
+
+The retained fields take the first input's dtypes, mask type and shape, `data` containers and corner layout.
+
+Each `data` and `metadata` value is deep-copied when possible. A shallow copy shares nested objects if deep copying fails. If neither copy works, the result shares the original value.
 
 ## Frequently Asked Questions
 
@@ -236,6 +253,11 @@ With `fuse`, or `with_fusion` given `sources`, it is the mean over all sources, 
 ### How do I fuse a list of `Detections`?
 
 Unpack it: `sv.Detections.fuse(*detections_list)`. Passing the list itself raises a `TypeError`.
+
+## Related
+
+- Guides: [Use Oriented Bounding Boxes](oriented_boxes.md), [Filter Detections](filter_detections.md), [Detect Small Objects](detect_small_objects.md)
+- API reference: [IoU and NMS](../detection/utils/iou_and_nms.md), [Detections](../detection/core.md)
 
 ## Author
 
