@@ -228,7 +228,8 @@ class TestUltralyticsArrayResults:
         keypoints = KeyPoints.from_ultralytics(results)
 
         if empty:
-            assert keypoints == KeyPoints.empty()
+            assert keypoints.is_empty()
+            assert np.asarray(keypoints["class_name"]).size == 0
         else:
             np.testing.assert_array_equal(keypoints.xy, xy)
             np.testing.assert_array_equal(keypoints.detection_confidence, [0.75, 0.75])

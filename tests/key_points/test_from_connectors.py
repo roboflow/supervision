@@ -1,5 +1,6 @@
 """Tests for the `KeyPoints.from_*` model connectors."""
 
+from collections.abc import Callable
 from typing import Any, cast
 
 import numpy as np
@@ -30,6 +31,13 @@ from tests.helpers import (
 )
 
 
+def _create_empty_named_key_points() -> KeyPoints:
+    """Return what connectors that report class names give for a frame without poses."""
+    key_points = KeyPoints.empty()
+    key_points.data["class_name"] = np.empty(0, dtype=str)
+    return key_points
+
+
 @pytest.mark.parametrize(
     ("inference_results", "expected_key_points"),
     [
@@ -53,7 +61,7 @@ from tests.helpers import (
                 data={"class_name": ["person"]},
             ),
         ),
-        ({"predictions": []}, KeyPoints.empty()),
+        ({"predictions": []}, _create_empty_named_key_points()),
     ],
 )
 def test_from_inference_input(
@@ -438,14 +446,14 @@ class TestFromUltralytics:
 
     @pytest.mark.parametrize("depth", [2, 3])
     def test_result_without_keypoints_is_empty(self, depth: int) -> None:
-        """A result with no skeletons returns `KeyPoints.empty()`."""
+        """A result with no skeletons returns empty key points with empty names."""
         results = _FakeUltralyticsPoseResults(
             keypoints=np.zeros((0, 17, depth), dtype=np.float32), class_id=[]
         )
 
         key_points = KeyPoints.from_ultralytics(results)
 
-        assert key_points == KeyPoints.empty()
+        assert key_points == _create_empty_named_key_points()
 
 
 class TestFromTransformers:
@@ -784,6 +792,48 @@ def test_from_yolo_nas_input(
     """Test the from_yolo_nas method with valid input."""
     key_points = KeyPoints.from_yolo_nas(yolo_nas_results)
     assert key_points == expected_key_points
+
+
+@pytest.mark.parametrize(
+    "key_points",
+    [
+        pytest.param(
+            lambda: KeyPoints.from_ultralytics(
+                _FakeUltralyticsPoseResults(
+                    keypoints=np.zeros((0, 17, 3), dtype=np.float32), class_id=[]
+                )
+            ),
+            id="ultralytics",
+        ),
+        pytest.param(
+            lambda: KeyPoints.from_inference({"predictions": []}), id="inference"
+        ),
+        pytest.param(
+            lambda: KeyPoints.from_inference({"predictions": []}, num_keypoints=17),
+            id="inference-num-keypoints",
+        ),
+        pytest.param(
+            lambda: KeyPoints.from_yolo_nas(
+                _FakeYoloNasKeyPointResults(
+                    _FakeYoloNasKeyPoint(poses=[], scores=[], labels=[]),
+                    class_names=["person"],
+                )
+            ),
+            id="yolo-nas",
+        ),
+    ],
+)
+def test_frame_without_poses_can_be_filtered_by_class_name(
+    key_points: Callable[[], KeyPoints],
+) -> None:
+    """The class name filter keeps working on a frame without poses."""
+    result = key_points()
+
+    filtered = result[result["class_name"] == "person"]
+
+    assert isinstance(filtered, KeyPoints)
+    assert filtered.is_empty()
+    assert filtered.xy.shape == result.xy.shape
 
 
 @pytest.mark.parametrize(

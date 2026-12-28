@@ -643,12 +643,13 @@ class KeyPoints:
             inference_result = inference_result.json()
         if not inference_result.get("predictions"):
             if num_keypoints is None:
-                return cls.empty()
+                return cls._empty_with_class_name()
             return cls(
                 xy=np.empty((0, num_keypoints, 2), dtype=np.float32),
                 class_id=np.array([], dtype=int),
                 keypoint_confidence=np.empty((0, num_keypoints), dtype=np.float32),
                 detection_confidence=np.array([], dtype=np.float32),
+                data={CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)},
             )
 
         predictions = inference_result["predictions"]
@@ -958,7 +959,7 @@ class KeyPoints:
         """
         xy = _to_numpy(ultralytics_results.keypoints.xy)
         if xy.size == 0:
-            return cls.empty()
+            return cls._empty_with_class_name()
 
         class_id = _to_numpy(ultralytics_results.boxes.cls).astype(int)
         class_names = np.array([ultralytics_results.names[i] for i in class_id])
@@ -1010,7 +1011,9 @@ class KeyPoints:
             ```
         """
         if len(yolo_nas_results.prediction.poses) == 0:
-            return cls.empty()
+            if yolo_nas_results.class_names is None:
+                return cls.empty()
+            return cls._empty_with_class_name()
 
         xy = yolo_nas_results.prediction.poses[:, :, :2]
         confidence = yolo_nas_results.prediction.poses[:, :, 2]
@@ -1725,6 +1728,28 @@ class KeyPoints:
             keypoint_confidence=np.empty((0, 0), dtype=np.float32),
             detection_confidence=np.array([], dtype=np.float32),
         )
+
+    @classmethod
+    def _empty_with_class_name(cls) -> KeyPoints:
+        """Return empty key points that keep an empty `class_name` array.
+
+        Connectors that report class names return it for a frame without poses, so
+        filtering by class name works on every frame.
+
+        Returns:
+            Empty key points whose ``data["class_name"]`` is an empty string array.
+
+        Example:
+            ```pycon
+            >>> key_points = KeyPoints._empty_with_class_name()
+            >>> key_points[key_points["class_name"] == "person"].is_empty()
+            True
+
+            ```
+        """
+        key_points = cls.empty()
+        key_points.data = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
+        return key_points
 
     def is_empty(self) -> bool:
         """Returns `True` if the :class:`~supervision.key_points.core.KeyPoints` object
