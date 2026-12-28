@@ -4,7 +4,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Generator, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from fractions import Fraction
 from itertools import islice
 from pathlib import Path
@@ -17,6 +17,13 @@ import pytest
 
 from supervision import _cv2 as cv2
 from supervision.video.frames import get_video_frames_generator
+from tests.helpers import run_python_source
+
+#: Skips tests that write an H.264 video, which some FFmpeg builds cannot encode.
+_requires_libx264 = pytest.mark.skipif(
+    "libx264" not in av.codecs_available,
+    reason="Requires a PyAV build with the libx264 encoder",
+)
 
 
 @pytest.fixture
@@ -27,17 +34,32 @@ def timestamp_seek(monkeypatch: pytest.MonkeyPatch) -> None:
 
 class TestVideoGeneratorSetupCleanup:
     @pytest.fixture
-    def capture(
-        self, dummy_video_path: str, monkeypatch: pytest.MonkeyPatch
-    ) -> Generator[Mock, None, None]:
-        """Retain a real capture so garbage collection cannot hide a leak."""
-        real_capture = cv2.VideoCapture(dummy_video_path)
-        capture = Mock(wraps=real_capture)
-        monkeypatch.setattr(cv2, "VideoCapture", lambda path: capture)
-        try:
-            yield capture
-        finally:
+    def open_capture(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> Generator[Callable[[str], Mock], None, None]:
+        """Retain real captures so garbage collection cannot hide a leak.
+
+        Each is closed after the test, even when the test makes `release` fail.
+        """
+        real_captures: list[cv2.VideoCapture] = []
+
+        def open_wrapped(path: str) -> Mock:
+            """Open a video and hand the wrapped capture to the generator."""
+            real_captures.append(cv2.VideoCapture(path))
+            capture = Mock(wraps=real_captures[-1])
+            monkeypatch.setattr(cv2, "VideoCapture", lambda path: capture)
+            return capture
+
+        yield open_wrapped
+        for real_capture in real_captures:
             real_capture.release()
+
+    @pytest.fixture
+    def capture(
+        self, dummy_video_path: str, open_capture: Callable[[str], Mock]
+    ) -> Mock:
+        """Wrap the real capture of the ten-frame video."""
+        return open_capture(dummy_video_path)
 
     @pytest.mark.parametrize("prefetch", [0, 2])
     def test_releases_capture_when_end_is_outbound(
@@ -56,11 +78,13 @@ class TestVideoGeneratorSetupCleanup:
     @pytest.mark.parametrize("operation", ["isOpened", "get", "set", "grab"])
     @pytest.mark.parametrize("release_fails", [False, True])
     @pytest.mark.usefixtures("timestamp_seek")
+    @_requires_libx264
     def test_preserves_setup_error_and_releases_capture(
         self,
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
         monkeypatch: pytest.MonkeyPatch,
+        open_capture: Callable[[str], Mock],
         prefetch: int,
         operation: str,
         release_fails: bool,
@@ -69,8 +93,7 @@ class TestVideoGeneratorSetupCleanup:
         video_path = _write_timed_video(
             tmp_path / "video.mp4", range(0, 1600, 40), keyframe_interval=5
         )
-        capture = Mock(wraps=cv2.VideoCapture(video_path))
-        monkeypatch.setattr(cv2, "VideoCapture", lambda path: capture)
+        capture = open_capture(video_path)
         setup_error = OSError("backend setup failed")
         cleanup_error = OSError("backend release failed")
         getattr(capture, operation).side_effect = setup_error
@@ -803,6 +826,7 @@ _SLOWING_MS = [index * 33 if index < 30 else index * 80 - 1410 for index in rang
 _PAUSED_MS = [index * 33 + (4000 if index >= 20 else 0) for index in range(60)]
 
 
+@_requires_libx264
 class TestSeekToStart:
     @pytest.mark.parametrize("start", [1, 2, 5, 25, 31, 45, 59])
     @pytest.mark.parametrize(
@@ -828,21 +852,30 @@ class TestSeekToStart:
     @pytest.mark.skipif(
         cv2.BACKEND_NAME != "opencv", reason="Requires the OpenCV backend"
     )
-    def test_local_seek_on_macos_avoids_pyav(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A local macOS seek returns the requested frames without opening PyAV."""
+    def test_local_seek_on_macos_avoids_pyav(self, tmp_path: Path) -> None:
+        """A local macOS seek returns the requested frames without importing PyAV.
+
+        Importing PyAV is enough to load its conflicting native library, and this module
+        imports it, so the seek runs in a fresh interpreter.
+        """
         video_path = _write_timed_video(tmp_path / "slowing.mp4", _SLOWING_MS)
-        monkeypatch.setattr(
-            "supervision.video.frames.platform", "darwin", raising=False
-        )
-        av_open = Mock(wraps=av.open)
-        monkeypatch.setattr(av, "open", av_open)
+        frames_path = tmp_path / "frames.npy"
+        source = f"""
+import sys
 
-        indices = _frame_indices(get_video_frames_generator(video_path, start=25))
+import numpy as np
+from supervision.video import frames
 
-        assert indices == list(range(25, 60))
-        av_open.assert_not_called()
+frames.platform = "darwin"
+read_frames = frames.get_video_frames_generator({video_path!r}, start=25)
+np.save({str(frames_path)!r}, list(read_frames))
+assert "av" not in sys.modules, "seeking imported PyAV"
+"""
+
+        completed = run_python_source(source, timeout=60)
+
+        assert completed.returncode == 0, completed.stderr
+        assert _frame_indices(np.load(frames_path)) == list(range(25, 60))
 
     @pytest.mark.parametrize("start", [2, 9, 45, 46])
     @pytest.mark.parametrize(
@@ -854,8 +887,20 @@ class TestSeekToStart:
                 1_000_000,
                 id="5-microseconds",
             ),
+            # OpenCV can report the same position for frames this close together.
+            pytest.param(
+                [index * 400_000 + 399_996 * (index == 44) for index in range(60)],
+                10_000_000,
+                id="400-nanoseconds",
+            ),
+            pytest.param(
+                [index * 400_000 + 399_999 * (index == 44) for index in range(60)],
+                10_000_000,
+                id="100-nanoseconds",
+            ),
         ],
     )
+    @pytest.mark.usefixtures("timestamp_seek")
     def test_tells_apart_frames_less_than_a_millisecond_apart(
         self, tmp_path: Path, times: Sequence[int], ticks_per_second: int, start: int
     ) -> None:
