@@ -10,7 +10,7 @@
     <circle cx="190" cy="170" r="7"/>
     <circle cx="320" cy="230" r="7"/>
   </g>
-  <g font-family="sans-serif" font-size="18" fill="#6b7280" text-anchor="middle">
+  <g font-family="sans-serif" font-size="20" font-weight="bold" fill="#6b7280" text-anchor="middle">
     <text x="70" y="34">start</text>
     <text x="172" y="204">joint</text>
     <text x="320" y="260">end</text>

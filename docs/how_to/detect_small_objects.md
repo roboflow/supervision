@@ -5,7 +5,7 @@ authors:
   - name: Piotr Skalski
     role: Computer Vision Engineer, Roboflow
     github: https://github.com/SkalskiP
-date_modified: 2026-04-22
+date_modified: 2026-12-21
 ---
 
 # Detect Small Objects
@@ -102,10 +102,10 @@ Running a standard detection model on the full image establishes a baseline for 
     import torch
     import supervision as sv
     from PIL import Image
-    from transformers import DetrImageProcessor, DetrForSegmentation
+    from transformers import DetrImageProcessor, DetrForObjectDetection
 
     processor = DetrImageProcessor.from_pretrained("facebook/detr-resnet-50")
-    model = DetrForSegmentation.from_pretrained("facebook/detr-resnet-50")
+    model = DetrForObjectDetection.from_pretrained("facebook/detr-resnet-50")
 
     image = Image.open("<SOURCE_IMAGE_PATH>")
     inputs = processor(images=image, return_tensors="pt")
@@ -131,7 +131,7 @@ Running a standard detection model on the full image establishes a baseline for 
     )
     ```
 
-![basic-detection](https://media.roboflow.com/supervision_detect_small_objects_example_1.png)
+![basic-detection](../assets/learn/examples/supervision_detect_small_objects_example_1.avif)
 
 ## Input Resolution
 
@@ -182,7 +182,7 @@ Modifying the input resolution of images before detection can enhance small obje
         scene=annotated_image, detections=detections)
     ```
 
-![detection-with-high-input-resolution](https://media.roboflow.com/supervision_detect_small_objects_example_2.png)
+![detection-with-high-input-resolution](../assets/learn/examples/supervision_detect_small_objects_example_2.avif)
 
 ## Inference Slicer
 
@@ -319,7 +319,7 @@ Modifying the input resolution of images before detection can enhance small obje
         scene=annotated_image, detections=detections, labels=labels)
     ```
 
-![detection-with-inference-slicer](https://media.roboflow.com/supervision_detect_small_objects_example_3.png)
+![detection-with-inference-slicer](../assets/learn/examples/supervision_detect_small_objects_example_3.avif)
 
 ## Small Object Segmentation
 
@@ -409,7 +409,7 @@ Modifying the input resolution of images before detection can enhance small obje
         scene=annotated_image, detections=detections)
     ```
 
-![detection-with-inference-slicer](https://media.roboflow.com/supervision-docs/inference-slicer-segmentation-example.png)
+![detection-with-inference-slicer](../assets/learn/examples/inference-slicer-segmentation-example.avif)
 
 ## Frequently Asked Questions
 
@@ -423,11 +423,25 @@ Use `sv.InferenceSlicer` to split a high-resolution image into overlapping tiles
 
 ### Can I use InferenceSlicer with any detection model?
 
-Wrap your model in a callback that accepts a tile and returns `sv.Detections`. Pass it to `sv.InferenceSlicer(callback=...)` and call the slicer with your image. Pillow inputs still produce Pillow tiles, but this behavior is deprecated in `0.34.0`. From `0.37.0`, callbacks will receive NumPy tiles instead (BGR for color images, two-dimensional for grayscale). To use NumPy tiles now, call `slicer(sv.pillow_to_cv2(image))`.
+Wrap your model in a callback that accepts a tile and returns `sv.Detections`. Pass it to `sv.InferenceSlicer(callback=...)` and call the slicer with your image. Pillow inputs still produce Pillow tiles, but this behavior is deprecated in `v0.34.0`. From `v0.37.0`, callbacks will receive NumPy tiles instead (BGR for color images, two-dimensional for grayscale). To use NumPy tiles now, call `slicer(sv.pillow_to_cv2(image))`.
 
-Non-maximum suppression (the default) and non-maximum merging require a confidence score for every detection. If your model returns boxes without scores, omit scores for every non-empty tile and use `sv.InferenceSlicer(callback=callback, overlap_filter=sv.OverlapFilter.KEEP_ALL)`. This keeps all detections, including duplicates from overlapping tiles. Mixing scored and unscored non-empty tiles raises a `ValueError` even with `KEEP_ALL`. Empty tiles do not need scores.
+Non-maximum suppression (the default) and non-maximum merging require a confidence score for every detection. For a model that returns boxes without scores:
+
+- Omit scores for every non-empty tile and use `sv.InferenceSlicer(callback=callback, overlap_filter=sv.OverlapFilter.KEEP_ALL)`. This keeps all detections, including duplicates from overlapping tiles.
+- Mixing scored and unscored non-empty tiles raises a `ValueError` even with `KEEP_ALL`.
+- Empty tiles do not need scores.
 
 For native oriented-box results, every tile, including empty ones, must report the same `class_heading` map, so use one model for all tiles.
+
+### Why does InferenceSlicer run out of memory with a segmentation model?
+
+By default, each mask is a full-image `(H, W)` boolean array, so memory grows with the image size times the number of objects. On large images with many objects, this can exhaust RAM. Pass `compact_masks=True` to keep masks in run-length-encoded form through merging and annotation. See [Use Compact Masks](use_compact_masks.md).
+
+## Related
+
+- Guides: [Fuse Detections](fuse_detections.md), [Filter Detections](filter_detections.md), [Use Compact Masks](use_compact_masks.md)
+- Cookbook: [Small Object Detection with SAHI](../notebooks/small-object-detection-with-sahi.ipynb)
+- API reference: [InferenceSlicer](../detection/tools/inference_slicer.md)
 
 ## Author
 

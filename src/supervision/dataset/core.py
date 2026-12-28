@@ -45,6 +45,8 @@ from supervision.dataset.formats.pascal_voc import (
     save_pascal_voc_annotations,
 )
 from supervision.dataset.formats.yolo import (
+    _YOLO_MISSING_CLASS_ID,
+    _annotations_requiring_class_id,
     _extract_class_ids_from_data,
     _extract_class_names_from_data,
     _read_data_yaml,
@@ -1031,18 +1033,19 @@ class DetectionDataset(BaseDataset):
         show_progress: bool = False,
         *,
         compact_masks: bool = False,
+        pose_predictions: bool = False,
+        obb_predictions: bool = False,
     ) -> DetectionDataset:
         """Creates a Dataset instance from YOLO formatted data.
 
-        When `data.yaml` declares `kpt_shape: [K, D]`, as Ultralytics pose
-        datasets do, a row of exactly `class x y w h` followed by `K * D`
-        keypoint values is read as its box; the keypoints are not loaded, and
-        rows of other lengths are read as before. A polygon row of that same
-        length, with or without a trailing confidence, is read as a box too,
-        as Ultralytics does. Pose rows with a trailing confidence or tracker id,
-        or with a keypoint count that does not match `kpt_shape`, are not
-        supported and are parsed as before. A `kpt_shape` other than `[K, 2]`
-        or `[K, 3]` raises `ValueError`.
+        By default, if `data.yaml` declares `kpt_shape: [K, D]`, the loader
+        reads rows of exactly `5 + K * D` values as boxes and discards the
+        keypoints. This includes polygons of the same length. Other lengths
+        keep their usual interpretation. Set `pose_predictions=True` to read
+        pose rows with extra fields instead of mistaking them for polygons.
+        The separate `is_obb=True` mode always reads oriented boxes.
+        Use `is_obb=True, obb_predictions=True` for oriented predictions
+        saved with a confidence score or track id.
 
         Loaded `class_id` values index `classes`. When `names` is a dict whose
         keys start above `0` or skip values, such as `{1: cat, 2: dog}`, each
@@ -1052,6 +1055,12 @@ class DetectionDataset(BaseDataset):
         Images load in sorted path order, so `image_paths` and seeded
         :meth:`~supervision.dataset.core.DetectionDataset.split` results do not
         depend on the order in which the filesystem lists files.
+
+        A typo in a directory path can leave the dataset empty or turn all
+        images into background examples. The loader warns once for each
+        directory missing when checked, after listing images and before
+        reading labels. The check does not change the image list. Empty
+        directories and individual missing labels do not trigger this warning.
 
         Label files are matched by image filename without the extension. When
         images such as `frame.jpg` and `frame.png` share a nonempty label file,
@@ -1083,12 +1092,29 @@ class DetectionDataset(BaseDataset):
                 for highly fragmented masks. Does not enable masks for box-only
                 datasets; combine with `force_masks=True` to generate compact box
                 masks. OBB annotations never generate masks.
+            pose_predictions: Read only Ultralytics pose predictions. Each box
+                must be followed by the declared keypoints, then optionally
+                confidence, track id or both, as written by `Results.save_txt`.
+                Only the class and box are retained. The loader checks that discarded
+                values are finite numbers, without interpreting them. Defaults to False.
+            obb_predictions: With `is_obb=True`, accept four corner pairs followed
+                by up to two optional fields from Ultralytics `Results.save_txt`
+                (confidence, track id or both). Only the class and corners are
+                retained. A single extra value is ambiguous, so the loader checks
+                for finite numbers without interpreting the extra fields. By
+                default OBB rows must contain exactly nine values.
 
         Returns:
             A DetectionDataset instance
                 containing the loaded images and annotations.
 
         Raises:
+            ValueError: If `pose_predictions=True` without `kpt_shape`, with
+                `is_obb=True`, or if a prediction row has the wrong field count or a
+                discarded field is nonnumeric or nonfinite.
+            ValueError: If `obb_predictions=True` without `is_obb=True`, or if an
+                OBB prediction has the wrong field count or contains a nonnumeric
+                or nonfinite value.
             ValueError: If `data.yaml` is not a mapping.
             ValueError: If `data.yaml` `names` is missing, not a list or dict, a
                 dict mixing numeric and non-numeric keys, declared twice, or a
@@ -1135,6 +1161,8 @@ class DetectionDataset(BaseDataset):
             is_obb=is_obb,
             show_progress=show_progress,
             compact_masks=compact_masks,
+            pose_predictions=pose_predictions,
+            obb_predictions=obb_predictions,
         )
         dataset = DetectionDataset(
             classes=classes, images=image_paths, annotations=annotations
@@ -1222,6 +1250,9 @@ class DetectionDataset(BaseDataset):
             ValueError: If two image paths share the same annotation
                 file name (when annotations_directory_path is set),
                 which would cause one output file to overwrite another.
+            ValueError: Before any file is written, if annotations are
+                requested and a non-empty detection set lacks ``class_id``,
+                except all-crowd sets while ``ignore_crowd`` is on.
             ValueError: If a partial export has incompatible sparse mappings
                 or cannot validate remapped IDs. Validation checks the class
                 mapping in each existing source YAML and fails if the mapping
@@ -1262,6 +1293,18 @@ class DetectionDataset(BaseDataset):
                 image_paths=self.image_paths,
                 key=lambda image_path: Path(image_path).stem + ".txt",
                 output_kind="YOLO annotation",
+            )
+
+        if annotations_directory_path is not None:
+            # Checked here as well as by the label writer, because the
+            # images are written first. Rows skipped as crowd never reach
+            # the writer's check, so all-crowd sets are exempt while
+            # ignore_crowd is on.
+            _check_detections_carry_class_id(
+                annotations=_annotations_requiring_class_id(
+                    self.annotations, ignore_crowd=ignore_crowd
+                ),
+                error_message=_YOLO_MISSING_CLASS_ID,
             )
 
         if images_directory_path is not None:
@@ -1459,6 +1502,11 @@ class DetectionDataset(BaseDataset):
         Returns:
             A DetectionDataset instance containing the loaded images and
             annotations.
+
+        Raises:
+            ValueError: If a box has a Boolean, non-finite, or unconvertible
+                coordinate, a negative extent, or computed corners that overflow
+                ``float32``.
 
         Examples:
             ```python

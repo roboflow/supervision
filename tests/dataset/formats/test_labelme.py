@@ -1272,3 +1272,190 @@ def test_preserves_dimensions_geometry_and_source_image(
         assert shape["shape_type"] == "rectangle"
         assert shape["points"] == [[3, 2], [15, 10]]
     assert image_path.read_bytes() == original_bytes
+
+
+class TestLabelMePointValidation:
+    """`labelme_shapes_to_detections` rejects invalid point arrays cleanly."""
+
+    @pytest.mark.parametrize(
+        ("points", "match"),
+        [
+            pytest.param([[0, 0], [5]], "malformed points", id="ragged-points"),
+            pytest.param(
+                [[0, 0], [5 + 1j, 5]],
+                "complex point coordinates",
+                id="complex-points",
+            ),
+            pytest.param(
+                np.array([[0, 0], [np.array(2 + 3j), 5]], dtype=object),
+                "complex point coordinates",
+                id="wrapped-complex-point",
+            ),
+            pytest.param(
+                np.array([["NaT", 0], [5, 5]], dtype="datetime64[D]"),
+                "NaT point coordinate",
+                id="datetime-nat-point",
+            ),
+            pytest.param([[0, 0], ["bad", 5]], "malformed points", id="non-numeric"),
+            pytest.param(
+                [[float("nan"), 0], [5, 5]],
+                "non-finite or overflowing",
+                id="nan-point",
+            ),
+            pytest.param(
+                [[0, 0], [float("inf"), 5]],
+                "non-finite or overflowing",
+                id="inf-point",
+            ),
+            pytest.param(
+                [[0, 0], [1e308, 5]],
+                "non-finite or overflowing",
+                id="float32-overflow",
+            ),
+        ],
+    )
+    def test_rejects_invalid_rectangle_points(
+        self,
+        points: Any,
+        match: str,
+        recwarn: pytest.WarningsRecorder,
+    ) -> None:
+        """Imaginary, NaT, non-numeric, non-finite, and overflowing points raise."""
+        shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
+
+        with pytest.raises(ValueError, match=match):
+            labelme_shapes_to_detections(
+                shapes=shapes,
+                class_to_index={"cat": 0},
+                resolution_wh=(10, 10),
+                with_masks=False,
+            )
+
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "points",
+        [
+            pytest.param([[True, False], [5, 6]], id="bool-points"),
+            pytest.param(
+                np.array([[np.bool_(True), 0], [5, 6]], dtype=object),
+                id="object-bool-point",
+            ),
+            pytest.param(np.array([[1, 0], [5, 6]], dtype=complex), id="complex-array"),
+            pytest.param(
+                np.array([[np.array(True), 0], [5, 6]], dtype=object),
+                id="wrapped-bool-point",
+            ),
+            pytest.param(
+                np.array([[np.array(1 + 0j), 0], [5, 6]], dtype=object),
+                id="wrapped-complex-point",
+            ),
+            pytest.param(
+                np.array([[1, 0], [5, 6]], dtype="timedelta64[ns]"),
+                id="timedelta-array",
+            ),
+            pytest.param(
+                np.array([[1, 0], [5, 6]], dtype="datetime64[D]"), id="datetime-array"
+            ),
+            pytest.param(
+                [[np.timedelta64(1, "ns"), 0], [5, 6]], id="timedelta-element"
+            ),
+        ],
+    )
+    def test_deprecated_coordinate_types_keep_their_real_value(
+        self, points: Any
+    ) -> None:
+        """Deprecated point types keep their 0.34.1 values."""
+        shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
+
+        result = labelme_shapes_to_detections(
+            shapes=shapes,
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(result.xyxy, [[1, 0, 5, 6]])
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "points",
+        [
+            pytest.param(
+                [
+                    [np.timedelta64(1, "D"), np.timedelta64(2, "h")],
+                    [np.timedelta64(3, "D"), np.timedelta64(4, "h")],
+                ],
+                id="mixed-timedelta-units",
+            ),
+            pytest.param(
+                [
+                    [np.datetime64(1, "D"), np.datetime64(2, "h")],
+                    [np.datetime64(3, "D"), np.datetime64(4, "h")],
+                ],
+                id="mixed-datetime-units",
+            ),
+        ],
+    )
+    def test_mixed_unit_temporal_points_keep_their_stored_counts(
+        self, points: Any
+    ) -> None:
+        """Each date or time point keeps its own count instead of a common unit."""
+        shapes = [{"label": "cat", "shape_type": "rectangle", "points": points}]
+
+        result = labelme_shapes_to_detections(
+            shapes=shapes,
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(result.xyxy, [[1, 2, 3, 4]])
+
+    def test_text_coordinate_does_not_round_neighboring_float16(self) -> None:
+        """A numeric string among NumPy floats leaves the other values exact."""
+        shapes = [
+            {
+                "label": "cat",
+                "shape_type": "rectangle",
+                "points": [[np.float16(10008), 0], ["1", 6]],
+            }
+        ]
+
+        result = labelme_shapes_to_detections(
+            shapes=shapes,
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=False,
+        )
+
+        np.testing.assert_array_equal(result.xyxy, [[1, 0, 10008, 6]])
+
+    def test_large_finite_polygon_mask_emits_no_cast_warning(
+        self, recwarn: pytest.WarningsRecorder
+    ) -> None:
+        """Finite vertices beyond `int32` clip safely without `RuntimeWarning`."""
+        shapes = [
+            {
+                "label": "cat",
+                "shape_type": "polygon",
+                "points": [[0, 0], [1e20, 0], [1e20, 1e20], [0, 1e20]],
+            }
+        ]
+
+        detections = labelme_shapes_to_detections(
+            shapes=shapes,
+            class_to_index={"cat": 0},
+            resolution_wh=(10, 10),
+            with_masks=True,
+        )
+
+        assert isinstance(detections.mask, np.ndarray)
+        assert detections.mask.shape == (1, 10, 10)
+        assert detections.mask.all()
+        assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]

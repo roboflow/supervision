@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" role="img" aria-labelledby="t d">
+<title id="t">A box straddles the line until its anchor crosses</title>
+<desc id="d">Two tracked people walk toward a horizontal line. Each box straddles the line for a while, but the count changes only when the pink bottom-centre anchor passes it: the person walking up adds one to in, the person walking down adds one to out.</desc>
+<style>svg{font-family:system-ui,sans-serif}text{fill:#e2e8f0}.s{font-size:15px}.b{font-weight:700}.m{font-size:13px;fill:#cbd5e1}@keyframes ma{0.0%{transform:translateY(140px)}10.0%{transform:translateY(140px)}70.0%{transform:translateY(0px)}100.0%{transform:translateY(0px)}}.pa{animation:ma 9s linear infinite}@keyframes mb{0.0%{transform:translateY(-140px)}25.0%{transform:translateY(-140px)}80.0%{transform:translateY(0px)}100.0%{transform:translateY(0px)}}.pb{animation:mb 9s linear infinite}@keyframes on{0.0%{opacity:0}44.3%{opacity:0}44.4%{opacity:1}100.0%{opacity:1}}@keyframes off{0.0%{opacity:1}44.3%{opacity:1}44.4%{opacity:0}100.0%{opacity:0}}@keyframes on2{0.0%{opacity:0}48.6%{opacity:0}48.7%{opacity:1}100.0%{opacity:1}}@keyframes off2{0.0%{opacity:1}48.6%{opacity:1}48.7%{opacity:0}100.0%{opacity:0}}#i1{animation:on 9s steps(1) infinite}#i0{animation:off 9s steps(1) infinite;opacity:0}#o1{animation:on2 9s steps(1) infinite}#o0{animation:off2 9s steps(1) infinite;opacity:0}@media (prefers-reduced-motion: reduce){*{animation:none !important}}</style>
+<rect width="640" height="300" rx="10" fill="#0f172a"/>
+<line x1="30" y1="130" x2="610" y2="130" stroke="#fbbf24" stroke-width="3" stroke-dasharray="10 6"/>
+<text x="30" y="118" class="m" style="fill:#fbbf24">LineZone, start left, end right</text>
+<g class="pa"><rect x="182" y="10" width="36" height="60" rx="3" fill="#38bdf8" fill-opacity=".18" stroke="#38bdf8" stroke-width="3"/><circle cx="200" cy="70" r="6" fill="#f472b6" stroke="#0f172a" stroke-width="1.5"/></g>
+<g class="pb"><rect x="402" y="150" width="36" height="60" rx="3" fill="#4ade80" fill-opacity=".18" stroke="#4ade80" stroke-width="3"/><circle cx="420" cy="210" r="6" fill="#f472b6" stroke="#0f172a" stroke-width="1.5"/></g>
+<text x="470" y="40" class="s b">in</text><text x="470" y="272" class="s b">out</text>
+<text x="520" y="40" class="s b" id="i1">1</text><text x="520" y="40" class="s b" id="i0">0</text>
+<text x="520" y="272" class="s b" id="o1">1</text><text x="520" y="272" class="s b" id="o0">0</text>
+<text x="30" y="272" class="m">The pink dot is the anchor (bottom centre). It decides the side, not the box.</text>
+<text x="30" y="40" class="m">Upward counts as in, downward as out.</text>
+</svg>
