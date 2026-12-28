@@ -131,6 +131,53 @@ def test_get_polygon_center(polygon: np.ndarray, expected_result: Point) -> None
         pytest.param(
             np.array(
                 [
+                    [-1e308, 1.4e16],
+                    [1e308, 1.4e16],
+                    [1e308, 1.4e16 + 2],
+                    [-1e308, 1.4e16 + 4],
+                ]
+            ),
+            Point(x=-1e308 / 9, y=1.4e16 + 2),
+            id="shift-overflow-translated-trapezoid",
+        ),
+        pytest.param(
+            np.array([[7, 4], [3, 9], [2, 7], [8, 6]]) * [2.0**365, 1.0],
+            Point(x=5 * 2.0**365, y=6.0),
+            id="zero-area-extreme-span",
+        ),
+        pytest.param(
+            np.array([[-1e308, 0.0], [1e308, 0.0], [1e308, 5e-324], [-1e308, 1.5]]),
+            Point(x=-1e308 / 3, y=1.0),
+            id="shift-overflow-subnormal-height",
+        ),
+        pytest.param(
+            np.array([[-1e308, 0.0], [1e308, 0.0], [-1e308, 1.5]]),
+            Point(x=-1e308 / 3, y=0.0),
+            id="exact-half-rounds-to-even",
+        ),
+        *(
+            pytest.param(
+                np.array([[-7.0, -1.0], [7.0, -1.0], [7.0, 1.0], [-7.0, 1.0]])
+                * [2.0**exponent, 1.0],
+                Point(x=0.0, y=0.0),
+                id=f"finite-weighted-sum-cancellation-{exponent}",
+            )
+            for exponent in (50, 350)
+        ),
+        # The crossing edges give a signed centroid at (3 * width, 5 / 8).
+        pytest.param(
+            np.array([[0, 0], [1e308, 1], [1e308, 0], [0, 0.875]]),
+            Point(x=np.inf, y=1.0),
+            id="positive-centroid-overflow",
+        ),
+        pytest.param(
+            np.array([[0, 0], [-1e308, 1], [-1e308, 0], [0, 0.875]]),
+            Point(x=-np.inf, y=1.0),
+            id="negative-centroid-overflow",
+        ),
+        pytest.param(
+            np.array(
+                [
                     [0.0, 0.0],
                     [1e-200, 0.0],
                     [1e-200, 1e-200],
@@ -152,15 +199,16 @@ def test_get_polygon_center(polygon: np.ndarray, expected_result: Point) -> None
                 dtype=np.float64,
             ),
             Point(x=0.0, y=0.0),
-            id="float64-subnormal-backscale-underflow",
+            id="float64-subnormal-coordinates",
         ),
     ],
 )
 def test_get_polygon_center_with_large_coordinates(
     polygon: np.ndarray, expected_result: Point
 ) -> None:
-    """Calculate centroids without integer overflow or precision loss."""
-    result = get_polygon_center(polygon)
+    """Check rounded centers across _float_polygon_center and _exact_polygon_center."""
+    with np.errstate(over="raise", under="raise"):
+        result = get_polygon_center(polygon)
 
     assert result == expected_result
 
@@ -199,6 +247,21 @@ def test_get_polygon_center_with_large_coordinates(
         pytest.param(
             np.array(
                 [
+                    [0.0, 0.0],
+                    [1e200, 0.0],
+                    [1e200, 1e-200],
+                    [1e-200, 1e-200],
+                    [1e-200, 1e200],
+                    [0.0, 1e200],
+                ]
+            ),
+            2.5e199,
+            2.5e199,
+            id="thin-l-shaped-polygon",
+        ),
+        pytest.param(
+            np.array(
+                [
                     [0.0, 5.0],
                     [1e200, 5.0],
                 ],
@@ -213,15 +276,15 @@ def test_get_polygon_center_with_large_coordinates(
 def test_get_polygon_center_preserves_unequal_axis_spans(
     polygon: np.ndarray, expected_x: float, expected_y: float
 ) -> None:
-    """Preserve unequal and constant axes when rescaling extreme coordinates."""
+    """Preserve unequal and constant axes at extreme coordinates."""
     result = get_polygon_center(polygon)
 
     assert result.x == pytest.approx(expected_x, rel=1e-12)
-    assert result.y == expected_y
+    assert result.y == pytest.approx(expected_y, rel=1e-12, abs=0.0)
 
 
 def test_get_polygon_center_shift_overflow_with_subnormal_axis() -> None:
-    """Handle subnormal back-scaling when coordinate shifting overflows."""
+    """Handle subnormal coordinates when coordinate shifting overflows."""
     polygon = np.array([[-1e308, 0.0], [1e308, 0.0], [1e308, 5e-324], [-1e308, 5e-324]])
 
     with np.errstate(under="raise"):

@@ -1,11 +1,18 @@
 ---
 description: Release notes for detections, tracking and zones in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-22
+date_modified: 2026-12-26
 ---
 
 # Changelog: Detections, tracking and zones
 
 `Detections`, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.3
+
+- **Deprecated**: `sv.pad_boxes` calls that used to succeed with boolean, non-real or non-finite `px`/`py`, such as Boolean padding, integer-convertible strings or NumPy durations on integer boxes, and non-finite padding on floating boxes, keep their results and warn from `0.34.3`. This includes `Decimal` padding on integer boxes, zero-dimensional NumPy arrays such as `np.array(5)`, and one-element arrays on integer boxes. These inputs raise `ValueError` from `0.37.0`. Pass a finite `int` or `float` instead. ([#3433](https://github.com/roboflow/supervision/pull/3433))
+- **Fixed**: `sv.pad_boxes` now raises a `ValueError` naming `px` or `py` when boolean, non-real or non-finite padding cannot be used. ([#3433](https://github.com/roboflow/supervision/pull/3433))
+- **Fixed**: `sv.PolygonZone.occupancy_ratio` now accepts oriented box coordinates in the flat `(N, 8)` layout as well as `(N, 4, 2)`. ([#3430](https://github.com/roboflow/supervision/pull/3430))
+- **Fixed**: `Detections.merge` and `Detections.with_nmm` now treat hidden pixels in dense `MaskedArray` masks as background when stacking or unioning masks. ([#3425](https://github.com/roboflow/supervision/pull/3425))
 
 ### 0.34.2
 
