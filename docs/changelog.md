@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. ([#3457](https://github.com/roboflow/supervision/pull/3457))
+
 - **Video and utilities**: `CSVSink` now writes NumPy `datetime64` arrays that remain in a cell after per-detection slicing as JSON lists. This includes short arrays that previously used NumPy text. The change takes effect immediately because NumPy can replace timestamps in long arrays with an ellipsis, losing data. Scalar timestamps and zero-dimensional arrays keep their text format. `JSONSink` now preserves the original integer count when scaling a timestamp would overflow and produce a different date. ([#3455](https://github.com/roboflow/supervision/pull/3455))
 
 - **Detections**: `sv.Detections.from_vlm` now reads a Qwen 2.5/3 or Gemini 2.0/2.5/3.5 response holding a single detection object that is not wrapped in a list. Previously, it returned no detections and raised no error. ([#3453](https://github.com/roboflow/supervision/pull/3453))
