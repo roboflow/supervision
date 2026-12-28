@@ -142,6 +142,42 @@ class TestMaskROIHelpers:
         mask[3:6, 7:11] = True
         assert _masks_to_roi(mask, (10, 15)) == (7, 3, 11, 6)
 
+    def test_foreground_bounds_determine_the_region_without_detections(self) -> None:
+        """Known bounds give the tight union without scanning the masks again."""
+        masks = np.zeros((3, 30, 40), dtype=bool)
+        masks[0, 5:10, 7:12] = True
+        masks[2, 20:25, 25:30] = True
+        boxes = [(7, 5, 12, 10), None, (25, 20, 30, 25)]
+
+        with patch("supervision.detection.shapes.masks.mask_to_roi") as scan:
+            result = _masks_to_roi(masks, (30, 40), xyxy=None, boxes=boxes)
+
+        scan.assert_not_called()
+        assert result == (7, 5, 30, 25)
+
+    @pytest.mark.parametrize(
+        ("box", "expected"),
+        [
+            pytest.param((8, 4, 12, 10), (7, 5, 12, 10), id="misses-left"),
+            pytest.param((6, 6, 12, 10), (7, 5, 12, 10), id="misses-top"),
+            pytest.param((6, 4, 10, 10), (7, 5, 12, 10), id="misses-right"),
+            pytest.param((6, 4, 12, 8), (7, 5, 12, 10), id="misses-bottom"),
+            pytest.param((6, 5, 11, 9), (6, 5, 12, 10), id="extra-left"),
+            pytest.param((7, 5, 12, 9), (7, 5, 13, 10), id="extra-right"),
+        ],
+    )
+    def test_detection_region_is_kept_only_when_it_contains_all_foreground(
+        self, box: tuple[int, ...], expected: tuple[int, ...]
+    ) -> None:
+        """A detection missing even one foreground edge yields the tight bounds."""
+        masks = np.zeros((1, 30, 40), dtype=bool)
+        masks[0, 5:10, 7:12] = True
+        boxes: list[tuple[int, int, int, int] | None] = [(7, 5, 12, 10)]
+
+        result = _masks_to_roi(masks, (30, 40), xyxy=np.array([box]), boxes=boxes)
+
+        assert result == expected
+
     def test_masks_to_roi_dense_with_xyxy_uses_box_union(self) -> None:
         """Dense path with xyxy should return union of boxes (O(N) path)."""
         masks = np.zeros((2, 30, 40), dtype=bool)
@@ -184,11 +220,22 @@ class TestMaskROIHelpers:
 
         assert result == (10, 10, 32, 27)
 
-    def test_masks_to_roi_dense_with_xyxy_all_false_returns_none(self) -> None:
+    @pytest.mark.parametrize(
+        "boxes",
+        [
+            pytest.param(None, id="scan"),
+            pytest.param([None, None], id="known-empty"),
+        ],
+    )
+    def test_masks_to_roi_dense_with_xyxy_all_false_returns_none(
+        self, boxes: list[tuple[int, int, int, int] | None] | None
+    ) -> None:
         """All-false masks with xyxy provided should still return None."""
         masks = np.zeros((2, 30, 40), dtype=bool)
         xyxy = np.array([[5.0, 5.0, 20.0, 20.0], [10.0, 10.0, 25.0, 25.0]])
-        result = _masks_to_roi(masks, (30, 40), xyxy)
+
+        result = _masks_to_roi(masks, (30, 40), xyxy, boxes=boxes)
+
         assert result is None
 
     @pytest.mark.parametrize("empty_index", [0, 1])
