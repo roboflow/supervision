@@ -4627,7 +4627,7 @@ full batch is yielded before the next item is consumed from the input.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The expected size of a batch.</p>
+                <p>The expected size of a batch. Values below 1 are treated as 1.</p>
               </div>
             </td>
             <td>
@@ -4717,7 +4717,7 @@ the input <code>sequence</code>.</p>
 </span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13"></a>
 </span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14"></a><span class="sd">    Args:</span>
 </span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15"></a><span class="sd">        sequence: The sequence to be split into batches.</span>
-</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16"></a><span class="sd">        batch_size: The expected size of a batch.</span>
+</span><span id="__span-0-16"><a id="__codelineno-0-16" name="__codelineno-0-16"></a><span class="sd">        batch_size: The expected size of a batch. Values below 1 are treated as 1.</span>
 </span><span id="__span-0-17"><a id="__codelineno-0-17" name="__codelineno-0-17"></a>
 </span><span id="__span-0-18"><a id="__codelineno-0-18" name="__codelineno-0-18"></a><span class="sd">    Returns:</span>
 </span><span id="__span-0-19"><a id="__codelineno-0-19" name="__codelineno-0-19"></a><span class="sd">        A generator that yields chunks</span>
