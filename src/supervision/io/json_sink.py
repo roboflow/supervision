@@ -9,6 +9,7 @@ import operator
 import os
 from collections.abc import Iterable, Sequence
 from copy import deepcopy
+from pathlib import PurePath
 from types import TracebackType
 from typing import Any, TypeAlias
 
@@ -143,6 +144,7 @@ class JSONSink:
         equivalents are integers, including nanosecond timestamps, keep those integer
         values. Dictionary keys use the same conversions. A NumPy ``NaT`` value is
         ``null``; as a key it is the JSON name ``"null"``.
+        Paths such as ``pathlib.Path`` are written as strings, also as dictionary keys.
         Non-finite floats (``NaN``, ``inf``, ``-inf``) are written as ``null``,
         so the file stays valid JSON for strict parsers.
         If key normalization makes distinct dictionary keys equal or gives a NumPy
@@ -208,25 +210,28 @@ class JSONSink:
 
     @staticmethod
     def _json_default(value: Any) -> Any:
-        """Return a JSON-serializable equivalent of a NumPy value, date or time.
+        """Return a JSON-serializable equivalent of a NumPy value, date, time or path.
 
         Used as the ``default`` hook of :func:`json.dump`. Converts
         :class:`numpy.generic` scalars and :class:`numpy.ndarray` instances to their
-        Python equivalents. Python dates and times become ISO 8601 strings. NumPy
+        Python equivalents. Python dates and times become ISO 8601 strings, and
+        :class:`pathlib.PurePath` instances become path strings. NumPy
         timestamps retain integer equivalents when NumPy supplies them, and a NumPy
         ``NaT`` becomes ``None``.
 
         Args:
-            value: NumPy scalar, NumPy array, date or time to convert.
+            value: NumPy scalar, NumPy array, date, time or path to convert.
 
         Returns:
-            A Python scalar, ISO 8601 string or nested list equivalent of ``value``.
+            A Python scalar, string or nested list equivalent of ``value``.
 
         Raises:
             TypeError: If ``value`` has none of these types.
         """
         if isinstance(value, (datetime.date, datetime.time)):
             return value.isoformat()
+        if isinstance(value, PurePath):
+            return str(value)
         if isinstance(value, np.ndarray):
             return JSONSink._to_python(value)
         if isinstance(value, np.generic):
@@ -360,7 +365,7 @@ class JSONSink:
     ) -> dict[Any, Any]:
         """Replace nested values and reject collisions between normalized keys."""
         replaced: dict[Any, Any] | None = None
-        datetime_names: set[str] = set()
+        converted_names: set[str] = set()
         for index, (key, item) in enumerate(value.items()):
             new_key = JSONSink._json_key(key)
             new_item = JSONSink._replace_non_finite(item, snapshots)
@@ -382,14 +387,18 @@ class JSONSink:
                 if new_key in replaced:
                     raise ValueError("Normalized dictionary keys have a collision.")
                 replaced[new_key] = new_item
-            if isinstance(key, np.datetime64) and isinstance(new_key, str):
-                datetime_names.add(new_key)
+            if isinstance(key, (np.datetime64, PurePath)) and isinstance(new_key, str):
+                converted_names.add(new_key)
         result = value if replaced is None else replaced
-        # A year-only date and a number can have the same encoded name even though
-        # they are distinct Python keys. Preserve existing non-date key behavior.
-        if datetime_names:
+        # A year-only date or a path can have the same encoded name as a number or
+        # `None`, although they are distinct Python keys. Other keys are unchanged.
+        if converted_names:
             for key in result:
-                if isinstance(key, (int, float)) and json.dumps(key) in datetime_names:
+                if (
+                    # Only these keys are encoded under a name other than themselves.
+                    (key is None or isinstance(key, (int, float)))
+                    and json.dumps(key) in converted_names
+                ):
                     raise ValueError("Normalized dictionary keys have a collision.")
         return result
 
@@ -524,10 +533,11 @@ class JSONSink:
 
         Returns:
             ``"NaN"``, ``"Infinity"`` or ``"-Infinity"`` for a non-finite float key,
-            an ISO 8601 string for a date or time key, the Python value of any other
-            NumPy scalar key that has one, otherwise ``key`` unchanged.
+            an ISO 8601 string for a date or time key, a string for a path key, the
+            Python value of any other NumPy scalar key that has one, otherwise ``key``
+            unchanged.
         """
-        if isinstance(key, (np.datetime64, datetime.date, datetime.time)):
+        if isinstance(key, (np.datetime64, datetime.date, datetime.time, PurePath)):
             return JSONSink._json_default(key)
         # `.item()` returns the NumPy scalar itself for types with no Python
         # equivalent, such as `np.longdouble`, which `json.dump` still rejects.

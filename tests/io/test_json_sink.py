@@ -5,7 +5,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, SupportsIndex
 
 import numpy as np
@@ -1250,6 +1250,67 @@ class TestJSONSinkDates:
             sink.append(detections, custom_data={"value": boxed})
 
         assert _load_strict(file_name)[0]["value"] == expected
+
+
+class TestJSONSinkPaths:
+    """Paths in custom data are written as the strings they stand for."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(PurePosixPath("clips/a.mp4"), "clips/a.mp4", id="posix"),
+            pytest.param(PureWindowsPath("clips/a.mp4"), "clips\\a.mp4", id="windows"),
+            pytest.param(Path("a.mp4"), "a.mp4", id="concrete"),
+            pytest.param(
+                {"sources": [PurePosixPath("clips/a.mp4")]},
+                {"sources": ["clips/a.mp4"]},
+                id="nested",
+            ),
+            pytest.param(
+                {PurePosixPath("clips/a.mp4"): 5}, {"clips/a.mp4": 5}, id="key"
+            ),
+            pytest.param(
+                {"sources": np.array([PurePosixPath("a.mp4"), None], dtype=object)},
+                {"sources": ["a.mp4", None]},
+                id="object-array",
+            ),
+        ],
+    )
+    def test_custom_data_paths_are_serialized(
+        self, tmp_path: Path, value: Any, expected: Any
+    ) -> None:
+        """Write a path as a string instead of failing when the sink closes."""
+        file_name = str(tmp_path / "output.json")
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+
+        with sv.JSONSink(file_name) as sink:
+            sink.append(detections, custom_data={"source": value})
+
+        assert _load_strict(file_name)[0]["source"] == expected
+
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            pytest.param({PurePosixPath("a"): 1, "a": 2}, id="path-key-first"),
+            pytest.param({"a": 2, PurePosixPath("a"): 1}, id="string-key-first"),
+            pytest.param({PurePosixPath("7"): 1, 7: 2}, id="integer-key"),
+            pytest.param({PurePosixPath("null"): 1, None: 2}, id="none-key"),
+            pytest.param(
+                {np.datetime64("NaT"): 2, PurePosixPath("null"): 1}, id="nat-key"
+            ),
+        ],
+    )
+    def test_colliding_path_keys_raise(
+        self, tmp_path: Path, counts: dict[Any, int]
+    ) -> None:
+        """Reject path keys that share an encoded name with another key."""
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32))
+        sink = sv.JSONSink(str(tmp_path / "output.json"))
+        sink.open()
+        sink.append(detections, custom_data={"counts": counts})
+
+        with pytest.raises(ValueError, match="collision"):
+            sink.write_and_close()
 
 
 class TestJSONSinkNonFiniteValues:
