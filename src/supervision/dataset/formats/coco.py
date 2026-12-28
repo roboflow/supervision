@@ -589,7 +589,8 @@ def _require_oriented_corners(detections: Detections) -> npt.NDArray[np.number]:
         Corners of shape ``(N, 4, 2)``.
 
     Raises:
-        ValueError: If non-empty detections lack corners or their shape is wrong.
+        ValueError: If non-empty detections lack corners, their shape is wrong or
+            a coordinate is not finite.
 
     Example:
         ```pycon
@@ -606,7 +607,14 @@ def _require_oriented_corners(detections: Detections) -> npt.NDArray[np.number]:
             f"`is_obb=True` requires `'{ORIENTED_BOX_COORDINATES}'` in "
             "`detections.data` with shape (N, 4, 2) or (N, 8)."
         )
-    return _oriented_box_corners(detections)
+    corners = _oriented_box_corners(detections)
+    # The COCO loader rejects such vertices, and JSON has no NaN or infinity.
+    if not np.isfinite(corners.astype(np.float64)).all():
+        raise ValueError(
+            f"`detections.data['{ORIENTED_BOX_COORDINATES}']` must hold only finite "
+            "coordinates when `is_obb=True`."
+        )
+    return corners
 
 
 def detections_to_coco_annotations(
@@ -643,8 +651,9 @@ def detections_to_coco_annotations(
         approximation_percentage: Polygon-simplification ratio in ``[0, 1)``.
         is_obb: If ``True``, writes the oriented corners in
             ``detections.data["xyxyxyxy"]`` as a four-point ``segmentation``
-            polygon and uses the rotated area. ``bbox`` stays axis-aligned. Masks
-            and the polygon options above are ignored.
+            polygon. The area is the rotated one unless ``detections.data`` holds
+            a finite ``area``. ``bbox`` stays axis-aligned. Masks, stored
+            segmentations and the polygon options above are ignored.
 
     Returns:
         A ``(coco_annotations, next_annotation_id)`` tuple, where
@@ -653,8 +662,8 @@ def detections_to_coco_annotations(
     Raises:
         ValueError: If any detection has ``class_id`` equal to ``None``.
         ValueError: If ``is_obb=True`` and non-empty detections lack
-            ``data["xyxyxyxy"]`` or its shape is neither ``(N, 4, 2)`` nor
-            ``(N, 8)``.
+            ``data["xyxyxyxy"]``, its shape is neither ``(N, 4, 2)`` nor
+            ``(N, 8)``, or a coordinate is not finite.
 
     Note:
         For ``iscrowd=0`` annotations, ``segmentation`` is a
@@ -1174,7 +1183,9 @@ def save_coco_annotations(
         show_progress: If ``True``, display a progress bar during saving.
         is_obb: If ``True``, writes the oriented corners in
             ``detections.data["xyxyxyxy"]`` as four-point ``segmentation``
-            polygons. Masks and the polygon options above are ignored.
+            polygons. The area is the rotated one unless ``detections.data`` holds
+            a finite ``area``. Masks, stored segmentations and the polygon options
+            above are ignored.
 
     Returns:
         A ``(next_image_id, next_annotation_id)`` tuple. The returned values

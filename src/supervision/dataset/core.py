@@ -1786,8 +1786,8 @@ class DetectionDataset(BaseDataset):
             is_obb: If True, writes the oriented corners stored in
                 `detections.data["xyxyxyxy"]` as four-point `segmentation`
                 polygons and uses the rotated area, unless `detections.data`
-                holds `area`. `bbox` stays axis-aligned, as COCO requires. Masks
-                are ignored.
+                holds a finite `area`. `bbox` stays axis-aligned, as COCO requires.
+                Masks and stored segmentations are ignored.
                 :meth:`~supervision.dataset.core.DetectionDataset.from_coco` reads
                 these polygons as masks, not as oriented boxes.
 
@@ -1811,7 +1811,7 @@ class DetectionDataset(BaseDataset):
             ValueError: If annotations are requested and non-empty detections
                 lack ``class_id``. Nothing is written in that case.
             ValueError: If annotations are requested with ``is_obb=True`` and
-                non-empty detections lack ``data["xyxyxyxy"]`` shaped
+                non-empty detections lack finite ``data["xyxyxyxy"]`` shaped
                 ``(N, 4, 2)`` or ``(N, 8)``. Nothing is written in that case.
 
         Example:
@@ -1819,6 +1819,7 @@ class DetectionDataset(BaseDataset):
             >>> import tempfile
             >>> import supervision as sv
             >>> from PIL import Image
+            >>> from supervision.io.file import read_json_file
             >>> def make_split(root: str, name: str) -> sv.DetectionDataset:
             ...     image_path = str(Path(root) / f"{name}.jpg")
             ...     Image.new("RGB", (20, 10)).save(image_path)
@@ -1850,6 +1851,21 @@ class DetectionDataset(BaseDataset):
             ...     )
             >>> last_ids
             (4, 4)
+
+            Keep the rotation of oriented boxes with ``is_obb=True``:
+
+            >>> corners = np.array([[[0, 5], [5, 10], [10, 5], [5, 0]]])
+            >>> with tempfile.TemporaryDirectory() as tmp:
+            ...     dataset = make_split(tmp, "train")
+            ...     dataset.annotations[dataset.image_paths[0]] = sv.Detections(
+            ...         xyxy=np.array([[0, 0, 10, 10]]),
+            ...         class_id=np.array([0]),
+            ...         data={"xyxyxyxy": corners},
+            ...     )
+            ...     _ = dataset.as_coco(annotations_path=f"{tmp}/a.json", is_obb=True)
+            ...     annotation = read_json_file(f"{tmp}/a.json")["annotations"][0]
+            >>> annotation["segmentation"], annotation["area"]
+            ([[0, 5, 5, 10, 10, 5, 5, 0]], 50.0)
 
             ```
         """

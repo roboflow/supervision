@@ -544,7 +544,14 @@ sv.plot_images_grid(
     )
     ```
 
-    COCO boxes are axis-aligned. For a dataset with oriented boxes, pass `is_obb=True` to also write the four corners in `detections.data["xyxyxyxy"]` as the `segmentation` polygon, with the area of the rotated box.
+    COCO boxes are axis-aligned. For a dataset with oriented boxes, pass `is_obb=True` to also write the four corners in `detections.data["xyxyxyxy"]` as the `segmentation` polygon, with the area of the rotated box unless `detections.data` already holds a finite `area`.
+
+    ```python
+    ds.as_coco(
+        annotations_path="<ANNOTATIONS_PATH>",
+        is_obb=True,
+    )
+    ```
 
 === "YOLO"
 

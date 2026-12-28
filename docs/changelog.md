@@ -25,7 +25,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
-- **Datasets and metrics**: `sv.DetectionDataset.as_coco` gains `is_obb`. With `is_obb=True` it writes the oriented corners in `data["xyxyxyxy"]` as `segmentation` polygons and the rotated area, instead of dropping the rotation. The default output is unchanged.
+- **Datasets and metrics**: `sv.DetectionDataset.as_coco` gains `is_obb`. With `is_obb=True` it writes the oriented corners in `data["xyxyxyxy"]` as `segmentation` polygons, and the rotated area unless `data` holds a finite `area`, instead of dropping the rotation. The default output is unchanged.
 
 ## Releases
 

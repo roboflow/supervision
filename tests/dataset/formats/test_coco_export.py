@@ -1617,6 +1617,10 @@ class TestCocoExportOrientedBoxes:
         )
 
         assert [row["segmentation"] for row in annotations] == [[], []]
+        assert [row["bbox"] for row in annotations] == [
+            [10, 10, 80, 80],
+            [20, 10, 30, 30],
+        ]
         assert [row["area"] for row in annotations] == [6400, 900]
 
     def test_keeps_stored_area_and_crowd_flag(self) -> None:
@@ -1645,6 +1649,10 @@ class TestCocoExportOrientedBoxes:
                 detections=detections, image_id=1, annotation_id=1, is_obb=True
             )
 
+        assert [row["segmentation"] for row in annotations] == [
+            [[50, 10, 90, 50, 50, 90, 10, 50]],
+            [[30, 10, 50, 30, 40, 40, 20, 20]],
+        ]
         assert [row["area"] for row in annotations] == [3200, 400]
 
     def test_empty_detections_need_no_corners(self) -> None:
@@ -1662,6 +1670,12 @@ class TestCocoExportOrientedBoxes:
             pytest.param({}, id="missing"),
             pytest.param(
                 {ORIENTED_BOX_COORDINATES: np.zeros((1, 3, 2))}, id="three-corners"
+            ),
+            pytest.param(
+                {ORIENTED_BOX_COORDINATES: np.full((1, 4, 2), np.nan)}, id="nan"
+            ),
+            pytest.param(
+                {ORIENTED_BOX_COORDINATES: np.full((1, 4, 2), np.inf)}, id="infinite"
             ),
         ],
     )
@@ -1684,12 +1698,23 @@ class TestCocoExportOrientedBoxes:
 
         assert not export.exists()
 
-    def test_polygon_options_warn(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("option", "value"),
+        [
+            ("min_image_area_percentage", 0.1),
+            ("max_image_area_percentage", 0.9),
+            ("approximation_percentage", 0.5),
+        ],
+    )
+    def test_polygon_options_warn(
+        self, tmp_path: Path, option: str, value: float
+    ) -> None:
         """Mask polygon options do nothing for corners, so the export warns."""
         dataset = _oriented_dataset(tmp_path, _oriented_detections())
+        options: dict[str, Any] = {option: value}
 
         with pytest.warns(UserWarning, match="have no effect"):
-            dataset.as_coco(approximation_percentage=0.5, is_obb=True)
+            dataset.as_coco(**options, is_obb=True)
 
     def test_reloaded_mask_covers_rotated_body(self, tmp_path: Path) -> None:
         """A COCO reader rebuilds the rotated body, not its upright envelope."""
