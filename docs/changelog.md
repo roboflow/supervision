@@ -25,6 +25,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
+- **Detections**: `sv.Detections.from_ultralytics` avoids a second copy of eligible instance masks resized by OpenCV. Output is identical. Masks at the original resolution, the NumPy backend and other inputs keep the previous conversion. For 20 uint8 masks resized from 640×384 to 1080p, peak traced memory drops from 79 to 48 MiB with similar conversion time. ([#3360](https://github.com/roboflow/supervision/pull/3360))
+
 ## Releases
 
 Each release links to its GitHub release page.
