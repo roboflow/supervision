@@ -3,8 +3,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from math import sqrt
-from typing import Protocol
+from math import hypot, isfinite
+from sys import float_info
+from typing import Protocol, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -70,6 +71,118 @@ class Point:
         return self.x, self.y
 
 
+def _unbox_coordinate(value: float) -> float:
+    """Unbox NumPy integers and narrow floating-point scalars to Python numbers.
+
+    Float64 and wider floats, booleans, and temporal scalars are left intact.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> type(_unbox_coordinate(np.int16(300))).__name__
+        'int'
+
+        ```
+    """
+    # Exclude timedelta64 explicitly because it subclasses np.integer.
+    if isinstance(value, np.timedelta64):
+        return value
+    if isinstance(value, np.integer):
+        return int(value)
+    # Keep NumPy arithmetic for double precision and wider input types.
+    if isinstance(value, np.floating) and value.dtype.itemsize < 8:
+        return float(value)
+    return value
+
+
+def _cross_product(
+    start_x: float, start_y: float, end_x: float, end_y: float, x: float, y: float
+) -> float:
+    """Evaluate the determinant in the arithmetic of the supplied coordinates.
+
+    Example:
+        ```pycon
+        >>> _cross_product(0, 0, 2, 0, 0, 3)
+        6
+
+        ```
+    """
+    dx_vector = end_x - start_x
+    dy_vector = end_y - start_y
+    dx_point = x - start_x
+    dy_point = y - start_y
+    return (dx_vector * dy_point) - (dy_vector * dx_point)
+
+
+def _box_integer_product(value: int, promoted: float) -> float:
+    """Restore NumPy promotion without rounding or wrapping an exact integer.
+
+    Example:
+        ```pycon
+        >>> type(_box_integer_product(-1, np.uint8(0))).__name__
+        'int64'
+
+        ```
+    """
+    if isinstance(promoted, np.integer):
+        bounds = np.iinfo(promoted.dtype)
+        if bounds.min <= value <= bounds.max:
+            return cast(float, type(promoted)(value))
+    # Mixed signed and unsigned integers can promote to an inexact float64.
+    elif abs(value) <= float_info.max and float(value) == value:
+        return type(promoted)(value)
+
+    for scalar in (np.int64, np.uint64):
+        bounds = np.iinfo(scalar)
+        if bounds.min <= value <= bounds.max:
+            return cast(float, scalar(value))
+    return value
+
+
+def _is_integral(value: float) -> bool:
+    """Check that a float or NumPy longdouble is finite with no fractional part.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _is_integral(np.longdouble(2)), _is_integral(2.5), _is_integral(np.inf)
+        (True, False, False)
+
+        ```
+    """
+    return bool(np.isfinite(value) and value == np.floor(value))
+
+
+def _coordinate_delta(end: float, start: float) -> float:
+    """Subtract unboxed coordinates before rounding mixed integral values.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _coordinate_delta(np.uint16(100), np.uint16(400))
+        -300
+
+        ```
+    """
+    if isinstance(end, np.generic):
+        end = end.item()
+    if isinstance(start, np.generic):
+        start = start.item()
+    # item() leaves longdouble boxed. Subtract integral values exactly before
+    # converting back to the original floating type to preserve unit steps.
+    float_types = (float, np.longdouble)
+    try:
+        # np.longdouble.is_integer needs NumPy 1.22, so test integrality directly.
+        if type(end) is int and type(start) in float_types and _is_integral(start):
+            return type(start)(end - int(start))
+        if type(start) is int and type(end) in float_types and _is_integral(end):
+            return type(end)(int(end) - start)
+    except OverflowError:
+        # Opposite extremes can subtract to infinity in floating-point arithmetic.
+        pass
+    return end - start
+
+
 @dataclass
 class Vector:
     """Represents a vector in 2D space, defined by a start and an end point.
@@ -97,14 +210,14 @@ class Vector:
 
     @property
     def magnitude(self) -> float:
-        """Calculate the magnitude (length) of the vector.
+        """Calculate the vector length, preserving small integral displacements.
 
         Returns:
             The magnitude of the vector.
         """
-        dx = self.end.x - self.start.x
-        dy = self.end.y - self.start.y
-        return sqrt(dx**2 + dy**2)
+        dx = _coordinate_delta(self.end.x, self.start.x)
+        dy = _coordinate_delta(self.end.y, self.start.y)
+        return hypot(dx, dy)
 
     @property
     def center(self) -> Point:
@@ -130,7 +243,13 @@ class Vector:
             The scalar value of the cross product. It is positive if 'point'
                 lies to the left of the vector (when moving from 'start' to 'end'),
                 negative if it lies to the right, and 0 if it is collinear with the
-                vector.
+                vector. Python coordinates produce an int or float. NumPy scalars
+                retain their promoted type when possible. Integer results that
+                would lose precision widen to NumPy int64, then uint64, then
+                Python int. Narrow floats widen to float64 if the computed
+                finite value exceeds their range or would round to zero.
+                This protects the final cast only. Earlier subtraction or
+                multiplication can still lose precision.
 
         Example:
             For a vector from ``start`` to ``end``, the cross product is positive
@@ -151,11 +270,40 @@ class Vector:
 
             ```
         """
-        dx_vector = self.end.x - self.start.x
-        dy_vector = self.end.y - self.start.y
-        dx_point = point.x - self.start.x
-        dy_point = point.y - self.start.y
-        return (dx_vector * dy_point) - (dy_vector * dx_point)
+        coords = (self.start.x, self.start.y, self.end.x, self.end.y, point.x, point.y)
+        if not any(isinstance(v, np.generic) for v in coords):
+            return _cross_product(*coords)
+
+        result = _cross_product(*map(_unbox_coordinate, coords))
+        # float64 and wider inputs keep NumPy's own warning and error settings.
+        if isinstance(result, np.floating):
+            return result
+        # Replay non-finite results under the caller's NumPy error settings.
+        try:
+            if isinstance(result, float) and not isfinite(result):
+                promoted = _cross_product(*coords)
+            else:
+                with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+                    promoted = _cross_product(*coords)
+        except OverflowError:
+            # NumPy 2 can reject a Python integer before doing the arithmetic.
+            promoted = _cross_product(*(type(v)(0) for v in coords))
+
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            # Fraction and other non-NumPy results have no scalar type to restore.
+            if not isinstance(promoted, np.generic):
+                return result
+            if isinstance(result, int):
+                return _box_integer_product(result, promoted)
+
+            narrowed = cast(float, type(promoted)(result))
+            # A value just above the maximum can round back to a finite scalar.
+            max_value = float(np.finfo(promoted.dtype).max)
+            overflow = isfinite(result) and abs(result) > max_value
+            lost_nonzero = narrowed == 0 and result != 0
+            if overflow or lost_nonzero:
+                return cast(float, np.float64(result))
+            return narrowed
 
 
 @dataclass
@@ -206,11 +354,17 @@ class Rect:
 
     def pad(self, padding: int) -> Rect:
         """Return a rectangle expanded by `padding` pixels on every side."""
+        x, y, width, height = self.x, self.y, self.width, self.height
+        # Unsigned arithmetic can wrap as padding moves an edge past the dtype range.
+        x = int(x) if isinstance(x, np.unsignedinteger) else x
+        y = int(y) if isinstance(y, np.unsignedinteger) else y
+        width = int(width) if isinstance(width, np.unsignedinteger) else width
+        height = int(height) if isinstance(height, np.unsignedinteger) else height
         return Rect(
-            x=self.x - padding,
-            y=self.y - padding,
-            width=self.width + 2 * padding,
-            height=self.height + 2 * padding,
+            x=x - padding,
+            y=y - padding,
+            width=width + 2 * padding,
+            height=height + 2 * padding,
         )
 
     def as_xyxy_int_tuple(self) -> tuple[int, int, int, int]:

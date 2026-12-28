@@ -1,5 +1,6 @@
 ---
 comments: true
+title: Load Semantic Segmentation
 description: Load semantic segmentation results from Roboflow Inference, Ultralytics, Hugging Face Transformers or a raw class map into sv.Detections, handle the background class, read per-class confidence, split a class into separate patches, annotate the masks and keep memory low with compact masks.
 authors:
   - name: Borda
@@ -10,7 +11,13 @@ date_modified: 2026-11-26
 
 # Load Semantic Segmentation Results
 
-A semantic segmentation model labels every pixel with a class, such as *road*, *building* or *sky*, and does not separate two people standing side by side. Models return this as one dense map of shape `(H, W)` that holds a class id per pixel. supervision turns that map into [sv.Detections][supervision.detection.core.Detections] with **one detection per retained class present in the image by default**. Some loaders leave out the background class; see [Choose What Counts as Background](#choose-what-counts-as-background). Each detection has a mask over every pixel of its class, the tight box around that mask and the class name in `detections.data["class_name"]`.
+A semantic segmentation model labels every pixel with a class, such as *road*, *building* or *sky*, and does not separate two people standing side by side. Models return this as one dense map of shape `(H, W)` that holds a class id per pixel.
+
+supervision turns that map into [sv.Detections][supervision.detection.core.Detections] with **one detection per retained class present in the image by default**. Some loaders leave out the background class; see [Choose What Counts as Background](#choose-what-counts-as-background). Each detection has:
+
+- a mask over every pixel of its class,
+- the tight box around that mask,
+- the class name in `detections.data["class_name"]`.
 
 For a side-by-side comparison of several models on one image, see the [semantic segmentation cookbook](../notebooks/semantic-segmentation.ipynb).
 
@@ -210,7 +217,13 @@ coverage = detections.area / (image.shape[0] * image.shape[1])
 
 ### Paint the Raw Class Map
 
-When you only need the colours, skip `Detections` and paint the `(H, W)` class map directly with [LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator]. It builds no mask per class and uses only a few temporary arrays the size of the image, however many classes there are. It colours class `i` with palette colour `i`, as `MaskAnnotator` does. Class id `0` stays unpainted by default, so the scene shows through the background. This example uses `label_map` from the **Class map** tab above, which must have the scene's height and width.
+When you only need the colours, skip `Detections` and paint the `(H, W)` class map directly with [LabelMapAnnotator][supervision.annotators.label_map.LabelMapAnnotator].
+
+- It builds no mask per class and uses only a few temporary arrays the size of the image, however many classes there are.
+- It colours class `i` with palette colour `i`, as `MaskAnnotator` does.
+- Class id `0` stays unpainted by default, so the scene shows through the background.
+
+This example uses `label_map` from the **Class map** tab above, which must have the scene's height and width.
 
 <!--phmdoctest-skip-->
 
@@ -234,3 +247,9 @@ detections = sv.Detections.from_semantic_segmentation(
 ## Workflows Output
 
 A Roboflow Workflows semantic segmentation step does not return a raw result. At the time of writing, its output is already `sv.Detections` with `mask` set to `None` and each class's mask stored as COCO RLE in `detections.data["rle_mask"]`, so it does not go through `from_semantic_segmentation`. Calling the Inference HTTP API directly returns the raw result described above.
+
+## Related
+
+- Guides: [Use Compact Masks](use_compact_masks.md), [Convert Between Masks, Boxes and Polygons](convert_geometry.md)
+- Cookbook: [Semantic Segmentation](../notebooks/semantic-segmentation.ipynb)
+- API reference: [Detections](../detection/core.md)

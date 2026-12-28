@@ -979,6 +979,8 @@ _OPENCV_ENCODER_DTYPES: dict[str, frozenset[np.dtype[Any]]] = {
     ),
 }
 
+_BMP_FILE_HEADER_SIZE = 14
+_BMP_V5_HEADER_SIZE = 124
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_COLOR_TYPES = {3: 2, 4: 6}
 _PNG_MAX_UNFILTER_DIAGONALS = 16_384
@@ -1237,6 +1239,50 @@ def _encode_png_16bit_color(values: npt.NDArray[np.uint16]) -> bytes:
     )
 
 
+def _encode_bmp_bgra(values: npt.NDArray[np.uint8]) -> bytes:
+    """Encode an 8-bit RGBA array as a 32-bit BMP that declares its alpha channel.
+
+    Pillow stores the alpha bytes but writes a header without channel masks, so
+    readers treat them as padding and return an opaque image. OpenCV writes a
+    `BITMAPV5HEADER` whose masks name the alpha channel; this writes the same file.
+
+    Raises:
+        ValueError: If either dimension is zero or the file exceeds the BMP size limit.
+
+    Example:
+        ```pycon
+        >>> data = _encode_bmp_bgra(np.array([[[1, 2, 3, 4]]], dtype=np.uint8))
+        >>> len(data), data[-4:]
+        (142, b'\\x03\\x02\\x01\\x04')
+
+        ```
+    """
+    height, width = values.shape[:2]
+    if height == 0 or width == 0:
+        raise ValueError("BMP dimensions must be nonzero")
+    pixel_offset = _BMP_FILE_HEADER_SIZE + _BMP_V5_HEADER_SIZE
+    file_size = pixel_offset + values.size
+    if file_size > np.iinfo(np.uint32).max:
+        raise ValueError("File size is too large for the BMP format")
+    file_header = struct.pack("<2sIII", b"BM", file_size, 0, pixel_offset)
+    info_header = struct.pack(
+        "<IiiHHI20x4I4s",
+        _BMP_V5_HEADER_SIZE,
+        width,
+        height,
+        1,  # Color planes.
+        32,  # Bits per pixel.
+        3,  # BI_BITFIELDS: the masks below locate each channel.
+        0x00FF0000,  # Red.
+        0x0000FF00,  # Green.
+        0x000000FF,  # Blue.
+        0xFF000000,  # Alpha.
+        b"BGRs",  # LCS_sRGB, stored little-endian.
+    ).ljust(_BMP_V5_HEADER_SIZE, b"\0")
+    # BMP stores rows from the bottom up, with channels in BGRA order.
+    return file_header + info_header + values[::-1][..., [2, 1, 0, 3]].tobytes()
+
+
 def _save_like_opencv(
     image: npt.NDArray[Any], image_format: str | None, target: Any
 ) -> None:
@@ -1244,13 +1290,15 @@ def _save_like_opencv(
 
     Samples are first converted as
     :func:`~supervision._cv2._image._opencv_encoder_values` describes. Pillow
-    encodes the result, except 16-bit color PNGs, which it cannot write.
+    encodes the result, except 16-bit color PNGs, which it cannot write, and BGRA
+    BMPs, whose alpha it does not declare.
     """
     from PIL import Image
 
     values = _bgr_to_pil_values(
         _opencv_encoder_values(image, image_format), image_format
     )
+    data: bytes | None = None
     # A 16-bit color PNG is assembled by hand, because Pillow cannot write one.
     if (
         # 16-bit samples going into a PNG.
@@ -1261,6 +1309,10 @@ def _save_like_opencv(
         and values.shape[2] in _PNG_COLOR_TYPES
     ):
         data = _encode_png_16bit_color(values)
+    # Pillow's BMP header does not declare alpha, so readers would drop it.
+    elif image_format == "BMP" and values.ndim == 3 and values.shape[2] == 4:
+        data = _encode_bmp_bgra(values)
+    if data is not None:
         if isinstance(target, (str, os.PathLike)):
             with open(target, "wb") as file:
                 file.write(data)
