@@ -25,7 +25,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
-- **Video and utilities**: `save_yaml_file` writes `pathlib.Path` values and keys as plain strings, which `read_yaml_file` and other safe YAML loaders can read. They used to be written with a platform-specific Python tag that safe loaders reject. ([#3508](https://github.com/roboflow/supervision/pull/3508))
+- **Video and utilities**: `save_yaml_file` writes `pathlib.Path` values and keys as plain strings, which `read_yaml_file` and other safe YAML loaders can read. They used to be written with a platform-specific Python tag that safe loaders reject. A path key with the same text as another key raises `ValueError`, and data that cannot be written no longer empties an existing file. ([#3508](https://github.com/roboflow/supervision/pull/3508))
 
 ## Releases
 

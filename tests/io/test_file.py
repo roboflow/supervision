@@ -700,6 +700,27 @@ class TestSaveYamlFilePaths:
 
         assert file_path.read_text() == "{train: images, val: images}\n"
 
+    @pytest.mark.parametrize(
+        "data",
+        [
+            pytest.param({PurePosixPath("a"): 1, "a": 2}, id="path-key-first"),
+            pytest.param({"a": 2, PurePosixPath("a"): 1}, id="string-key-first"),
+            pytest.param({PurePosixPath("a"): 1, PureWindowsPath("a"): 2}, id="paths"),
+            pytest.param({"nested": [{PurePosixPath("a"): 1, "a": 2}]}, id="nested"),
+        ],
+    )
+    def test_colliding_path_key_raises_and_keeps_file(
+        self, tmp_path: Path, data: dict[Any, Any]
+    ) -> None:
+        """A path key equal to another key raises before the old file is replaced."""
+        file_path = tmp_path / "data.yaml"
+        file_path.write_text("old: 1\n")
+
+        with pytest.raises(ValueError, match="collision"):
+            save_yaml_file(data, file_path)
+
+        assert file_path.read_text() == "old: 1\n"
+
 
 def test_import_succeeds_when_numpy_raises_on_every_float_error() -> None:
     """Importing the package keeps working under a strict caller error policy."""
