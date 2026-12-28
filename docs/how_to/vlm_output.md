@@ -35,6 +35,11 @@ The first surprise is that "the model's answer" is not one format. A VLM returns
 | Kosmos-2                       | `KOSMOS_2`                                                    | `(caption, entities)` `tuple`                                        | `resolution_wh`             | `classes` |
 | Moondream                      | `MOONDREAM`                                                   | `dict` with `objects`                                                | `resolution_wh`             |           |
 
+A single object counts as a detection only when it is the answer, not an example of the format:
+
+- **Qwen:** the object must start a line, a code fence or a sentence. An object that text leads into, such as `Format: {...}` or `The cat is at {...}`, is skipped, so ask the model for JSON only. A list of detections anywhere in the reply wins over single objects.
+- **Qwen, and Gemini 2.0, 2.5 and 3.5 when the object is in a code fence:** the object is skipped when the reply also states an empty result, such as `[]` or `{"detections": null}`.
+
 Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. See the [Detections.from_vlm reference][supervision.detection.core.Detections.from_vlm] for response formats, examples and prompt hints. For Gemini 3.5, use the Gemini 2.5 example with `sv.VLM.GOOGLE_GEMINI_3_5`. The two models share a parser.
 
 **One call, one model name, and the format is the parser's problem.** PaliGemma writes each box as four `<loc>` tokens on a 1024-step grid, ordered `y_min`, `x_min`, `y_max`, `x_max`, followed by the label, with boxes separated by `;`:

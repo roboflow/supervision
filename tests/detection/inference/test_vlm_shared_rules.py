@@ -26,6 +26,15 @@ _GEMINI_MODELS = (
     VLM.GOOGLE_GEMINI_3_7,
 )
 
+#: A Qwen object that a reply shows only to explain the format.
+_QWEN_EXAMPLE = '{"bbox_2d": [1, 2, 3, 4], "label": "example"}'
+
+#: A field of a Qwen wrapper object that lists two detections.
+_QWEN_CHILDREN = (
+    '"children": [{"bbox_2d": [1, 2, 3, 4], "label": "cat"}, '
+    '{"bbox_2d": [5, 6, 7, 8], "label": "dog"}]'
+)
+
 #: Models with resolution handling specific to the sample response.
 _RESOLUTION_EXCEPTIONS = (VLM.FLORENCE_2, VLM.MOONDREAM)
 
@@ -408,6 +417,39 @@ class TestVlmSingleObject:
         assert single == listed
         np.testing.assert_array_equal(single.class_id, [1])
 
+    @pytest.mark.parametrize(
+        "vlm",
+        [VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5],
+    )
+    @pytest.mark.parametrize(
+        ("template", "expected_labels"),
+        [
+            pytest.param("[]\nExample:\n{}", [], id="empty-array"),
+            pytest.param("No objects: []. Format:\n{}", [], id="empty-array-sentence"),
+            pytest.param(
+                '{{"meta": {{"a": 1}}, "detections": []}}\nExample:\n{}',
+                [],
+                id="wrapped-empty-array",
+            ),
+            pytest.param('{{"detections": null}}\nExample:\n{}', [], id="null-field"),
+            pytest.param("Format:\n{}\nAnswer: []", [], id="example-first"),
+            pytest.param(
+                "Use [] when nothing is found.\n{}", ["cat"], id="incidental-array"
+            ),
+        ],
+    )
+    def test_gemini_fenced_object_beside_empty_result(
+        self, vlm: VLM, template: str, expected_labels: list[str]
+    ) -> None:
+        """A fenced Gemini object is an example when the reply states no detections."""
+        item = json.dumps({"box_2d": [1, 2, 3, 4], "label": "cat", "tags": []})
+
+        detections = Detections.from_vlm(
+            vlm, template.format(f"```json\n{item}\n```"), resolution_wh=(1000, 1000)
+        )
+
+        assert list(detections.data.get(CLASS_NAME_DATA_FIELD, [])) == expected_labels
+
     @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5])
     def test_gemini_preserves_mask_score_and_class(self, vlm: VLM) -> None:
         """A scored Gemini singleton keeps its mask, confidence and class ID."""
@@ -559,6 +601,103 @@ class TestVlmSingleObject:
                 ["cat"],
                 id="truncated-second-object",
             ),
+            pytest.param(
+                f'{{"meta": {{"a": 1}}, "detections": []}} Example: {_QWEN_EXAMPLE}',
+                [],
+                id="empty-field-after-object-field-before-example",
+            ),
+            pytest.param(
+                f'{{"tags": ["a"], "detections": []}} Example: {_QWEN_EXAMPLE}',
+                [],
+                id="empty-field-after-list-field-before-example",
+            ),
+            pytest.param(
+                f'{{"detections": null}} Example: {_QWEN_EXAMPLE}',
+                [],
+                id="null-field-before-example",
+            ),
+            pytest.param(
+                f"No objects: []. The format would be {_QWEN_EXAMPLE}",
+                [],
+                id="empty-array-ends-sentence-before-example",
+            ),
+            pytest.param(
+                f"The answer is `[]`.\nFormat: {_QWEN_EXAMPLE}",
+                [],
+                id="empty-array-in-backticks-before-example",
+            ),
+            pytest.param(
+                f"**[]** (no detections)\nFormat: {_QWEN_EXAMPLE}",
+                [],
+                id="bold-empty-array-before-example",
+            ),
+            pytest.param(
+                f"Answer: [] (none)\n\nExample format: {_QWEN_EXAMPLE}",
+                [],
+                id="annotated-empty-array-before-example",
+            ),
+            pytest.param(
+                f"The answer is [] because no cat is visible. Format: {_QWEN_EXAMPLE}",
+                [],
+                id="empty-array-inside-sentence-before-example",
+            ),
+            pytest.param(
+                f'{{"meta": {{"a": 1}}, "detections": []}}\n'
+                f"Example:\n```json\n{_QWEN_EXAMPLE}\n```",
+                [],
+                id="nested-field-then-empty-field-before-fenced-example",
+            ),
+            pytest.param(
+                f"No objects: []. Format:\n```json\n{_QWEN_EXAMPLE}\n```",
+                [],
+                id="empty-array-ends-sentence-before-fenced-example",
+            ),
+            pytest.param(
+                f"\u793a\u4f8b\uff1a{_QWEN_EXAMPLE}",
+                [],
+                id="example-after-fullwidth-colon",
+            ),
+            pytest.param(
+                f'{{"bbox_2d": [5, 6, 7, 8], "label": "cat"}}\nFormat: {_QWEN_EXAMPLE}',
+                ["cat"],
+                id="detection-before-example",
+            ),
+            pytest.param(
+                'Answer: ```json {"bbox_2d": [1, 2, 3, 4], "label": "cat"} ```',
+                ["cat"],
+                id="fence-on-one-line",
+            ),
+            pytest.param(
+                'Use `[]` when nothing is found.\n- {"bbox_2d": [1, 2, 3, 4], '
+                '"label": "cat"}, {"bbox_2d": [5, 6, 7, 8], "label": "dog"}',
+                ["cat", "dog"],
+                id="objects-on-one-line-after-incidental-empty-array",
+            ),
+            pytest.param(
+                '{"note": "use [] or null"}\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                ["cat"],
+                id="empty-array-inside-string",
+            ),
+            pytest.param(
+                '{"tags": ["pet"]}\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                ["cat"],
+                id="string-list-field-before-detection",
+            ),
+            pytest.param(
+                f'{{"bbox_2d": [0, 0, 99, 99], "label": "scene", {_QWEN_CHILDREN}}}',
+                ["cat", "dog"],
+                id="wrapper-with-own-box",
+            ),
+            pytest.param(
+                f'{{"bbox_2d": null, "label": "scene", {_QWEN_CHILDREN}}}',
+                ["cat", "dog"],
+                id="wrapper-with-null-box",
+            ),
+            pytest.param(
+                f'{{"bbox_2d": [], "label": "scene", {_QWEN_CHILDREN}}}',
+                ["cat", "dog"],
+                id="wrapper-with-empty-box",
+            ),
             pytest.param('{"bbox_2d": [1, 2], "label": "cat"}', [], id="short-box"),
             pytest.param('{"bbox_2d": [1, 2, 3, 4]}', [], id="missing-label"),
         ],
@@ -572,6 +711,17 @@ class TestVlmSingleObject:
         )
 
         assert list(detections.data.get(CLASS_NAME_DATA_FIELD, [])) == expected_labels
+
+    def test_qwen_keeps_detection_before_deeply_nested_value(self) -> None:
+        """A value too deep to decode leaves the detection before it intact."""
+        depth = 100_000
+        result = _QWEN_EXAMPLE + "\n" + '{"a": [' * depth + "1" + "]}" * depth
+
+        detections = Detections.from_vlm(
+            VLM.QWEN_3_VL, result, resolution_wh=(1000, 1000)
+        )
+
+        assert list(detections.data[CLASS_NAME_DATA_FIELD]) == ["example"]
 
     @pytest.mark.skipif(
         not getattr(sys, "get_int_max_str_digits", lambda: 0)(),
