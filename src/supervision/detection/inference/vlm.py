@@ -382,6 +382,14 @@ _ARRAY_TOKENS = re.compile(
     r'[\[\]{}]|"(?:\\.|[^"\\])*"\s*:?|(?<!\w)\'(?:\\.|[^\'\\])*\'\s*:?'
 )
 
+#: Match an empty array that states "no detections": it starts or ends a line or a
+#: fenced block, alone or as the last field of an object. Empty brackets with other
+#: text on both sides of their line are incidental.
+_EMPTY_PAYLOAD = re.compile(
+    r"(?:^|```(?:json)?)[^\S\n]*\[\s*\]|\[\s*\](?:[^\S\n]|\})*(?:$|```)",
+    re.IGNORECASE | re.MULTILINE,
+)
+
 
 def _find_qwen_detection_array(text: str) -> int:
     """Return the index of the ``[`` that opens the Qwen detection array.
@@ -409,7 +417,8 @@ def _find_qwen_detection_array(text: str) -> int:
             continue
         try:
             decoded, decoded_until = decoder.raw_decode(text, bracket.start())
-        except json.JSONDecodeError:
+        except ValueError:
+            # Malformed JSON, or an integer above Python's digit limit.
             continue
         except RecursionError:
             break
@@ -490,8 +499,10 @@ def _decode_qwen_detection_objects(text: str) -> tuple[list[dict[str, Any]], str
 
     Returns:
         Complete top-level objects with a `bbox_2d` key, in response order, and
-        text for array selection. Complete top-level object spans are replaced
-        by spaces so arrays in their fields cannot become response payloads.
+        text for array selection. These objects are overwritten with `#` so
+        arrays in their fields cannot become response payloads, while brackets
+        next to them still have text on that side. Any other object stays in the
+        text, because it can wrap the detection array.
 
     Example:
         ```pycon
@@ -503,7 +514,10 @@ def _decode_qwen_detection_objects(text: str) -> tuple[list[dict[str, Any]], str
 
         ```
     """
-    object_content = re.compile(r"""\s*(?=["'}])""")
+    # A bracket that opens a JSON or Python value rather than prose.
+    value_opening = re.compile(
+        r'\{\s*["\'}]|\[\s*(?:[\[\]{"\'\d-]|null|true|false|None|True|False)'
+    )
     objects: list[dict[str, Any]] = []
     array_parts: list[str] = []
     depth = 0
@@ -512,11 +526,12 @@ def _decode_qwen_detection_objects(text: str) -> tuple[list[dict[str, Any]], str
     for token in _ARRAY_TOKENS.finditer(text):
         symbol = token.group()
         if symbol in ("[", "{"):
-            if depth == 0 and symbol == "{":
-                # A brace describing JSON in prose need not have a closing brace.
-                if object_content.match(text, token.end()) is None:
+            if depth == 0:
+                # A bracket describing JSON in prose need not have a closing one.
+                if value_opening.match(text, token.start()) is None:
                     continue
-                start = token.start()
+                if symbol == "{":
+                    start = token.start()
             depth += 1
         elif symbol in ("]", "}") and depth:
             depth -= 1
@@ -524,16 +539,21 @@ def _decode_qwen_detection_objects(text: str) -> tuple[list[dict[str, Any]], str
                 # A nested object or quoted brace is part of this span, so it
                 # can never become a separate detection if the root is rejected.
                 end = token.end()
-                array_parts.extend((text[cursor:start], " " * (end - start)))
                 try:
                     decoded = json.loads(text[start:end])
-                except (ValueError, RecursionError):
-                    # An oversized integer or malformed object cannot erase
-                    # detections already decoded from earlier objects.
+                except ValueError:
+                    # A malformed object, such as a Python literal, or one with an
+                    # oversized integer can still wrap a readable detection array.
+                    decoded = {}
+                except RecursionError:
+                    # Array decoding could hit the same depth limit, so hide it.
                     decoded = None
-                if isinstance(decoded, dict) and "bbox_2d" in decoded:
+                is_detection = decoded is not None and "bbox_2d" in decoded
+                if is_detection:
                     objects.append(decoded)
-                cursor = end
+                if is_detection or decoded is None:
+                    array_parts.extend((text[cursor:start], "#" * (end - start)))
+                    cursor = end
                 start = None
 
     if not array_parts:
@@ -558,7 +578,8 @@ def from_qwen_2_5_vl(
       ]
       ```
 
-    A single detection object that is not wrapped in a list is accepted too.
+    A single detection object that is not wrapped in a list is accepted too, and
+    so is a list held by another object, such as `{"detections": [...]}`.
 
     A truncated response yields every complete detection before the cut. Items
     are skipped if they lack a four-coordinate box or any coordinate is non-finite
@@ -606,7 +627,7 @@ def from_qwen_2_5_vl(
 
         try:
             data, _ = json.JSONDecoder().raw_decode(unsliced)
-        except json.JSONDecodeError:
+        except ValueError:
             repaired = recover_truncated_qwen_2_5_vl_response(unsliced)
             if repaired is None:
                 repaired = recover_truncated_qwen_2_5_vl_response(text)
@@ -624,19 +645,8 @@ def from_qwen_2_5_vl(
                         continue
 
         if objects:
-            # Keep an empty payload that starts or finishes a response line.
-            # Brackets surrounded by prose on the same line are incidental.
-            line_prefix = response[:start].rsplit("\n", 1)[-1].strip().lower()
-            line_suffix = response[start:].partition("]")[2].split("\n", 1)[0].strip()
-            has_payload_boundary = (
-                # A line or fenced payload can start with the array.
-                not line_prefix
-                or line_prefix.endswith(("```json", "```"))
-                # A label such as "Detections:" may precede the array.
-                or not line_suffix
-                or line_suffix.startswith("```")
-            )
-            is_explicit_empty = data == [] and has_payload_boundary
+            # The located array can be incidental, so search the whole response.
+            is_explicit_empty = _EMPTY_PAYLOAD.search(array_text) is not None
             # Only arrays containing direct detection items take precedence.
             has_detections = (
                 # Malformed array recovery can return a non-list value.
