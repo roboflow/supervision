@@ -1735,6 +1735,17 @@ class KeyPoints:
 
         Connectors that report class names return it for a frame without poses, so
         filtering by class name works on every frame.
+
+        Returns:
+            Empty key points whose ``data["class_name"]`` is an empty string array.
+
+        Example:
+            ```pycon
+            >>> key_points = KeyPoints._empty_with_class_name()
+            >>> key_points[key_points["class_name"] == "person"].is_empty()
+            True
+
+            ```
         """
         key_points = cls.empty()
         key_points.data = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
