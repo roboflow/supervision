@@ -1213,30 +1213,45 @@ def test_obb_polygon_area_is_exact_at_large_origins(
     np.testing.assert_array_equal(result, np.array([expected]))
 
 
-def test_obb_polygon_area_accepts_flat_corners() -> None:
-    """Flat (N, 8) oriented-box corners match the (N, 4, 2) area result."""
-    nested = np.array(
+class TestObbPolygonAreaFlatCorners:
+    """Check area results and validation for flat oriented-box corners."""
+
+    def test_accepts_flat_corners(self) -> None:
+        """Return one area per flat row in input order."""
+        corners = np.array(
+            [
+                [10, 10, 30, 10, 30, 30, 10, 30],
+                [0, 5, 5, 10, 10, 5, 5, 0],
+            ],
+            dtype=np.float32,
+        )
+
+        result = obb_polygon_area(corners)
+
+        np.testing.assert_array_equal(result, np.array([400.0, 50.0]))
+
+    def test_accepts_empty_flat_corners(self) -> None:
+        """Return an empty one-dimensional float64 array for zero flat rows."""
+        corners = np.empty((0, 8), dtype=np.float32)
+
+        result = obb_polygon_area(corners)
+
+        assert result.shape == (0,)
+        assert result.dtype == np.float64
+
+    @pytest.mark.parametrize(
+        "shape",
         [
-            [[0, 5], [5, 10], [10, 5], [5, 0]],
-            [[10, 10], [30, 10], [30, 30], [10, 30]],
+            pytest.param((1, 6), id="wrong-width"),
+            pytest.param((8,), id="missing-batch-axis"),
         ],
-        dtype=np.float32,
     )
-    flat = nested.reshape(2, 8)
+    def test_rejects_invalid_corner_shapes(self, shape: tuple[int, ...]) -> None:
+        """Reject a wrong row width or a missing batch axis."""
+        corners = np.zeros(shape, dtype=np.float32)
 
-    np.testing.assert_array_equal(obb_polygon_area(flat), obb_polygon_area(nested))
-    np.testing.assert_array_equal(
-        obb_polygon_area(np.empty((0, 8), dtype=np.float32)),
-        np.empty((0,), dtype=np.float64),
-    )
-
-
-def test_obb_polygon_area_rejects_invalid_corner_shapes() -> None:
-    """Malformed corner shapes still raise a clear ValueError."""
-    with pytest.raises(ValueError, match=r"\(N, 4, 2\) or \(N, 8\)"):
-        obb_polygon_area(np.zeros((1, 6), dtype=np.float32))
-    with pytest.raises(ValueError, match=r"\(N, 4, 2\) or \(N, 8\)"):
-        obb_polygon_area(np.zeros((8,), dtype=np.float32))
+        with pytest.raises(ValueError, match=r"\(N, 4, 2\) or \(N, 8\)"):
+            obb_polygon_area(corners)
 
 
 def test_detections_area_accepts_flat_oriented_box_corners() -> None:
