@@ -1294,6 +1294,10 @@ class TestJSONSinkPaths:
             pytest.param({PurePosixPath("a"): 1, "a": 2}, id="path-key-first"),
             pytest.param({"a": 2, PurePosixPath("a"): 1}, id="string-key-first"),
             pytest.param({PurePosixPath("7"): 1, 7: 2}, id="integer-key"),
+            pytest.param({PurePosixPath("null"): 1, None: 2}, id="none-key"),
+            pytest.param(
+                {np.datetime64("NaT"): 2, PurePosixPath("null"): 1}, id="nat-key"
+            ),
         ],
     )
     def test_colliding_path_keys_raise(

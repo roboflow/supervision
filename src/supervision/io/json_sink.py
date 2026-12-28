@@ -390,11 +390,15 @@ class JSONSink:
             if isinstance(key, (np.datetime64, PurePath)) and isinstance(new_key, str):
                 converted_names.add(new_key)
         result = value if replaced is None else replaced
-        # A year-only date or a path and a number can have the same encoded name even
-        # though they are distinct Python keys. Other keys keep their behavior.
+        # A year-only date or a path can have the same encoded name as a number or
+        # `None`, although they are distinct Python keys. Other keys are unchanged.
         if converted_names:
             for key in result:
-                if isinstance(key, (int, float)) and json.dumps(key) in converted_names:
+                if (
+                    # Only these keys are encoded under a name other than themselves.
+                    (key is None or isinstance(key, (int, float)))
+                    and json.dumps(key) in converted_names
+                ):
                     raise ValueError("Normalized dictionary keys have a collision.")
         return result
 
