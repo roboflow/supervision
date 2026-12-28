@@ -382,16 +382,11 @@ _ARRAY_TOKENS = re.compile(
     r'[\[\]{}]|"(?:\\.|[^"\\])*"\s*:?|(?<!\w)\'(?:\\.|[^\'\\])*\'\s*:?'
 )
 
-#: Match an empty array that states "no detections": it starts or ends a line or a
-#: fenced block, alone or as the last field of an object, or it is a field of an
-#: object that starts one. Other empty brackets are incidental.
-_EMPTY_PAYLOAD = re.compile(
-    r"(?:^|```(?:json)?)[^\S\n]*\[\s*\]"
-    r"|\[\s*\](?:[^\S\n]|\})*(?:$|```)"
-    # An object field: earlier fields hold no brackets; \x22 and \x27 are quotes.
-    r"|(?:^|```(?:json)?)[^\S\n]*\{[^{}\[\]]*?[\x22\x27]\s*:\s*\[\s*\]",
-    re.IGNORECASE | re.MULTILINE,
-)
+#: Match blanks, commas and code fences up to the next detection object.
+_NEXT_OBJECT = re.compile(r"(?:[\s,]|```\w*)*(?=\{)")
+
+#: Match the same separators up to the end, or up to a cut-off object without any `}`.
+_OBJECTS_END = re.compile(r'(?:[\s,]|```\w*)*(?:\{\s*(?:"[^}]*)?)?')
 
 
 def _find_qwen_detection_array(text: str) -> int:
@@ -494,75 +489,43 @@ def _as_finite_box(value: Any) -> npt.NDArray[np.float64] | None:
     return box
 
 
-def _decode_qwen_detection_objects(text: str) -> tuple[list[dict[str, Any]], str]:
-    """Decode standalone Qwen objects and hide their fields from array selection.
+def _decode_lone_objects(text: str, box_key: str) -> list[dict[str, Any]]:
+    r"""Decode a model response that is nothing but detection objects.
+
+    Blanks, commas and code fences may stand around the objects. With any other
+    content, an object can be an example of the format, so none is read.
 
     Args:
-        text: Raw model response, possibly with prose and Markdown fences.
+        text: Raw model response.
+        box_key: Key that marks a detection object, such as `bbox_2d`.
 
     Returns:
-        Complete top-level objects with a `bbox_2d` key, in response order, and
-        text for array selection. These objects are overwritten with `#` so
-        arrays in their fields cannot become response payloads, while brackets
-        next to them still have text on that side. Any other object stays in the
-        text, because it can wrap the detection array.
+        Objects in response order, without a last one that is cut off before any `}`,
+        or an empty list when the response holds anything else.
 
     Example:
         ```pycon
-        >>> objects, _ = _decode_qwen_detection_objects(
-        ...     '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}'
-        ... )
-        >>> [item["label"] for item in objects]
-        ['cat']
+        >>> cat = '{"box_2d": [1, 2, 3, 4], "label": "cat"}'
+        >>> _decode_lone_objects(f"```json\n{cat}\n```", "box_2d")
+        [{'box_2d': [1, 2, 3, 4], 'label': 'cat'}]
+        >>> _decode_lone_objects(f"Format: {cat}", "box_2d")
+        []
 
         ```
     """
-    # A bracket that opens a JSON or Python value rather than prose.
-    value_opening = re.compile(
-        r'\{\s*["\'}]|\[\s*(?:[\[\]{"\'\d-]|null|true|false|None|True|False)'
-    )
+    decoder = json.JSONDecoder()
     objects: list[dict[str, Any]] = []
-    array_parts: list[str] = []
-    depth = 0
-    start = None
-    cursor = 0
-    for token in _ARRAY_TOKENS.finditer(text):
-        symbol = token.group()
-        if symbol in ("[", "{"):
-            if depth == 0:
-                # A bracket describing JSON in prose need not have a closing one.
-                if value_opening.match(text, token.start()) is None:
-                    continue
-                if symbol == "{":
-                    start = token.start()
-            depth += 1
-        elif symbol in ("]", "}") and depth:
-            depth -= 1
-            if depth == 0 and start is not None:
-                # A nested object or quoted brace is part of this span, so it
-                # can never become a separate detection if the root is rejected.
-                end = token.end()
-                try:
-                    decoded = json.loads(text[start:end])
-                except ValueError:
-                    # A malformed object, such as a Python literal, or one with an
-                    # oversized integer can still wrap a readable detection array.
-                    decoded = {}
-                except RecursionError:
-                    # Array decoding could hit the same depth limit, so hide it.
-                    decoded = None
-                is_detection = decoded is not None and "bbox_2d" in decoded
-                if is_detection:
-                    objects.append(decoded)
-                if is_detection or decoded is None:
-                    array_parts.extend((text[cursor:start], "#" * (end - start)))
-                    cursor = end
-                start = None
-
-    if not array_parts:
-        return objects, text
-    array_parts.append(text[cursor:])
-    return objects, "".join(array_parts)
+    position = 0
+    while opening := _NEXT_OBJECT.match(text, position):
+        try:
+            item, position = decoder.raw_decode(text, opening.end())
+        except (ValueError, RecursionError):
+            # Cut off, malformed, an oversized integer or too deep nesting.
+            break
+        if box_key not in item:
+            return []
+        objects.append(item)
+    return objects if _OBJECTS_END.fullmatch(text, position) else []
 
 
 def from_qwen_2_5_vl(
@@ -581,8 +544,10 @@ def from_qwen_2_5_vl(
       ]
       ```
 
-    A single detection object that is not wrapped in a list is accepted too, and
-    so is a list held by another object, such as `{"detections": [...]}`.
+    A list held by another object, such as `{"detections": [...]}`, is accepted too.
+    Without a list, detection objects are read only when the response is nothing
+    else, apart from code fences. In any other text they can be an example of the
+    format, so they are skipped.
 
     A truncated response yields every complete detection before the cut. Items
     are skipped if they lack a four-coordinate box or any coordinate is non-finite
@@ -611,14 +576,11 @@ def from_qwen_2_5_vl(
     out_w, out_h = _validate_resolution(resolution_wh)
 
     response = result.strip()
-    objects, array_text = _decode_qwen_detection_objects(response)
-
-    # Locate the array without considering brackets inside standalone objects.
-    # Parse the original slice so the array decoder sees exactly the input.
-    start = _find_qwen_detection_array(array_text)
-    if not array_text.startswith("[", start):
-        data = objects
-    else:
+    data = None
+    # Decode from the detection array itself so Markdown fences and backticks
+    # inside JSON strings never become payload delimiters.
+    start = _find_qwen_detection_array(response)
+    if response.startswith("[", start):
         text = re.sub(r"```$", "", response[start:]).strip()
 
         # Recovery reads the unsliced response first: the last closing bracket can
@@ -630,6 +592,9 @@ def from_qwen_2_5_vl(
 
         try:
             data, _ = json.JSONDecoder().raw_decode(unsliced)
+        except RecursionError:
+            # The recovery below would exceed the same depth limit.
+            data = None
         except ValueError:
             repaired = recover_truncated_qwen_2_5_vl_response(unsliced)
             if repaired is None:
@@ -639,7 +604,6 @@ def from_qwen_2_5_vl(
             else:
                 # A Python-style list may be followed by prose with more brackets.
                 # Try each closing bracket until a complete literal is found.
-                data = None
                 for match in re.finditer(r"\]", text):
                     try:
                         data = ast.literal_eval(text[: match.end()])
@@ -647,21 +611,14 @@ def from_qwen_2_5_vl(
                     except (ValueError, SyntaxError, TypeError):
                         continue
 
-        if objects:
-            # The located array can be incidental, so search the whole response.
-            is_explicit_empty = _EMPTY_PAYLOAD.search(array_text) is not None
-            # Only arrays containing direct detection items take precedence.
-            has_detections = (
-                # Malformed array recovery can return a non-list value.
-                isinstance(data, list)
-                # A list of metadata objects has no direct detection item.
-                and any(isinstance(item, dict) and "bbox_2d" in item for item in data)
-            )
-            if not has_detections and not is_explicit_empty:
-                data = objects
-
-    if not isinstance(data, list):
-        return (np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str))
+    # Without a list of detections, the response can still be lone objects.
+    if not (
+        # Recovery of a malformed array can return a value that is not a list.
+        isinstance(data, list)
+        # An array can also be a field of a lone object, such as its tags.
+        and any(isinstance(item, dict) and "bbox_2d" in item for item in data)
+    ):
+        data = _decode_lone_objects(response, "bbox_2d")
 
     boxes_list = []
     labels_list = []
@@ -1589,9 +1546,9 @@ def from_google_gemini_2_0(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
-    # A bare detection object is read like a list of one.
+    # Without a list, the response must be nothing but detection objects.
     if isinstance(data, dict):
-        data = [data]
+        data = _decode_lone_objects(result, "box_2d")
 
     if not isinstance(data, list):
         return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str)
@@ -1671,9 +1628,9 @@ def from_google_gemini_2_5(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
-    # A bare detection object is read like a list of one.
+    # Without a list, the response must be nothing but detection objects.
     if isinstance(data, dict):
-        data = [data]
+        data = _decode_lone_objects(result, "box_2d")
 
     empty_result = (
         np.empty((0, 4)),
