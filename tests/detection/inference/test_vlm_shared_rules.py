@@ -466,8 +466,14 @@ class TestVlmSingleObject:
             ),
             pytest.param(
                 '{"metadata": [{"bbox_2d": [1, 2, 3, 4], "label": "cat"}]}',
-                [],
-                id="nested-metadata-array",
+                ["cat"],
+                id="array-under-any-key",
+            ),
+            pytest.param(
+                '```json\n{"objects": [{"bbox_2d": [1, 2, 3, 4], "label": "cat"}, '
+                '{"bbox_2d": [5, 6, 7, 8], "label": "dog"}]}\n```',
+                ["cat", "dog"],
+                id="fenced-wrapped-array",
             ),
             pytest.param(
                 '```json\n[]\n```\nExample: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
@@ -480,15 +486,56 @@ class TestVlmSingleObject:
                 id="labeled-empty-array-before-example",
             ),
             pytest.param(
+                "Use [] when nothing is found.\n```json\n[]\n```\n"
+                'Example: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                [],
+                id="incidental-then-fenced-empty-array-before-example",
+            ),
+            pytest.param(
+                '{"detections": []}\n'
+                'Example: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                [],
+                id="wrapped-empty-array-before-example",
+            ),
+            pytest.param(
+                '{"detections": [], "count": 0}\n'
+                'Example: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                [],
+                id="wrapped-empty-array-before-other-field",
+            ),
+            pytest.param(
+                "```\n{\n  'count': 0,\n  'detections': [],\n  'done': True\n}\n```\n"
+                'Example: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                [],
+                id="multiline-literal-wrapped-empty-array-before-example",
+            ),
+            pytest.param(
+                'Answer {"detections": [], "count": 0} when nothing is found.\n'
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                ["cat"],
+                id="wrapped-empty-array-inside-prose",
+            ),
+            pytest.param(
                 "Use a { to open an object.\n```json\n"
                 '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```',
                 ["cat"],
                 id="unmatched-prose-brace",
             ),
             pytest.param(
+                "Use [ to begin a list.\n```json\n"
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```',
+                ["cat"],
+                id="unmatched-prose-bracket",
+            ),
+            pytest.param(
                 'Thinking [] about a cat. {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
                 ["cat"],
                 id="incidental-empty-array",
+            ),
+            pytest.param(
+                'Thinking [] {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                ["cat"],
+                id="incidental-empty-array-next-to-object",
             ),
             pytest.param(
                 'Notes: [{"name": "pet"}]\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
@@ -530,13 +577,21 @@ class TestVlmSingleObject:
         not getattr(sys, "get_int_max_str_digits", lambda: 0)(),
         reason="Python has no active integer-string digit limit",
     )
-    def test_qwen_keeps_detection_before_oversized_integer(self) -> None:
+    @pytest.mark.parametrize(
+        "field",
+        [
+            pytest.param("{}", id="number"),
+            pytest.param("[{}]", id="number-list"),
+            pytest.param('[{{"id": {}}}]', id="object-list"),
+        ],
+    )
+    def test_qwen_keeps_detection_before_oversized_integer(self, field: str) -> None:
         """An unreadable integer in a later object leaves the first detection intact."""
         max_digits = getattr(sys, "get_int_max_str_digits", lambda: 0)()
         oversized_integer = "9" * (max_digits + 1)
         result = (
             '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'
-            f'{{"irrelevant": {oversized_integer}}}'
+            f'{{"irrelevant": {field.format(oversized_integer)}}}'
         )
 
         detections = Detections.from_vlm(

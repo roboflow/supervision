@@ -879,9 +879,12 @@ def load_coco_annotations(
     """Load COCO annotations and convert them to
     :class:`~supervision.detection.core.Detections`.
 
-    If `force_masks` is `False`, masks are still loaded for images whose annotations
-    include a `segmentation` field. This keeps mask handling consistent with other
-    dataset loaders that infer masks from annotation content.
+    If `force_masks` is `False`, masks are still loaded for images with at least one
+    annotation whose `segmentation` holds a non-empty polygon part or an RLE with
+    `counts`. An image whose segmentations are all missing, hold only empty polygon
+    parts or are RLEs without `counts` loads with `mask=None`. This keeps mask
+    handling consistent with other dataset loaders that infer masks from annotation
+    content.
 
     Args:
         images_directory_path: Path to the image directory.

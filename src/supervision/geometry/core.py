@@ -147,6 +147,7 @@ def _midpoint(start: float, end: float) -> float:
     is converted to the floating-point type before arithmetic. A NumPy
     `float64` operand produces a `float64` result unless either operand is
     `longdouble`, in which case both operands are promoted to `longdouble`.
+    Any other type, such as `Fraction`, keeps its own arithmetic.
 
     Example:
         ```pycon
@@ -158,6 +159,10 @@ def _midpoint(start: float, end: float) -> float:
     """
     start = _unbox_coordinate(start)
     end = _unbox_coordinate(end)
+    real_types = (int, float, np.floating)
+    if not (isinstance(start, real_types) and isinstance(end, real_types)):
+        # The checks below reject other types, which define their own arithmetic.
+        return (start + end) / 2
     if not isinstance(start, (float, np.floating)) and not isinstance(
         end, (float, np.floating)
     ):
@@ -186,6 +191,26 @@ def _midpoint(start: float, end: float) -> float:
         if abs(start) >= two_tiny and abs(end) >= two_tiny:
             return start / 2 + end / 2
     return (start + end) / 2
+
+
+def _scaled_padding(padding: float, sides: int, coordinate: float) -> float:
+    """Multiply padding by `sides` in a type that `coordinate` can add safely.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _scaled_padding(np.uint8(200), sides=2, coordinate=300)
+        400
+
+        ```
+    """
+    if not isinstance(padding, np.integer):
+        return sides * padding
+    if isinstance(coordinate, (float, np.number)):
+        # Scale in the promoted dtype, since the padding's own dtype can wrap.
+        return type(coordinate)(sides) * padding
+    # NumPy would force a Python integer into the dtype of the padding.
+    return sides * int(padding)
 
 
 def _is_integral(value: float) -> bool:
@@ -410,10 +435,10 @@ class Rect:
         width = int(width) if isinstance(width, np.unsignedinteger) else width
         height = int(height) if isinstance(height, np.unsignedinteger) else height
         return Rect(
-            x=x - padding,
-            y=y - padding,
-            width=width + 2 * padding,
-            height=height + 2 * padding,
+            x=x - _scaled_padding(padding, sides=1, coordinate=x),
+            y=y - _scaled_padding(padding, sides=1, coordinate=y),
+            width=width + _scaled_padding(padding, sides=2, coordinate=width),
+            height=height + _scaled_padding(padding, sides=2, coordinate=height),
         )
 
     def as_xyxy_int_tuple(self) -> tuple[int, int, int, int]:
