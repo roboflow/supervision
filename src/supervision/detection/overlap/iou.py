@@ -5,6 +5,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Iterator, Sequence
 from enum import Enum
+from fractions import Fraction
 from typing import Any, cast, overload
 
 import numpy as np
@@ -22,6 +23,9 @@ _HAS_BITWISE_COUNT = hasattr(np, "bitwise_count")
 #: Largest pixel count whose float32 sum is still exact (``2**24``); masks with
 #: more pixels count in float64 instead.
 _FLOAT32_EXACT_PIXELS = 2**24
+
+#: Largest magnitude up to which float64 holds every integer exactly (``2**53``).
+_FLOAT64_EXACT_INTEGERS = 2**53
 
 
 #: Upper bound, in bytes, of the temporary the packed intersection kernel builds
@@ -580,6 +584,48 @@ def _box_overlap_float64(
     return out
 
 
+_SQRT_FLOAT64_EPS = float(np.sqrt(np.finfo(np.float64).eps))
+
+
+def _coco_box_side(
+    start: npt.NDArray[np.float64],
+    side: npt.NDArray[np.float64],
+    end: npt.NDArray[np.float64],
+) -> npt.NDArray[np.float64]:
+    """Return a COCO box side for its area: `side`, or `end - start` far out.
+
+    pycocotools takes the area as `w * h` and the intersection from the far edge
+    `end = start + side`. Far from the origin float64 spaces numbers widely, 2 apart
+    at `2**53`, so rounding can move `end` by up to the whole side, and `w * h` no
+    longer agrees with the intersection: a box could score 0 against itself. Where
+    `end` lies more than `2**26` (`1 / sqrt(eps)`) sides from the origin, use
+    `end - start`, which rounds as the intersection does, as `0.34.0` did.
+
+    Args:
+        start: ``(N,)`` array of near edges, `x` or `y`.
+        side: ``(N,)`` array of sides, `w` or `h`.
+        end: ``(N,)`` array of far edges, `start + side` in float64.
+
+    Returns:
+        ``(N,)`` array of sides for the area, at least 0.
+
+    Examples:
+        ```pycon
+        >>> start = np.array([2.0**53])
+        >>> side = np.array([1.25])
+        >>> _coco_box_side(start, side, start + side)
+        array([2.])
+
+        ```
+    """
+    # A product, unlike `np.spacing(0)`, is exactly 0 when `end` is 0. A tiny nonzero
+    # `end` underflows the product toward 0, which only rounds this test, so the
+    # flag is ignored rather than raised under `np.errstate(all="raise")`.
+    with np.errstate(under="ignore"):
+        coarse = np.abs(end) * _SQRT_FLOAT64_EPS > np.abs(side)
+    return np.maximum(np.where(coarse, end - start, side), 0.0)
+
+
 def box_iou_batch_with_jaccard(
     boxes_true: Sequence[Sequence[float]],
     boxes_detection: Sequence[Sequence[float]],
@@ -644,15 +690,14 @@ def box_iou_batch_with_jaccard(
     if len(boxes_detection) == 0 or len(boxes_true) == 0:
         return np.empty((len(boxes_detection), len(boxes_true)), dtype=np.float64)
 
-    # Smallest number to avoid division by zero.
-    eps = np.spacing(1)
     gt = np.asarray(boxes_true, dtype=np.float64)
     dt = np.asarray(boxes_detection, dtype=np.float64)
     crowd = np.asarray(is_crowd, dtype=bool)
 
-    # Boxes are [x, y, w, h]. Build the far corners as `x2 = x + w` (rather than
-    # reusing `w`) so that the area/intersection arithmetic is bit-identical to
-    # the per-pair reference it replaces.
+    # Boxes are [x, y, w, h]. Use pycocotools' `bbIou` arithmetic, so an IoU that
+    # lands exactly on a COCO threshold matches as it does there: the
+    # intersection from the far corners `x + w`, each area from `w * h` (see
+    # `_coco_box_side` for boxes far from the origin), and no epsilon in the union.
     gt_x2, gt_y2 = gt[:, 0] + gt[:, 2], gt[:, 1] + gt[:, 3]
     dt_x2, dt_y2 = dt[:, 0] + dt[:, 2], dt[:, 1] + dt[:, 3]
 
@@ -665,21 +710,32 @@ def box_iou_batch_with_jaccard(
         inter_y2 - inter_y1, 0.0
     )
 
-    area_det = np.maximum(dt_x2 - dt[:, 0], 0.0) * np.maximum(dt_y2 - dt[:, 1], 0.0)
-    area_gt = np.maximum(gt_x2 - gt[:, 0], 0.0) * np.maximum(gt_y2 - gt[:, 1], 0.0)
+    det_w = _coco_box_side(start=dt[:, 0], side=dt[:, 2], end=dt_x2)
+    det_h = _coco_box_side(start=dt[:, 1], side=dt[:, 3], end=dt_y2)
+    gt_w = _coco_box_side(start=gt[:, 0], side=gt[:, 2], end=gt_x2)
+    gt_h = _coco_box_side(start=gt[:, 1], side=gt[:, 3], end=gt_y2)
+    area_det = det_w * det_h
+    area_gt = gt_w * gt_h
 
     # For a crowd ground truth a detection may match any subregion, so its union
     # collapses to the detection area; otherwise use the standard box union.
-    iou: npt.NDArray[np.float64] = np.empty((len(dt), len(gt)), dtype=np.float64)
+    iou: npt.NDArray[np.float64] = np.zeros((len(dt), len(gt)), dtype=np.float64)
     if not np.any(crowd):
-        area_norm = area_det[:, None] + area_gt[None, :] - area_inter + eps
+        area_norm = area_det[:, None] + area_gt[None, :] - area_inter
     else:
         area_norm = np.where(
             crowd[None, :],
-            area_det[:, None] + eps,
-            area_det[:, None] + area_gt[None, :] - area_inter + eps,
+            area_det[:, None],
+            area_det[:, None] + area_gt[None, :] - area_inter,
         )
-    np.divide(area_inter, area_norm, out=iou)
+    # Divide only where the boxes overlap, as pycocotools does: disjoint and
+    # zero-area boxes keep 0 without computing 0 / 0, and a NaN coordinate,
+    # which makes the intersection NaN, still gives NaN.
+    np.divide(area_inter, area_norm, out=iou, where=area_inter != 0)
+    # `x + w - x` can differ from `w` by a rounding step, so identical boxes can
+    # score just above 1.0. Clip as `oriented_box_iou_batch` does; no COCO
+    # threshold is above 0.95, so matches are unchanged.
+    np.clip(iou, 0.0, 1.0, out=iou)
     return iou
 
 
@@ -752,6 +808,54 @@ def _overlapping_envelope_pairs(
     return cast(tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]], np.nonzero(overlap))
 
 
+def _float_side_rounds_integers(
+    boxes_true: npt.NDArray[np.number],
+    boxes_detection: npt.NDArray[np.number],
+) -> bool:
+    """Tell whether a float side would round the corners of an integer side.
+
+    NumPy subtracts 64-bit integer corners and float32 or float64 ones in float64,
+    which holds every integer only up to `2**53` in magnitude. Only finite float
+    sides count, so non-finite corners keep the float64 path and its `0.0` overlap.
+
+    Args:
+        boxes_true: Convex quads shaped `(N, 4, 2)`.
+        boxes_detection: Convex quads shaped `(M, 4, 2)`.
+
+    Returns:
+        Whether one side is integer, the other is finite float32 or float64, and
+        an integer corner lies beyond `2**53` in magnitude.
+
+    Examples:
+        ```pycon
+        >>> square = np.array([[[0, 0], [2, 0], [2, 2], [0, 2]]], dtype=np.int64)
+        >>> _float_side_rounds_integers(square + 2**53 + 1, square.astype(float))
+        True
+        >>> _float_side_rounds_integers(square + 2**53 - 2, square.astype(float))
+        False
+        >>> long_double = square.astype(np.longdouble)
+        >>> _float_side_rounds_integers(square + 2**53 + 1, long_double)
+        False
+
+        ```
+    """
+    if boxes_true.dtype.kind in "iu":
+        integer_boxes, float_boxes = boxes_true, boxes_detection
+    else:
+        integer_boxes, float_boxes = boxes_detection, boxes_true
+    if integer_boxes.dtype.kind not in "iu" or integer_boxes.size == 0:
+        return False
+    # Complex and long double sides keep NumPy's own promotion, even where long
+    # double is as narrow as float64.
+    if float_boxes.dtype.type not in (np.float32, np.float64):
+        return False
+    # Python integers compare exactly, where NumPy 1.x rounds a uint64 to float64.
+    largest, smallest = int(integer_boxes.max()), int(integer_boxes.min())
+    if max(largest, -smallest) <= _FLOAT64_EXACT_INTEGERS:
+        return False
+    return bool(np.isfinite(float_boxes).all())
+
+
 def _oriented_box_pair_intersections(
     boxes_true: npt.NDArray[np.number],
     boxes_detection: npt.NDArray[np.number],
@@ -783,6 +887,18 @@ def _oriented_box_pair_intersections(
     envelopes_detection = (
         envelopes_true if is_self_comparison else _aabb_envelopes(boxes_detection)
     )
+    integer_pair = boxes_true.dtype.kind in "iu" and boxes_detection.dtype.kind in "iu"
+    exact_mixed_pair = _float_side_rounds_integers(boxes_true, boxes_detection)
+    # Compare envelopes as Python numbers where float64 promotion would round them.
+    if (
+        # Mixed signed and unsigned integers can promote to float64, erasing a
+        # one-unit overlap before the pair reaches the intersection calculation.
+        (integer_pair and np.result_type(boxes_true, boxes_detection).kind == "f")
+        # Python compares an integer with a float exactly; NumPy rounds it first.
+        or exact_mixed_pair
+    ):
+        envelopes_true = envelopes_true.astype(object)
+        envelopes_detection = envelopes_detection.astype(object)
     rows, cols = _overlapping_envelope_pairs(envelopes_true, envelopes_detection)
     if is_self_comparison:
         upper = rows <= cols
@@ -809,16 +925,16 @@ def _oriented_box_pair_intersections(
         local_polygons_detection = (
             boxes_detection - local_origins_detection[:, None, :]
         ).astype(np.float32)
-    # Float32 inputs already have quantized origins, so their envelope minima
-    # can be reused without loss. Float64 inputs may retain unit differences at
-    # large origins; keep their pair offsets in float64 until each pair's local
-    # cast instead of rounding absolute minima to float32 up front.
-    origins_true_float32 = (
-        local_origins_true if boxes_true.dtype == np.float32 else None
-    )
-    origins_detection_float32 = (
-        local_origins_detection if boxes_detection.dtype == np.float32 else None
-    )
+    # Subtract integer origins exactly, even across the full signed range.
+    # Other pairs need NumPy's native promotion and casting rules.
+    if integer_pair:
+        local_origins_true = local_origins_true.astype(object, copy=False)
+        local_origins_detection = local_origins_detection.astype(object, copy=False)
+    elif exact_mixed_pair:
+        # Python rounds an integer minus a float; fractions subtract both exactly.
+        to_fraction = np.frompyfunc(Fraction, 1, 1)
+        local_origins_true = to_fraction(local_origins_true)
+        local_origins_detection = to_fraction(local_origins_detection)
     polygon_i_buffer = np.empty((4, 2), dtype=np.float32)
     polygon_j_buffer = np.empty((4, 2), dtype=np.float32)
     intersections = np.zeros(len(rows), dtype=np.float64)
@@ -826,12 +942,8 @@ def _oriented_box_pair_intersections(
         # Rebase precomputed local polygons to the shared overlap origin. This
         # preserves translation-invariant float32 geometry without repeating
         # corner reductions and casts for every candidate pair.
-        if origins_true_float32 is not None and origins_detection_float32 is not None:
-            origin_i = origins_true_float32[i]
-            origin_j = origins_detection_float32[j]
-        else:
-            origin_i = local_origins_true[i]
-            origin_j = local_origins_detection[j]
+        origin_i = local_origins_true[i]
+        origin_j = local_origins_detection[j]
         pair_origin = np.minimum(origin_i, origin_j)
         offset_i = (origin_i - pair_origin).astype(np.float32, copy=False)
         offset_j = (origin_j - pair_origin).astype(np.float32, copy=False)
@@ -1557,6 +1669,7 @@ def _try_boxed_mask_iou(
     masks_true: npt.NDArray[np.bool_],
     masks_detection: npt.NDArray[np.bool_],
     overlap_metric: OverlapMetric,
+    float64_overlap: bool = False,
 ) -> npt.NDArray[np.floating] | None:
     """Count shared pixels only for masks whose boxes intersect, and only over the rows
     of the box. Requires NumPy >= 2.0.
@@ -1566,6 +1679,7 @@ def _try_boxed_mask_iou(
         masks_detection: Boolean masks of shape `(M, H, W)`, not empty. When it is
             `masks_true` itself, each pair is counted once.
         overlap_metric: Pairwise overlap measure.
+        float64_overlap: Divide exact counts in float64 for threshold comparisons.
 
     Returns:
         Pairwise overlap of shape `(N, M)`, or `None` if comparing the rows of all
@@ -1612,7 +1726,7 @@ def _try_boxed_mask_iou(
     detection_words = (
         true_words if symmetric else _pack_boxed_masks(masks_detection, detection_boxes)
     )
-    count_dtype = _count_dtype(height * width)
+    count_dtype = np.float64 if float64_overlap else _count_dtype(height * width)
     intersection_area = np.zeros(intersecting.shape, dtype=count_dtype)
     for index in np.flatnonzero(intersecting.any(axis=1)).tolist():
         columns = np.flatnonzero(intersecting[index])
@@ -1703,12 +1817,10 @@ def _mask_iou_batch_packed(
     overlap_metric: OverlapMetric,
     memory_limit: int,
     filled_bytes: int = 0,
+    *,
+    float64_overlap: bool = False,
 ) -> npt.NDArray[np.floating]:
-    """Internal function.
-
-    Chunked bit-packed overlap of two non-empty boolean mask stacks, sized to
-    `memory_limit`. Counts are exact integers, so the result equals the float
-    matmul path of :func:`~supervision.detection.overlap.iou.mask_iou_batch`.
+    """Compute chunked bit-packed overlap of two non-empty boolean mask stacks.
 
     Args:
         masks_true: 3D boolean `np.ndarray` of shape `(N, H, W)`.
@@ -1717,6 +1829,8 @@ def _mask_iou_batch_packed(
             between pairs of masks (e.g., IoU, IoS).
         memory_limit: Memory limit in MB that sizes the chunks of `masks_true`.
         filled_bytes: Bytes held by dense copies of masked inputs.
+        float64_overlap: Divide exact counts in float64 for threshold comparisons.
+            By default use the same precision as the dense matrix product.
 
     Returns:
         Pairwise overlap of shape `(N, M)`.
@@ -1724,7 +1838,7 @@ def _mask_iou_batch_packed(
     true_count, detection_count = len(masks_true), len(masks_detection)
     pixels = masks_true.shape[1] * masks_true.shape[2]
     limit_bytes = memory_limit * 1024 * 1024
-    count_dtype = _count_dtype(pixels)
+    count_dtype = np.float64 if float64_overlap else _count_dtype(pixels)
     packed_words = _pack_masks(masks_detection)
     detection_counts = _count_pixels(packed_words)
     detection_area = detection_counts.astype(count_dtype)
@@ -1897,7 +2011,7 @@ def _try_compact_mask_iou(
     masks_detection: npt.NDArray[np.bool_],
     overlap_metric: OverlapMetric,
 ) -> npt.NDArray[np.floating] | None:
-    """Encode only after both batches qualify, reusing one encoding for self-IoU.
+    """Compute overlap from tight crops when both mask stacks qualify.
 
     Args:
         masks_true: Boolean reference masks of shape ``(N, H, W)``.
@@ -1920,6 +2034,17 @@ def _try_compact_mask_iou(
 
         ```
     """
+    compact = _try_compact_masks(masks_true, masks_detection)
+    if compact is None:
+        return None
+    return compact_mask_iou_batch(*compact, overlap_metric)
+
+
+def _try_compact_masks(
+    masks_true: npt.NDArray[np.bool_],
+    masks_detection: npt.NDArray[np.bool_],
+) -> tuple[CompactMask, CompactMask] | None:
+    """Encode tight crops only if both stacks qualify, sharing self-IoU inputs."""
     boxes_true = _small_crop_boxes(masks_true)
     if boxes_true is None:
         return None
@@ -1935,7 +2060,7 @@ def _try_compact_mask_iou(
         if symmetric
         else CompactMask.from_dense(masks_detection, boxes_detection, shape)
     )
-    return compact_mask_iou_batch(compact_true, compact_detection, overlap_metric)
+    return compact_true, compact_detection
 
 
 def _as_dense_masks(masks: npt.NDArray[Any] | CompactMask) -> npt.NDArray[Any]:

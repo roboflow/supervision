@@ -1,4 +1,4 @@
-# heatmap and tracking
+# Heatmap and tracking
 
 ## 👋 hello
 
@@ -46,8 +46,8 @@ This script performs heatmap and tracking analysis using an object-detection mod
   - `--source_weights_path`: Required. Specifies the path to the weights file for the YOLO model. This file contains the trained model data necessary for object detection.
   - `--source_video_path` (optional): The path to the source video file that will be analyzed. This is the input video on which crowd analysis will be performed. If not specified default is `people-walking.mp4` from supervision assets
   - `--target_video_path` (optional): The path to save the output.mp4 video with annotations.
-  - `--confidence_threshold` (optional): Sets the confidence threshold for the YOLO model to filter detections. Default is `0.3`. This determines how confident the model should be to recognize an object in the video.
-  - `--iou_threshold` (optional): Specifies the IOU (Intersection Over Union) threshold for the model. Default is 0.7. This value is used to manage object detection accuracy, particularly in distinguishing between different objects.
+  - `--confidence_threshold` (optional): Sets the confidence threshold for the YOLO model to filter detections. Default is `0.35`. This determines how confident the model should be to recognize an object in the video.
+  - `--iou_threshold` (optional): Specifies the IOU (Intersection Over Union) threshold for the model. Default is 0.5. This value is used to manage object detection accuracy, particularly in distinguishing between different objects.
   - `--heatmap_alpha` (optional): Opacity of the overlay mask, between 0 and 1.
   - `--radius` (optional): Radius of the heat circle.
   - `--track_activation_threshold` (optional): Detection confidence threshold for track activation.

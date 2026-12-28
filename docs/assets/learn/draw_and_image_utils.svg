@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" role="img" aria-labelledby="t d">
+<title id="t">Letterbox and map boxes back</title>
+<desc id="d">A wide frame shrinks into a square model input with grey padding. The detected box is then mapped back to the original frame with the scale and padding.</desc>
+<style>
+text{font-family:system-ui,sans-serif;fill:#f1f5f9}
+.dim{fill:#94a3b8}
+#g{transform:translate(360px,100px) scale(0.8);transform-origin:0 0;animation:mv 10s infinite}
+#back{animation:bk 10s infinite}
+@keyframes mv{0%,12%{transform:translate(30px,60px) scale(1)}40%,100%{transform:translate(360px,100px) scale(0.8)}}
+@keyframes bk{0%,60%{opacity:0}72%,92%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<rect width="640" height="300" rx="10" fill="#1e2430"/>
+<text x="30" y="40" style="font-size:15px;font-weight:700">original frame, 1920 x 1080</text><circle cx="155" cy="106" r="11" fill="#aeb7c6"/><rect x="140" y="120" width="30" height="56" rx="9" fill="#aeb7c6"/>
+<rect x="30" y="60" width="250" height="141" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="360" y="40" style="font-size:15px;font-weight:700">model input, 640 x 640</text>
+<rect x="360" y="56" width="200" height="200" fill="#6b7280"/>
+<g id="g"><rect width="250" height="141" fill="#3b4252"/><circle cx="125" cy="46" r="11" fill="#aeb7c6"/><rect x="110" y="60" width="30" height="56" rx="9" fill="#aeb7c6"/><rect x="92" y="30" width="66" height="96" fill="none" stroke="#ff5a4d" stroke-width="3"/></g>
+<g id="back"><path d="M450 262 C 390 290, 290 290, 262 214" fill="none" stroke="#f1f5f9" stroke-width="2" stroke-dasharray="6 4"/><path d="M262 204 l-6 12 l12 0 z" fill="#f1f5f9"/><rect x="30" y="60" width="250" height="141" fill="none" stroke="#f1f5f9" stroke-width="0"/><rect x="122" y="90" width="66" height="96" fill="none" stroke="#ff5a4d" stroke-width="3"/></g>
+<text class="dim" x="30" y="236" style="font-size:12px">x = (x_in - pad_x) / scale</text>
+<text class="dim" x="30" y="254" style="font-size:12px">y = (y_in - pad_y) / scale</text>
+<text class="dim" x="580" y="150" style="font-size:12px">scale 1/3</text>
+<text class="dim" x="580" y="168" style="font-size:12px">pad_y 140</text>
+</svg>

@@ -109,6 +109,7 @@ repos:
           - "types-defusedxml"
           - "types-requests"
           - "types-tqdm"
+          - "mkdocs>=1.6,<2"
 
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.3

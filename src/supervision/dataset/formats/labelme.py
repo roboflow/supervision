@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import warnings
+from itertools import chain
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +25,7 @@ from supervision.io.file import (
     read_json_file,
     save_json_file,
 )
+from supervision.utils.internal import unwrap_legacy_real_elements, warn_deprecated
 
 if TYPE_CHECKING:
     from supervision.dataset.core import DetectionDataset
@@ -66,6 +69,112 @@ def _xyxy_to_polygon(xyxy: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
     )
 
 
+#: Deprecation message for LabelMe point types that 0.34.1 still converted.
+_DEPRECATED_POINT_TYPES = (
+    "Boolean, complex or date and time LabelMe point coordinates are deprecated in "
+    "`0.34.2` and will raise `ValueError` from `0.37.0`. Pass real numbers instead."
+)
+
+
+def _validate_labelme_points(
+    points_raw: Any, shape_type: str, label: Any
+) -> npt.NDArray[np.float32]:
+    """Validate and convert LabelMe shape points to a finite ``float32`` array.
+
+    Args:
+        points_raw: Raw ``points`` field from a LabelMe shape dict.
+        shape_type: Shape type string (``"rectangle"`` or ``"polygon"``).
+        label: Shape label included in error messages.
+
+    Returns:
+        Finite ``float32`` array of shape ``(N, 2)``.
+
+    Raises:
+        ValueError: If ``points_raw`` is not an ``(N, 2)`` array convertible to
+            finite real ``float32`` coordinates (including numeric strings), or
+            contains complex values with a nonzero imaginary part, NaT values, or
+            non-finite / ``float32``-overflowing coordinates.
+
+    Note:
+        Boolean points, complex points with zero imaginary part and date or time
+        points still convert to their real value or count. All are deprecated in
+        `0.34.2` and raise `ValueError` from `0.37.0`.
+
+    Example:
+        ```pycon
+        >>> _validate_labelme_points([[1, 2], [3, 4]], "rectangle", "cat")
+        array([[1., 2.],
+               [3., 4.]], dtype=float32)
+
+        ```
+    """
+    try:
+        raw_points = np.asarray(points_raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
+            f"malformed points: {exc}"
+        ) from exc
+    if raw_points.ndim != 2 or raw_points.shape[1] != 2:
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
+            f"malformed points: expected an (N, 2) array, got shape "
+            f"{raw_points.shape}."
+        )
+    description = f"LabelMe shape of type {shape_type!r} (label={label!r})"
+    # A temporal array goes straight to the float cast, as in 0.34.1, because object
+    # conversion would turn its dates into `datetime` values. Lists are promoted to
+    # one unit by `np.asarray`, so they take the element path below instead.
+    if np.ma.is_masked(points_raw):
+        raise ValueError(f"{description} has masked point coordinates.")
+    if isinstance(points_raw, np.ndarray) and raw_points.dtype.kind in "mM":
+        # NaT converts to the minimum integer, which is no coordinate.
+        if np.isnat(raw_points).any():
+            raise ValueError(f"{description} has a NaT point coordinate.")
+        warn_deprecated(_DEPRECATED_POINT_TYPES)
+    # Plain numbers cannot hide a deprecated element type, so skip the slow scan.
+    elif isinstance(points_raw, (list, tuple)) and set(
+        map(type, chain.from_iterable(points_raw))
+    ) <= {int, float}:
+        pass
+    # Promotion hides the real element types: `np.asarray([[True, False], [5, 5]])`
+    # is an int array and mixed text turns every number into text. Convert the
+    # original elements one by one instead, as `np.array(..., dtype=float32)` did.
+    elif raw_points.dtype.kind not in "iuf" or isinstance(points_raw, (list, tuple)):
+        try:
+            elements, deprecated = unwrap_legacy_real_elements(
+                points_raw, temporal="any", python_complex=True
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"{description} has masked or self-referential point coordinates."
+            ) from exc
+        for element in elements.flat:
+            # A complex value with a nonzero imaginary part never was a coordinate.
+            if isinstance(element, (complex, np.complexfloating)):
+                raise ValueError(
+                    f"{description} has complex point coordinates; "
+                    "expected real numbers."
+                )
+            # NaT converts to the minimum integer, which is no coordinate.
+            if isinstance(element, (np.datetime64, np.timedelta64)):
+                raise ValueError(f"{description} has a NaT point coordinate.")
+        if deprecated:
+            warn_deprecated(_DEPRECATED_POINT_TYPES)
+        raw_points = elements
+    try:
+        with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            points = np.asarray(raw_points, dtype=np.float32)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{description} has malformed points: {exc}") from exc
+    if not np.isfinite(points).all():
+        raise ValueError(
+            f"LabelMe shape of type {shape_type!r} (label={label!r}) contains "
+            "non-finite or overflowing coordinates."
+        )
+    return points
+
+
 def labelme_shapes_to_detections(
     shapes: list[LabelMeDict],
     class_to_index: dict[str, int],
@@ -94,8 +203,17 @@ def labelme_shapes_to_detections(
 
     Raises:
         ValueError: If a shape is missing its ``label`` or ``points`` field.
+        ValueError: If ``points`` is not an ``(N, 2)`` array convertible to
+            finite real ``float32`` coordinates (including numeric strings), or
+            contains complex values with a nonzero imaginary part, NaT values,
+            or non-finite or ``float32``-overflowing coordinates.
         ValueError: If a ``polygon`` has fewer than 3 points.
         ValueError: If a ``rectangle`` has fewer than 2 points.
+
+    Note:
+        Boolean points, complex points with zero imaginary part and date or time
+        points still convert to their real value or count. All are deprecated in
+        `0.34.2` and raise ``ValueError`` from `0.37.0`.
 
     Warns:
         UserWarning: When unsupported shape types are encountered and skipped.
@@ -119,13 +237,7 @@ def labelme_shapes_to_detections(
                 f"LabelMe shape of type {shape_type!r} is missing the "
                 f"required {missing!r} field."
             )
-        points = np.array(points_raw, dtype=np.float32)
-        if points.ndim != 2 or points.shape[1] != 2:
-            raise ValueError(
-                f"LabelMe shape of type {shape_type!r} (label={label!r}) has "
-                f"malformed points: expected an (N, 2) array, got shape "
-                f"{points.shape}."
-            )
+        points = _validate_labelme_points(points_raw, shape_type, label)
         if shape_type == "rectangle":
             if len(points) < 2:
                 raise ValueError(
@@ -143,8 +255,10 @@ def labelme_shapes_to_detections(
             xyxy = polygon_to_xyxy(polygon=points).astype(np.float32)
             polygon = points
         if with_masks:
+            # Pass rounded float vertices so polygon_to_mask clips finite coordinates
+            # past int32 safely instead of wrapping them to INT32_MIN.
             mask = polygon_to_mask(
-                polygon=np.round(polygon).astype(np.int32),
+                polygon=np.round(polygon),
                 resolution_wh=resolution_wh,
             )
         group_id = shape.get("group_id")
@@ -394,16 +508,25 @@ def detections_to_labelme_shapes(
 def save_labelme_annotations(
     dataset: DetectionDataset,
     annotations_directory_path: str,
+    *,
+    images_directory_path: str | None = None,
 ) -> None:
     """Export a :class:`~supervision.dataset.core.DetectionDataset` to per-image LabelMe
     ``.json`` files.
 
     Image dimensions are read from grayscale or color arrays without changing pixels.
+    Each ``imagePath`` is relative to its JSON directory when the relative path
+    leads to the intended image. It is absolute when the relative path cannot
+    represent the target, such as across Windows drives, or when resolving the
+    annotation directory changes the directory used for relative lookup.
+    Images are referenced, not copied by this function.
 
     Args:
         dataset: The :class:`~supervision.dataset.core.DetectionDataset` to write.
         annotations_directory_path: Directory where the LabelMe ``.json`` files
             are written (created if it does not exist).
+        images_directory_path: Directory containing images already copied for this
+            export. If ``None``, reference the dataset's original image paths.
 
     Raises:
         ValueError: If two image paths map to the same output .json stem,
@@ -440,21 +563,43 @@ def save_labelme_annotations(
         key=lambda image_path: f"{Path(image_path).stem}.json",
         output_kind="LabelMe annotation",
     )
-    Path(annotations_directory_path).mkdir(parents=True, exist_ok=True)
+    requested_annotations_directory = Path(annotations_directory_path)
+    requested_annotations_directory.mkdir(parents=True, exist_ok=True)
+    annotations_directory = requested_annotations_directory.resolve()
+    lexical_directory = Path(os.path.abspath(requested_annotations_directory))
+    same_directory = lexical_directory.parts == annotations_directory.parts
+    if lexical_directory.anchor == "//":
+        # POSIX can treat a double slash as a separate root, so verify the alias.
+        single_root = Path("/", *lexical_directory.parts[1:])
+        if single_root == annotations_directory:
+            try:
+                same_directory = lexical_directory.samefile(annotations_directory)
+            except OSError:
+                same_directory = False
     for image_path, image, detections in dataset:
         image_height, image_width = image.shape[:2]
+        image_target = Path(image_path)
+        if images_directory_path is not None:
+            image_target = Path(images_directory_path) / image_target.name
+        image_target = image_target.parent.resolve() / image_target.name
+        try:
+            image_reference = os.path.relpath(image_target, annotations_directory)
+        except ValueError:
+            image_reference = str(image_target)
+        # Windows relpath can fold distinct directory components into one prefix.
+        relative_target = os.path.normpath(annotations_directory / image_reference)
+        if not same_directory or relative_target != str(image_target):
+            image_reference = str(image_target)
         labelme_dict: LabelMeDict = {
             "version": _LABELME_EXPORT_VERSION,
             "flags": {},
             "shapes": detections_to_labelme_shapes(
                 detections=detections, classes=dataset.classes
             ),
-            "imagePath": Path(image_path).name,
+            "imagePath": image_reference,
             "imageData": None,
             "imageHeight": int(image_height),
             "imageWidth": int(image_width),
         }
-        annotation_path = (
-            Path(annotations_directory_path) / f"{Path(image_path).stem}.json"
-        )
+        annotation_path = annotations_directory / f"{Path(image_path).stem}.json"
         save_json_file(data=labelme_dict, file_path=str(annotation_path))

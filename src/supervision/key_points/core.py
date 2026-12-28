@@ -296,7 +296,7 @@ class KeyPoints:
         DETECTION_MODEL_ID = "PekingU/rtdetr_r50vd_coco_o365"
 
         detection_processor = AutoProcessor.from_pretrained(DETECTION_MODEL_ID, use_fast=True)
-        detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=device)
+        detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID).to(device)
 
         inputs = detection_processor(images=image, return_tensors="pt").to(device)
 
@@ -314,7 +314,7 @@ class KeyPoints:
 
         pose_estimation_processor = AutoProcessor.from_pretrained(POSE_ESTIMATION_MODEL_ID)
         pose_estimation_model = VitPoseForPoseEstimation.from_pretrained(
-            POSE_ESTIMATION_MODEL_ID, device_map=device)
+            POSE_ESTIMATION_MODEL_ID).to(device)
 
         inputs = pose_estimation_processor(image, boxes=[boxes], return_tensors="pt").to(device)
 
@@ -1148,7 +1148,7 @@ class KeyPoints:
             DETECTION_MODEL_ID = "PekingU/rtdetr_r50vd_coco_o365"
 
             detection_processor = AutoProcessor.from_pretrained(DETECTION_MODEL_ID, use_fast=True)
-            detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID, device_map=device)
+            detection_model = RTDetrForObjectDetection.from_pretrained(DETECTION_MODEL_ID).to(device)
 
             inputs = detection_processor(images=image, return_tensors="pt").to(device)
 
@@ -1166,7 +1166,7 @@ class KeyPoints:
 
             pose_estimation_processor = AutoProcessor.from_pretrained(POSE_ESTIMATION_MODEL_ID)
             pose_estimation_model = VitPoseForPoseEstimation.from_pretrained(
-                POSE_ESTIMATION_MODEL_ID, device_map=device)
+                POSE_ESTIMATION_MODEL_ID).to(device)
 
             inputs = pose_estimation_processor(image, boxes=[boxes], return_tensors="pt").to(device)
 

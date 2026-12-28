@@ -8,7 +8,7 @@ on:
     paths:
       - ".github/**"
       - "docs/**"
-      - "tests/cv2/installed_wheel_fallback_manifest.txt"
+      - "examples/**"
       - "mkdocs.yml"
       - "pyproject.toml"
       - "uv.lock"

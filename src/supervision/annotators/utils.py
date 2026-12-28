@@ -698,9 +698,11 @@ class Trace:
         self.current_frame_id += 1
 
     def get(self, tracker_id: int) -> npt.NDArray[np.float32]:
-        xy: npt.NDArray[np.float32] = np.asarray(
-            self.xy[self.tracker_id == tracker_id], dtype=np.float32
-        )
+        rows = np.flatnonzero(self.tracker_id == tracker_id)
+        # One point per frame, the first one: two boxes sharing an id in a frame
+        # are not two positions in time, so no line joins them.
+        _, first = np.unique(self.frame_id[rows], return_index=True)
+        xy: npt.NDArray[np.float32] = np.asarray(self.xy[rows[first]], dtype=np.float32)
         return xy
 
     def reset(self) -> None:
@@ -716,12 +718,31 @@ class Trace:
         self.tracker_id = np.array([], dtype=int)
 
 
+def _strip_hex(hex_color: str) -> str:
+    """Strip whitespace without calling a `str` subclass override of `strip`.
+
+    A value that is not a `str` goes through its own `strip`, so `None` still
+    raises `AttributeError` as in 0.34.1.
+
+    Examples:
+        ```pycon
+        >>> _strip_hex(" #FF00FF ")
+        '#FF00FF'
+
+        ```
+    """
+    try:
+        return str.strip(hex_color)
+    except TypeError:
+        return hex_color.strip()
+
+
 def hex_to_rgba(hex_color: str) -> tuple[int, int, int, int]:
     """Converts a hex color string (e.g. "#FF00FF" or "#FF00FF80") to an RGBA tuple.
 
     Args:
         hex_color: A 3-, 4-, 6- or 8-digit hex color string, with an optional
-            leading "#".
+            leading "#". Surrounding whitespace in the stored text is ignored.
 
     Returns:
         RGBA values in range 0-255.
@@ -741,7 +762,7 @@ def hex_to_rgba(hex_color: str) -> tuple[int, int, int, int]:
 
         ```
     """
-    hex_color = hex_color.strip().removeprefix("#")
+    hex_color = _strip_hex(hex_color).removeprefix("#")
     if len(hex_color) in (3, 4):
         hex_color = "".join(digit * 2 for digit in hex_color)
     if len(hex_color) == 6:
@@ -788,7 +809,8 @@ def is_valid_hex(hex_color: str) -> bool:
 
     Args:
         hex_color: A hex color string with an optional leading "#". Supports
-            6-digit (RGB) or 8-digit (RGBA) formats.
+            6-digit (RGB) or 8-digit (RGBA) formats. Surrounding whitespace
+            in the stored text is ignored.
 
     Returns:
         True if the string is a valid 6- or 8-digit hex color, otherwise False.
@@ -803,7 +825,8 @@ def is_valid_hex(hex_color: str) -> bool:
 
         ```
     """
-    return bool(re.fullmatch(r"#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", hex_color.strip()))
+    hex_color = _strip_hex(hex_color)
+    return bool(re.fullmatch(r"#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", hex_color))
 
 
 def calculate_dynamic_kernel_size(x1: int, y1: int, x2: int, y2: int) -> int:
