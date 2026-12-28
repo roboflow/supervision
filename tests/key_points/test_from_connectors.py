@@ -356,14 +356,16 @@ class _FakeUltralyticsPoseResults:
 
     def __init__(
         self,
-        keypoints: np.ndarray,
+        keypoints: np.ndarray | None,
         class_id: list[int],
         box_confidence: list[float] | None = None,
     ) -> None:
         """Wrap key point data with one box, score and class id per skeleton."""
         count = len(class_id)
         conf = np.ones(count) if box_confidence is None else np.array(box_confidence)
-        self.keypoints = _FakeUltralyticsKeypoints(keypoints)
+        self.keypoints = (
+            None if keypoints is None else _FakeUltralyticsKeypoints(keypoints)
+        )
         self.boxes = _FakeUltralyticsBoxes(
             xyxy=np.zeros((count, 4)),
             conf=conf,
@@ -442,6 +444,14 @@ class TestFromUltralytics:
         results = _FakeUltralyticsPoseResults(
             keypoints=np.zeros((0, 17, depth), dtype=np.float32), class_id=[]
         )
+
+        key_points = KeyPoints.from_ultralytics(results)
+
+        assert key_points == KeyPoints.empty()
+
+    def test_result_with_none_keypoints_is_empty(self) -> None:
+        """A result whose `keypoints` is `None` returns `KeyPoints.empty()`."""
+        results = _FakeUltralyticsPoseResults(keypoints=None, class_id=[])
 
         key_points = KeyPoints.from_ultralytics(results)
 

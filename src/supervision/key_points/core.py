@@ -956,6 +956,9 @@ class KeyPoints:
             key_points = sv.KeyPoints.from_ultralytics(result)
             ```
         """
+        if getattr(ultralytics_results, "keypoints", None) is None:
+            return cls.empty()
+
         xy = _to_numpy(ultralytics_results.keypoints.xy)
         if xy.size == 0:
             return cls.empty()
