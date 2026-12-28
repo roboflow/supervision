@@ -19,13 +19,33 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Annotators**: Ellipse, box corner, circle, round box, blur, pixelate, crop, triangle, label, rich label, percentage bar, background overlay, heat map, dot, icon and trace annotators now draw boxes with reversed corners, such as `[40, 40, 10, 10]`, the same as ordered ones. Before, they could crash, draw nothing or draw differently; the dot and trace annotators were affected only with a non-default position such as `BOTTOM_CENTER`. The input `Detections` is not changed. Corner ordering respects masked coordinates, preserves custom anchor methods and avoids invoking subclass copy hooks. ([#3451](https://github.com/roboflow/supervision/pull/3451))
 
+- **Video and utilities**: `sv.crop_image` now raises `ValueError` for masked coordinates without a deprecation window because using the hidden value could crop the wrong pixels. This covers NumPy masked arrays (including `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+
+- **Datasets and metrics**: LabelMe parsing now raises `ValueError` for masked point coordinates without a deprecation window because using hidden values could produce incorrect boxes and masks. This covers NumPy masked arrays (including `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+
+- **Detections**: Florence-2 parsing in `sv.Detections.from_vlm` now skips boxes, OCR quadrilaterals and polygon parts with masked coordinates without a deprecation window because hidden values could place detections incorrectly. This covers NumPy masked arrays (including `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+
+- **Detections**: `sv.LineZone` now keeps `np.longdouble` line directions at their original precision when computing endpoint projections and retries non-finite extended-precision projections with exact arithmetic. When the side calculation returns NaN and all values in the exact fallback are finite, it computes the determinant sign from the original values. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+
+- **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
+
+- **Datasets and metrics**: `sv.DetectionDataset.from_coco` treats empty polygon lists such as `[[]]` and RLE dictionaries missing `counts` as box-only annotations. It skips mask allocation when masks are optional and no annotation in the image requires decoding. When area metadata is enabled, missing areas for these annotations fall back to bounding-box area even if masks are decoded for the image. Box-only export writes empty segmentation for the skipped encodings and preserves finite stored areas. ([#3444](https://github.com/roboflow/supervision/pull/3444))
+
+- **Datasets and metrics**: `MeanAverageRecall` now counts only targets with areas in the inclusive COCO range `[0, 1e5**2]` for overall (`ObjectSizeCategory.ANY`) recall. Targets with `NaN` area are excluded. ([#3443](https://github.com/roboflow/supervision/pull/3443))
+
+- **Masks and key points**: `Detections.with_fusion` with mask overlap now treats masked pixels in `np.ma.MaskedArray` masks as background, matching `mask_iou_batch`, `with_nms`, `with_soft_nms`, and `with_nmm`. ([#3442](https://github.com/roboflow/supervision/pull/3442))
+
 - **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
+
+- **Video and utilities**: Fixed wraparound and overflow in `Vector.center` for NumPy integer scalars, Python floats, and NumPy floating-point coordinates. NumPy integers and narrow floats (`float16`, `float32`) are converted to Python numbers. A NumPy `float64` operand yields a `float64` midpoint unless paired with `longdouble`, which takes precedence. Large Python integers also work with floating-point coordinates when representable in the floating-point type. ([#3448](https://github.com/roboflow/supervision/pull/3448))
 
 - **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
 
 - **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders. ([#3440](https://github.com/roboflow/supervision/pull/3440))
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
+
+- **Detections**: `Detections.get_anchors_coordinates` uses actual vertices and edge midpoints for perspective quadrilaterals such as EasyOCR boxes. Anchors are stable under cyclic shifts and winding reversal of consecutive convex quadrilateral corners. ([#3447](https://github.com/roboflow/supervision/pull/3447))
 
 ## Releases
 
