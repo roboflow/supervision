@@ -4448,6 +4448,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
+<p><strong>Video and utilities</strong>: <code>sv.scale_image</code> gives the <code>0.34.1</code> size again for an exact NumPy complex scalar or a plain zero-dimensional complex <code>ndarray</code> when the <code>scale_factor</code> has a zero imaginary part: a 100 px side times <code>np.complex128(0.58)</code> is 57 px, where <code>0.34.2</code> returned 58 px against its own release notes. A float <code>0.58</code> still gives 58 px. Other complex factors, including scalar and array subclasses, keep their <code>0.34.2</code> behavior. Passing a NumPy complex factor with a zero imaginary part stays deprecated. The <code>0.34.2</code> size was wrong against that promise, so it changed without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3445">#3445</a>)</p>
+</li>
+<li>
+<p><strong>Datasets and metrics</strong>: Since <code>0.34.2</code>, <code>sv.metrics.Precision</code>, <code>Recall</code> and <code>F1Score</code> compare crowd box corners directly, so results near a threshold can differ from <code>0.34.1</code> in both directions. At the 0.5 threshold, a same-class prediction <code>[0.5, 0, 1.5, 1]</code> with no other match, exactly half inside the <code>float32</code> crowd box <code>[0.1, 0, 1, 1]</code>, is now ignored where it counted as a false positive, and a prediction that only touches a very large crowd box now counts as a false positive. When a class that has only crowd targets enters or leaves the result, the aggregate <code>Recall</code> changes only with macro averaging, while <code>matched_classes</code> and the per-class rows change with every averaging method. The old results came from coordinate rounding, so they changed without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3408">#3408</a>, <a href="https://github.com/roboflow/supervision/pull/3445">#3445</a>)</p>
+</li>
+<li>
 <p><strong>Detections</strong>: <code>Detections.from_mmdetection</code> now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. (<a href="https://github.com/roboflow/supervision/pull/3469">#3469</a>)</p>
 </li>
 <li>
@@ -4655,7 +4661,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 19:01:20 UTC">December 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 20:17:31 UTC">December 28, 2026</span>
   </span>
 
     
@@ -4683,9 +4689,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/HENGXINMAO" class="md-author" title="@HENGXINMAO">
+        <a href="https://github.com/Borda" class="md-author" title="@Borda">
           
-          <img src="https://avatars.githubusercontent.com/u/369579123?v=4&size=72" alt="HENGXINMAO">
+          <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4693,21 +4699,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
+        <a href="https://github.com/HENGXINMAO" class="md-author" title="@HENGXINMAO">
+          
+          <img src="https://avatars.githubusercontent.com/u/369579123?v=4&size=72" alt="HENGXINMAO">
+        </a>
+      
         <a href="https://github.com/collapsingsea" class="md-author" title="@collapsingsea">
           
           <img src="https://avatars.githubusercontent.com/u/137895677?v=4&size=72" alt="collapsingsea">
-        </a>
-      
-        <a href="https://github.com/panyapat-wongdee" class="md-author" title="@panyapat-wongdee">
-          
-          <img src="https://avatars.githubusercontent.com/u/216496681?v=4&size=72" alt="panyapat-wongdee">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +27
+            +26
           </a>
         
       
