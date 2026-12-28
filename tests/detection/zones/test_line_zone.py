@@ -1329,6 +1329,7 @@ def test_line_zone_duplicate_continues_crossing(
     )
     for detections in (below, below, above):
         zone.trigger(detections)
+    history_before = list(zone.crossing_state_history[1])
 
     restored = duplicate(zone)
     restored.trigger(above)
@@ -1339,6 +1340,7 @@ def test_line_zone_duplicate_continues_crossing(
     assert restored.crossing_state_history[2].maxlen == 3
     assert zone.in_count + zone.out_count == 0
     assert list(zone.crossing_state_history) == [1]
+    assert list(zone.crossing_state_history[1]) == history_before
 
 
 def test_line_zone_high_threshold_default_preserves_crossing_history() -> None:
