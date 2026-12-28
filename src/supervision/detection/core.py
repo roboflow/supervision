@@ -33,6 +33,7 @@ from supervision.detection._data import (
 )
 from supervision.detection._keypoints import _keypoint_boxes, _pack_keypoints
 from supervision.detection.inference.adapters import (
+    _decode_rle_mask,
     extract_ultralytics_masks,
     extract_ultralytics_semantic_masks,
     process_roboflow_result,
@@ -1230,14 +1231,18 @@ class Detections:
 
         Args:
             sam3_result: The output result from SAM 3 inference, either
-                Sam3PromptResult from inference package or dict containing
-                prompt_results with polygon predictions.
+                a Sam3PromptResult from the Inference package or a dictionary
+                with nested `prompt_results` or top-level `predictions`.
+                Predictions can use the `polygon` or `rle` format.
             resolution_wh: The width and height of the image used for mask
-                generation.
+                generation. RLE masks of another size are resized with
+                nearest-neighbor sampling. Downsampling can remove all foreground.
 
         Returns:
             A new Detections object. The `class_id` field contains the prompt
-                index for each polygon.
+                index for each mask. RLE predictions that cannot be decoded
+                are skipped with a warning. RLE masks with no foreground after
+                decoding and any resizing are skipped.
 
         Raises:
             ValueError: If `resolution_wh` is not a tuple of two positive integers,
@@ -1309,16 +1314,38 @@ class Detections:
             for prediction in predictions:
                 if isinstance(prediction, dict):
                     prediction_format = prediction.get("format")
-                    if prediction_format and prediction_format != "polygon":
-                        continue
                     pred_masks = prediction.get("masks", [])
                     confidence = prediction.get("confidence", 1.0)
                 else:
                     prediction_format = getattr(prediction, "format", None)
-                    if prediction_format and prediction_format != "polygon":
-                        continue
                     pred_masks = getattr(prediction, "masks", [])
                     confidence = getattr(prediction, "confidence", 1.0)
+
+                if prediction_format == "rle":
+                    try:
+                        mask_height, mask_width = pred_masks["size"]
+                        rle_mask = _decode_rle_mask(
+                            counts=pred_masks["counts"],
+                            mask_wh=(mask_width, mask_height),
+                            image_wh=(width, height),
+                        )
+                    except (ValueError, KeyError, TypeError, OverflowError) as error:
+                        warnings.warn(
+                            "SAM 3 prediction skipped because its RLE mask could not "
+                            f"be decoded: {error!r}",
+                            category=SupervisionWarnings,
+                            stacklevel=2,
+                        )
+                        continue
+                    # An empty mask has no box, and its polygon form lists no polygon.
+                    if rle_mask.any():
+                        masks.append(rle_mask)
+                        confidences.append(confidence)
+                        class_ids.append(prompt_index)
+                    continue
+
+                if prediction_format and prediction_format != "polygon":
+                    continue
 
                 if not pred_masks:
                     continue
@@ -1360,7 +1387,11 @@ class Detections:
 
     @classmethod
     def from_azure_analyze_image(
-        cls, azure_result: dict[str, Any], class_map: dict[int, str] | None = None
+        cls,
+        azure_result: dict[str, Any],
+        class_map: dict[int, str] | None = None,
+        *,
+        include_class_names: bool = False,
     ) -> Detections:
         """
         Creates a Detections instance from [Azure Image Analysis 4.0](
@@ -1373,9 +1404,15 @@ class Detections:
                 and `tags` with class names and confidence scores.
             class_map: A mapping of class IDs to class names. If None, a new
                 mapping is created dynamically.
+            include_class_names: Store the selected tag name for each retained
+                detection. Defaults to False so Azure detections can still be
+                merged with detections that have no class-name metadata.
 
         Returns:
-            A new Detections object.
+            A new :class:`~supervision.detection.core.Detections` object. When
+                `include_class_names` is True and at least one detection is
+                retained, `data["class_name"]` contains the selected tag names.
+                Empty results omit the field.
 
         Example:
             ```python
@@ -1395,7 +1432,9 @@ class Detections:
                 data=image,
             )
             response.raise_for_status()
-            detections = sv.Detections.from_azure_analyze_image(response.json())
+            detections = sv.Detections.from_azure_analyze_image(
+                response.json(), include_class_names=True
+            )
             ```
         """
         if "error" in azure_result:
@@ -1403,7 +1442,7 @@ class Detections:
                 f"Azure API returned an error {azure_result['error']['message']}"
             )
 
-        xyxy, confidences, class_ids = [], [], []
+        xyxy, confidences, class_ids, class_names = [], [], [], []
 
         is_dynamic_mapping = class_map is None
         if class_map is None:
@@ -1451,15 +1490,20 @@ class Detections:
             xyxy.append([x0, y0, x1, y1])
             confidences.append(selected_tag["confidence"])
             class_ids.append(cast(int, selected_class_id))
+            if include_class_names:
+                class_names.append(selected_tag["name"])
 
         if len(xyxy) == 0:
             return Detections.empty()
 
-        return cls(
+        detections = cls(
             xyxy=np.array(xyxy),
             class_id=np.array(class_ids),
             confidence=np.array(confidences),
         )
+        if include_class_names:
+            detections[CLASS_NAME_DATA_FIELD] = np.array(class_names)
+        return detections
 
     @classmethod
     def from_paddledet(cls, paddledet_result: Any) -> Detections:
@@ -2952,9 +2996,12 @@ class Detections:
         Selection order:
 
         1. If ``data[ORIENTED_BOX_COORDINATES]`` is set and ``anchor`` is not
-           ``Position.CENTER_OF_MASS``, coordinates are computed from the
-           oriented bounding box corners (result lies on the actual rotated
-           body).
+           ``Position.CENTER_OF_MASS``, the anchor is computed by bilinear
+           interpolation of the four quadrilateral corners. List the corners
+           consecutively, clockwise or counterclockwise, starting at any vertex.
+           Corner anchors are vertices, side anchors are edge midpoints, and
+           ``CENTER`` is the mean of the four vertices. These anchors lie on or
+           inside any convex quadrilateral, including a rotated rectangle.
         2. If ``anchor`` is ``Position.CENTER_OF_MASS``, the detection mask
            centroid is returned regardless of OBB data presence. A detection
            whose mask has no pixels has no centroid, so it is anchored at the
@@ -2971,8 +3018,9 @@ class Detections:
 
         Returns:
             Array of shape `(n, 2)` where each row is the `[x, y]` anchor
-            coordinate for the corresponding detection. Anchors that average
-            two corners of an integer box, such as `Position.CENTER`, are
+            coordinate for the corresponding detection. Quadrilateral anchors
+            use `float64`. For `xyxy` boxes, anchors that average two corners
+            of an integer box, such as `Position.CENTER`, are
             returned as `float64`; a corner sum beyond `2**53` is rounded
             once to the nearest `float64`. Anchors that are corners keep the
             integer dtype of `xyxy`, and floating-point boxes keep their own
@@ -2998,21 +3046,22 @@ class Detections:
 
             ```
 
-            Oriented (rotated) detection — anchor lies on the rotated body,
-            not the axis-aligned envelope:
+            For this trapezoid, the bottom edge runs from `(4, 4)` to `(8, 4)`,
+            so its midpoint is `(6, 4)`.
 
             ```pycon
             >>> import numpy as np
             >>> import supervision as sv
+            >>> from supervision.config import ORIENTED_BOX_COORDINATES
             >>> corners = np.array(
-            ...     [[[0.0, 0.0], [10.0, 0.0], [10.0, 4.0], [0.0, 4.0]]]
+            ...     [[[0.0, 0.0], [10.0, 0.0], [8.0, 4.0], [4.0, 4.0]]]
             ... )
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[0.0, 0.0, 10.0, 4.0]]),
-            ...     data={"xyxyxyxy": corners},
+            ...     data={ORIENTED_BOX_COORDINATES: corners},
             ... )
             >>> detections.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
-            array([[5., 4.]])
+            array([[6., 4.]])
 
             ```
         """
@@ -4032,7 +4081,8 @@ class Detections:
         weighting, with no source weights, two members of unequal confidence give
         the winner's mask, and equal confidence gives their union. The fused `xyxy`
         averages the members' boxes using the same effective weights. A singleton
-        cluster keeps its seed's mask and `xyxy`. This extends published WBF,
+        cluster keeps its seed's mask and `xyxy`, with hidden masked-array pixels
+        treated as background. This extends published WBF,
         which fuses boxes only. With `overlap_on="box"` clustering uses box overlap
         and a fused detection carries
         the union of its members' masks, as
