@@ -382,11 +382,13 @@ class TestFromSam3Rle:
 
         np.testing.assert_array_equal(detections.xyxy, [[0, 0, 11, 7]])
 
-    def test_resizes_mask_of_another_resolution(self) -> None:
-        """An RLE on a smaller grid is scaled to `resolution_wh`."""
+    @pytest.mark.parametrize("scale", [1, 4])
+    def test_resizes_mask_of_another_resolution(self, scale: int) -> None:
+        """An RLE on a smaller or larger grid is scaled to `resolution_wh`."""
         mask = np.zeros((4, 6), dtype=bool)
         mask[1:3, 2:5] = True
-        result = {"predictions": [self._prediction(mask)]}
+        grid = np.kron(mask, np.ones((scale, scale), dtype=bool))
+        result = {"predictions": [self._prediction(grid)]}
 
         detections = Detections.from_sam3(result, resolution_wh=(12, 8))
 

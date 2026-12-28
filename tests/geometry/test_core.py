@@ -366,11 +366,82 @@ def test_vector_magnitude_numpy_coordinates(dtype: type, offset: int) -> None:
     assert result == 500.0
 
 
-def test_rect_pad_avoids_unsigned_integer_underflow() -> None:
-    """Padding unsigned coordinates near the origin produces negative coordinates."""
-    coords = np.array([3, 5, 119, 102], dtype=np.uint16)
+@pytest.mark.parametrize(
+    ("fields", "dtype", "padding", "expected"),
+    [
+        pytest.param(
+            (3, 5, 116, 97), np.uint16, 10, (-7, -5, 136, 117), id="below-zero"
+        ),
+        pytest.param(
+            (3, 5, 116, 97),
+            np.uint16,
+            np.uint8(10),
+            (-7, -5, 136, 117),
+            id="below-zero-unsigned-padding",
+        ),
+        pytest.param(
+            (3, 5, 116, 97),
+            int,
+            np.uint8(10),
+            (-7, -5, 136, 117),
+            id="below-zero-python-fields-unsigned-padding",
+        ),
+        pytest.param(
+            (3, 5, 65530, 65520),
+            np.uint16,
+            10,
+            (-7, -5, 65550, 65540),
+            id="extent-above-uint16",
+        ),
+        pytest.param(
+            (300, 300, 300, 300),
+            np.uint16,
+            np.uint8(2),
+            (298, 298, 304, 304),
+            id="fields-above-padding-dtype",
+        ),
+        pytest.param(
+            (300, 300, 300, 300),
+            np.uint16,
+            np.int8(2),
+            (298, 298, 304, 304),
+            id="fields-above-signed-padding-dtype",
+        ),
+        pytest.param(
+            (3, 5, 300, 300),
+            np.uint16,
+            np.uint8(200),
+            (-197, -195, 700, 700),
+            id="doubled-padding-above-uint8",
+        ),
+        pytest.param(
+            (3, 5, 300, 300),
+            np.float32,
+            np.uint8(200),
+            (-197, -195, 700, 700),
+            id="float-fields-doubled-padding-above-uint8",
+        ),
+    ],
+)
+def test_rect_pad_does_not_wrap_integers(
+    fields: tuple[int, int, int, int],
+    dtype: type,
+    padding: int,
+    expected: tuple[int, int, int, int],
+) -> None:
+    """Padding is exact when an edge, extent or padding leaves its integer range."""
+    rect = Rect(*(dtype(value) for value in fields))
 
-    padded = Rect.from_xyxy(tuple(coords)).pad(10)
+    padded = rect.pad(padding)
+
+    assert (padded.x, padded.y, padded.width, padded.height) == expected
+
+
+def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
+    """Padding a box near the origin moves its integer corners below zero."""
+    corners = np.array([3, 5, 119, 102], dtype=np.uint16)
+
+    padded = Rect.from_xyxy(tuple(corners)).pad(np.uint8(10))
 
     assert padded.as_xyxy_int_tuple() == (-7, -5, 129, 112)
 
@@ -423,6 +494,14 @@ def test_rect_pad_preserves_numpy_float_fields() -> None:
             ),
             Point(np.timedelta64(3, "s"), np.timedelta64(15, "s")),  # type: ignore[arg-type]
             id="timedelta64-preserved",
+        ),
+        pytest.param(
+            Vector(
+                Point(Fraction(1, 2), 1.0),  # type: ignore[arg-type]
+                Point(1.0, Fraction(1, 2)),  # type: ignore[arg-type]
+            ),
+            Point(0.75, 0.75),
+            id="fraction-with-float",
         ),
     ],
 )

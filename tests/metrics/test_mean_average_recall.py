@@ -1462,6 +1462,17 @@ _MASK_METRIC_CASES = [
 ]
 
 
+def _assert_mask_score(
+    result: Any, score_field: str, threshold_index: int, expected: float
+) -> None:
+    """Check the score of the single class 0 at one IoU threshold."""
+    np.testing.assert_array_equal(result.matched_classes, [0])
+    scores = np.asarray(getattr(result, score_field))[..., threshold_index]
+    # An empty class axis would match any expected score.
+    assert scores.size > 0
+    np.testing.assert_allclose(scores, expected)
+
+
 @pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
 @pytest.mark.parametrize(
     ("shape", "width", "threshold_index"),
@@ -1483,9 +1494,7 @@ def test_compact_mask_matches_exact_iou_thresholds(
     pred, gt = _make_compact_rect(width, shape), _make_compact_rect(100, shape)
     result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
 
-    np.testing.assert_allclose(
-        np.asarray(getattr(result, score_field))[..., threshold_index], 1.0
-    )
+    _assert_mask_score(result, score_field, threshold_index, expected=1.0)
 
 
 @pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
@@ -1503,7 +1512,7 @@ def test_small_dense_mask_matches_exact_threshold(
 
     result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
 
-    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 4], 1.0)
+    _assert_mask_score(result, score_field, threshold_index=4, expected=1.0)
 
 
 @pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
@@ -1537,7 +1546,7 @@ def test_large_canvas_compact_mask_does_not_round_up_below_threshold(
     )
     result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
 
-    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 5], 0.0)
+    _assert_mask_score(result, score_field, threshold_index=5, expected=0.0)
 
 
 @pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
@@ -1557,7 +1566,7 @@ def test_large_mask_metric_preserves_float32_threshold_grid(
     np.testing.assert_array_equal(
         result.iou_thresholds, np.linspace(0.5, 0.95, 10, dtype=np.float32)
     )
-    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 7], 1.0)
+    _assert_mask_score(result, score_field, threshold_index=7, expected=1.0)
 
 
 def test_precision_retains_custom_threshold_above_overlap() -> None:
