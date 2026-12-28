@@ -1567,6 +1567,37 @@ class TestTraceAnnotatorPendingTracks:
         assert tuple(scene[50, 60]) == palette.by_idx(1).as_bgr()
         np.testing.assert_array_equal(scene[50, 80], test_image[50, 80])
 
+    @pytest.mark.parametrize("position", [Position.CENTER, Position.CENTER_OF_MASS])
+    @pytest.mark.parametrize("override", ["subclass", "instance"])
+    def test_custom_anchors_survive_pending_tracks(
+        self, test_image: np.ndarray, override: str, position: Position
+    ) -> None:
+        """Custom anchors are used even if some tracks are pending."""
+        anchors = np.array([[1, 2], [31, 32], [3, 4], [71, 72]], dtype=np.float32)
+
+        class FixedAnchors(Detections):
+            def get_anchors_coordinates(self, anchor: Position) -> np.ndarray:
+                """Return fixed anchors."""
+                return anchors
+
+        detections_class = FixedAnchors if override == "subclass" else Detections
+        detections = detections_class(
+            xyxy=np.array(
+                [[0, 0, 10, 10], [10, 10, 20, 20], [40, 40, 50, 50], [60, 60, 70, 70]]
+            ),
+            mask=np.ones((4, *test_image.shape[:2]), dtype=bool),
+            class_id=np.zeros(4, dtype=int),
+            tracker_id=np.array([-1, 7, -2, 9]),
+        )
+        if override == "instance":
+            vars(detections)["get_anchors_coordinates"] = lambda _: anchors
+        annotator = TraceAnnotator(position=position)
+
+        annotator.annotate(scene=test_image.copy(), detections=detections)
+
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [7, 9])
+        np.testing.assert_array_equal(annotator.trace.xy, anchors[[1, 3]])
+
 
 class TestAnnotatorRoiAndStripOptimizations:
     """Tests covering ROI blending, strip halo, trace caching, and heatmap LUT."""
