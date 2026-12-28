@@ -26,7 +26,11 @@ from supervision.detection.overlap._fusion import (
     _validate_fusion_boxes,
     _validate_fusion_confidences,
 )
-from supervision.detection.overlap.iou import OverlapMetric, _overlap_from_areas
+from supervision.detection.overlap.iou import (
+    OverlapMetric,
+    _as_dense_masks,
+    _overlap_from_areas,
+)
 from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _rle_to_column_intervals,
@@ -104,6 +108,8 @@ def _wide_mask_vote(
         for row, _ in members:
             starts, stops = _compact_runs(masks, row)
             compact_runs.append((np.append(starts, 0), stops))
+    if not isinstance(masks, CompactMask):
+        masks = _as_dense_masks(masks)
     for start in range(0, len(flat), _VOTE_BATCH_SIZE):
         positions = np.arange(start, min(len(flat), start + _VOTE_BATCH_SIZE))
         ys, xs = top + positions // width, left + positions % width
@@ -709,6 +715,8 @@ def _mask_weighted_fusion_clusters(
         )
     _validate_fusion_confidences(scores)
     _validate_fusion_boxes(boxes)
+    if not isinstance(masks, CompactMask):
+        masks = _as_dense_masks(masks)
     boxes_float = boxes.astype(np.float64)
     per_class_masks: list[_FusedMask | None] = []
 
@@ -766,9 +774,9 @@ def _paint_fused_masks(
 ) -> npt.NDArray[Any] | CompactMask:
     """Build the masks of a fusion result from the winners and the fused crops.
 
-    A cluster of one mask keeps its winner's mask object unchanged; a larger cluster
-    gets its fused mask. A `CompactMask` stays compact, and a dense array stays
-    dense with the dtype of the input.
+    A singleton keeps its winner's mask values, except that hidden masked-array
+    pixels become background; a larger cluster gets its fused mask. A `CompactMask`
+    stays compact, and a dense array stays dense with the dtype of the input.
 
     Args:
         masks: The input dense `(N, H, W)` masks or `CompactMask`.
@@ -789,6 +797,8 @@ def _paint_fused_masks(
                 crop_shapes[row] = fused.crop.shape
                 offsets[row] = (fused.x, fused.y)
         return CompactMask(rles, crop_shapes, offsets, masks.image_shape)
+    if isinstance(masks, np.ma.MaskedArray):
+        masks = _as_dense_masks(masks)
     result = masks[winner_rows]
     for row, fused in enumerate(fused_masks):
         if fused is not None:
