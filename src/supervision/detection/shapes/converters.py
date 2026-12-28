@@ -451,7 +451,21 @@ def xyxy_to_xcycarh(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.floating]:
 
 
 def _coordinate_convention_error(coordinate_convention: object) -> ValueError:
-    """Return the error for a coordinate convention that is not supported."""
+    """Return the error for a coordinate convention that is not supported.
+
+    Args:
+        coordinate_convention: The rejected value.
+
+    Returns:
+        The error to raise, which names the supported values.
+
+    Example:
+        ```pycon
+        >>> print(_coordinate_convention_error("center"))
+        coordinate_convention must be 'inclusive' or 'exclusive', got 'center'.
+
+        ```
+    """
     return ValueError(
         "coordinate_convention must be 'inclusive' or 'exclusive', "
         f"got {coordinate_convention!r}."
@@ -467,7 +481,7 @@ def mask_to_xyxy(
     Args:
         masks: A 3D `np.array` of shape `(N, H, W)` containing 2D bool masks. Also
             accepts a :class:`~supervision.detection.shapes.compact_mask.CompactMask`,
-            whose boxes are found without decoding full-image masks.
+            whose boxes are found without decoding all masks into one dense array.
         coordinate_convention: How to interpret the returned max corner.
             Use `"inclusive"` to preserve the legacy Supervision behavior,
             where `x_max` and `y_max` are the last covered pixel. Use
