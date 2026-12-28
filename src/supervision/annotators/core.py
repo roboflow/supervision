@@ -3872,6 +3872,12 @@ class TraceAnnotator(BaseAnnotator):
                 data=confirmed_data,
             )
 
+        if filtered_detections is not detections and _has_custom_anchors(detections):
+            # The filtered copy loses the custom anchor method.
+            anchors = detections.get_anchors_coordinates(self.trace.anchor)
+            anchors = np.asarray(anchors)[is_confirmed]
+            vars(filtered_detections)["get_anchors_coordinates"] = lambda _: anchors
+
         self.trace.put(filtered_detections)
         spline_cache: dict[int, tuple[bytes, npt.NDArray[np.int32]]] | None = None
         if self.smooth:
