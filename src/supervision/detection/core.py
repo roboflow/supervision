@@ -1580,7 +1580,7 @@ class Detections:
                 objects outside a list are read only when the string holds nothing
                 else, apart from code fences. For Gemini 2.0, 2.5 and 3.5, this also
                 applies to a single object in a code fence whose opening line is
-                exactly `` ```json ``.
+                exactly `` ```json `` and that holds nothing else.
             **kwargs: Additional keyword arguments required by the specified VLM.
 
         Returns:

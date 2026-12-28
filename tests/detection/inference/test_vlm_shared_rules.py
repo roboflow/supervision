@@ -418,6 +418,7 @@ class TestVlmSingleObject:
         [
             pytest.param("Here is the cat:\n{}", id="text-before"),
             pytest.param("{}\nThis is the format.", id="text-after"),
+            pytest.param("{}Thanks", id="text-glued-to-closing-fence"),
             pytest.param("[]\nExample:\n{}", id="empty-list-before"),
             pytest.param('{}\n{{"count": 0}}', id="other-object-after"),
             pytest.param(
@@ -441,7 +442,16 @@ class TestVlmSingleObject:
     @pytest.mark.parametrize(
         "vlm", [VLM.QWEN_3_VL, VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5]
     )
-    def test_reply_cut_inside_second_object_keeps_first(self, vlm: VLM) -> None:
+    @pytest.mark.parametrize(
+        "template",
+        [
+            pytest.param("```json\n{}\n```\n{}", id="lone-objects"),
+            pytest.param("```json\n[{}, {}", id="list"),
+        ],
+    )
+    def test_reply_cut_inside_second_object_keeps_first(
+        self, vlm: VLM, template: str
+    ) -> None:
         """The complete object survives a cut after any character of the next one."""
         box_key = "bbox_2d" if vlm in _QWEN_MODELS else "box_2d"
         first = json.dumps({box_key: [100, 200, 300, 400], "label": "cat"})
@@ -454,7 +464,7 @@ class TestVlmSingleObject:
             }
         )
         replies = [
-            f"```json\n{first}\n```\n{second[:end]}" for end in range(1, len(second))
+            template.format(first, second[:end]) for end in range(1, len(second))
         ]
 
         results = [
@@ -464,6 +474,50 @@ class TestVlmSingleObject:
 
         labels = [list(found.data.get(CLASS_NAME_DATA_FIELD, [])) for found in results]
         assert labels == [["cat"]] * len(replies)
+
+    @pytest.mark.parametrize(
+        "vlm", [VLM.QWEN_3_VL, VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5]
+    )
+    @pytest.mark.parametrize(
+        "template",
+        [
+            pytest.param("```json\n{}\n```\n{}", id="lone-objects"),
+            pytest.param("```json\n[{}, {}", id="list"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "cut_object",
+        [
+            pytest.param('{"a": ' * 100_000, id="open-values"),
+            pytest.param(
+                f'{{"a": {"[" * 100_000}{"]" * 100_000}, "label": "do',
+                id="closed-value",
+            ),
+        ],
+    )
+    def test_reply_cut_inside_too_deep_object_keeps_first(
+        self, vlm: VLM, template: str, cut_object: str
+    ) -> None:
+        """Nesting that Python cannot decode in a cut object spares the one before."""
+        box_key = "bbox_2d" if vlm in _QWEN_MODELS else "box_2d"
+        first = json.dumps({box_key: [100, 200, 300, 400], "label": "cat"})
+
+        detections = Detections.from_vlm(
+            vlm, template.format(first, cut_object), resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
+
+    @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7])
+    def test_too_deep_cut_list_yields_nothing(self, vlm: VLM) -> None:
+        """A list cut inside nesting that Python cannot decode does not raise."""
+        item = '{"box_2d": [100, 200, 300, 400], "label": "cat"}'
+
+        detections = Detections.from_vlm(
+            vlm, f"[{item}, " + '{"a": ' * 100_000, resolution_wh=(1000, 1000)
+        )
+
+        assert detections.is_empty()
 
     @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5])
     @pytest.mark.parametrize("opening", ["```", "```JSON", " ```json", "```json "])
@@ -591,6 +645,50 @@ class TestVlmSingleObject:
                 f'{{"bbox_2d": [5, 6, {_OVERSIZED_INTEGER}',
                 ["cat"],
                 id="truncated-inside-oversized-integer",
+            ),
+            pytest.param(
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'
+                + '{"a": ' * 100_000
+                + "No objects found.",
+                [],
+                id="too-deep-second-object-and-text-after",
+            ),
+            pytest.param(
+                '```json\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```\n'
+                '```json\n{"bbox_2d": [5, 6, 7, 8], "label": "dog"}\n```',
+                ["cat", "dog"],
+                id="one-fence-per-object",
+            ),
+            pytest.param(
+                '```json\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```\n```json',
+                ["cat"],
+                id="truncated-after-second-opening-fence",
+            ),
+            pytest.param(
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```json\n',
+                ["cat"],
+                id="truncated-after-first-opening-fence",
+            ),
+            pytest.param(
+                '```json\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```js',
+                ["cat"],
+                id="truncated-inside-second-opening-fence",
+            ),
+            pytest.param(
+                '```json\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```Thanks\n'
+                '```json\n{"bbox_2d": [5, 6, 7, 8], "label": "dog"}\n```',
+                [],
+                id="text-glued-to-first-closing-fence",
+            ),
+            pytest.param(
+                f'{"-" * 6_500}\nExample: {{"bbox_2d": [1, 2, 3, 4], "label": "cat"}}',
+                [],
+                id="long-dash-line-before-object",
+            ),
+            pytest.param(
+                f'{"+1" * 20_000}[1]\n{{"bbox_2d": [1, 2, 3, 4], "label": "cat"}}',
+                [],
+                id="long-sum-before-object",
             ),
             pytest.param(
                 '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'

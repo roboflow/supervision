@@ -389,7 +389,14 @@ _NEXT_OBJECT = re.compile(r"(?:[\s,]|```\w*)*(?=\{)")
 #: Match the same separators after the last detection object.
 _OBJECTS_END = re.compile(r"(?:[\s,]|```\w*)*")
 
-#: Endings that, before the missing brackets, complete a JSON object cut anywhere.
+#: Match a fence with text glued to it, unless it opens the block of a next object or
+#: the reply is cut inside the `json` of an opening fence.
+_FENCE_WITH_TEXT = re.compile(r"[\s,]*```(?!(?:j|js|jso|json)\s*\Z)\w+\b(?![\s,]*\{)")
+
+#: Split JSON into strings, also a cut-off one, brackets, and the text between them.
+_JSON_PIECES = re.compile(r'"(?:\\.|[^"\\])*"?|[\[\]{}]|[^"\[\]{}]+')
+
+#: Endings that, before its closing bracket, complete a JSON value cut anywhere.
 _JSON_ENDINGS = [
     # After a bracket or a value, inside a number, or before a value, colon or key.
     *("", "0", ":0", '"":0'),
@@ -504,42 +511,62 @@ def _as_finite_box(value: Any) -> npt.NDArray[np.float64] | None:
     return box
 
 
-def _is_cut_off_json_object(text: str) -> bool:
-    """Tell whether text is the start of a JSON object that lacks its end.
+def _open_json_brackets(text: str) -> list[int]:
+    """Locate the brackets that a cut-off JSON object or list leaves open.
+
+    Each bracket is decoded on its own, with the closed values inside it replaced by
+    `null`, so the nesting may be deeper than Python can decode.
 
     Args:
-        text: Text that starts with `{`.
+        text: Text that starts with `{` or `[`.
 
     Returns:
-        `True` when an ending exists that makes the text a valid JSON object. `False`
-        for a closed object, or when the text holds anything else, such as prose.
+        Indexes into `text`, outermost bracket first. Empty when the JSON is complete,
+        or when the text holds anything else, such as prose.
 
     Example:
         ```pycon
-        >>> _is_cut_off_json_object('{"tags": [], "label": "do')
-        True
-        >>> _is_cut_off_json_object('{"tags": [] No objects found.')
-        False
+        >>> _open_json_brackets('[{"tags": []}, {"label": "do')
+        [0, 15]
+        >>> _open_json_brackets('{"tags": [] No objects found.')
+        []
 
         ```
     """
-    closing: list[str] = []
-    # Strings match whole, also a cut-off one, so brackets in a label do not count.
-    for symbol in re.findall(r'"(?:\\.|[^"\\])*"?|[\[\]{}]', text):
-        if symbol in ("[", "{"):
-            closing.append("]" if symbol == "[" else "}")
-        elif symbol in ("]", "}"):
-            del closing[-1:]
-    if not closing:
-        return False
+    # Reading integers as text avoids Python's digit limit.
+    decoder = json.JSONDecoder(parse_int=str)
+    closing = {"[": "]", "{": "}"}
+    starts: list[int] = []
+    levels: list[list[str]] = []
+    try:
+        for piece in _JSON_PIECES.finditer(text):
+            symbol = piece.group()
+            # An opening bracket starts a level of its own.
+            if symbol in closing:
+                starts.append(piece.start())
+                levels.append([symbol])
+                continue
+            # A closing bracket turns its valid level into one value of the parent.
+            if symbol in ("]", "}"):
+                starts.pop()
+                decoder.decode("".join(levels.pop()) + symbol)
+                symbol = "null"
+            # The outermost bracket is closed, so nothing is cut off.
+            if not levels:
+                return []
+            levels[-1].append(symbol)
 
-    brackets = "".join(reversed(closing))
+        for level in levels[:-1]:
+            decoder.decode("".join(level) + "null" + closing[level[0]])
+    except ValueError:
+        return []
+
+    innermost = "".join(levels[-1])
     for ending in _JSON_ENDINGS:
-        with contextlib.suppress(ValueError, RecursionError):
-            # Reading integers as text avoids Python's digit limit.
-            json.loads(text + ending + brackets, parse_int=str)
-            return True
-    return False
+        with contextlib.suppress(ValueError):
+            decoder.decode(innermost + ending + closing[innermost[0]])
+            return starts
+    return []
 
 
 def _decode_lone_objects(text: str, box_key: str) -> list[dict[str, Any]]:
@@ -578,8 +605,9 @@ def _decode_lone_objects(text: str, box_key: str) -> list[dict[str, Any]]:
             rest = text[opening.end() :].rstrip()
             # A reply can close its code fence after the cut.
             rest = rest.removesuffix("```").rstrip()
-            return objects if _is_cut_off_json_object(rest) else []
-        if box_key not in item:
+            return objects if _open_json_brackets(rest) else []
+        # An object without a box, or text glued to its closing fence, is no answer.
+        if box_key not in item or _FENCE_WITH_TEXT.match(text, position):
             return []
         objects.append(item)
     return objects if _OBJECTS_END.fullmatch(text, position) else []
@@ -666,6 +694,16 @@ def from_qwen_2_5_vl(
                     break
                 except (ValueError, SyntaxError, TypeError):
                     continue
+                except (MemoryError, RecursionError):
+                    # Every longer slice would exceed the same parser limit.
+                    break
+
+    if data is None and unsliced.startswith("["):
+        opened = _open_json_brackets(unsliced)
+        # A second open bracket starts the cut-off item. Recovery above stops at the
+        # last `}`, which can close a value inside that item.
+        if len(opened) > 1:
+            data = recover_truncated_qwen_2_5_vl_response(unsliced[: opened[1]])
 
     # Without a list of detections, the response can still be lone objects.
     if not (
@@ -1451,9 +1489,9 @@ def _parse_gemini_json(result: str, recover: Callable[[str], Any]) -> Any:
     :func:`~supervision.detection.inference.vlm.from_google_gemini_2_5`,
     :func:`~supervision.detection.inference.vlm.from_google_gemini_3_6`) that all
     fence-strip then `json.loads`, falling back to
-    a recovery function on `JSONDecodeError` - extracting it once keeps that
-    strip/decode/recover sequence from drifting between callers as each targets a
-    different malformed-response shape.
+    a recovery function on malformed or too deeply nested JSON - extracting it once
+    keeps that strip/decode/recover sequence from drifting between callers as each
+    targets a different malformed-response shape.
 
     Args:
         result: Raw response text, which may wrap its JSON in a ```json fence.
@@ -1466,7 +1504,7 @@ def _parse_gemini_json(result: str, recover: Callable[[str], Any]) -> Any:
     stripped = _strip_gemini_json_fence(result)
     try:
         return json.loads(stripped)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         return recover(stripped)
 
 
