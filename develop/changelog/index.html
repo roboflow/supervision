@@ -4448,6 +4448,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
+<p><strong>Detections</strong>: <code>Detections.from_mmdetection</code> now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. (<a href="https://github.com/roboflow/supervision/pull/3469">#3469</a>)</p>
+</li>
+<li>
 <p><strong>Video and utilities</strong>: Fixed <code>_video_timing</code> raising <code>TypeError</code> when a decoded frame omits <code>duration</code> or <code>time_base</code>, falling back to the frame-interval estimate instead. (<a href="https://github.com/roboflow/supervision/pull/3458">#3458</a>)</p>
 </li>
 <li>
@@ -4499,13 +4502,25 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Video and utilities</strong>: Prevent unsigned NumPy scalar wraparound when padding <code>sv.Rect</code> near image borders. (<a href="https://github.com/roboflow/supervision/pull/3440">#3440</a>)</p>
 </li>
 <li>
+<p><strong>Datasets and metrics</strong>: <code>MeanAveragePrecision.compute()</code> now raises <code>ValueError</code> for missing or repeated IDs in the used portion of explicit <code>image_indices</code>. Too few IDs caused an <code>IndexError</code>. Repeated IDs let predictions match targets in other images, so a warning alone would keep reporting incorrect scores. Distinct integer IDs retain their exact values during evaluation, including values outside the signed 64-bit range. Omit <code>image_indices</code> or supply a unique ID per image. (<a href="https://github.com/roboflow/supervision/pull/3462">#3462</a>)</p>
+</li>
+<li>
 <p><strong>Datasets and metrics</strong>: Preserve exact IoU threshold matches for large dense and <code>CompactMask</code> masks in <code>Precision</code>, <code>Recall</code>, <code>F1Score</code>, and <code>MeanAverageRecall</code>. Matching uses the mask overlap precision and the public <code>iou_thresholds</code> grid remains <code>float32</code>. (<a href="https://github.com/roboflow/supervision/pull/3441">#3441</a>)</p>
+</li>
+<li>
+<p><strong>Video and utilities</strong>: <code>sv.plot_image</code> and <code>sv.plot_images_grid</code> preserve transparency in indexed Pillow images, including PNGs with a transparent index or an alpha table, without changing the source palette. (<a href="https://github.com/roboflow/supervision/pull/3468">#3468</a>)</p>
 </li>
 <li>
 <p><strong>Video and utilities</strong>: <code>sv.get_video_frames_generator</code> with OpenCV now begins at the requested <code>start</code> frame of local variable frame rate and MPEG-TS videos, unless damage makes the decoder drop earlier frames, and except for HEVC in MPEG-TS on OpenCV 4.6. Previously OpenCV's index seek could silently begin at another frame, so splitting a video into ranges repeated and lost frames; because those frames were wrong, the change has no deprecation period. Reaching a far <code>start</code> takes longer, because the timestamps up to <code>start</code>, and past it in formats such as MPEG-TS whose timestamps can restart, are read to confirm the position; when they cannot confirm it, all earlier frames are decoded. On macOS, local OpenCV seeks count earlier frames to avoid loading PyAV’s native libraries into the same process. (<a href="https://github.com/roboflow/supervision/pull/3461">#3461</a>)</p>
 </li>
 <li>
 <p><strong>Detections</strong>: <code>Detections.get_anchors_coordinates</code> uses actual vertices and edge midpoints for perspective quadrilaterals such as EasyOCR boxes. Anchors are stable under cyclic shifts and winding reversal of consecutive convex quadrilateral corners. (<a href="https://github.com/roboflow/supervision/pull/3447">#3447</a>)</p>
+</li>
+<li>
+<p><strong>Detections</strong>: Fixed <code>sv.Detections.from_sam3</code> silently dropping predictions sent with <code>format="rle"</code>. Their masks are now decoded like polygon predictions and resized when they differ from <code>resolution_wh</code>. RLE masks that cannot be decoded, including zero-sized grids, are skipped with a warning. Downsampling can remove all foreground pixels and skip a detection. (<a href="https://github.com/roboflow/supervision/pull/3465">#3465</a>)</p>
+</li>
+<li>
+<p><strong>Detections</strong>: Pass <code>include_class_names=True</code> to <code>sv.Detections.from_azure_analyze_image</code> to store the selected tag name for each retained detection in <code>data["class_name"]</code> for default annotation labels. Empty results omit this field. (<a href="https://github.com/roboflow/supervision/pull/3466">#3466</a>)</p>
 </li>
 </ul>
 <h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
@@ -4640,7 +4655,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 18:53:41 UTC">December 28, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 28, 2026 19:01:20 UTC">December 28, 2026</span>
   </span>
 
     
@@ -4668,9 +4683,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
     
     <nav>
       
-        <a href="https://github.com/voropaevv" class="md-author" title="@voropaevv">
+        <a href="https://github.com/HENGXINMAO" class="md-author" title="@HENGXINMAO">
           
-          <img src="https://avatars.githubusercontent.com/u/43608848?v=4&size=72" alt="voropaevv">
+          <img src="https://avatars.githubusercontent.com/u/369579123?v=4&size=72" alt="HENGXINMAO">
         </a>
       
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
@@ -4678,21 +4693,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
         </a>
       
-        <a href="https://github.com/SarmaHighOnCode" class="md-author" title="@SarmaHighOnCode">
+        <a href="https://github.com/collapsingsea" class="md-author" title="@collapsingsea">
           
-          <img src="https://avatars.githubusercontent.com/u/218538054?v=4&size=72" alt="SarmaHighOnCode">
+          <img src="https://avatars.githubusercontent.com/u/137895677?v=4&size=72" alt="collapsingsea">
         </a>
       
-        <a href="https://github.com/arbazk07" class="md-author" title="@arbazk07">
+        <a href="https://github.com/panyapat-wongdee" class="md-author" title="@panyapat-wongdee">
           
-          <img src="https://avatars.githubusercontent.com/u/178916342?v=4&size=72" alt="arbazk07">
+          <img src="https://avatars.githubusercontent.com/u/216496681?v=4&size=72" alt="panyapat-wongdee">
         </a>
       
       
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +26
+            +27
           </a>
         
       
