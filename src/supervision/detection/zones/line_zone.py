@@ -427,8 +427,9 @@ class LineZone:
         self.vector = Vector(start=start, end=end)
         self.limits = self._calculate_region_of_interest_limits(vector=self.vector)
         self.crossing_history_length = max(2, minimum_crossing_threshold + 1)
+        # A lambda here would keep the zone from being pickled.
         self.crossing_state_history: dict[int, deque[bool]] = defaultdict(
-            lambda: deque(maxlen=self.crossing_history_length)
+            self._new_crossing_history
         )
         # Last side of the line a tracker was *confirmed* on. Crossings are counted
         # against this rather than against the oldest history entry, so a
@@ -671,6 +672,10 @@ class LineZone:
         # One entry on the new side: the next crossing then needs the usual run.
         history.clear()
         history.append(side)
+
+    def _new_crossing_history(self) -> deque[bool]:
+        """Return an empty side history for a track seen for the first time."""
+        return deque(maxlen=self.crossing_history_length)
 
     def _evict_stale_crossing_history(self, current_keys: set[int]) -> None:
         """Drop crossing state of trackers absent for `max_absent_frames` frames."""

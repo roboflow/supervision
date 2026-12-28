@@ -25,6 +25,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
+- **Detections**: `sv.LineZone` and `sv.DetectionsSmoother` can now be pickled, for example to pass them to a worker process or to save their state. They raised `AttributeError`. ([#3516](https://github.com/roboflow/supervision/pull/3516))
+
 ## Releases
 
 Each release links to its GitHub release page.
