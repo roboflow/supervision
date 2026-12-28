@@ -1257,6 +1257,18 @@ class TestFilterSegmentsByDistanceEdgeMode:
 
         np.testing.assert_array_equal(result, expected)
 
+    def test_near_endpoint_keeps_entire_segment_without_background(self) -> None:
+        """A single nearby pixel keeps the full component but no background."""
+        mask = np.zeros((20, 40), dtype=bool)
+        mask[:8, :8] = True
+        mask[3, 10:35] = True
+        expected = mask.copy()
+        mask[15, ::2] = True
+
+        result = filter_segments_by_distance(mask, absolute_distance=3, mode="edge")
+
+        np.testing.assert_array_equal(result, expected)
+
     def test_relative_threshold_overrides_absolute_cutoff(self) -> None:
         """Keep a segment inside the relative cutoff and outside the absolute cutoff."""
         mask = _mask_with_main_block_and_pixel((88, 44))
