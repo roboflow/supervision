@@ -4032,7 +4032,8 @@ class Detections:
         weighting, with no source weights, two members of unequal confidence give
         the winner's mask, and equal confidence gives their union. The fused `xyxy`
         averages the members' boxes using the same effective weights. A singleton
-        cluster keeps its seed's mask and `xyxy`. This extends published WBF,
+        cluster keeps its seed's mask and `xyxy`, with hidden masked-array pixels
+        treated as background. This extends published WBF,
         which fuses boxes only. With `overlap_on="box"` clustering uses box overlap
         and a fused detection carries
         the union of its members' masks, as
