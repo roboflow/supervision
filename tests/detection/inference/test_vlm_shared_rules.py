@@ -420,6 +420,10 @@ class TestVlmSingleObject:
             pytest.param("{}\nThis is the format.", id="text-after"),
             pytest.param("[]\nExample:\n{}", id="empty-list-before"),
             pytest.param('{}\n{{"count": 0}}', id="other-object-after"),
+            pytest.param(
+                '{}\n{{"detections": []\nNo objects found.',
+                id="unclosed-object-and-text-after",
+            ),
         ],
     )
     def test_fenced_object_beside_other_content_yields_nothing(
@@ -433,6 +437,47 @@ class TestVlmSingleObject:
         detections = Detections.from_vlm(vlm, result, resolution_wh=(1000, 1000))
 
         assert detections.is_empty()
+
+    @pytest.mark.parametrize(
+        "vlm", [VLM.QWEN_3_VL, VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5]
+    )
+    def test_reply_cut_inside_second_object_keeps_first(self, vlm: VLM) -> None:
+        """The complete object survives a cut after any character of the next one."""
+        box_key = "bbox_2d" if vlm in _QWEN_MODELS else "box_2d"
+        first = json.dumps({box_key: [100, 200, 300, 400], "label": "cat"})
+        second = json.dumps(
+            {
+                "metadata": {},
+                "tags": [{"flags": [True, False, None]}, -1.5e-07],
+                "label": 'a "quoted" \\ }] \u732b [{',
+                box_key: [500, 600, 700, 800],
+            }
+        )
+        replies = [
+            f"```json\n{first}\n```\n{second[:end]}" for end in range(1, len(second))
+        ]
+
+        results = [
+            Detections.from_vlm(vlm, reply, resolution_wh=(1000, 1000))
+            for reply in replies
+        ]
+
+        labels = [list(found.data.get(CLASS_NAME_DATA_FIELD, [])) for found in results]
+        assert labels == [["cat"]] * len(replies)
+
+    @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5])
+    @pytest.mark.parametrize("opening", ["```", "```JSON", " ```json", "```json "])
+    def test_gemini_reads_object_beside_text_in_other_fence(
+        self, vlm: VLM, opening: str
+    ) -> None:
+        """Text around an object matters only after a line that is exactly ```json."""
+        item = '{"box_2d": [100, 200, 300, 400], "label": "cat"}'
+
+        detections = Detections.from_vlm(
+            vlm, f"One cat:\n{opening}\n{item}\n```", resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5])
     def test_gemini_preserves_mask_score_and_class(self, vlm: VLM) -> None:
@@ -534,6 +579,18 @@ class TestVlmSingleObject:
                 '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n{"bbox_2d": [5, 6',
                 ["cat"],
                 id="truncated-second-object",
+            ),
+            pytest.param(
+                '```json\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'
+                '{"bbox_2d": [5, 6\n```',
+                ["cat"],
+                id="truncated-second-object-before-closing-fence",
+            ),
+            pytest.param(
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'
+                f'{{"bbox_2d": [5, 6, {_OVERSIZED_INTEGER}',
+                ["cat"],
+                id="truncated-inside-oversized-integer",
             ),
             pytest.param(
                 '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n'

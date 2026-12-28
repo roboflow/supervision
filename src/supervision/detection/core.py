@@ -1579,7 +1579,8 @@ class Detections:
                 `(caption, entities)` tuple returned by Kosmos-2. For Qwen, detection
                 objects outside a list are read only when the string holds nothing
                 else, apart from code fences. For Gemini 2.0, 2.5 and 3.5, this also
-                applies to a single object in a `json` code fence.
+                applies to a single object in a code fence whose opening line is
+                exactly `` ```json ``.
             **kwargs: Additional keyword arguments required by the specified VLM.
 
         Returns:

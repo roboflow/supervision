@@ -544,6 +544,9 @@ QWEN_CAT_LITERAL = "{'bbox_2d': [100, 200, 300, 400], 'label': 'cat'}"
             id="python-literal-wrapped-array",
         ),
         pytest.param(
+            f"Output: '[null, {QWEN_CAT_JSON},]'", id="quoted-malformed-array"
+        ),
+        pytest.param(
             f'{{"detections": [{QWEN_CAT_JSON}]}}\n'
             'Example: {"bbox_2d": [5, 6, 7, 8], "label": "dog"}',
             id="wrapped-array-before-example",
