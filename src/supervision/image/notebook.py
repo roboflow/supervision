@@ -20,7 +20,8 @@ def _prepare_matplotlib_image(
 
     Returns:
         Pixel data and whether the array already uses RGBA channel order.
-        Pillow images in `RGBA`, `RGBa`, `LA`, `La`, or `PA` mode retain alpha.
+        Pillow images with alpha channels retain alpha. Indexed (`P`) images
+        retain alpha from an RGBA palette, a transparent index, or an alpha table.
 
     Example:
         ```pycon
@@ -35,6 +36,21 @@ def _prepare_matplotlib_image(
     if isinstance(image, Image.Image):
         # Pillow needs straight luminance before converting premultiplied La to RGBA.
         pillow_image = image.convert("LA") if image.mode == "La" else image
+        if pillow_image.mode == "P":
+            # Pillow's WAL loader attaches palettes when it loads pixels.
+            if pillow_image.palette is None:
+                pillow_image.load()
+            palette = pillow_image.palette
+            transparency = pillow_image.info.get("transparency")
+            palette_has_alpha = palette is not None and palette.mode == "RGBA"
+            has_indexed_transparency = isinstance(transparency, (int, bytes))
+            if palette_has_alpha or has_indexed_transparency:
+                # Pillow applies index and table metadata in place during conversion.
+                indexed_image = pillow_image.copy()
+                if not has_indexed_transparency:
+                    # Keep palette alpha when metadata has no valid indexed override.
+                    indexed_image.info.pop("transparency", None)
+                return np.asarray(indexed_image.convert("RGBA"), dtype=np.uint8), True
         if pillow_image.mode in {"RGBA", "RGBa", "LA", "PA"}:
             return np.asarray(pillow_image.convert("RGBA"), dtype=np.uint8), True
         return pillow_to_cv2(pillow_image), False
@@ -62,6 +78,11 @@ def _to_matplotlib_image(
         ```
     """
     if rgb_order or _is_single_channel(image_np):
+        # Keep hidden pixels masked without passing subclass reshape overrides to plots.
+        if isinstance(image_np, np.ma.MaskedArray):
+            # A mask can keep the input's subclass too, so rebuild both as plain arrays.
+            mask = np.array(np.ma.getmask(image_np), order="C")
+            return np.ma.array(np.ascontiguousarray(image_np), mask=mask)
         return np.ascontiguousarray(image_np)
     if image_np.ndim == 3 and image_np.shape[2] == 4:
         return np.ascontiguousarray(image_np[..., [2, 1, 0, 3]])
