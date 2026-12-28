@@ -186,7 +186,12 @@ def _leading_frame_times(path: str, count: int) -> tuple[list[float], list[int]]
     latest_pts: int | None = None
     try:
         # Tags are not needed, and one that is not UTF-8 must not raise.
-        with av.open(path, mode="r", metadata_errors="replace") as container:
+        try:
+            opened = av.open(path, mode="r", metadata_errors="replace")
+        except TypeError:
+            # PyAV 19 removed the option and reads such tags without raising.
+            opened = av.open(path, mode="r")
+        with opened as container:
             if not set(container.format.name.split(",")) & _SEEKABLE_FORMATS:
                 return None
             restart_flag = av.format.Flags.ts_discont.value
