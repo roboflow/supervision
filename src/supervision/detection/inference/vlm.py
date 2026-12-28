@@ -382,22 +382,11 @@ _ARRAY_TOKENS = re.compile(
     r'[\[\]{}]|"(?:\\.|[^"\\])*"\s*:?|(?<!\w)\'(?:\\.|[^\'\\])*\'\s*:?'
 )
 
-#: Match a bracket that opens a JSON or Python value rather than prose.
-_VALUE_OPENING = re.compile(
-    r'\{\s*["\'}]|\[\s*(?:[\[\]{"\'\d-]|null|true|false|None|True|False)'
-)
+#: Match blanks, commas and code fences up to the next detection object.
+_NEXT_OBJECT = re.compile(r"(?:[\s,]|```\w*)*(?=\{)")
 
-#: Match a quoted string or key, whose text is not part of the value structure.
-_QUOTED_TEXT = re.compile(r'"(?:\\.|[^"\\])*"|(?<!\w)\'(?:\\.|[^\'\\])*\'')
-
-#: Match an empty list, an empty object or a null in a value with emptied strings.
-_EMPTY_VALUE = re.compile(r"\[\s*\]|\{\s*\}|\b(?:null|None)\b")
-
-#: Match a word or an object that continues the line, past any Markdown marks.
-_RUNNING_TEXT = re.compile(r"[ \t*_`\"']*(?:[^\W_]|\{)")
-
-#: Characters read before a value to find what leads into it on its line.
-_LEAD_IN_LENGTH = 80
+#: Match the same separators up to the end, or up to a cut-off object without any `}`.
+_OBJECTS_END = re.compile(r'(?:[\s,]|```\w*)*(?:\{\s*(?:"[^}]*)?)?')
 
 
 def _find_qwen_detection_array(text: str) -> int:
@@ -500,190 +489,43 @@ def _as_finite_box(value: Any) -> npt.NDArray[np.float64] | None:
     return box
 
 
-def _iter_json_values(text: str) -> Iterator[tuple[int, int]]:
-    """Yield the span of each outermost JSON or Python value in a model response.
+def _decode_lone_objects(text: str, box_key: str) -> list[dict[str, Any]]:
+    r"""Decode a model response that is nothing but detection objects.
 
-    Args:
-        text: Raw model response, possibly with prose and Markdown fences.
-
-    Yields:
-        Start and end index of each complete object or list, in response order.
-
-    Example:
-        ```pycon
-        >>> text = 'Use [x1, y1]. {"tags": []} [1, 2]'
-        >>> [text[start:end] for start, end in _iter_json_values(text)]
-        ['{"tags": []}', '[1, 2]']
-
-        ```
-    """
-    depth = 0
-    start = 0
-    for token in _ARRAY_TOKENS.finditer(text):
-        symbol = token.group()
-        if symbol in ("[", "{"):
-            if depth == 0:
-                # A bracket describing JSON in prose need not have a closing one.
-                if _VALUE_OPENING.match(text, token.start()) is None:
-                    continue
-                start = token.start()
-            depth += 1
-        elif symbol in ("]", "}") and depth:
-            depth -= 1
-            if depth == 0:
-                yield start, token.end()
-
-
-def _lead_in_character(text: str, start: int) -> str:
-    r"""Return the last character before a value on its line, past Markdown marks.
+    Blanks, commas and code fences may stand around the objects. With any other
+    content, an object can be an example of the format, so none is read.
 
     Args:
         text: Raw model response.
-        start: Index where the value starts.
+        box_key: Key that marks a detection object, such as `bbox_2d`.
 
     Returns:
-        One character, or an empty string when the value opens a line or a fence.
+        Objects in response order, without a last one that is cut off before any `}`,
+        or an empty list when the response holds anything else.
 
     Example:
         ```pycon
-        >>> _lead_in_character("Format: `{}`", 9)
-        ':'
-        >>> _lead_in_character("Format:\n- {}", 10)
-        ''
-
-        ```
-    """
-    before = text[max(0, start - _LEAD_IN_LENGTH) : start]
-    line = re.split(r"\n|```\w*", before)[-1]
-    return line.rstrip(" \t*_`\"'(,=-")[-1:]
-
-
-def _states_no_detections(text: str, start: int, end: int) -> bool:
-    """Tell whether a value in a model response reports an empty result.
-
-    Args:
-        text: Raw model response.
-        start: Index where the value starts.
-        end: Index just past the value.
-
-    Returns:
-        `True` when the value is or holds an empty list, an empty object or a null,
-        unless words on both sides make it part of a sentence.
-
-    Example:
-        ```pycon
-        >>> _states_no_detections("Answer: [] (none)", 8, 10)
-        True
-        >>> _states_no_detections("Use [] when nothing is found", 4, 6)
-        False
-
-        ```
-    """
-    # A string keeps its quotes, so a list of strings does not look empty.
-    if _EMPTY_VALUE.search(_QUOTED_TEXT.sub('""', text[start:end])) is None:
-        return False
-    follows_word = _lead_in_character(text, start).isalnum()
-    return not (follows_word and _RUNNING_TEXT.match(text, end))
-
-
-def _decode_qwen_lone_objects(text: str) -> list[dict[str, Any]]:
-    r"""Decode the Qwen detection objects that answer without an enclosing list.
-
-    An object after a word or a colon on its line, such as `Format: {...}`, only
-    illustrates the format. No object answers when the response also states an empty
-    result.
-
-    Args:
-        text: Raw model response, possibly with prose and Markdown fences.
-
-    Returns:
-        Outermost objects with a `bbox_2d` key, in response order.
-
-    Example:
-        ```pycon
-        >>> cat = '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}'
-        >>> [item["label"] for item in _decode_qwen_lone_objects(cat)]
-        ['cat']
-        >>> _decode_qwen_lone_objects(f"[]\nFor example:\n{cat}")
+        >>> cat = '{"box_2d": [1, 2, 3, 4], "label": "cat"}'
+        >>> _decode_lone_objects(f"```json\n{cat}\n```", "box_2d")
+        [{'box_2d': [1, 2, 3, 4], 'label': 'cat'}]
+        >>> _decode_lone_objects(f"Format: {cat}", "box_2d")
         []
 
         ```
     """
+    decoder = json.JSONDecoder()
     objects: list[dict[str, Any]] = []
-    for start, end in _iter_json_values(text):
+    position = 0
+    while opening := _NEXT_OBJECT.match(text, position):
         try:
-            value = json.loads(text[start:end])
+            item, position = decoder.raw_decode(text, opening.end())
         except (ValueError, RecursionError):
-            # A Python literal, an oversized integer or too deep nesting.
-            value = None
-        if isinstance(value, dict) and "bbox_2d" in value:
-            lead_in = _lead_in_character(text, start)
-            # \uff1a is the fullwidth colon of Chinese text.
-            if not (lead_in.isalnum() or lead_in in (":", "\uff1a")):
-                objects.append(value)
-        elif _states_no_detections(text, start, end):
+            # Cut off, malformed, an oversized integer or too deep nesting.
+            break
+        if box_key not in item:
             return []
-    return objects
-
-
-def _decode_qwen_detection_array(text: str) -> list[Any]:
-    """Decode the list of Qwen detections, recovering truncated or Python lists.
-
-    Args:
-        text: Raw model response, possibly with prose and Markdown fences.
-
-    Returns:
-        Items of the list, or an empty list when none holds a `bbox_2d` object.
-
-    Example:
-        ```pycon
-        >>> _decode_qwen_detection_array('Found: [{"bbox_2d": [1, 2, 3, 4]}, {"bb')
-        [{'bbox_2d': [1, 2, 3, 4]}]
-
-        ```
-    """
-    # Decode from the detection array itself so Markdown fences and backticks
-    # inside JSON strings never become payload delimiters.
-    start = _find_qwen_detection_array(text)
-    if not text.startswith("[", start):
-        return []
-    text = re.sub(r"```$", "", text[start:]).strip()
-
-    # Recovery reads the unsliced response first: the last closing bracket can
-    # belong to an unfinished box rather than the outer array.
-    unsliced = text
-    end = text.rfind("]")
-    if end != -1:
-        text = text[: end + 1].strip()
-
-    try:
-        data, _ = json.JSONDecoder().raw_decode(unsliced)
-    except RecursionError:
-        # Too deep to decode; an object next to it can still answer.
-        return []
-    except ValueError:
-        data = recover_truncated_qwen_2_5_vl_response(unsliced)
-        if data is None:
-            data = recover_truncated_qwen_2_5_vl_response(text)
-        if data is None:
-            # A Python-style list may be followed by prose with more brackets.
-            # Try each closing bracket until a complete literal is found.
-            for match in re.finditer(r"\]", text):
-                try:
-                    data = ast.literal_eval(text[: match.end()])
-                    break
-                except (ValueError, SyntaxError, TypeError):
-                    continue
-
-    # Only a list with a direct detection item is the answer.
-    if (
-        # Recovery of a malformed array can return a value that is not a list.
-        isinstance(data, list)
-        # A list of other objects, such as metadata, holds no detection.
-        and any(isinstance(item, dict) and "bbox_2d" in item for item in data)
-    ):
-        return data
-    return []
+        objects.append(item)
+    return objects if _OBJECTS_END.fullmatch(text, position) else []
 
 
 def from_qwen_2_5_vl(
@@ -703,10 +545,9 @@ def from_qwen_2_5_vl(
       ```
 
     A list held by another object, such as `{"detections": [...]}`, is accepted too.
-    Without such a list, a single detection object is read when it starts a line, a
-    code fence or a sentence. It counts as an example of the format when text leads
-    into it on the same line, as in `Format: {...}`, or when the response also states
-    an empty result, such as `[]` or `{"detections": null}`.
+    Without a list, detection objects are read only when the response is nothing
+    else, apart from code fences. In any other text they can be an example of the
+    format, so they are skipped.
 
     A truncated response yields every complete detection before the cut. Items
     are skipped if they lack a four-coordinate box or any coordinate is non-finite
@@ -735,9 +576,49 @@ def from_qwen_2_5_vl(
     out_w, out_h = _validate_resolution(resolution_wh)
 
     response = result.strip()
-    # A detection list anywhere in the response wins, even inside an object that has
-    # a box of its own.
-    data = _decode_qwen_detection_array(response) or _decode_qwen_lone_objects(response)
+    data = None
+    # Decode from the detection array itself so Markdown fences and backticks
+    # inside JSON strings never become payload delimiters.
+    start = _find_qwen_detection_array(response)
+    if response.startswith("[", start):
+        text = re.sub(r"```$", "", response[start:]).strip()
+
+        # Recovery reads the unsliced response first: the last closing bracket can
+        # belong to an unfinished box rather than the outer array.
+        unsliced = text
+        end = text.rfind("]")
+        if end != -1:
+            text = text[: end + 1].strip()
+
+        try:
+            data, _ = json.JSONDecoder().raw_decode(unsliced)
+        except RecursionError:
+            # The recovery below would exceed the same depth limit.
+            data = None
+        except ValueError:
+            repaired = recover_truncated_qwen_2_5_vl_response(unsliced)
+            if repaired is None:
+                repaired = recover_truncated_qwen_2_5_vl_response(text)
+            if repaired is not None:
+                data = repaired
+            else:
+                # A Python-style list may be followed by prose with more brackets.
+                # Try each closing bracket until a complete literal is found.
+                for match in re.finditer(r"\]", text):
+                    try:
+                        data = ast.literal_eval(text[: match.end()])
+                        break
+                    except (ValueError, SyntaxError, TypeError):
+                        continue
+
+    # Without a list of detections, the response can still be lone objects.
+    if not (
+        # Recovery of a malformed array can return a value that is not a list.
+        isinstance(data, list)
+        # An array can also be a field of a lone object, such as its tags.
+        and any(isinstance(item, dict) and "bbox_2d" in item for item in data)
+    ):
+        data = _decode_lone_objects(response, "bbox_2d")
 
     boxes_list = []
     labels_list = []
@@ -1533,40 +1414,6 @@ def _parse_gemini_json(result: str, recover: Callable[[str], Any]) -> Any:
         return recover(stripped)
 
 
-def _wrap_gemini_object(data: Any, result: str) -> Any:
-    r"""Read a bare Gemini detection object like a list of one.
-
-    Args:
-        data: Decoded payload of the response.
-        result: Raw response text that `data` was decoded from.
-
-    Returns:
-        `data` itself unless it is an object. An object becomes a list of one, or an
-        empty list when the text around its fence states an empty result, because the
-        object is then an example of the format.
-
-    Example:
-        ```pycon
-        >>> _wrap_gemini_object({"label": "cat"}, '{"label": "cat"}')
-        [{'label': 'cat'}]
-        >>> _wrap_gemini_object({"label": "cat"}, '[]\nFormat:\n```json\n{...}\n```')
-        []
-
-        ```
-    """
-    if not isinstance(data, dict):
-        return data
-    before, fence, fenced = result.partition("```json")
-    if fence:
-        prose = f"{before}\n{fenced.partition('```')[2]}"
-        if any(
-            _states_no_detections(prose, start, end)
-            for start, end in _iter_json_values(prose)
-        ):
-            return []
-    return [data]
-
-
 def _parse_gemini_boxes(
     items: list[dict[str, Any]],
     resolution_wh: tuple[int, int],
@@ -1699,7 +1546,9 @@ def from_google_gemini_2_0(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
-    data = _wrap_gemini_object(data, result)
+    # Without a list, the response must be nothing but detection objects.
+    if isinstance(data, dict):
+        data = _decode_lone_objects(result, "box_2d")
 
     if not isinstance(data, list):
         return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str)
@@ -1779,7 +1628,9 @@ def from_google_gemini_2_5(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
-    data = _wrap_gemini_object(data, result)
+    # Without a list, the response must be nothing but detection objects.
+    if isinstance(data, dict):
+        data = _decode_lone_objects(result, "box_2d")
 
     empty_result = (
         np.empty((0, 4)),

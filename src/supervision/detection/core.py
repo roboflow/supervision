@@ -1576,7 +1576,10 @@ class Detections:
             vlm: The type of VLM (Vision Language Model) to use.
             result: The model output containing the detection data: a string for
                 text-based VLMs, a dict for Florence-2 and Moondream, or the
-                `(caption, entities)` tuple returned by Kosmos-2.
+                `(caption, entities)` tuple returned by Kosmos-2. For Qwen, detection
+                objects outside a list are read only when the string holds nothing
+                else, apart from code fences. For Gemini 2.0, 2.5 and 3.5, this also
+                applies to a single object in a `json` code fence.
             **kwargs: Additional keyword arguments required by the specified VLM.
 
         Returns:
