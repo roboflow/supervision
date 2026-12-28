@@ -59,6 +59,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: `Detections.get_anchors_coordinates` uses actual vertices and edge midpoints for perspective quadrilaterals such as EasyOCR boxes. Anchors are stable under cyclic shifts and winding reversal of consecutive convex quadrilateral corners. ([#3447](https://github.com/roboflow/supervision/pull/3447))
 
+- **Detections**: Fixed `sv.Detections.from_sam3` silently dropping predictions sent with `format="rle"`. Their masks are now decoded like polygon predictions and resized when they differ from `resolution_wh`. RLE masks that cannot be decoded, including zero-sized grids, are skipped with a warning. Downsampling can remove all foreground pixels and skip a detection. ([#3465](https://github.com/roboflow/supervision/pull/3465))
+
 ## Releases
 
 Each release links to its GitHub release page.

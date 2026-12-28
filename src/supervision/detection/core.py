@@ -33,6 +33,7 @@ from supervision.detection._data import (
 )
 from supervision.detection._keypoints import _keypoint_boxes, _pack_keypoints
 from supervision.detection.inference.adapters import (
+    _decode_rle_mask,
     extract_ultralytics_masks,
     extract_ultralytics_semantic_masks,
     process_roboflow_result,
@@ -1230,14 +1231,18 @@ class Detections:
 
         Args:
             sam3_result: The output result from SAM 3 inference, either
-                Sam3PromptResult from inference package or dict containing
-                prompt_results with polygon predictions.
+                a Sam3PromptResult from the Inference package or a dictionary
+                with nested `prompt_results` or top-level `predictions`.
+                Predictions can use the `polygon` or `rle` format.
             resolution_wh: The width and height of the image used for mask
-                generation.
+                generation. RLE masks of another size are resized with
+                nearest-neighbor sampling. Downsampling can remove all foreground.
 
         Returns:
             A new Detections object. The `class_id` field contains the prompt
-                index for each polygon.
+                index for each mask. RLE predictions that cannot be decoded
+                are skipped with a warning. RLE masks with no foreground after
+                decoding and any resizing are skipped.
 
         Raises:
             ValueError: If `resolution_wh` is not a tuple of two positive integers,
@@ -1309,16 +1314,38 @@ class Detections:
             for prediction in predictions:
                 if isinstance(prediction, dict):
                     prediction_format = prediction.get("format")
-                    if prediction_format and prediction_format != "polygon":
-                        continue
                     pred_masks = prediction.get("masks", [])
                     confidence = prediction.get("confidence", 1.0)
                 else:
                     prediction_format = getattr(prediction, "format", None)
-                    if prediction_format and prediction_format != "polygon":
-                        continue
                     pred_masks = getattr(prediction, "masks", [])
                     confidence = getattr(prediction, "confidence", 1.0)
+
+                if prediction_format == "rle":
+                    try:
+                        mask_height, mask_width = pred_masks["size"]
+                        rle_mask = _decode_rle_mask(
+                            counts=pred_masks["counts"],
+                            mask_wh=(mask_width, mask_height),
+                            image_wh=(width, height),
+                        )
+                    except (ValueError, KeyError, TypeError, OverflowError) as error:
+                        warnings.warn(
+                            "SAM 3 prediction skipped because its RLE mask could not "
+                            f"be decoded: {error!r}",
+                            category=SupervisionWarnings,
+                            stacklevel=2,
+                        )
+                        continue
+                    # An empty mask has no box, and its polygon form lists no polygon.
+                    if rle_mask.any():
+                        masks.append(rle_mask)
+                        confidences.append(confidence)
+                        class_ids.append(prompt_index)
+                    continue
+
+                if prediction_format and prediction_format != "polygon":
+                    continue
 
                 if not pred_masks:
                     continue
