@@ -25,6 +25,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
+- **Detections**: `sv.Detections.with_nms` and `sv.Detections.with_soft_nms` skip a sorting copy for eligible contiguous boolean masks already in score order. Output is identical. Reordered masks, compact masks and other inputs keep the previous path. With NumPy 2 and 20 small masks in descending score order on a 1080p frame, `with_nms` takes about 2.7 ms instead of 3.8 ms and peak traced memory drops from 45 to 40 MiB. Peak traced memory is unchanged on NumPy 1.x. ([#3361](https://github.com/roboflow/supervision/pull/3361))
+
 ## Releases
 
 Each release links to its GitHub release page.

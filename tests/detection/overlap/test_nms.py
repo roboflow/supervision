@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
@@ -24,6 +24,7 @@ from supervision.detection.overlap.iou import (
     _pack_boxed_masks,
     _pack_masks,
     box_iou_batch,
+    mask_iou_batch,
 )
 from supervision.detection.overlap.nms import (
     _borrow_compact_masks,
@@ -46,6 +47,7 @@ from supervision.detection.overlap.nms import (
     oriented_box_non_max_merge,
 )
 from supervision.detection.shapes.compact_mask import CompactMask, _compact_mask_union
+from tests.helpers import peak_traced_bytes
 
 
 @pytest.mark.parametrize(
@@ -937,6 +939,147 @@ def test_mask_non_max_suppression(
         )
         assert expected_result is not None
         assert np.array_equal(result, expected_result)
+
+
+class TestMaskNonMaxSuppression:
+    """Keep rows in input order when dense masks overlap."""
+
+    @pytest.mark.parametrize(
+        ("suppress", "expected"),
+        [
+            pytest.param(_mask_non_max_suppression, [True, False], id="hard"),
+            pytest.param(
+                _mask_soft_non_max_suppression, [0.9, 0.6 * np.exp(-2)], id="soft"
+            ),
+        ],
+    )
+    def test_custom_sort_indices_retain_their_indexing_behavior(
+        self, suppress: Callable[..., np.ndarray], expected: list[float]
+    ) -> None:
+        """Index subclasses can support gathering without supporting comparison."""
+
+        class Rows(np.ndarray):
+            """Preserve the subclass through sorting and reject equality checks."""
+
+            def __array_function__(
+                self, func: Any, types: Any, args: Any, kwargs: Any
+            ) -> Any:
+                """Reject comparisons of custom indices."""
+                if func is np.array_equal:
+                    raise TypeError("unsupported comparison")
+                return super().__array_function__(func, types, args, kwargs)
+
+        rows = np.array([[0, 0, 6, 4, 0.9, 0], [0, 0, 6, 4, 0.6, 0]])
+        masks = np.ones((2, 5, 7), dtype=bool)
+
+        result = suppress(rows.view(Rows), masks)
+
+        np.testing.assert_allclose(np.asarray(result), expected)
+        assert result[0] > result[1]
+
+    @pytest.mark.parametrize(
+        ("suppress", "scores", "expected", "borrowed"),
+        [
+            pytest.param(
+                _mask_non_max_suppression,
+                [0.9, 0.6, 0.3],
+                [True, False, True],
+                True,
+                id="sorted",
+            ),
+            pytest.param(
+                _mask_non_max_suppression,
+                [0.3, 0.6, 0.9],
+                [False, True, True],
+                False,
+                id="reversed",
+            ),
+            pytest.param(
+                _mask_non_max_suppression,
+                [0.5, 0.5, 0.5],
+                [False, True, True],
+                False,
+                id="equal",
+            ),
+            pytest.param(
+                _mask_soft_non_max_suppression,
+                [0.9, 0.6, 0.3],
+                [0.9, 0.6 * np.exp(-2), 0.3],
+                True,
+                id="soft-sorted",
+            ),
+            pytest.param(
+                _mask_soft_non_max_suppression,
+                [0.3, 0.6, 0.9],
+                [0.3 * np.exp(-2), 0.6, 0.9],
+                False,
+                id="soft-reversed",
+            ),
+            pytest.param(
+                _mask_soft_non_max_suppression,
+                [0.5, 0.5, 0.5],
+                [0.5 * np.exp(-2), 0.5, 0.5],
+                False,
+                id="soft-equal",
+            ),
+        ],
+    )
+    def test_only_the_lower_ranked_duplicate_is_suppressed(
+        self,
+        suppress: Callable[..., np.ndarray],
+        scores: list[float],
+        expected: list[float],
+        borrowed: bool,
+    ) -> None:
+        """The disjoint mask survives and only the duplicate loses its score."""
+        predictions = np.column_stack((np.zeros((3, 4)), scores))
+        masks = np.zeros((3, 9, 15), dtype=bool)
+        masks[:2, 1:6, 2:7] = True
+        masks[2, 4:, 10:] = True
+        before = masks.copy()
+        with patch.object(
+            nms_module, "mask_iou_batch", wraps=mask_iou_batch
+        ) as compare:
+            result = suppress(predictions, masks)
+
+        np.testing.assert_allclose(result, expected)
+        np.testing.assert_array_equal(masks, before)
+        assert np.shares_memory(compare.call_args.args[0], masks) is borrowed
+
+    @pytest.mark.parametrize(
+        ("suppress", "expected"),
+        [
+            pytest.param(
+                _mask_non_max_suppression, [True, False, True, False], id="hard"
+            ),
+            pytest.param(
+                _mask_soft_non_max_suppression,
+                [0.9, 0.8 * np.exp(-2), 0.7, 0.6 * np.exp(-2)],
+                id="soft",
+            ),
+        ],
+    )
+    def test_sorted_masks_need_less_memory_than_a_reordered_stack(
+        self, suppress: Callable[..., np.ndarray], expected: list[float]
+    ) -> None:
+        """Already ranked masks give identical results without a stack copy."""
+        masks = np.zeros((4, 240, 320), dtype=bool)
+        masks[:2, 4:40, 7:51] = True
+        masks[2:, 91:152, 87:124] = True
+        predictions = np.column_stack((np.zeros((4, 4)), [0.9, 0.8, 0.7, 0.6]))
+
+        # Force the original whole-stack gather even for the identity permutation.
+        with patch.object(nms_module, "_can_borrow_sorted_masks", return_value=False):
+            reference, baseline = peak_traced_bytes(
+                lambda: suppress(predictions, masks)
+            )
+
+        result, peak = peak_traced_bytes(lambda: suppress(predictions, masks))
+
+        np.testing.assert_array_equal(result, reference)
+        np.testing.assert_allclose(result, expected)
+        # Skipping one whole stack should save at least half after IoU scratch space.
+        assert baseline - peak > masks.nbytes // 2
 
 
 @pytest.mark.parametrize(

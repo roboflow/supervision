@@ -172,6 +172,42 @@ def _warn_on_nan_confidence(scores: npt.NDArray[np.number]) -> None:
         )
 
 
+def _can_borrow_sorted_masks(
+    masks: npt.NDArray[Any] | CompactMask, order: npt.NDArray[np.int_]
+) -> bool:
+    """Check whether indexing would only copy an already ordered mask stack.
+
+    Args:
+        masks: Instance masks in prediction order.
+        order: Row indices in descending score order.
+
+    Returns:
+        Whether the original stack can be compared directly.
+
+    Example:
+        ```pycon
+        >>> order = np.arange(2, dtype=np.intp)
+        >>> _can_borrow_sorted_masks(np.zeros((2, 3, 4), bool), order)
+        True
+
+        ```
+    """
+    # Only borrow dense masks when sorting preserves their layout and row order.
+    return (
+        # Keep custom indexing and compact decoding on the existing path.
+        type(masks) is np.ndarray
+        and masks.dtype == np.bool_
+        and masks.ndim == 3
+        and masks.flags.c_contiguous
+        # Custom sort results may support indexing but reject array comparisons.
+        and type(order) is np.ndarray
+        and order.dtype == np.intp
+        # Compare indices, since sorting can reorder equal scores.
+        and len(masks) == len(order)
+        and np.array_equal(order, np.arange(len(order)))
+    )
+
+
 def _mask_non_max_suppression(
     predictions: npt.NDArray[np.floating],
     masks: npt.NDArray[Any] | CompactMask,
@@ -197,7 +233,8 @@ def _mask_non_max_suppression(
     """
     _validate_iou_threshold(iou_threshold)
     sort_index, _, categories = _prepare_predictions_for_nms(predictions)
-    masks = masks[sort_index]
+    if not _can_borrow_sorted_masks(masks, sort_index):
+        masks = masks[sort_index]
 
     ious = mask_iou_batch(masks, masks, overlap_metric)
     rows = len(predictions)
@@ -274,7 +311,8 @@ def _mask_soft_non_max_suppression(
     """
     _validate_sigma(sigma)
     sort_index, predictions, categories = _prepare_predictions_for_nms(predictions)
-    masks = masks[sort_index]
+    if not _can_borrow_sorted_masks(masks, sort_index):
+        masks = masks[sort_index]
 
     ious = mask_iou_batch(masks, masks, overlap_metric)
 
