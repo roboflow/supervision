@@ -23,6 +23,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders. ([#3440](https://github.com/roboflow/supervision/pull/3440))
 
+- **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
+
 - **Video and utilities**: `sv.get_video_frames_generator` with OpenCV now begins at the requested `start` frame of local variable frame rate and MPEG-TS videos, unless damage makes the decoder drop earlier frames, and except for HEVC in MPEG-TS on OpenCV 4.6. Previously OpenCV's index seek could silently begin at another frame, so splitting a video into ranges repeated and lost frames; because those frames were wrong, the change has no deprecation period. Reaching a far `start` takes longer, because the timestamps up to `start`, and past it in formats such as MPEG-TS whose timestamps can restart, are read to confirm the position; when they cannot confirm it, all earlier frames are decoded. On macOS, local OpenCV seeks count earlier frames to avoid loading PyAV’s native libraries into the same process. ([#3461](https://github.com/roboflow/supervision/pull/3461))
 
 ## Releases

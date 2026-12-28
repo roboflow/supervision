@@ -91,7 +91,9 @@ class MeanAverageRecallResult(MetricResult):
             `(num_max_detections, num_target_classes, num_iou_thresholds)`.
         max_detections: the array with maximum number of detections
             considered.
-        iou_thresholds: the IoU thresholds used in the calculations.
+        iou_thresholds: nominal IoU thresholds, stored as `float32`.
+            Matching compares each threshold in the image overlap matrix's
+            computation precision, which can differ from this grid.
         matched_classes: the class IDs with evaluated targets, including classes
             with no matched prediction. Classes seen only in predictions are excluded.
             Corresponds to the class axis of `recall_per_class`.
@@ -389,7 +391,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         predictions: Detections,
         base_targets: Detections,
         size_categories: tuple[ObjectSizeCategory, ...],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.floating[Any]],
         stats_by_size: dict[ObjectSizeCategory, list[Any]],
     ) -> None:
         """Validate one image, compute its IoU once, and collect stats per size bucket.
@@ -540,10 +542,11 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
     def _finalize_result(
         self,
         stats: list[Any],
-        iou_thresholds: npt.NDArray[np.float32],
+        iou_thresholds: npt.NDArray[np.float64],
     ) -> MeanAverageRecallResult:
         """Aggregate collected per-image stats into a MeanAverageRecallResult."""
-        iou_thresholds = iou_thresholds.copy()
+        # Publish the legacy grid dtype after matching at overlap precision.
+        result_thresholds = iou_thresholds.astype(np.float32)
         if not stats:
             max_detection_count = self.max_detections.shape[0]
             return MeanAverageRecallResult(
@@ -553,7 +556,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
                     (max_detection_count, 0, iou_thresholds.shape[0])
                 ),
                 max_detections=self.max_detections,
-                iou_thresholds=iou_thresholds,
+                iou_thresholds=result_thresholds,
                 matched_classes=np.array([], dtype=int),
                 small_objects=None,
                 medium_objects=None,
@@ -570,7 +573,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             recall_scores=recall_scores_per_k,
             recall_per_class=recall_per_class_at_k,
             max_detections=self.max_detections,
-            iou_thresholds=iou_thresholds,
+            iou_thresholds=result_thresholds,
             matched_classes=unique_classes,
             small_objects=None,
             medium_objects=None,
@@ -590,7 +593,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             ObjectSizeCategory.MEDIUM,
             ObjectSizeCategory.LARGE,
         )
-        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
+        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float64)
         stats_by_size: dict[ObjectSizeCategory, list[Any]] = {
             cat: [] for cat in categories
         }
@@ -623,7 +626,7 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         size_category: ObjectSizeCategory = ObjectSizeCategory.ANY,
     ) -> MeanAverageRecallResult:
         """Compute MeanAverageRecall for a single size category."""
-        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float32)
+        iou_thresholds = np.linspace(0.5, 0.95, 10, dtype=np.float64)
         stats_by_size: dict[ObjectSizeCategory, list[Any]] = {size_category: []}
         for predictions, targets in zip(predictions_list, targets_list):
             base_targets = self._drop_ignored_targets(targets)
@@ -681,8 +684,8 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         sorted_prediction_class_ids: npt.NDArray[np.int32],
         class_ranks: npt.NDArray[np.int64],
         target_class_ids: npt.NDArray[np.int32],
-        sorted_iou: npt.NDArray[np.float32],
-        iou_thresholds: npt.NDArray[np.float32],
+        sorted_iou: npt.NDArray[np.floating[Any]],
+        iou_thresholds: npt.NDArray[np.floating[Any]],
     ) -> npt.NDArray[np.bool_]:
         """Match one image's predictions separately for each detection limit.
 
@@ -718,8 +721,9 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             )
 
         max_limit = int(self.max_detections.max())
-        min_threshold = float(iou_thresholds.min())
-        thresholds_list = iou_thresholds.tolist()
+        effective_thresholds = iou_thresholds.astype(sorted_iou.dtype, copy=False)
+        min_threshold = float(effective_thresholds.min())
+        thresholds_list = effective_thresholds.tolist()
 
         # Matching is independent per class and strictly sequential in score order,
         # so the match state for any limit K <= max_limit is the exact prefix of
