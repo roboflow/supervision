@@ -612,6 +612,34 @@ class TestFromDetectron2:
 class TestFromMMDetection:
     """from_mmdetection maps MMDet pred_instances to Detections fields."""
 
+    @pytest.mark.parametrize(
+        ("box_dtype", "score_dtype"),
+        [("float32", "bfloat16"), ("bfloat16", "float32"), ("float16", "float16")],
+    )
+    def test_mixed_precision_boxes_and_scores(
+        self, box_dtype: str, score_dtype: str
+    ) -> None:
+        """Widen bfloat16 fields and preserve the other fields' precision."""
+        torch = pytest.importorskip("torch")
+        instances = _FakeMMDetPredInstances(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            scores=np.array([0.75], dtype=np.float32),
+            labels=np.array([5]),
+        )
+        instances.bboxes = torch.tensor([[1, 2, 3, 4]], dtype=getattr(torch, box_dtype))
+        instances.scores = torch.tensor([0.75], dtype=getattr(torch, score_dtype))
+        expected_box = np.float32 if box_dtype == "bfloat16" else box_dtype
+        expected_score = np.float32 if score_dtype == "bfloat16" else score_dtype
+
+        det = Detections.from_mmdetection(_FakeMMDetResults(instances))
+
+        assert det.confidence is not None
+        assert det.xyxy.dtype == expected_box
+        assert det.confidence.dtype == expected_score
+        np.testing.assert_array_equal(det.xyxy, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(det.confidence, [0.75])
+        np.testing.assert_array_equal(det.class_id, [5])
+
     def test_two_detections_without_masks(self) -> None:
         """N=2, no masks attribute: xyxy, confidence, class_id set; mask is None."""
         xyxy = np.array([[0, 0, 10, 10], [5, 5, 20, 20]], dtype=np.float32)

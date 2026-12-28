@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `Detections.from_mmdetection` now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. ([#3469](https://github.com/roboflow/supervision/pull/3469))
+
 - **Video and utilities**: Fixed `_video_timing` raising `TypeError` when a decoded frame omits `duration` or `time_base`, falling back to the frame-interval estimate instead. ([#3458](https://github.com/roboflow/supervision/pull/3458))
 
 - **Annotators**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. ([#3457](https://github.com/roboflow/supervision/pull/3457))
