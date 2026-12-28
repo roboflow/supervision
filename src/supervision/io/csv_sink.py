@@ -51,6 +51,12 @@ class CSVSink:
         ``json.loads``. An array JSON cannot represent, such as one of complex
         numbers or a circular object array, is written as NumPy's text form
         instead.
+        A dictionary, list or tuple in a cell is written as Python's text form, with
+        the NumPy numbers, strings and arrays inside it as plain Python values, so
+        ``{"car": np.int64(4)}`` is written as ``{'car': 4}``. NumPy dates and time
+        spans, NumPy numbers without a Python equivalent such as ``np.longdouble``,
+        subclasses of the three containers, and containers that hold themselves keep
+        their own text form.
 
         Built-in columns (`x_min`, `y_min`, `x_max`, `y_max`, `class_id`,
         `confidence`, and `tracker_id`) are reserved. Rename additional fields
@@ -151,7 +157,7 @@ class CSVSink:
 
     @staticmethod
     def _format_cell(value: Any) -> Any:
-        """Return a CSV cell value, writing NumPy arrays as parseable JSON lists.
+        """Return a CSV cell value, with arrays and containers as plain values.
 
         ``csv.writer`` calls ``str()``, which abbreviates arrays of more than 1000
         elements with ``...`` and uses a space-separated, multi-line layout.
@@ -160,6 +166,10 @@ class CSVSink:
         :class:`~supervision.io.json_sink.JSONSink` uses, except that
         non-finite values stay ``NaN``, ``Infinity`` or ``-Infinity`` where
         :class:`~supervision.io.json_sink.JSONSink` writes ``null``.
+        Dictionaries, lists and tuples keep Python's text layout, with nested NumPy
+        values replaced by
+        :meth:`~supervision.io.csv_sink.CSVSink._to_plain_container`, which lists the
+        values it leaves as they are.
         Other values pass through unchanged, as do arrays JSON cannot represent
         (e.g. object arrays).
 
@@ -168,14 +178,64 @@ class CSVSink:
 
         Returns:
             A JSON string for an ``np.ndarray`` with ``ndim > 0`` that JSON can
-            represent, otherwise
-            ``value`` unchanged.
+            represent, a copy with plain values for a dictionary, list or tuple,
+            otherwise ``value`` unchanged.
         """
         if isinstance(value, np.ndarray) and value.ndim > 0:
             try:
                 return json.dumps(value.tolist())
             except (TypeError, ValueError):
                 return value
+        if type(value) in (dict, list, tuple):
+            try:
+                return CSVSink._to_plain_container(value)
+            except RecursionError:
+                # Holds itself, or is nested beyond the recursion limit: `str()`
+                # writes it as it did before, abbreviating a cycle.
+                return value
+        return value
+
+    @staticmethod
+    def _to_plain_container(value: Any) -> Any:
+        """Replace NumPy values nested in dictionaries, lists and tuples.
+
+        ``str()`` of a container uses the ``repr`` of its items, which is
+        ``np.int64(4)`` for a NumPy 2 scalar and is abbreviated with ``...`` for an
+        array of more than 1000 elements. Dates and time spans are left as they are,
+        because their Python equivalents depend on the unit. So are subclasses of the
+        three containers, whose own ``repr`` can name the type.
+
+        Args:
+            value: Container, or an item found in one.
+
+        Returns:
+            ``value`` with nested NumPy scalars and arrays as Python scalars and lists.
+
+        Example:
+            ```pycon
+            >>> CSVSink._to_plain_container({"car": np.int64(4), "ids": np.arange(3)})
+            {'car': 4, 'ids': [0, 1, 2]}
+
+            ```
+        """
+        if isinstance(value, (np.ndarray, np.generic)):
+            if value.dtype.kind in "mM":
+                return value
+            plain = value.tolist()
+            if isinstance(value, np.generic) and isinstance(plain, np.generic):
+                # A type with no Python equivalent, such as `np.longdouble`.
+                return value
+            # An object array can hold more NumPy values.
+            return CSVSink._to_plain_container(plain)
+        if type(value) is dict:
+            return {
+                CSVSink._to_plain_container(key): CSVSink._to_plain_container(item)
+                for key, item in value.items()
+            }
+        if type(value) is list:
+            return [CSVSink._to_plain_container(item) for item in value]
+        if type(value) is tuple:
+            return tuple(CSVSink._to_plain_container(item) for item in value)
         return value
 
     @staticmethod
