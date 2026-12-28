@@ -32,6 +32,7 @@ from supervision.geometry.core import (
 )
 from supervision.image.conversion import _ensure_cv2_drawable_scene
 from supervision.image.ops import _overlay_image
+from supervision.image.types import ImageType
 from supervision.utils.internal import SupervisionWarnings
 
 TEXT_MARGIN = 10
@@ -949,14 +950,15 @@ class LineZoneAnnotator:
     @_ensure_cv2_drawable_scene
     def annotate(
         self,
-        frame: npt.NDArray[np.uint8],
+        frame: ImageType,
         line_counter: LineZone,
         coord_transform: CoordinatesTransformation | None = None,
-    ) -> npt.NDArray[np.uint8]:
+    ) -> ImageType:
         """Draws the line on the frame using the line zone provided.
 
         Args:
-            frame: The image on which the line will be drawn.
+            frame: The image on which the line will be drawn, a NumPy array or a
+                Pillow image. It is updated in place.
             line_counter: The line zone that will be used to draw the line.
             coord_transform: Optional per-frame camera motion, the same one passed
                 to :meth:`~supervision.detection.zones.line_zone.LineZone.trigger`. The
@@ -1003,6 +1005,7 @@ class LineZoneAnnotator:
 
             ```
         """
+        assert isinstance(frame, np.ndarray)
         vector = line_counter.vector
         if coord_transform is not None:
             endpoints = np.array(
@@ -1450,15 +1453,16 @@ class LineZoneAnnotatorMulticlass:
     @_ensure_cv2_drawable_scene
     def annotate(
         self,
-        frame: npt.NDArray[np.uint8],
+        frame: ImageType,
         line_zones: list[LineZone],
         line_zone_labels: list[str] | None = None,
-    ) -> npt.NDArray[np.uint8]:
+    ) -> ImageType:
         """Draws a table with the number of objects of each class that crossed each
         line.
 
         Args:
-            frame: The image on which the table will be drawn.
+            frame: The image on which the table will be drawn, a NumPy array or a
+                Pillow image. It is updated in place.
             line_zones: The line zones to be annotated.
             line_zone_labels: The labels, one for each line zone. If not
                 provided, the default labels will be used.
@@ -1470,6 +1474,7 @@ class LineZoneAnnotatorMulticlass:
             ValueError: If OpenCV needs a copy of the frame view and its strides
                 cannot establish that its pixels occupy disjoint memory.
         """
+        assert isinstance(frame, np.ndarray)
         if line_zone_labels is None:
             line_zone_labels = [f"Line {i + 1}:" for i in range(len(line_zones))]
         if len(line_zones) != len(line_zone_labels):

@@ -253,26 +253,33 @@ def _annotate_on_cv2_image(annotate_func: F, copy_views: bool) -> F:
             )
 
         if isinstance(scene, Image.Image):
-            scene_np = pillow_to_cv2(scene)
-            original_np = scene_np.copy()
-            coverage = (
-                np.zeros(scene_np.shape[:2], dtype=np.uint8)
-                if scene.mode == "La"
-                else None
+            return _draw_into_pillow_scene(
+                lambda image: annotate_func(self, image, *args, **kwargs), scene
             )
-            token = _ANNOTATION_COVERAGE.set(
-                (scene_np, coverage) if coverage is not None else None
-            )
-            try:
-                annotated_np = annotate_func(self, scene_np, *args, **kwargs)
-            finally:
-                _ANNOTATION_COVERAGE.reset(token)
-            _paste_annotated_pixels(scene, original_np, annotated_np, coverage)
-            return scene
 
         raise TypeError(f"Unsupported image type: {type(scene)}")
 
     return cast(F, wrapper)
+
+
+def _draw_into_pillow_scene(
+    draw: Callable[[npt.NDArray[np.uint8]], npt.NDArray[np.uint8]], scene: Image.Image
+) -> Image.Image:
+    """Call `draw` on a NumPy copy of `scene` and paste the drawn pixels back."""
+    scene_np = pillow_to_cv2(scene)
+    original_np = scene_np.copy()
+    coverage = (
+        np.zeros(scene_np.shape[:2], dtype=np.uint8) if scene.mode == "La" else None
+    )
+    token = _ANNOTATION_COVERAGE.set(
+        (scene_np, coverage) if coverage is not None else None
+    )
+    try:
+        annotated_np = draw(scene_np)
+    finally:
+        _ANNOTATION_COVERAGE.reset(token)
+    _paste_annotated_pixels(scene, original_np, annotated_np, coverage)
+    return scene
 
 
 def _ensure_cv2_drawable_scene(draw_func: F) -> F:
@@ -282,11 +289,18 @@ def _ensure_cv2_drawable_scene(draw_func: F) -> F:
     OpenCV cannot draw into the layout of a NumPy image, as for column steps, flips,
     channel subsets and transposes, the function draws on a copy that is written back,
     so the image and its parent array get the drawing and the image itself is returned.
-    Other images are passed through unchanged.
+    A Pillow image is updated in place and returned. Other images are passed through
+    unchanged.
     """
     parameters = list(inspect.signature(draw_func).parameters)
     image_index = 1 if parameters[0] == "self" else 0
     image_name = parameters[image_index]
+
+    def draw_into(draw: Callable[[npt.NDArray[Any]], Any], image: Any) -> Any:
+        """Call `draw` on an array OpenCV accepts and return `image` updated."""
+        if isinstance(image, Image.Image):
+            return _draw_into_pillow_scene(draw, image)
+        return _draw_into_scene(draw, image)
 
     @functools.wraps(draw_func)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -296,12 +310,12 @@ def _ensure_cv2_drawable_scene(draw_func: F) -> F:
                 args[image_index],
                 args[image_index + 1 :],
             )
-            return _draw_into_scene(
+            return draw_into(
                 lambda drawable: draw_func(*before, drawable, *after, **kwargs), image
             )
         if image_name in kwargs:
             image = kwargs.pop(image_name)
-            return _draw_into_scene(
+            return draw_into(
                 lambda drawable: draw_func(*args, **{image_name: drawable}, **kwargs),
                 image,
             )

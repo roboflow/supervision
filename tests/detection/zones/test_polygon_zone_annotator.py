@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from PIL import Image
 
 import supervision as sv
 from tests.helpers import (
@@ -326,3 +327,26 @@ class TestPolygonZoneAnnotatorWithCoordTransform:
 
         with pytest.raises(ValueError, match="coord_transform must return"):
             annotator.annotate(scene=scene, coord_transform=_WrongShapeTransform())
+
+
+@pytest.mark.parametrize("mode", ["RGB", "RGBA", "L"])
+@pytest.mark.parametrize("opacity", [0, 0.5])
+def test_polygon_zone_annotator_draws_on_pillow_scene(
+    opacity: float, mode: str
+) -> None:
+    """A Pillow scene gets the same drawing as an array, and a fill draws on a copy."""
+    scene = Image.new(mode, (300, 300), color="gray")
+    untouched = scene.copy()
+    annotator = sv.PolygonZoneAnnotator(
+        zone=sv.PolygonZone(POLYGON), color=COLOR, opacity=opacity
+    )
+    expected = annotator.annotate(scene=sv.pillow_to_cv2(scene))
+
+    result = annotator.annotate(scene=scene)
+
+    assert result.mode == mode
+    np.testing.assert_array_equal(sv.pillow_to_cv2(result), expected)
+    if opacity == 0:
+        assert result is scene
+    else:
+        assert scene == untouched
