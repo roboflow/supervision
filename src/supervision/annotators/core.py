@@ -244,6 +244,34 @@ def _draw_circle(
         )
 
 
+def _has_custom_anchors(detections: Detections) -> bool:
+    """Tell whether a subclass or the instance itself replaces the anchor method.
+
+    Args:
+        detections: :class:`~supervision.detection.core.Detections` to inspect.
+
+    Returns:
+        `True` when anchors do not come from the built-in method.
+
+    Examples:
+        ```pycon
+        >>> import supervision as sv
+        >>> from supervision.annotators.core import _has_custom_anchors
+        >>> _has_custom_anchors(sv.Detections.empty())
+        False
+
+        ```
+    """
+    # Whether calling the method would run anything but the built-in implementation.
+    return (
+        # An attribute set on the instance shadows the method of its class.
+        "get_anchors_coordinates" in vars(detections)
+        # A subclass overrides the method for all its instances.
+        or type(detections).get_anchors_coordinates
+        is not Detections.get_anchors_coordinates
+    )
+
+
 def _order_box_corners(
     detections: Detections, *, preserve_anchors: bool = False
 ) -> Detections:
@@ -269,11 +297,7 @@ def _order_box_corners(
 
         ```
     """
-    custom_anchors = (
-        type(detections).get_anchors_coordinates
-        is not Detections.get_anchors_coordinates
-    )
-    if preserve_anchors and custom_anchors:
+    if preserve_anchors and _has_custom_anchors(detections):
         return detections
 
     original = detections.xyxy
@@ -586,7 +610,8 @@ class OrientedBoxAnnotator(BaseAnnotator):
                 `ImageType` is a flexible type, accepting either `numpy.ndarray`
                 or `PIL.Image.Image`.
             detections: Object detections to annotate. Oriented corners may have
-                shape `(N, 4, 2)` or `(N, 8)`.
+                shape `(N, 4, 2)` or `(N, 8)`, or be OpenCV contours of shape
+                `(N, 4, 1, 2)` or `(N, 1, 4, 2)`.
             custom_color_lookup: Custom color lookup array.
                 Allows to override the default color mapping strategy.
 
@@ -636,7 +661,12 @@ class OrientedBoxAnnotator(BaseAnnotator):
             return scene
         if detections.data is None or ORIENTED_BOX_COORDINATES not in detections.data:
             return scene
-        obb_boxes = _oriented_box_corners(detections).astype(int)
+        corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+        # OpenCV keeps the points of a contour in one column or one row.
+        if corners.shape[1:] in ((4, 1, 2), (1, 4, 2)):
+            obb_boxes = corners.reshape(-1, 4, 2).astype(int)
+        else:
+            obb_boxes = _oriented_box_corners(detections).astype(int)
 
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup
@@ -4966,10 +4996,7 @@ class CropAnnotator(BaseAnnotator):
             resolution_wh=(image_width, image_height),
         ).astype(np.int32)
         # Cropping still needs ordered corners even when placement uses a custom anchor.
-        if (
-            type(detections).get_anchors_coordinates
-            is Detections.get_anchors_coordinates
-        ):
+        if not _has_custom_anchors(detections):
             detections = ordered
         anchors: npt.NDArray[np.int32] = detections.get_anchors_coordinates(
             anchor=self.position
