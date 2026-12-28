@@ -143,7 +143,7 @@ Counting, logging or saving detections belongs in `get_video_frames_generator` i
 
 [sv.FPSMonitor][supervision.video.fps.FPSMonitor] keeps a rolling window of timestamps: call `tick()` once per frame and read `fps`, the average over the last 30 ticks by default, which is `0.0` until two ticks exist. The value depends on your machine, so print it or draw it on the frame and never assert a number.
 
-[sv.ImageSink][supervision.image.sink.ImageSink] writes numbered images such as `image_00000.png` to a directory it creates on entry, which suits dumping frames for labeling. It raises `FileExistsError` when a file already exists. Pass `image_name` to `save_image` or `image_name_pattern="frame_{:04d}.jpg"` to the sink to choose names.
+[sv.ImageSink][supervision.image.sink.ImageSink] writes numbered images such as `image_00000.png` to a directory it creates on entry, which suits dumping frames for labeling. A save raises `FileExistsError` if its filename already exists and `overwrite=False`. Use `overwrite=True` to replace matching filenames while preserving other directory entries. For a fresh frame dump, choose a new directory. Pass `image_name` to `save_image` or `image_name_pattern="frame_{:04d}.jpg"` to the sink to choose names.
 
 ## What to keep
 
@@ -155,7 +155,6 @@ Every limit below has a quick fix you can use today. The fixes were run against 
 | Striding without lowering the output frame rate changes playback speed                                     | `dataclasses.replace(info, fps=info.fps / 3)` as the sink's `video_info`                                                                                                              |
 | A model that expects RGB gets wrong colors, and the returned frame must stay BGR                           | Feed the model `np.ascontiguousarray(frame[:, :, ::-1])` and return the original BGR frame                                                                                            |
 | `total_frames` is not an exact count, and PyAV may decode the file to guess it                             | `sum(1 for _ in sv.get_video_frames_generator(path))` counts the frames that decode successfully, at the cost of one full decode; OpenCV can end the stream early on a decode failure |
-| `ImageSink(overwrite=True)` deletes the whole directory, not only its own files                            | Point it at a new, empty directory used for nothing else                                                                                                                              |
 | If the audio copy of `preserve_audio=True` fails, a warning is logged and the video is saved without audio | No quick fix: the silent file is the result. `VideoSink` alone never carries audio                                                                                                    |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
@@ -165,7 +164,7 @@ Planned for this page:
 
 - A `stride` argument for `process_video` that also sets the output frame rate
 - An opt-in strict audio mode that raises when the audio copy fails
-- An opt-in do-not-overwrite flag on `VideoSink` and `ImageSink`
+- An opt-in do-not-overwrite flag on `VideoSink`
 -->
 
 !!! note "We are on it"
