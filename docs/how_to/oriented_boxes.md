@@ -31,7 +31,7 @@ An oriented bounding box (OBB) is a rectangle that can rotate, so it hugs an obj
 
 ### Flat layouts
 
-**Layouts.** A few functions also accept the flat `(N, 8)` layout that YOLO label files use, one row of `x1 y1 x2 y2 x3 y3 x4 y4` per box: [sv.oriented_box_iou_batch][supervision.detection.overlap.iou.oriented_box_iou_batch], `with_nms`, `with_nmm` and the array functions. `detections.area` and `sv.OrientedBoxAnnotator` need `(N, 4, 2)` and raise an error on the flat layout, so reshape first with `flat.reshape(-1, 4, 2)`.
+**Layouts.** The flat `(N, 8)` layout that YOLO label files use stores one row of `x1 y1 x2 y2 x3 y3 x4 y4` per box. [sv.OrientedBoxAnnotator][supervision.annotators.core.OrientedBoxAnnotator], [sv.ComparisonAnnotator][supervision.annotators.core.ComparisonAnnotator], [sv.oriented_box_iou_batch][supervision.detection.overlap.iou.oriented_box_iou_batch], `with_nms`, `with_nmm` and the array functions accept this layout. For `detections.area`, use `flat.reshape(-1, 4, 2)` to provide nested corners.
 
 **Corner order.** Corners are stored in winding order and the order is kept unchanged. Boxes you build by hand can start at any corner.
 
@@ -157,7 +157,7 @@ The same steps apply to boats moored side by side in a harbor or aircraft parked
 | Trap                                                                                                                                                             | Quick fix                                                                                                                                                                                                                                                                  |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rotated boxes on people or cars seen by a grounded camera add nothing                                                                                            | Use an axis-aligned box with the `sv.Position.BOTTOM_CENTER` anchor                                                                                                                                                                                                        |
-| A flat `(N, 8)` array works in the overlap functions, but `area` and the annotator need `(N, 4, 2)`                                                              | `flat.reshape(-1, 4, 2)`                                                                                                                                                                                                                                                   |
+| `detections.area` needs nested `(N, 4, 2)` corners                                                                                                               | `flat.reshape(-1, 4, 2)`                                                                                                                                                                                                                                                   |
 | `data["heading"]` is a flag, not an angle                                                                                                                        | Read the direction from the first edge: `corners[:, 1] - corners[:, 0]`                                                                                                                                                                                                    |
 | `with_fusion` raises `ValueError` when non-empty detections carry both masks and oriented boxes                                                                  | `dataclasses.replace(detections, mask=None).with_fusion()`, which drops the masks                                                                                                                                                                                          |
 | `merge` of all-empty inputs returns plain empty detections without the corners                                                                                   | Merge only the non-empty parts: `sv.Detections.merge([d for d in parts if len(d)])`. When every part is empty, no corners survive: check `len(merged)` before reading them, or build the empty result yourself with `data={ORIENTED_BOX_COORDINATES: np.empty((0, 4, 2))}` |
@@ -169,7 +169,6 @@ A pull request that ships an item deletes its line here and updates the table ro
 
 Planned for this page:
 
-- Validate the corner shape in `OrientedBoxAnnotator`
 - `Detections.merge` keeps the fields when every input is empty and they agree
 - A helper that returns the direction of an oriented box from its corners
 -->
