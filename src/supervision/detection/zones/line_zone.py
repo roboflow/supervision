@@ -210,10 +210,14 @@ def _exact_fraction(value: object) -> Fraction:
     return Fraction(float(cast(float, value)))
 
 
-def _exact_cross_product_sign(
-    anchors: npt.NDArray[np.number], start: Point, end: Point
+def _exact_anchor_signs(
+    anchors: npt.NDArray[np.number],
+    start: Point,
+    end: Point,
+    *,
+    project: bool = False,
 ) -> npt.NDArray[np.float64] | None:
-    """Return the exact side of each anchor for a line whose float math overflowed.
+    """Recover exact determinant or projection signs after floating-point overflow.
 
     Floating-point coordinates are exact dyadic rationals, so the determinant of
     the original values has a definite sign. Rounding offsets or the direction
@@ -223,6 +227,7 @@ def _exact_cross_product_sign(
         anchors: Anchors with shape `(n, 2)`.
         start: Start of the line.
         end: End of the line.
+        project: Use the dot product along the line instead of the determinant.
 
     Returns:
         `1.0`, `-1.0` or `0.0` per anchor, or `None` when any coordinate is not
@@ -231,15 +236,21 @@ def _exact_cross_product_sign(
     Example:
         ```pycon
         >>> anchors = np.array([[1.0, 1.0], [1.0, -1.0], [2.0, 0.0]])
-        >>> _exact_cross_product_sign(anchors, Point(0.0, 0.0), Point(1.0, 0.0))
+        >>> _exact_anchor_signs(anchors, Point(0.0, 0.0), Point(1.0, 0.0))
         array([ 1., -1.,  0.])
 
         ```
     """
     values = (start.x, start.y, end.x, end.y, *anchors.ravel().tolist())
     try:
-        if not all(math.isfinite(float(cast(float, value))) for value in values):
-            return None
+        for value in values:
+            # Converting a finite longdouble to a Python float can overflow.
+            if isinstance(value, np.floating):
+                finite = bool(np.isfinite(value))
+            else:
+                finite = math.isfinite(float(cast(float, value)))
+            if not finite:
+                return None
         origin_x, origin_y = _exact_fraction(start.x), _exact_fraction(start.y)
         dx = _exact_fraction(end.x) - origin_x
         dy = _exact_fraction(end.y) - origin_y
@@ -247,8 +258,11 @@ def _exact_cross_product_sign(
         for anchor in anchors:
             offset_x = _exact_fraction(anchor[0]) - origin_x
             offset_y = _exact_fraction(anchor[1]) - origin_y
-            determinant = dx * offset_y - dy * offset_x
-            signs.append((determinant > 0) - (determinant < 0))
+            if project:
+                value = dx * offset_x + dy * offset_y
+            else:
+                value = dx * offset_y - dy * offset_x
+            signs.append((value > 0) - (value < 0))
     except (OverflowError, TypeError, ValueError):
         return None
     return np.asarray(signs, dtype=np.float64)
@@ -800,23 +814,44 @@ class LineZone:
         ):
             # Scale the direction by a power of two to avoid multiplying by the
             # full segment length while preserving its slope.
-            _, exponent = math.frexp(max(abs(dx), abs(dy)))
-            scale = math.ldexp(1.0, exponent - 1)
+            magnitude = max(abs(dx), abs(dy))
+            # Python's frexp narrows the direction to float64 before scaling it.
+            if isinstance(magnitude, np.longdouble):
+                _, exponent = np.frexp(magnitude)
+                scale = np.ldexp(np.longdouble(1), exponent - 1)
+            else:
+                _, exponent = math.frexp(magnitude)
+                scale = math.ldexp(1.0, exponent - 1)
             limit_dx, limit_dy = dx / scale, dy / scale
 
         # Use the original perpendicular direction. Adding it to a large
         # endpoint can round away its components before the determinant runs.
-        # An infinite projection still has the correct sign. Scaling every
-        # projection further would erase tiny slopes near an endpoint.
-        with np.errstate(over="ignore"):
-            before_start = (
-                _cross_product_from_origin(all_anchors, start, end, -limit_dy, limit_dx)
-                > 0
+        # Scaling every projection further would erase tiny slopes near an endpoint.
+        with np.errstate(over="ignore", invalid="ignore"):
+            start_limit = _cross_product_from_origin(
+                all_anchors, start, end, -limit_dy, limit_dx
             )
-            after_end = (
-                _cross_product_from_origin(all_anchors, end, start, limit_dy, -limit_dx)
-                > 0
+            end_limit = _cross_product_from_origin(
+                all_anchors, end, start, limit_dy, -limit_dx
             )
+        # Even with a normalized direction, wide offsets or opposing products
+        # can overflow. Recover the sign before deciding which anchors are eligible.
+        for limit, origin, inward in (
+            (start_limit, start, end),
+            (end_limit, end, start),
+        ):
+            if limit.dtype != np.dtype(np.longdouble):
+                continue
+            overflowed = ~np.isfinite(limit)
+            if overflowed.any():
+                exact_signs = _exact_anchor_signs(
+                    all_anchors[overflowed], origin, inward, project=True
+                )
+                if exact_signs is not None:
+                    # An inward projection is negative beyond this endpoint.
+                    limit[overflowed] = -exact_signs
+        before_start = start_limit > 0
+        after_end = end_limit > 0
 
         # An eligible detection has no anchor beyond either perpendicular limit.
         in_limits = ~np.any(before_start | after_end, axis=0)
@@ -829,7 +864,7 @@ class LineZone:
             if sides.dtype.kind == "f":
                 indeterminate = np.isnan(sides)
                 if indeterminate.any():
-                    exact_signs = _exact_cross_product_sign(
+                    exact_signs = _exact_anchor_signs(
                         all_anchors[indeterminate], start, end
                     )
                     if exact_signs is not None:
