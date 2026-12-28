@@ -43,8 +43,6 @@ from supervision.detection.shapes._footprints import (
     _detections_to_union_mask,
     _oriented_box_corners,
 )
-from supervision.detection.shapes.boxes import clip_boxes, spread_out_boxes
-from supervision.detection.shapes._footprints import _detections_to_union_mask
 from supervision.detection.shapes.boxes import (
     _sort_box_corners,
     clip_boxes,
