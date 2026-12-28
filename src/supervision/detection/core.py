@@ -2176,7 +2176,8 @@ class Detections:
         When EasyOCR returns quadrilateral corners, the original corners are
         preserved in ``ORIENTED_BOX_COORDINATES``. Call EasyOCR with
         ``detail=1`` so bounding boxes are available; ``detail=0`` returns text
-        strings only and cannot be converted into detections.
+        strings only and cannot be converted into detections. An image without
+        text gives empty detections with an empty ``"class_name"`` array.
 
         Args:
             easyocr_results: The output Results instance from EasyOCR.
@@ -2196,7 +2197,9 @@ class Detections:
             ```
         """
         if len(easyocr_results) == 0:
-            return cls.empty()
+            empty = cls.empty()
+            empty.data = {CLASS_NAME_DATA_FIELD: np.empty(0, dtype=str)}
+            return empty
 
         if isinstance(easyocr_results[0], str):
             raise ValueError(

@@ -805,11 +805,15 @@ class TestFromEasyOCR:
 
         assert len(det) == 1
 
-    def test_empty_list_returns_empty_detections(self) -> None:
-        """Empty input returns an empty Detections."""
+    def test_empty_list_returns_empty_detections_with_empty_text(self) -> None:
+        """An image without text gives empty detections and an empty text array."""
         det = Detections.from_easyocr([])
 
         assert len(det) == 0
+        text = det[CLASS_NAME_DATA_FIELD]
+        assert isinstance(text, np.ndarray)
+        assert text.shape == (0,)
+        assert text.dtype.kind == "U"
 
     def test_missing_confidence_defaults_to_zero(self) -> None:
         """Two-element tuples (no confidence) default confidence to 0."""

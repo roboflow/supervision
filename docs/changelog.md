@@ -27,6 +27,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
+- **Detections**: `sv.Detections.from_easyocr` keeps an empty `data["class_name"]` array for an image without text, as the other connectors do. `detections["class_name"]` was `None`, so looping over the text raised `TypeError`. ([#3524](https://github.com/roboflow/supervision/pull/3524))
+
 ## Releases
 
 Each release links to its GitHub release page.
