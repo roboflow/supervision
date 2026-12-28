@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import UserList, deque
 from collections.abc import Callable
 from decimal import Decimal, Inexact, localcontext
 from fractions import Fraction
@@ -41,7 +42,16 @@ from supervision.image.ops import (
     tint_image,
 )
 from supervision.image.types import _is_bgra
-from tests.helpers import peak_traced_bytes
+from tests.helpers import (
+    BrokenIterationList,
+    ClassProxy,
+    EndlessSequence,
+    SelfNestingSequence,
+    UnreadableClassArray,
+    UnreadableDtypeArray,
+    object_box_with_cell,
+    peak_traced_bytes,
+)
 
 
 def _object_wrapped(value: Any) -> npt.NDArray[np.object_]:
@@ -1423,11 +1433,27 @@ def test_crop_image(
         assert cropped_image.size == expected_size
 
 
+class _UnmaskedBox(np.ndarray):
+    """Represent a plain array that uses the mask attribute for other purposes."""
+
+    _mask = None
+
+
 @pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
 @pytest.mark.parametrize(
     ("xyxy", "expected_yx"),
     [
         pytest.param((1, 1, 3, 2), (slice(1, 2), slice(1, 3)), id="inside"),
+        pytest.param(
+            np.array([1, 2, 5, 6]).view(_UnmaskedBox),
+            (slice(2, 4), slice(1, 5)),
+            id="unrelated-mask-attribute",
+        ),
+        pytest.param(
+            np.ma.array([1, 1, 3, 2], mask=False),
+            (slice(1, 2), slice(1, 3)),
+            id="unmasked-array",
+        ),
         pytest.param((-2, -1, 3, 3), (slice(0, 3), slice(0, 3)), id="negative"),
         pytest.param((2, 1, 9, 7), (slice(1, 4), slice(2, 6)), id="beyond-edge"),
         pytest.param(
@@ -1495,7 +1521,7 @@ def test_crop_image_clips_coordinates(
     # given
     image_np = np.arange(24, dtype=np.uint8).reshape(4, 6)
     image = make_image(image_np)
-    box = np.array(xyxy)
+    box = np.array(xyxy, subok=True)
     expected = image_np[expected_yx]
 
     # when
@@ -1505,6 +1531,64 @@ def test_crop_image_clips_coordinates(
     actual = np.asarray(cropped)
     assert actual.shape == expected.shape
     np.testing.assert_array_equal(actual, expected)
+
+
+class _ArrayBox(list[int]):
+    """Provide coordinates only through a NumPy array protocol."""
+
+    __iter__ = None  # type: ignore[assignment]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        pytest.param(UnreadableClassArray, id="unreadable-class"),
+        pytest.param(UnreadableDtypeArray, id="unreadable-dtype"),
+    ],
+)
+def test_crop_image_accepts_unmasked_array_subclass_box(
+    kind: type[np.ndarray],
+) -> None:
+    """Crop with a box whose class or dtype cannot be read."""
+    image = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    box = np.array([1, 1, 3, 2]).view(kind)
+
+    cropped = crop_image(image, box)
+
+    np.testing.assert_array_equal(cropped, image[1:2, 1:3])
+
+
+@pytest.mark.parametrize(
+    "protocol", ["__array__", "__array_interface__", "__array_struct__"]
+)
+def test_crop_image_accepts_non_iterable_array_box(protocol: str) -> None:
+    """Crop with coordinates read through the array protocol alone."""
+    image = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    coordinates = np.array([1, 1, 3, 2])
+    box = _ArrayBox()
+    setattr(box, protocol, getattr(coordinates, protocol))
+
+    cropped = crop_image(image, box)
+
+    np.testing.assert_array_equal(cropped, image[1:2, 1:3])
+
+
+@pytest.mark.parametrize(
+    "coordinates",
+    [
+        pytest.param([1, 1, 3, 2], id="list"),
+        pytest.param((1, 1, 3, 2), id="tuple"),
+        pytest.param(np.array([1, 1, 3, 2]), id="array"),
+    ],
+)
+def test_crop_image_accepts_class_proxy_box(coordinates: Any) -> None:
+    """Crop with a proxy that reports the class of the wrapped coordinates."""
+    image = np.arange(24, dtype=np.uint8).reshape(4, 6)
+    box: Any = ClassProxy(coordinates)
+
+    cropped = crop_image(image, box)
+
+    np.testing.assert_array_equal(cropped, image[1:2, 1:3])
 
 
 @pytest.mark.filterwarnings("ignore::supervision.utils.internal.SupervisionWarnings")
@@ -1645,8 +1729,66 @@ def _wrapped_crop_box(value: np.ndarray) -> np.ndarray:
     ("xyxy", "match"),
     [
         pytest.param([0, 0, 10], "exactly four values", id="three-coords"),
+        pytest.param(
+            BrokenIterationList([1, 2, 5, 6]), "exactly four", id="broken-iterator"
+        ),
+        pytest.param(SelfNestingSequence(), "exactly four", id="self-nesting"),
+        pytest.param(
+            object_box_with_cell(BrokenIterationList([1])),
+            "finite numeric values",
+            id="broken-list-cell",
+        ),
+        pytest.param(
+            object_box_with_cell(EndlessSequence()),
+            "finite numeric values",
+            id="endless-sequence-cell",
+        ),
+        pytest.param(
+            np.broadcast_to(np.uint8(0), (2**60,)).view(np.ma.MaskedArray),
+            "exactly four values",
+            id="broadcast-unmasked",
+        ),
         pytest.param([0, 0, 10, 10, 20], "exactly four values", id="five-coords"),
         pytest.param([[0, 0], [10]], "exactly four", id="ragged-sequence"),
+        pytest.param(
+            np.ma.array([1, 2, 5, 6], mask=[True, False, False, False]),
+            "masked",
+            id="masked-box",
+        ),
+        pytest.param(
+            [np.ma.masked, 2, 5, 6],
+            "masked",
+            id="masked-constant",
+        ),
+        pytest.param(
+            _wrapped_crop_box(np.ma.array(np.array(7, dtype=object), mask=True)),
+            "masked",
+            id="wrapped-masked-object-coordinate",
+        ),
+        pytest.param(deque([np.ma.masked, 2, 5, 6]), "NaN", id="masked-deque"),
+        pytest.param(
+            [[[[np.ma.array([1, 2, 5, 6], mask=[True, False, False, False])]]]],
+            "masked",
+            id="deep-masked-box",
+        ),
+        pytest.param(
+            UserList([np.ma.array(1, mask=True), 2, 5, 6]),
+            "masked",
+            id="masked-user-list",
+        ),
+        pytest.param(
+            np.ma.array(np.zeros(1, dtype=[("x", "f8"), ("y", "f8")]), mask=False),
+            "exactly four values",
+            id="structured-box",
+        ),
+        pytest.param(
+            [np.ma.array(1, mask=True), 2, 5, 6], "masked", id="masked-scalar"
+        ),
+        pytest.param(
+            np.array([np.ma.array(1, mask=True), 2, 5, 6], dtype=object),
+            "masked",
+            id="object-masked-scalar",
+        ),
         pytest.param(
             [0, 0, 10 + 2j, 10], "finite real numeric values", id="complex-array"
         ),
@@ -1696,13 +1838,17 @@ def test_crop_image_rejects_invalid_xyxy(
     match: str,
     recwarn: pytest.WarningsRecorder,
 ) -> None:
-    """Reject malformed, non-real, NaN and NaT bounds before they can become pixels."""
+    """Reject malformed, masked, non-real, NaN and NaT bounds before slicing."""
     image = np.zeros((10, 10, 3), dtype=np.uint8)
 
     with pytest.raises(ValueError, match=match):
         crop_image(image=image, xyxy=xyxy)
 
     assert not [w for w in recwarn if issubclass(w.category, RuntimeWarning)]
+    mask_warnings = [
+        w for w in recwarn if "converting a masked element" in str(w.message)
+    ]
+    assert match != "masked" or not mask_warnings
 
 
 @pytest.mark.parametrize(
