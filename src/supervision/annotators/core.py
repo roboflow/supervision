@@ -4,6 +4,7 @@ import re
 from collections.abc import Iterable, Iterator
 from fractions import Fraction
 from functools import lru_cache, partial
+from io import BytesIO
 from math import sqrt
 from types import ModuleType
 from typing import Any, ClassVar, Literal, cast
@@ -2968,6 +2969,17 @@ class RichLabelAnnotator(_BaseLabelAnnotator):
             smart_position=smart_position,
             max_line_length=max_line_length,
         )
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Return the state to copy or pickle, with an in-memory font readable again.
+
+        Pillow rebuilds a font by reading its `path`. For the default font that is a
+        buffer already read to its end, which would give the copy an empty font file.
+        """
+        font_source = getattr(self.font, "path", None)
+        if isinstance(font_source, BytesIO):
+            font_source.seek(0)
+        return self.__dict__
 
     @ensure_pil_image_for_class_method
     def annotate(
