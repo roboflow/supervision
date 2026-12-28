@@ -25,6 +25,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
+- **Annotators**: On eligible 8-bit BGR and BGRA images, `sv.ComparisonAnnotator` blends only covered pixels in short row bands. Output is identical, and grayscale and other inputs keep the previous blend. With two sets of 10 dense masks spread over a 1080p BGR frame, annotation is about 6× faster and peak traced memory drops from about 19 MiB to 6 MiB. ([#3354](https://github.com/roboflow/supervision/pull/3354))
+
 ## Releases
 
 Each release links to its GitHub release page.
