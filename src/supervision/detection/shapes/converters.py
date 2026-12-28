@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import numbers
 from collections.abc import Sequence
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -12,6 +12,9 @@ from supervision import _cv2 as cv2
 from supervision._cv2._drawing import _fill_poly
 from supervision.image.ops import _true_bounds
 from supervision.utils.internal import warn_deprecated
+
+if TYPE_CHECKING:
+    from supervision.detection.shapes.compact_mask import CompactMask
 
 MIN_POLYGON_POINT_COUNT = 3
 #: Masks smaller than this many pixels are searched whole: cropping them saves
@@ -447,14 +450,38 @@ def xyxy_to_xcycarh(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.floating]:
     return result.astype(float)
 
 
+def _coordinate_convention_error(coordinate_convention: object) -> ValueError:
+    """Return the error for a coordinate convention that is not supported.
+
+    Args:
+        coordinate_convention: The rejected value.
+
+    Returns:
+        The error to raise, which names the supported values.
+
+    Example:
+        ```pycon
+        >>> print(_coordinate_convention_error("center"))
+        coordinate_convention must be 'inclusive' or 'exclusive', got 'center'.
+
+        ```
+    """
+    return ValueError(
+        "coordinate_convention must be 'inclusive' or 'exclusive', "
+        f"got {coordinate_convention!r}."
+    )
+
+
 def mask_to_xyxy(
-    masks: npt.NDArray[np.bool_],
+    masks: npt.NDArray[np.bool_] | CompactMask,
     coordinate_convention: CoordinateConvention = "inclusive",
 ) -> npt.NDArray[np.int_]:
     """Converts a 3D `np.array` of 2D bool masks into a 2D `np.array` of bounding boxes.
 
     Args:
-        masks: A 3D `np.array` of shape `(N, H, W)` containing 2D bool masks.
+        masks: A 3D `np.array` of shape `(N, H, W)` containing 2D bool masks. Also
+            accepts a :class:`~supervision.detection.shapes.compact_mask.CompactMask`,
+            whose boxes are found without decoding all masks into one dense array.
         coordinate_convention: How to interpret the returned max corner.
             Use `"inclusive"` to preserve the legacy Supervision behavior,
             where `x_max` and `y_max` are the last covered pixel. Use
@@ -478,6 +505,19 @@ def mask_to_xyxy(
 
         ```
     """
+    # Imported here because `compact_mask` imports this module.
+    from supervision.detection.shapes.compact_mask import CompactMask
+
+    if isinstance(masks, CompactMask):
+        # Stored crops can be larger than the foreground, so trim them first.
+        xyxy = masks.repack().bbox_xyxy.astype(int)
+        if coordinate_convention == "exclusive":
+            xyxy[:, 2:] += 1
+        elif coordinate_convention != "inclusive":
+            raise _coordinate_convention_error(coordinate_convention)
+        xyxy[masks.area == 0] = 0
+        return xyxy
+
     n, height, width = masks.shape
     if masks.size == 0:
         return np.zeros((n, 4), dtype=int)
@@ -498,10 +538,7 @@ def mask_to_xyxy(
         x_max = width - cols_any[:, ::-1].argmax(axis=1)
         y_max = height - rows_any[:, ::-1].argmax(axis=1)
     else:
-        raise ValueError(
-            "coordinate_convention must be 'inclusive' or 'exclusive', "
-            f"got {coordinate_convention!r}."
-        )
+        raise _coordinate_convention_error(coordinate_convention)
 
     xyxy = np.stack((x_min, y_min, x_max, y_max), axis=1).astype(int)
     # Empty masks have no bounds; keep the original all-zeros box for them.

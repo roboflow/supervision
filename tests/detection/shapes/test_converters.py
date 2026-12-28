@@ -2,7 +2,7 @@ from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from decimal import Decimal
 from fractions import Fraction
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from unittest.mock import Mock
 
 import numpy as np
@@ -11,6 +11,7 @@ import pytest
 
 import supervision as sv
 from supervision import _cv2 as cv2
+from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import (
     _BASE48_ARRAY_MIN_CHARS,
     _BASE48_ARRAY_MIN_VALUES,
@@ -772,6 +773,39 @@ class TestMaskToXyxy:
         reference = _mask_to_xyxy_reference(masks, coordinate_convention="exclusive")
 
         np.testing.assert_array_equal(result, reference)
+
+    @pytest.mark.parametrize("coordinate_convention", ["inclusive", "exclusive"])
+    @pytest.mark.parametrize(
+        "count", [pytest.param(0, id="no-masks"), pytest.param(6, id="several-masks")]
+    )
+    def test_compact_masks_match_dense(
+        self, count: int, coordinate_convention: Literal["inclusive", "exclusive"]
+    ) -> None:
+        """Compact masks give the dense boxes, even when their crops are loose."""
+        rng = np.random.default_rng(0)
+        masks = np.zeros((count, 30, 40), dtype=bool)
+        # Row 0 stays empty, the others are noise inside a region of their own.
+        for index in range(1, count):
+            masks[index, index : 2 * index + 3, 3 * index : 4 * index + 9] = (
+                rng.random((index + 3, index + 9)) < 0.3
+            )
+        loose_boxes = np.tile([0.0, 0.0, 39.0, 29.0], (count, 1))
+        compact = CompactMask.from_dense(masks, loose_boxes, image_shape=(30, 40))
+
+        result = mask_to_xyxy(compact, coordinate_convention=coordinate_convention)
+        expected = mask_to_xyxy(masks, coordinate_convention=coordinate_convention)
+
+        assert result.dtype == expected.dtype
+        np.testing.assert_array_equal(result, expected)
+
+    def test_compact_masks_reject_unknown_convention(self) -> None:
+        """An unknown convention is reported for compact masks too."""
+        compact = CompactMask.from_dense(
+            np.ones((1, 4, 4), dtype=bool), np.array([[0, 0, 3, 3]]), image_shape=(4, 4)
+        )
+
+        with pytest.raises(ValueError, match="coordinate_convention must be"):
+            mask_to_xyxy(compact, coordinate_convention=cast(Any, "half-open"))
 
     def test_xyxy_to_mask_exclusive_round_trip(self) -> None:
         """Exclusive boxes should round-trip through `xyxy_to_mask`."""

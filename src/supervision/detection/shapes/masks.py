@@ -1,4 +1,4 @@
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, overload
 
 import numpy as np
 import numpy.typing as npt
@@ -38,17 +38,34 @@ def count_mask_pixels(masks: npt.NDArray[np.bool_]) -> npt.NDArray[np.int64]:
     )
 
 
+@overload
 def move_masks(
     masks: npt.NDArray[np.bool_],
     offset: npt.NDArray[np.integer],
     resolution_wh: tuple[int, int],
-) -> npt.NDArray[np.bool_]:
+) -> npt.NDArray[np.bool_]: ...
+
+
+@overload
+def move_masks(
+    masks: CompactMask,
+    offset: npt.NDArray[np.integer],
+    resolution_wh: tuple[int, int],
+) -> CompactMask: ...
+
+
+def move_masks(
+    masks: npt.NDArray[np.bool_] | CompactMask,
+    offset: npt.NDArray[np.integer],
+    resolution_wh: tuple[int, int],
+) -> npt.NDArray[np.bool_] | CompactMask:
     """Offset the masks in an array by the specified (x, y) amount.
 
     Args:
         masks: A 3D array of binary masks corresponding to the
             predictions. Shape: `(N, H, W)`, where N is the number of predictions, and
-            H, W are the dimensions of each mask.
+            H, W are the dimensions of each mask. Also accepts a
+            :class:`~supervision.detection.shapes.compact_mask.CompactMask`.
         offset: An array of shape `(2,)` containing int values
             `[dx, dy]`. Supports both positive and negative values for bidirectional
             movement. Any integer dtype works; slice bounds are computed without
@@ -59,7 +76,7 @@ def move_masks(
     Returns:
         Repositioned masks, optionally padded to the specified shape. A shift that
             moves the masks entirely outside the target resolution returns
-            all-`False` masks.
+            all-`False` masks. Compact masks stay compact.
 
     Examples:
         ```pycon
@@ -89,6 +106,17 @@ def move_masks(
         value.item() if isinstance(value, np.integer) else value
         for value in (offset[0], offset[1], resolution_wh[0], resolution_wh[1])
     )
+    if isinstance(masks, CompactMask):
+        source_height, source_width = masks.image_shape
+        # A shift by a whole frame already leaves nothing visible, so limiting it to
+        # that changes no pixel and keeps the crop offsets inside their int32 range.
+        # Slicing gives the result its own run arrays, like the dense copy below.
+        return masks[:].with_offset(
+            dx=int(min(max(dx, -source_width), width)),
+            dy=int(min(max(dy, -source_height), height)),
+            new_image_shape=(height, width),
+        )
+
     mask_array = np.full((masks.shape[0], height, width), False)
 
     if dx < 0:

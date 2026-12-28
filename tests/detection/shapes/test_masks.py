@@ -545,6 +545,50 @@ def test_move_masks(
         np.testing.assert_array_equal(result, expected_result)
 
 
+class TestMoveMasksCompact:
+    """`move_masks` moves compact masks like dense ones and keeps them compact."""
+
+    @pytest.mark.parametrize(
+        "offset",
+        [
+            pytest.param(np.array([0, 0]), id="zero"),
+            pytest.param(np.array([3, 5]), id="positive"),
+            pytest.param(np.array([-6, -4]), id="negative"),
+            pytest.param(np.array([18, -7]), id="mixed"),
+            pytest.param(np.array([40, 0], dtype=np.uint8), id="outside"),
+            pytest.param(np.array([-(2**63), 0]), id="minimum-int64"),
+            pytest.param(np.array([0, 2**64 - 1], dtype=np.uint64), id="max-uint64"),
+        ],
+    )
+    @pytest.mark.parametrize("resolution_wh", [(20, 16), (31, 27), (9, 8)])
+    def test_matches_dense(
+        self, offset: np.ndarray, resolution_wh: tuple[int, int]
+    ) -> None:
+        """The moved masks cover the same pixels as the moved dense array."""
+        masks = np.zeros((3, 16, 20), dtype=bool)
+        masks[0, 2:9, 4:13] = np.random.default_rng(0).random((7, 9)) < 0.5
+        masks[1, 10:16, 14:20] = True
+        boxes = np.array([[4, 2, 12, 8], [14, 10, 19, 15], [0, 0, 3, 3]])
+        compact = CompactMask.from_dense(masks, boxes, image_shape=(16, 20))
+
+        result = move_masks(compact, offset, resolution_wh=resolution_wh)
+        expected = move_masks(masks, offset, resolution_wh=resolution_wh)
+
+        assert isinstance(result, CompactMask)
+        np.testing.assert_array_equal(result.to_dense(), expected)
+        np.testing.assert_array_equal(compact.to_dense(), masks)
+
+    def test_moves_no_masks(self) -> None:
+        """An empty compact stack takes the new resolution."""
+        compact = CompactMask.from_dense(
+            np.zeros((0, 16, 20), dtype=bool), np.empty((0, 4)), image_shape=(16, 20)
+        )
+
+        result = move_masks(compact, np.array([1, 1]), resolution_wh=(40, 30))
+
+        assert result.shape == (0, 30, 40)
+
+
 class TestMoveMasksIntegerOffsets:
     @pytest.mark.parametrize("dtype_name", ["int8", "uint8"])
     @pytest.mark.parametrize(

@@ -25,6 +25,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
+- **Masks and key points**: `sv.mask_to_xyxy` and `sv.move_masks` now accept `sv.CompactMask`, on which they raised `AttributeError` and `TypeError`. `sv.move_masks` returns a `CompactMask` for one. ([#3514](https://github.com/roboflow/supervision/pull/3514))
+
 ## Releases
 
 Each release links to its GitHub release page.
