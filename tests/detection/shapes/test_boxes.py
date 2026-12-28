@@ -754,6 +754,150 @@ def test_oriented_box_anchors_at_90_degrees_on_box(anchor: Position) -> None:
     assert distances.min() < 1e-6
 
 
+@pytest.mark.parametrize("shift", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("anchor", "expected"),
+    [
+        pytest.param(Position.TOP_LEFT, [10, 10], id="top-left"),
+        pytest.param(Position.TOP_CENTER, [60, 10], id="top-center"),
+        pytest.param(Position.TOP_RIGHT, [110, 10], id="top-right"),
+        pytest.param(Position.CENTER_LEFT, [20, 30], id="center-left"),
+        pytest.param(Position.CENTER, [60, 30], id="center"),
+        pytest.param(Position.CENTER_RIGHT, [100, 30], id="center-right"),
+        pytest.param(Position.BOTTOM_LEFT, [30, 50], id="bottom-left"),
+        pytest.param(Position.BOTTOM_CENTER, [60, 50], id="bottom-center"),
+        pytest.param(Position.BOTTOM_RIGHT, [90, 50], id="bottom-right"),
+    ],
+)
+def test_oriented_box_anchors_trapezoid_all_permutations(
+    shift: int, reverse: bool, anchor: Position, expected: list[int]
+) -> None:
+    """Map trapezoid anchors to their vertices, edge midpoints, or center."""
+    base = np.array([[10, 10], [110, 10], [90, 50], [30, 50]], dtype=np.float64)
+    quad = np.roll(base[::-1] if reverse else base, shift, axis=0)[np.newaxis]
+
+    actual = oriented_box_anchors(quad, anchor)
+
+    np.testing.assert_array_equal(actual, [expected])
+
+
+@pytest.mark.parametrize(
+    "anchor", [pytest.param(anchor, id=anchor.value.lower()) for anchor in _ALL_ANCHORS]
+)
+def test_oriented_box_anchors_unequal_bases_invariance(anchor: Position) -> None:
+    """Anchors agree across valid orders for a trapezoid with unequal bases."""
+    base = np.array([[0, 0], [120, 0], [75, 40], [45, 40]], dtype=np.float64)
+    batch = np.stack(
+        [
+            np.roll(base[::-1] if rev else base, shift, axis=0)
+            for rev in (False, True)
+            for shift in range(4)
+        ]
+    )
+
+    actual = oriented_box_anchors(batch, anchor)
+
+    np.testing.assert_array_equal(actual, np.broadcast_to(actual[0], actual.shape))
+
+
+@pytest.mark.parametrize(
+    ("corners", "expected"),
+    [
+        pytest.param(
+            [[-2, 0], [0, -1], [2, 0], [0, 2]], [1, -0.5], id="projection-tie"
+        ),
+        pytest.param(
+            [[0, 0], [4, 4], [7, 4], [1, 0]], [2, 2], id="zero-height-projection"
+        ),
+        pytest.param(
+            [[0, 0], [4, 4], [7, 4], [1, -(2**-54)]],
+            [4, 2],
+            id="tiny-height-projection",
+        ),
+        pytest.param(
+            [[30, 10], [50, 30], [30, 50], [10, 30]], [40, 20], id="documented-diamond"
+        ),
+        pytest.param(
+            [[0, 0], [2**-54, 0], [4, 4], [0, 2**-54]],
+            [2**-55, 0],
+            id="rounded-vector-tie",
+        ),
+    ],
+)
+def test_oriented_box_top_center_is_invariant_at_axis_ties(
+    corners: list[list[float]], expected: list[float]
+) -> None:
+    """Select the same physical edge across all eight valid corner orders."""
+    base = np.asarray(corners, dtype=np.float64)
+    batch = np.stack(
+        [
+            np.roll(base[::-1] if rev else base, shift, axis=0)
+            for rev in (False, True)
+            for shift in range(4)
+        ]
+    )
+
+    actual = oriented_box_anchors(batch, Position.TOP_CENTER)
+
+    np.testing.assert_array_equal(actual, np.broadcast_to(expected, actual.shape))
+
+
+def test_oriented_box_axes_avoid_intermediate_overflow() -> None:
+    """Compare finite axis projections even when adding full edges would overflow."""
+    scale = float.fromhex("0x1p+1023")
+    corners = scale * np.array(
+        [[[-1.25, 0.25], [-0.25, 1.25], [1.25, -0.25], [0.25, -1.25]]]
+    )
+
+    with np.errstate(over="raise"):
+        actual = oriented_box_anchors(corners, Position.TOP_CENTER)
+
+    np.testing.assert_array_equal(actual, [[-0.5 * scale, -0.5 * scale]])
+
+
+@pytest.mark.parametrize(
+    ("anchor", "expected_y_units"),
+    [
+        pytest.param(Position.TOP_CENTER, 1, id="edge"),
+        pytest.param(Position.CENTER, 2, id="center"),
+    ],
+)
+def test_oriented_box_anchors_preserve_subnormal_midpoints(
+    anchor: Position, expected_y_units: int
+) -> None:
+    """Keep midpoint coordinates inside an axis-aligned subnormal rectangle."""
+    step = np.nextafter(0.0, 1.0)
+    corners = np.array([[[0, step], [2, step], [2, 2 * step], [0, 2 * step]]])
+
+    actual = oriented_box_anchors(corners, anchor)
+
+    np.testing.assert_array_equal(actual, [[1.0, expected_y_units * step]])
+
+
+@pytest.mark.parametrize(
+    ("corners", "expected"),
+    [
+        pytest.param(
+            [[-(2**56), 0], [2**56, 0], [4, 2], [0, 2]], [1, 1], id="mixed-magnitude"
+        ),
+        pytest.param(
+            [[0, 0], [2, 0], [2, 5e-324], [0, 25e-324]], [1, 10e-324], id="subnormal"
+        ),
+    ],
+)
+def test_oriented_box_center_averages_before_rounding(
+    corners: list[list[float]], expected: list[float]
+) -> None:
+    """Retain the center of convex quadrilaterals with uneven coordinate scales."""
+    base = np.asarray(corners, dtype=np.float64)
+    batch = np.stack([np.roll(base, shift, axis=0) for shift in range(4)])
+
+    actual = oriented_box_anchors(batch, Position.CENTER)
+
+    np.testing.assert_array_equal(actual, np.broadcast_to(expected, actual.shape))
+
+
 # ---------------------------------------------------------------------------
 # pad_boxes
 # ---------------------------------------------------------------------------
