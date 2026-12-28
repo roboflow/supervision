@@ -27,6 +27,9 @@ _BASE48_ARRAY_MIN_CHARS = 80
 #: Most characters of one value the array decoder accepts: twelve carry 60 bits,
 #: which still fit int64 beside the sign.
 _BASE48_ARRAY_MAX_VALUE_CHARS = 12
+#: Below this many pixels in the foreground columns, a straight scan is cheaper
+#: than padding the crop and mapping its edges back to image coordinates.
+_RLE_BOX_ENCODE_MIN_PIXELS = 1 << 16
 #: Image pixels a full-image decode must exceed, plus
 #: :data:`~supervision.detection.shapes.converters._RLE_BOX_DECODE_PIXELS_PER_RUN`
 #: per run, before it locates the foreground first. Smaller or more fragmented
@@ -1160,6 +1163,8 @@ def _image_mask_to_rle_counts(mask: npt.NDArray[Any]) -> npt.NDArray[np.int64]:
     :func:`~supervision.detection.shapes.converters._mask_to_rle_counts`, scanning
     only the columns from the first to the last one with foreground. The columns
     outside are background, which only lengthens the first and the last run.
+    For large scans covering less than half the image height in foreground
+    rows, map run boundaries from the bounding box to full-image offsets.
 
     Args:
         mask: Non-empty 2D array; non-zero values are foreground.
@@ -1186,7 +1191,21 @@ def _image_mask_to_rle_counts(mask: npt.NDArray[Any]) -> npt.NDArray[np.int64]:
     bounds = _true_bounds(mask)
     if bounds is None:
         return np.array([height * width], dtype=np.int64)
-    x_min, _, x_max, _ = bounds
+    x_min, y_min, x_max, y_max = bounds
+    rows, cols = y_max - y_min, x_max - x_min
+    if rows * 2 < height and cols * height >= _RLE_BOX_ENCODE_MIN_PIXELS:
+        # At least one background pixel separates consecutive cropped columns.
+        # Pad both ends so each column contributes its own start and stop edges.
+        padded = np.zeros((cols, rows + 2), dtype=np.bool_)
+        padded[:, 1:-1] = mask[y_min:y_max, x_min:x_max].T
+        edges = np.flatnonzero(np.diff(padded, axis=1)).astype(np.int64, copy=False)
+        # Each column has rows + 1 possible edges, including its exclusive stop.
+        edges += (edges // (rows + 1)) * (height - rows - 1)
+        edges += x_min * height + y_min
+        if edges[-1] == mask.size:
+            return np.diff(edges, prepend=0)
+        return np.diff(edges, prepend=0, append=mask.size)
+
     counts = _mask_to_rle_counts(mask[:, x_min:x_max]).astype(np.int64)
     counts[0] += x_min * height
     trailing = (width - x_max) * height
