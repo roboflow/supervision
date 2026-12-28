@@ -640,6 +640,9 @@ def detections_to_coco_annotations(
         produces no segmentation uses the bounding-box area. A nonempty mask
         keeps its pixel area even when polygon approximation filters it out.
 
+        Raw polygon lists containing only empty parts and RLE dictionaries
+        missing ``counts`` are exported with empty segmentation.
+
     Example:
         ```pycon
         >>> import numpy as np
@@ -739,9 +742,12 @@ def detections_to_coco_annotations(
                 }
         else:
             iscrowd = int(np.asarray(data.get("iscrowd", 0)).item())
-            # When masks were not decoded during loading, fall back to the raw
-            # polygon/RLE stored in data["segmentation"] for a lossless round-trip.
+            # Reuse raw polygon/RLE data for a lossless round-trip, except for
+            # encodings that mask inference already treats as box-only.
             raw_seg = data.get(COCO_RAW_SEGMENTATION)
+            is_raw_coco = isinstance(raw_seg, (dict, list))
+            if is_raw_coco and not _with_seg_mask({"segmentation": raw_seg}):
+                raw_seg = None
             # A missing or empty stored segmentation keeps the empty default.
             if raw_seg is not None and bool(raw_seg):
                 if isinstance(raw_seg, dict):
@@ -1048,7 +1054,19 @@ def _load_coco_annotations(
 
 
 def _with_seg_mask(annotation: dict[str, Any]) -> bool:
-    return bool(annotation.get("segmentation"))
+    """Return whether a segmentation can trigger automatic mask decoding.
+
+    The predicate also selects mask-derived area when masks were decoded,
+    area metadata is enabled, and the annotation has no stored area. Return
+    ``True`` for a polygon list accepted by
+    :func:`~supervision.dataset.formats.coco._has_polygon_segmentation` or an RLE
+    dict containing ``"counts"``. The counts are validated by
+    :func:`~supervision.detection.shapes.converters.rle_to_mask`.
+    """
+    segmentation = annotation.get("segmentation")
+    if isinstance(segmentation, dict):
+        return "counts" in segmentation
+    return _has_polygon_segmentation(annotation)
 
 
 def _validate_coco_starting_ids(
