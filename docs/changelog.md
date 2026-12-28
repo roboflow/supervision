@@ -25,6 +25,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
+- **Video and utilities**: `sv.ImageSink.save_image` now accepts Pillow images and keeps their colors and transparency. Without OpenCV it saved them with red and blue swapped, and with OpenCV it raised `cv2.error`. Remove any channel swap added to work around this. ([#3512](https://github.com/roboflow/supervision/pull/3512))
+
 ## Releases
 
 Each release links to its GitHub release page.
