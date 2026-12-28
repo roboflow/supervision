@@ -634,12 +634,12 @@ _ANCHOR_OFFSETS: dict[Position, tuple[float, float]] = {
 def _oriented_box_anchors(
     xyxyxyxy: npt.NDArray[np.number], anchor: Position
 ) -> npt.NDArray[np.float64]:
-    """Locate an anchor point on each oriented quadrilateral via bilinear interpolation.
+    """Locate anchors by bilinear interpolation of consecutive quadrilateral corners.
 
-    Bilinear corner anchors are vertices, side anchors are edge midpoints, and
-    `CENTER` is the average of all four corners. This keeps anchors on or
-    inside convex quadrilaterals, including rotated rectangles. On an
-    axis-aligned rectangle the result matches the envelope anchor.
+    Corner anchors are vertices, side anchors are edge midpoints, and
+    `CENTER` is the mean of the four vertices. These anchors lie on or
+    inside any convex quadrilateral, including a rotated rectangle. For an
+    axis-aligned rectangle, they match the anchors of its envelope.
 
     Args:
         xyxyxyxy: Quadrilateral corner coordinates with shape `(N, 4, 2)`
@@ -666,10 +666,10 @@ def _oriented_box_anchors(
         >>> from supervision.detection.shapes.boxes import _oriented_box_anchors
         >>> from supervision.geometry.core import Position
         >>> corners = np.array(
-        ...     [[[0, 0], [10, 0], [10, 4], [0, 4]]], dtype=np.float32
+        ...     [[[0, 0], [10, 0], [8, 4], [4, 4]]], dtype=np.float32
         ... )
         >>> _oriented_box_anchors(corners, Position.BOTTOM_CENTER)
-        array([[5., 4.]])
+        array([[6., 4.]])
 
         ```
     """

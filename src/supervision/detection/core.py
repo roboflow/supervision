@@ -2952,10 +2952,12 @@ class Detections:
         Selection order:
 
         1. If ``data[ORIENTED_BOX_COORDINATES]`` is set and ``anchor`` is not
-           ``Position.CENTER_OF_MASS``, bilinear corner anchors use vertices, edge
-           anchors use midpoints, and the center is the average of the four
-           consecutive corners. For convex quadrilaterals, these anchors
-           lie on or inside the quadrilateral.
+           ``Position.CENTER_OF_MASS``, the anchor is computed by bilinear
+           interpolation of the four quadrilateral corners. List the corners
+           consecutively, clockwise or counterclockwise, starting at any vertex.
+           Corner anchors are vertices, side anchors are edge midpoints, and
+           ``CENTER`` is the mean of the four vertices. These anchors lie on or
+           inside any convex quadrilateral, including a rotated rectangle.
         2. If ``anchor`` is ``Position.CENTER_OF_MASS``, the detection mask
            centroid is returned regardless of OBB data presence. A detection
            whose mask has no pixels has no centroid, so it is anchored at the
@@ -2972,8 +2974,9 @@ class Detections:
 
         Returns:
             Array of shape `(n, 2)` where each row is the `[x, y]` anchor
-            coordinate for the corresponding detection. Anchors that average
-            two corners of an integer box, such as `Position.CENTER`, are
+            coordinate for the corresponding detection. Quadrilateral anchors
+            use `float64`. For `xyxy` boxes, anchors that average two corners
+            of an integer box, such as `Position.CENTER`, are
             returned as `float64`; a corner sum beyond `2**53` is rounded
             once to the nearest `float64`. Anchors that are corners keep the
             integer dtype of `xyxy`, and floating-point boxes keep their own
@@ -2999,21 +3002,22 @@ class Detections:
 
             ```
 
-            Oriented (rotated) detection — anchor lies on the rotated body,
-            not the axis-aligned envelope:
+            For this trapezoid, the bottom edge runs from `(4, 4)` to `(8, 4)`,
+            so its midpoint is `(6, 4)`.
 
             ```pycon
             >>> import numpy as np
             >>> import supervision as sv
+            >>> from supervision.config import ORIENTED_BOX_COORDINATES
             >>> corners = np.array(
-            ...     [[[0.0, 0.0], [10.0, 0.0], [10.0, 4.0], [0.0, 4.0]]]
+            ...     [[[0.0, 0.0], [10.0, 0.0], [8.0, 4.0], [4.0, 4.0]]]
             ... )
             >>> detections = sv.Detections(
             ...     xyxy=np.array([[0.0, 0.0, 10.0, 4.0]]),
-            ...     data={"xyxyxyxy": corners},
+            ...     data={ORIENTED_BOX_COORDINATES: corners},
             ... )
             >>> detections.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
-            array([[5., 4.]])
+            array([[6., 4.]])
 
             ```
         """
