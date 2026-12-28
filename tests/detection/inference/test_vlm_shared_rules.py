@@ -498,6 +498,24 @@ class TestVlmSingleObject:
                 id="wrapped-empty-array-before-example",
             ),
             pytest.param(
+                '{"detections": [], "count": 0}\n'
+                'Example: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                [],
+                id="wrapped-empty-array-before-other-field",
+            ),
+            pytest.param(
+                "```\n{\n  'count': 0,\n  'detections': [],\n  'done': True\n}\n```\n"
+                'Example: {"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                [],
+                id="multiline-literal-wrapped-empty-array-before-example",
+            ),
+            pytest.param(
+                'Answer {"detections": [], "count": 0} when nothing is found.\n'
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}',
+                ["cat"],
+                id="wrapped-empty-array-inside-prose",
+            ),
+            pytest.param(
                 "Use a { to open an object.\n```json\n"
                 '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```',
                 ["cat"],

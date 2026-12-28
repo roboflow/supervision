@@ -383,10 +383,13 @@ _ARRAY_TOKENS = re.compile(
 )
 
 #: Match an empty array that states "no detections": it starts or ends a line or a
-#: fenced block, alone or as the last field of an object. Empty brackets with other
-#: text on both sides of their line are incidental.
+#: fenced block, alone or as the last field of an object, or it is a field of an
+#: object that starts one. Other empty brackets are incidental.
 _EMPTY_PAYLOAD = re.compile(
-    r"(?:^|```(?:json)?)[^\S\n]*\[\s*\]|\[\s*\](?:[^\S\n]|\})*(?:$|```)",
+    r"(?:^|```(?:json)?)[^\S\n]*\[\s*\]"
+    r"|\[\s*\](?:[^\S\n]|\})*(?:$|```)"
+    # An object field: earlier fields hold no brackets; \x22 and \x27 are quotes.
+    r"|(?:^|```(?:json)?)[^\S\n]*\{[^{}\[\]]*?[\x22\x27]\s*:\s*\[\s*\]",
     re.IGNORECASE | re.MULTILINE,
 )
 
