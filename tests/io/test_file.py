@@ -367,6 +367,7 @@ class TestSaveJsonFile:
         [
             pytest.param({np.int64(1): 2}, {"1": 2}, id="integer-key"),
             pytest.param({np.float32(0.5): 2}, {"0.5": 2}, id="float-key"),
+            pytest.param({np.longdouble(0.5): 2}, {"0.5": 2}, id="longdouble-key"),
             pytest.param({np.bool_(True): 2}, {"true": 2}, id="boolean-key"),
             pytest.param({np.str_("cat"): 2}, {"cat": 2}, id="string-key"),
             pytest.param(
@@ -397,12 +398,28 @@ class TestSaveJsonFile:
 
         assert json.loads(file_path.read_text(encoding="utf-8")) == expected
 
-    def test_rejects_keys_that_become_equal(self, tmp_path: Path) -> None:
-        """Two keys written with one name raise instead of dropping an entry."""
-        data: dict[Any, Any] = {PurePosixPath("a"): 1, "a": 2}
+    @pytest.mark.parametrize(
+        "data",
+        [
+            pytest.param({PurePosixPath("a"): 1, "a": 2}, id="path-and-string"),
+            pytest.param({"a": 2, PurePosixPath("a"): 1}, id="string-and-path"),
+            pytest.param({np.int64(2): 1, "2": 2}, id="integer-and-string"),
+            pytest.param({"true": 1, np.bool_(True): 2}, id="string-and-boolean"),
+            pytest.param({PurePosixPath("2"): 1, 2: 2}, id="path-and-integer"),
+            pytest.param({PurePosixPath("null"): 1, None: 2}, id="path-and-none"),
+        ],
+    )
+    def test_colliding_key_raises_and_keeps_file(
+        self, tmp_path: Path, data: dict[Any, Any]
+    ) -> None:
+        """Keys written with one name raise before the old file is replaced."""
+        file_path = tmp_path / "data.json"
+        file_path.write_text("{}")
 
         with pytest.raises(ValueError, match="collision"):
-            save_json_file(data, tmp_path / "data.json")
+            save_json_file(data, file_path)
+
+        assert file_path.read_text() == "{}"
 
     def test_does_not_change_input(self, tmp_path: Path) -> None:
         """Converting keys leaves the caller's dictionary as it was."""

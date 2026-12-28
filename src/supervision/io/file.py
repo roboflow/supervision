@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import urllib.parse
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
 from shutil import copyfileobj
@@ -100,6 +101,40 @@ def _download_to_file(
         temp_path.unlink(missing_ok=True)
 
 
+def _json_key_name(key: Any) -> Any:
+    """Return the name `json` writes for a key, or the key itself if it rejects it.
+
+    Example:
+        ```pycon
+        >>> _json_key_name(2), _json_key_name(None), _json_key_name("a")
+        ('2', 'null', 'a')
+
+        ```
+    """
+    if key is None or isinstance(key, (int, float)):
+        return json.dumps(key)
+    return key
+
+
+def _plain_json_key(key: Any) -> Any:
+    """Return the Python value of a NumPy or path key that `json` rejects.
+
+    Example:
+        ```pycon
+        >>> _plain_json_key(np.int64(1)), _plain_json_key("a")
+        (1, 'a')
+
+        ```
+    """
+    if isinstance(key, PurePath):
+        return str(key)
+    # `np.str_` and `np.float64` are `str` and `float`, which `json` accepts.
+    if isinstance(key, np.generic) and not isinstance(key, (str, float)):
+        # `.item()` gives an `np.longdouble` back unchanged.
+        return float(key) if isinstance(key, np.floating) else key.item()
+    return key
+
+
 def _with_plain_json_keys(value: Any) -> Any:
     """Replace NumPy and path keys of nested dictionaries by plain Python keys.
 
@@ -114,7 +149,7 @@ def _with_plain_json_keys(value: Any) -> Any:
         ``value`` itself when no key changes, otherwise a copy of the changed parts.
 
     Raises:
-        ValueError: If two keys of a dictionary become equal.
+        ValueError: If a converted key is written with the name of another key.
 
     Example:
         ```pycon
@@ -126,19 +161,21 @@ def _with_plain_json_keys(value: Any) -> Any:
     if isinstance(value, dict):
         plain: dict[Any, Any] = {}
         is_changed = False
+        converted_names = []
         for key, item in value.items():
-            plain_key = key
-            if isinstance(key, np.generic):
-                plain_key = key.item()
-            elif isinstance(key, PurePath):
-                plain_key = str(key)
+            plain_key = _plain_json_key(key)
+            if plain_key is not key:
+                converted_names.append(_json_key_name(plain_key))
             plain_item = _with_plain_json_keys(item)
             is_changed |= plain_key is not key or plain_item is not item
             plain[plain_key] = plain_item
         if not is_changed:
             return value
-        if len(plain) != len(value):
-            raise ValueError("Normalized dictionary keys have a collision.")
+        if converted_names:
+            # `2` and `"2"` share a name but are distinct keys, so names are compared.
+            names = Counter(_json_key_name(_plain_json_key(key)) for key in value)
+            if any(names[name] > 1 for name in converted_names):
+                raise ValueError("Normalized dictionary keys have a collision.")
         return plain
     if isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
@@ -724,10 +761,12 @@ def save_json_file(
         indent: Number of spaces used to indent each nesting level.
 
     Raises:
-        ValueError: If a NumPy or path key becomes equal to another key.
+        ValueError: If a NumPy or path key is written with the name of another key.
     """
+    # Encoded before opening, so data that cannot be written keeps the old file.
+    text = json.dumps(data, cls=NumpyJsonEncoder, indent=indent)
     with open(str(file_path), "w") as fp:
-        json.dump(data, fp, cls=NumpyJsonEncoder, indent=indent)
+        fp.write(text)
 
 
 def read_yaml_file(file_path: str | Path) -> dict[str, Any]:
