@@ -175,6 +175,14 @@ class TestImageSink:
         assert not sentinel.exists(), "overwrite=True must clear pre-existing files"
 
 
+def _with_transparent_color(
+    image: Image.Image, color: int | tuple[int, int, int]
+) -> Image.Image:
+    """Mark one color as transparent the way a PNG or GIF without alpha does."""
+    image.info["transparency"] = color
+    return image
+
+
 class TestImageSinkPillowImages:
     """ImageSink saves Pillow images with the colors they show."""
 
@@ -191,6 +199,23 @@ class TestImageSinkPillowImages:
             pytest.param(Image.new("1", (8, 8), 1), "L", id="one-bit"),
             pytest.param(
                 Image.new("RGB", (8, 8), (255, 0, 0)).quantize(2), "RGB", id="palette"
+            ),
+            pytest.param(
+                _with_transparent_color(
+                    Image.new("RGB", (8, 8), (255, 0, 0)).quantize(2), 0
+                ),
+                "RGBA",
+                id="palette-transparent-color",
+            ),
+            pytest.param(
+                _with_transparent_color(Image.new("RGB", (8, 8), (1, 2, 3)), (1, 2, 3)),
+                "RGBA",
+                id="rgb-transparent-color",
+            ),
+            pytest.param(
+                _with_transparent_color(Image.new("L", (8, 8), 9), 9),
+                "RGBA",
+                id="gray-transparent-color",
             ),
         ],
     )

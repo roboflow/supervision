@@ -27,7 +27,8 @@ def _pillow_to_writable(image: Image.Image) -> npt.NDArray[np.uint8]:
     """Convert a Pillow image to the channel order that `cv2.imwrite` expects.
 
     :func:`~supervision.image.conversion.pillow_to_cv2` drops alpha, which a saved
-    file can hold, so images with an alpha channel become BGRA here instead.
+    file can hold, so images with an alpha channel or a transparent color become BGRA
+    here instead.
 
     Args:
         image: Pillow image in any mode.
@@ -45,7 +46,9 @@ def _pillow_to_writable(image: Image.Image) -> npt.NDArray[np.uint8]:
     if image.mode == "La":
         # Pillow converts premultiplied `La` to other modes only through `LA`.
         image = image.convert("LA")
-    if image.mode in {"RGBA", "RGBa", "LA", "PA"}:
+    # Deep modes such as `I;16` are left out: Pillow clips them on the way to `RGBA`.
+    is_8_bit = image.mode in {"RGBA", "RGBa", "LA", "PA", "RGB", "P", "L", "1"}
+    if is_8_bit and image.has_transparency_data:
         rgba = np.asarray(image.convert("RGBA"), dtype=np.uint8)
         return np.ascontiguousarray(rgba[..., [2, 1, 0, 3]])
     return pillow_to_cv2(image)
