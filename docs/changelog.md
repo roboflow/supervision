@@ -1,6 +1,6 @@
 ---
 description: Pending changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-22
+date_modified: 2026-12-26
 ---
 
 # Changelog
@@ -19,31 +19,37 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Video and utilities**: `CSVSink` now writes NumPy `datetime64` arrays that remain in a cell after per-detection slicing as JSON lists. This includes short arrays that previously used NumPy text. The change takes effect immediately because NumPy can replace timestamps in long arrays with an ellipsis, losing data. Scalar timestamps and zero-dimensional arrays keep their text format. `JSONSink` now preserves the original integer count when scaling a timestamp would overflow and produce a different date. ([#3455](https://github.com/roboflow/supervision/pull/3455))
 
+- **Detections**: `sv.Detections.from_vlm` now reads a Qwen 2.5/3 or Gemini 2.0/2.5/3.5 response holding a single detection object that is not wrapped in a list. Previously, it returned no detections and raised no error. ([#3453](https://github.com/roboflow/supervision/pull/3453))
+
+- **Annotators**: Ellipse, box corner, circle, round box, blur, pixelate, crop, triangle, label, rich label, percentage bar, background overlay, heat map, dot, icon and trace annotators now draw boxes with reversed corners, such as `[40, 40, 10, 10]`, the same as ordered ones. Before, they could crash, draw nothing or draw differently; the dot and trace annotators were affected only with a non-default position such as `BOTTOM_CENTER`. The input `Detections` is not changed. Corner ordering respects masked coordinates, preserves custom anchor methods and avoids invoking subclass copy hooks. ([#3451](https://github.com/roboflow/supervision/pull/3451))
+
+- **Video and utilities**: `sv.crop_image` now raises `ValueError` for masked coordinates without a deprecation window because using the hidden value could crop the wrong pixels. This covers NumPy masked arrays (including `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+
+- **Datasets and metrics**: LabelMe parsing now raises `ValueError` for masked point coordinates without a deprecation window because using hidden values could produce incorrect boxes and masks. This covers NumPy masked arrays (including `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+
+- **Detections**: Florence-2 parsing in `sv.Detections.from_vlm` now skips boxes, OCR quadrilaterals and polygon parts with masked coordinates without a deprecation window because hidden values could place detections incorrectly. This covers NumPy masked arrays (including `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+
+- **Detections**: `sv.LineZone` now keeps `np.longdouble` line directions at their original precision when computing endpoint projections and retries non-finite extended-precision projections with exact arithmetic. When the side calculation returns NaN and all values in the exact fallback are finite, it computes the determinant sign from the original values. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+
 - **Datasets and metrics**: Preserve narrow `float16` box and polygon coordinates when applying the 1-based Pascal VOC export offset. ([#3438](https://github.com/roboflow/supervision/pull/3438))
 
-- **Video and utilities**: `sv.tint_image` raises a descriptive `ValueError` for invalid opacity values, including NumPy durations that previously failed during numeric operations and NumPy complex values whose nonzero imaginary component was previously discarded. Boolean and NumPy complex values with zero imaginary part are deprecated in `0.35.0` and will raise `ValueError` from `0.38.0`. The blend computes the BGR complement before converting weights to Python floats and casts BGRA coverage directly to float32. ([#3434](https://github.com/roboflow/supervision/pull/3434))
+- **Datasets and metrics**: `sv.DetectionDataset.from_coco` treats empty polygon lists such as `[[]]` and RLE dictionaries missing `counts` as box-only annotations. It skips mask allocation when masks are optional and no annotation in the image requires decoding. When area metadata is enabled, missing areas for these annotations fall back to bounding-box area even if masks are decoded for the image. Box-only export writes empty segmentation for the skipped encodings and preserves finite stored areas. ([#3444](https://github.com/roboflow/supervision/pull/3444))
 
-- **Detections**: `sv.pad_boxes` now raises an argument-specific `ValueError` when boolean, non-real, or non-finite padding cannot be used. Previously successful calls, including Boolean padding, integer-convertible strings or NumPy durations on integer boxes, and non-finite padding on floating boxes, keep their results and warn from `0.35.0`. These inputs will raise `ValueError` from `0.38.0`. Pass finite real padding values instead. ([#3433](https://github.com/roboflow/supervision/pull/3433))
+- **Datasets and metrics**: `MeanAverageRecall` now counts only targets with areas in the inclusive COCO range `[0, 1e5**2]` for overall (`ObjectSizeCategory.ANY`) recall. Targets with `NaN` area are excluded. ([#3443](https://github.com/roboflow/supervision/pull/3443))
 
-- **Detections**: `sv.PolygonZone.occupancy_ratio` and detection footprint rasterization now accept oriented box coordinates in both `(N, 4, 2)` and flat `(N, 8)` layouts. ([#3430](https://github.com/roboflow/supervision/pull/3430))
+- **Masks and key points**: `Detections.with_fusion` with mask overlap now treats masked pixels in `np.ma.MaskedArray` masks as background, matching `mask_iou_batch`, `with_nms`, `with_soft_nms`, and `with_nmm`. ([#3442](https://github.com/roboflow/supervision/pull/3442))
 
-- **Video and utilities**: The YOLO traffic analysis example now allows live preview without requiring `--target_video_path`. ([#3429](https://github.com/roboflow/supervision/pull/3429))
+- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 
-- **Video and utilities**: `plot_image` and `plot_images_grid` now preserve alpha when displaying BGRA NumPy arrays and Pillow images in `RGBA`, `RGBa`, `LA`, `La`, or `PA` mode. ([#3427](https://github.com/roboflow/supervision/pull/3427))
+- **Video and utilities**: Fixed wraparound and overflow in `Vector.center` for NumPy integer scalars, Python floats, and NumPy floating-point coordinates. NumPy integers and narrow floats (`float16`, `float32`) are converted to Python numbers. A NumPy `float64` operand yields a `float64` midpoint unless paired with `longdouble`, which takes precedence. Large Python integers also work with floating-point coordinates when representable in the floating-point type. ([#3448](https://github.com/roboflow/supervision/pull/3448))
 
-- **Video and utilities**: Fixed `Vector.cross_product` wrapping, flipping sign, or overflowing on NumPy integer and narrow floating-point scalar coordinates (`float16`, `float32`). Calculations using only `float64` coordinates still return a NumPy scalar. ([#3424](https://github.com/roboflow/supervision/pull/3424))
+- **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
 
-- **Detections**: `Detections.merge` and `Detections.with_nmm` treat hidden pixels in dense `MaskedArray` masks as background when stacking or unioning masks. ([#3425](https://github.com/roboflow/supervision/pull/3425))
+- **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders. ([#3440](https://github.com/roboflow/supervision/pull/3440))
 
-- **Video and utilities**: Fixed `sv.get_polygon_center` overflowing to `NaN` (with `RuntimeWarning`) or underflowing shoelace products for extreme finite `float64` coordinates by rescaling each axis independently before computing the centroid. Back-scaling also handles subnormal spans when NumPy is configured to raise underflow errors. ([#3423](https://github.com/roboflow/supervision/pull/3423))
+- **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 
-- **Datasets and metrics**: `parse_polygon_points` now raises a descriptive `ValueError` for Pascal VOC `<polygon>` elements with an odd number of coordinate values instead of `IndexError`, and returns an empty `(0, 2)` `float64` array instead of a 1D `(0,)` array for an empty `<polygon/>`. ([#3422](https://github.com/roboflow/supervision/pull/3422))
-
-- **Video and utilities**: Fixed `sv.ImageSink` and other image writes losing the alpha channel of BGRA images saved as BMP when OpenCV is not installed. The file now declares its alpha channel, as OpenCV's does, instead of reading back as an opaque BGR image. ([#3420](https://github.com/roboflow/supervision/pull/3420))
-
-- **Video and utilities**: `sv.JSONSink` now writes Python dates and times and NumPy timestamps with Python date or datetime equivalents as ISO 8601 strings, including inside arrays and as dictionary keys. Previously, these values raised `TypeError`; timestamps with integer equivalents, including nanosecond values and some out-of-range dates, retain their integer counts. `NaT` values remain `null` and keys remain `"null"`. The sink also rejects date keys that would duplicate another JSON name and writes NumPy scalars boxed in zero-dimensional object arrays. ([#3398](https://github.com/roboflow/supervision/pull/3398))
-
-- **Annotators**: `sv.Color.from_hex` now raises a clearer `TypeError` for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with `ValueError` and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. ([#3432](https://github.com/roboflow/supervision/pull/3432))
+- **Detections**: `Detections.get_anchors_coordinates` uses actual vertices and edge midpoints for perspective quadrilaterals such as EasyOCR boxes. Anchors are stable under cyclic shifts and winding reversal of consecutive convex quadrilateral corners. ([#3447](https://github.com/roboflow/supervision/pull/3447))
 
 ## Releases
 
@@ -54,6 +60,8 @@ Each release links to its GitHub release page.
     - <a id="0341-dec-18-2026"></a>[0.34.1](https://github.com/roboflow/supervision/releases/tag/0.34.1) · *Dec 18, 2026* · **Slicer key points, pycocotools-exact IoU and input-ordered smoothing**
     - <a id="0342-dec-22-2026"></a>[0.34.2](https://github.com/roboflow/supervision/releases/tag/0.34.2) · *Dec 22, 2026* · **Checked inputs, exact `LineZone` counts and YOLO prediction loading**
         - **Deprecations**: Boolean, complex and date or time values accepted by `sv.crop_image`, `sv.scale_image`, `labelme_shapes_to_detections`, CreateML import and `from_florence_2` now warn and raise `ValueError` from `0.37.0`.
+    - <a id="0343-dec-26-2026"></a>[0.34.3](https://github.com/roboflow/supervision/releases/tag/0.34.3) · *Dec 26, 2026* · **Dates in JSON output, alpha-preserving plots and overflow-safe geometry**
+        - **Deprecations**: Boolean, non-real and non-finite padding in `sv.pad_boxes` and boolean or NumPy complex `opacity` in `sv.tint_image` now warn and raise `ValueError` from `0.37.0`.
 - <a id="0330-dec-5-2026"></a>[0.33.0](https://github.com/roboflow/supervision/releases/tag/0.33.0) · *Dec 5, 2026* · **Detection fusion and faster Inference parsing**
     - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.
     - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**
