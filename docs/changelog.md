@@ -106,5 +106,4 @@ Each release links to its GitHub release page.
     - <a id="032-march-23-2023"></a>[0.3.2](https://github.com/roboflow/supervision/releases/tag/0.3.2) · *March 23, 2023*
 - <a id="020-february-2-2023"></a>[0.2.0](https://github.com/roboflow/supervision/releases/tag/0.2.0) · *February 2, 2023*
 - <a id="010-january-19-2023"></a>[0.1.0](https://github.com/roboflow/supervision/releases/tag/0.1.0) · *January 19, 2023*
-    - Say hello to Supervision 👋
- ([#3529](https://github.com/roboflow/supervision/pull/3529))
+    - Say hello to Supervision 👋 ([#3529](https://github.com/roboflow/supervision/pull/3529))
