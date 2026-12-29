@@ -21,6 +21,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Qwen 2.5/3 parsing keeps complete detections before a truncated list item or scalar and accepts lone detection objects before a partial closing fence. Ragged list labels are skipped, preserving siblings whose labels share a shape. Class filters match only unambiguous single names. ([#3549](https://github.com/roboflow/supervision/pull/3549))
 
+- **Detections**: A Gemini 2.0, 2.5 or 3.5 reply that is a single detection object is read only when its label is a string. A list label there raised `TypeError` or `ValueError`. When a Qwen 2.5/3 reply holds only list labels, detections whose label has the shape of the first one are kept, where labels of different lengths dropped them all. ([#3557](https://github.com/roboflow/supervision/pull/3557))
+
 - **Masks and key points**: SAM 3 skips malformed array payloads in RLE predictions with a warning. Downsampling fragmented RLE grids uses less peak memory, and NumPy integer grid dimensions retain valid detections without overflow. ([#3549](https://github.com/roboflow/supervision/pull/3549))
 
 - **Detections**: `LineZone` retries non-finite endpoint projections for every floating-point dtype, and oriented-box anchor selection preserves extended-precision corners for edge comparisons. ([#3549](https://github.com/roboflow/supervision/pull/3549))
