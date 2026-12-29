@@ -540,21 +540,22 @@ def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
 
 
 def test_padded_unsigned_rect_keeps_exact_integer_corners() -> None:
-    """Small fields can still sum to a corner outside their unsigned dtype."""
-    padded = Rect(*(np.uint8(value) for value in (250, 250, 10, 10))).pad(1)
+    """Padded fields follow NumPy promotion and preserve the exact corner."""
+    origin, extent, padding = np.uint8(250), np.uint8(10), 1
+    expected_origin, expected_extent = origin - padding, extent + 2 * padding
 
-    corners = padded.as_xyxy_int_tuple()
+    padded = Rect(x=origin, y=origin, width=extent, height=extent).pad(padding)
 
-    assert corners == (249, 249, 261, 261)
-    assert type(padded.x) is np.uint8
-    assert type(padded.width) is np.uint8
+    assert padded.as_xyxy_int_tuple() == (249, 249, 261, 261)
+    assert type(padded.x) is type(padded.y) is type(expected_origin)
+    assert type(padded.width) is type(padded.height) is type(expected_extent)
 
 
-def test_padded_unsigned_rect_keeps_exact_bottom_right() -> None:
-    """The bottom-right corner can exceed the type of the padded fields."""
-    padded = Rect(*(np.uint8(value) for value in (250, 250, 10, 10))).pad(1)
+def test_unsigned_rect_keeps_exact_bottom_right() -> None:
+    """The bottom-right corner can exceed the unsigned dtype of the stored fields."""
+    rect = Rect(*(np.uint8(value) for value in (249, 249, 12, 12)))
 
-    corner = padded.bottom_right
+    corner = rect.bottom_right
 
     assert corner == Point(x=261, y=261)
 

@@ -736,7 +736,8 @@ class TestQwenMalformedBoxes:
 
         np.testing.assert_array_equal(xyxy, np.array(boxes).reshape(-1, 4))
         np.testing.assert_array_equal(class_ids, ids)
-        np.testing.assert_array_equal(class_names, names)
+        assert class_names.dtype.kind == "U"
+        np.testing.assert_array_equal(class_names, np.array(names, dtype=str))
 
     @pytest.mark.parametrize(
         "sibling_label",
