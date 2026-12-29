@@ -791,6 +791,29 @@ def test_centroids_preserve_masked_array_data(side: int) -> None:
     np.testing.assert_array_equal(centers, [[16, 14]])
 
 
+@pytest.mark.parametrize("side", [96, 97])
+def test_centroids_weight_numeric_masks_by_total_mass(side: int) -> None:
+    """Numeric masks divide weighted moments by total weight on both paths."""
+    base = np.zeros((1, side, side), dtype=bool)
+    base[0, 2:6, 2:6] = True
+    uint8_mask = base.astype(np.uint8) * 255
+    uniform_float = base.astype(np.float32) * 0.5
+    weighted = np.zeros((1, side, side), dtype=np.float32)
+    weighted[0, 5, 2], weighted[0, 5, 8] = 0.9, 0.1
+    cancelling = np.zeros((1, side, side), dtype=np.float32)
+    cancelling[0, 5, 2], cancelling[0, 5, 8] = 1.0, -1.0
+
+    uint8_center = calculate_masks_centroids(uint8_mask)  # type: ignore[arg-type]
+    uniform_center = calculate_masks_centroids(uniform_float)  # type: ignore[arg-type]
+    weighted_center = calculate_masks_centroids(weighted)  # type: ignore[arg-type]
+    cancelling_center = calculate_masks_centroids(cancelling)  # type: ignore[arg-type]
+
+    np.testing.assert_array_equal(uint8_center, [[4, 4]])
+    np.testing.assert_array_equal(uniform_center, [[4, 4]])
+    np.testing.assert_array_equal(weighted_center, [[3, 5]])
+    np.testing.assert_array_equal(cancelling_center, [[0, 0]])
+
+
 @pytest.mark.parametrize(
     ("mask", "expected_result", "exception"),
     [

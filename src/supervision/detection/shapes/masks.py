@@ -242,13 +242,24 @@ def calculate_masks_centroids(
         return np.zeros((n, 2), dtype=int)
     # Boolean counts can be accumulated as integers. Keep fractional weights
     # when callers supply numeric masks.
-    dtype = np.int64 if masks.dtype == np.bool_ else np.float64
+    is_bool = masks.dtype == np.bool_
+    dtype = np.int64 if is_bool else np.float64
     if height * width <= 96 * 96:
         # A single reduction per axis costs less than finding a crop per small mask.
-        counts = np.maximum(count_mask_pixels(masks), 1)
-        xs = masks.sum(axis=1, dtype=dtype) @ (np.arange(width) + 0.5)
-        ys = masks.sum(axis=2, dtype=dtype) @ (np.arange(height) + 0.5)
-        return np.column_stack((xs / counts, ys / counts)).astype(int)
+        col_sums = masks.sum(axis=1, dtype=dtype)
+        row_sums = masks.sum(axis=2, dtype=dtype)
+        xs = col_sums @ (np.arange(width) + 0.5)
+        ys = row_sums @ (np.arange(height) + 0.5)
+        # Boolean masks use the SIMD nonzero count; numeric masks divide by
+        # total weight so 0/255 and soft masks stay in image coordinates.
+        if is_bool:
+            counts = np.maximum(count_mask_pixels(masks), 1)
+            return np.column_stack((xs / counts, ys / counts)).astype(int)
+        totals = col_sums.sum(axis=1, dtype=dtype)
+        safe_totals = np.where(totals != 0, totals, 1.0)
+        centers = np.column_stack((xs / safe_totals, ys / safe_totals))
+        centers[totals == 0] = 0.0
+        return centers.astype(int)
 
     centers = np.zeros((n, 2), dtype=np.float64)
     for i, mask in enumerate(masks):
@@ -257,11 +268,15 @@ def calculate_masks_centroids(
             continue
         x, y, right, bottom = bounds
         crop = mask[y:bottom, x:right]
-        total = int(np.count_nonzero(crop))
         # The x moment only needs column totals and the y moment only row totals.
         # Use the original pixel centers so an offset crop keeps frame coordinates.
         columns = crop.sum(axis=0, dtype=dtype)
         rows = crop.sum(axis=1, dtype=dtype)
+        total: int | float = (
+            int(np.count_nonzero(crop)) if is_bool else float(columns.sum(dtype=dtype))
+        )
+        if total == 0:
+            continue
         centers[i, 0] = (columns @ (np.arange(len(columns)) + (x + 0.5))) / total
         centers[i, 1] = (rows @ (np.arange(len(rows)) + (y + 0.5))) / total
     return centers.astype(int)
