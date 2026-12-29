@@ -194,7 +194,8 @@ def _midpoint(start: float, end: float) -> float:
     """Calculate `(start + end) / 2`, unless the sum wraps, overflows or raises.
 
     A wrong midpoint is replaced by the exact one, in the type of the wrong one or as
-    `float64` when that type cannot hold it.
+    `float64` when that type cannot hold it. The midpoint of an array is returned as
+    NumPy computes it.
 
     Example:
         ```pycon
@@ -216,6 +217,9 @@ def _midpoint(start: float, end: float) -> float:
     if is_integer:
         exact = (int(start) + int(end)) / 2
         return midpoint if midpoint == exact else np.float64(exact)
+    # NumPy turns zero-dimensional arrays into scalars, so check the operands.
+    if isinstance(start, np.ndarray) or isinstance(end, np.ndarray):
+        return midpoint
     if isinstance(midpoint, (float, np.floating)) and not np.isfinite(midpoint):
         with np.errstate(all="ignore"):
             # Halving before adding keeps the sum of two large coordinates finite.
@@ -229,7 +233,7 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
 
     A wrong integer result is replaced by the exact one, in the type of the wrong one
     when it fits, otherwise as `int64`, or as a Python integer beyond that range.
-    An array is returned as NumPy computes it.
+    With an array operand the result is returned as NumPy computes it.
 
     Args:
         value: One field of a rectangle.
@@ -265,7 +269,8 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
         if padded == (float(exact) if is_float else exact):
             return padded
         return _box_exact_integer(exact, padded, wider=(np.int64,))
-    if isinstance(value, np.ndarray):
+    # NumPy turns zero-dimensional arrays into scalars, so check the operands.
+    if isinstance(value, np.ndarray) or isinstance(padding, np.ndarray):
         return padded
     if _is_integer_scalar(scaled) and int(scaled) != abs(sides) * int(padding):
         # The doubled padding wrapped. Adding its exact value once rounds only once,

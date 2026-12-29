@@ -960,7 +960,7 @@ assert "av" not in sys.modules, "seeking imported PyAV"
     def test_seeks_near_end_in_one_capture(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: int
     ) -> None:
-        """A start at the end decodes only from the last keyframe, in one capture."""
+        """A start at the end decodes from a keyframe before it, in one capture."""
         video_path = _write_timed_video(tmp_path / "constant.mp4", _CONSTANT_RATE_MS)
         capture = Mock(wraps=cv2.VideoCapture(video_path))
         open_capture = Mock(return_value=capture)

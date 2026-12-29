@@ -650,6 +650,38 @@ def test_rect_pad_accepts_durations(field: Any) -> None:
     assert padded.width == field + 2 * padding
 
 
+@pytest.mark.parametrize(
+    ("field", "padding"),
+    [
+        pytest.param(np.int8(100), np.array(100, np.int8), id="int8"),
+        pytest.param(np.uint8(250), np.array(200, np.uint8), id="uint8"),
+        pytest.param(3.5, np.array(100, np.int8), id="python-float-field"),
+    ],
+)
+def test_rect_pad_with_zero_dimensional_array_follows_numpy(
+    field: Any, padding: Any
+) -> None:
+    """Padding held in an array of no dimensions is not treated as a scalar."""
+    with np.errstate(over="ignore"):
+        expected = (field - padding, field + 2 * padding)
+
+    padded = Rect(x=field, y=field, width=field, height=field).pad(padding)
+
+    assert (padded.x, padded.width) == expected
+    assert (padded.y, padded.height) == expected
+    assert type(padded.width) is type(expected[1])
+
+
+def test_vector_center_of_zero_dimensional_arrays_follows_numpy() -> None:
+    """A midpoint of arrays overflows where NumPy overflows."""
+    coordinate: Any = np.array(60000, dtype=np.float16)
+    point = Point(coordinate, coordinate)
+
+    center = Vector(point, point).center
+
+    assert center == Point(np.inf, np.inf)
+
+
 def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
     """Padding a box near the origin moves its integer corners below zero."""
     corners = np.array([3, 5, 119, 102], dtype=np.uint16)
