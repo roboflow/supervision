@@ -257,7 +257,8 @@ def _drawable_box_corners(detections: Detections) -> npt.NDArray[np.int_]:
         Integer points of shape `(N, K, 2)`, where `K` is the number of corners.
 
     Raises:
-        ValueError: If the corners are neither flat nor contours.
+        ValueError: If the corners are neither flat nor contours, or have fewer rows
+            than detections.
 
     Examples:
         ```pycon
@@ -280,15 +281,24 @@ def _drawable_box_corners(detections: Detections) -> npt.NDArray[np.int_]:
         (1, corner_count, 2),
         (corner_count, 2, 1),
     )
-    if layout not in contour_layouts or layout == (4, 2):
+    # OpenCV also reads two bare numbers as one point, and draws nothing without any.
+    is_contour = layout in contour_layouts or layout == (2,) or corners.size == 0
+    count = len(detections)
+    if not is_contour or len(corners) < count:
         return _oriented_box_corners(detections).astype(int)
+    if len(corners) > count:
+        warn_deprecated(
+            "Drawing oriented boxes with more rows of corners than detections is "
+            "deprecated in `0.34.4` and raises `ValueError` from `0.37.0`. Pass one "
+            "row per detection."
+        )
     if corner_count != 4:
         warn_deprecated(
-            f"Drawing oriented boxes with {corner_count} corners is deprecated in "
-            "`0.34.4` and raises `ValueError` from `0.37.0`. Pass four corners per "
-            "detection."
+            f"Drawing oriented boxes with a corner count of {corner_count} is "
+            "deprecated in `0.34.4` and raises `ValueError` from `0.37.0`. Pass four "
+            "corners per detection."
         )
-    return corners.reshape(len(corners), corner_count, 2).astype(int)
+    return corners[:count].reshape(count, corner_count, 2).astype(int)
 
 
 def _has_custom_anchors(detections: Detections) -> bool:
@@ -658,9 +668,11 @@ class OrientedBoxAnnotator(BaseAnnotator):
                 or `PIL.Image.Image`.
             detections: Object detections to annotate. Oriented corners may have
                 shape `(N, 4, 2)` or `(N, 8)`, or be OpenCV contours of shape
-                `(N, 4, 1, 2)`, `(N, 1, 4, 2)` or `(N, 4, 2, 1)`. Contours
-                with a corner count other than four are deprecated in `0.34.4`
-                and raise `ValueError` from `0.37.0`.
+                `(N, 4, 1, 2)`, `(N, 1, 4, 2)` or `(N, 4, 2, 1)`. Nested corners
+                and contours with another number of points, including one point per
+                box of shape `(N, 2)`, are deprecated in `0.34.4` and raise
+                `ValueError` from `0.37.0`. So are more rows than detections, of
+                which the first ones are drawn.
             custom_color_lookup: Custom color lookup array.
                 Allows to override the default color mapping strategy.
 

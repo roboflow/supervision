@@ -153,7 +153,9 @@ _SEEKABLE_FORMATS = frozenset(
 )
 
 
-def _leading_frame_times(path: str, count: int) -> tuple[list[float], list[int]] | None:
+def _leading_frame_times(
+    path: str, count: int, min_count: int | None = None
+) -> tuple[list[float], list[int]] | None:
     """Return the display times of a file's first `count` frames, and its keyframes.
 
     Times are in milliseconds from the first frame, as `CAP_PROP_POS_MSEC` reports
@@ -164,11 +166,12 @@ def _leading_frame_times(path: str, count: int) -> tuple[list[float], list[int]]
     Args:
         path: Path of the video file.
         count: Number of frames, at least one.
+        min_count: Fewest frames to accept from a shorter file, or `None` for `count`.
 
     Returns:
         One time per frame in display order, and the indices of the keyframes among
         them, at which decoding can begin. `None` when the file cannot be demuxed,
-        holds fewer frames, or its timestamps do not identify each frame: one is
+        holds too few frames, or its timestamps do not identify each frame: one is
         missing, two frames share one, or they restart in the part read. Also
         `None` when they can restart and the file is so long that counting is faster.
 
@@ -234,7 +237,8 @@ def _leading_frame_times(path: str, count: int) -> tuple[list[float], list[int]]
     except (av.FFmpegError, OSError, IndexError) as exc:
         logger.debug("Could not read frame timestamps of %s: %s", path, exc)
         return None
-    if len(timestamps) < count or time_base is None:
+    fewest = count if min_count is None else min_count
+    if len(timestamps) < fewest or time_base is None:
         return None
     if len(set(timestamps)) != len(timestamps):
         return None

@@ -513,11 +513,26 @@ class TestLeadingFrameTimes:
             [0, 5],
         )
 
-    def test_returns_none_when_frames_run_out(self, tmp_path: Path) -> None:
-        """A file with fewer frames than requested gives no times."""
+    @pytest.mark.parametrize("min_count", [None, 11])
+    def test_returns_none_when_frames_run_out(
+        self, tmp_path: Path, min_count: int | None
+    ) -> None:
+        """A file with fewer frames than accepted gives no times."""
         video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
 
-        assert _leading_frame_times(video_path, count=11) is None
+        assert _leading_frame_times(video_path, count=11, min_count=min_count) is None
+
+    @pytest.mark.parametrize("min_count", [9, 10])
+    def test_accepts_shorter_file_down_to_min_count(
+        self, tmp_path: Path, min_count: int
+    ) -> None:
+        """A file with fewer frames than requested, but enough, gives them all."""
+        video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
+
+        timing = _leading_frame_times(video_path, count=11, min_count=min_count)
+
+        assert timing is not None
+        assert timing[0] == pytest.approx([40.0 * index for index in range(10)])
 
     @pytest.mark.parametrize("name", ["video.mpg", "video.nut"])
     def test_returns_none_for_untrusted_containers(
