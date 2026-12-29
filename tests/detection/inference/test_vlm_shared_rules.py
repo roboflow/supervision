@@ -4,6 +4,7 @@ import json
 import sys
 from base64 import b64encode
 from io import BytesIO
+from typing import Any
 
 import numpy as np
 import pytest
@@ -409,6 +410,27 @@ class TestVlmSingleObject:
         assert len(single) == 1
         assert single == listed
         np.testing.assert_array_equal(single.class_id, [1])
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5],
+    )
+    @pytest.mark.parametrize("template", ["{}", "```json\n{}\n```"])
+    @pytest.mark.parametrize("classes", [None, ["cat", "dog"]])
+    @pytest.mark.parametrize(
+        "label", [["cat"], ["cat", "dog"], {"name": "cat"}, None, float("nan")]
+    )
+    def test_gemini_skips_label_that_names_no_class(
+        self, vlm: VLM, template: str, classes: list[str] | None, label: Any
+    ) -> None:
+        """A lone Gemini object without a usable label gives an empty result."""
+        response = template.format(json.dumps({"box_2d": [1, 2, 3, 4], "label": label}))
+
+        detections = Detections.from_vlm(
+            vlm, response, resolution_wh=(1000, 1000), classes=classes
+        )
+
+        assert len(detections) == 0
 
     @pytest.mark.parametrize(
         "vlm", [VLM.QWEN_3_VL, VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5]

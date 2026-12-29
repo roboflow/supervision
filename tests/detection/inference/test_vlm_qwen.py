@@ -705,6 +705,38 @@ class TestQwenMalformedBoxes:
         assert len(boxes) == 2
         np.testing.assert_array_equal(names, [["dog"], ["cat"]])
 
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            pytest.param("]", id="complete"),
+            pytest.param(', {"meta": {}', id="cut-off"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("labels", "kept"),
+        [
+            pytest.param([["dog", "fox"], ["cat"]], [0], id="longer-first"),
+            pytest.param([["cat"], ["dog", "fox"]], [0], id="shorter-first"),
+            pytest.param([["a", "b"], ["c"], ["d", "e"]], [0, 2], id="shape-returns"),
+            pytest.param([[["cat"]], ["dog"]], [0], id="nested-first"),
+        ],
+    )
+    def test_keeps_list_labels_shaped_like_the_first(
+        self, labels: list[Any], kept: list[int], ending: str
+    ) -> None:
+        """List labels of different shapes keep those that match the first one."""
+        items = [
+            {"bbox_2d": [index, 2, 30, 40], "label": label}
+            for index, label in enumerate(labels)
+        ]
+
+        boxes, _, names = from_qwen_3_vl(
+            json.dumps(items)[:-1] + ending, resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_array_equal(boxes[:, 0], kept)
+        np.testing.assert_array_equal(names, [labels[index] for index in kept])
+
     def test_skips_ragged_label_with_matching_outer_length(self) -> None:
         """A nested list cannot make an otherwise valid label row unstackable."""
         items = [

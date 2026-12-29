@@ -581,8 +581,8 @@ def _drop_unstackable_labels(
 ) -> tuple[list[Any], list[Any]]:
     """Drop list labels that cannot share an array of class names with the others.
 
-    Keep a common shape at the shallowest label depth. Ragged labels and labels
-    nested more deeply than their siblings are skipped.
+    Plain names win when the response holds any. Otherwise the first label that is
+    not ragged sets the shape, and labels of another shape are skipped.
 
     Args:
         boxes: One box per detection.
@@ -597,6 +597,8 @@ def _drop_unstackable_labels(
         ([1], ['cat'])
         >>> _drop_unstackable_labels([1, 2], [["cat"], ["dog"]])
         ([1, 2], [['cat'], ['dog']])
+        >>> _drop_unstackable_labels([1, 2], [["cat", "pet"], ["dog"]])
+        ([1], [['cat', 'pet']])
 
         ```
     """
@@ -612,11 +614,9 @@ def _drop_unstackable_labels(
             continue
     if not shapes:
         return [], []
-    # Prefer scalar or shallower labels when a response mixes nesting depths.
-    depth = min(map(len, shapes.values()))
-    kept = [index for index, shape in shapes.items() if len(shape) == depth]
-    if len({shapes[index] for index in kept}) > 1:
-        return [], []
+    # A plain name is the expected form, so list labels never displace one.
+    shape = () if () in shapes.values() else next(iter(shapes.values()))
+    kept = [index for index, candidate in shapes.items() if candidate == shape]
     return [boxes[index] for index in kept], [labels[index] for index in kept]
 
 
@@ -1615,6 +1615,34 @@ def _parse_gemini_json(result: str, recover: Callable[[str], Any]) -> Any:
         return recover(stripped)
 
 
+def _decode_lone_gemini_objects(text: str) -> list[dict[str, Any]]:
+    """Decode a Gemini response that is nothing but detection objects.
+
+    Objects whose label is neither a string nor an integer are skipped, because the
+    parsers cannot assign a class to a list, a mapping, `null` or `NaN`.
+
+    Args:
+        text: Raw model response.
+
+    Returns:
+        Objects with a plain label in response order, which may be none.
+
+    Example:
+        ```pycon
+        >>> _decode_lone_gemini_objects('{"box_2d": [1, 2, 3, 4], "label": "cat"}')
+        [{'box_2d': [1, 2, 3, 4], 'label': 'cat'}]
+        >>> _decode_lone_gemini_objects('{"box_2d": [1, 2, 3, 4], "label": ["cat"]}')
+        []
+
+        ```
+    """
+    return [
+        item
+        for item in _decode_lone_objects(text, "box_2d")
+        if isinstance(item.get("label"), (str, int))
+    ]
+
+
 def _parse_gemini_boxes(
     items: list[dict[str, Any]],
     resolution_wh: tuple[int, int],
@@ -1749,7 +1777,7 @@ def from_google_gemini_2_0(
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
     # Without a list, the response must be nothing but detection objects.
     if isinstance(data, dict):
-        data = _decode_lone_objects(result, "box_2d")
+        data = _decode_lone_gemini_objects(result)
 
     if not isinstance(data, list):
         return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str)
@@ -1831,7 +1859,7 @@ def from_google_gemini_2_5(
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
     # Without a list, the response must be nothing but detection objects.
     if isinstance(data, dict):
-        data = _decode_lone_objects(result, "box_2d")
+        data = _decode_lone_gemini_objects(result)
 
     empty_result = (
         np.empty((0, 4)),
