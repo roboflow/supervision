@@ -391,7 +391,7 @@ _OBJECTS_END = re.compile(r"(?:[\s,]|```\w*)*")
 
 #: Match a fence with text glued to it, unless it opens the block of a next object or
 #: the reply is cut inside the `json` of an opening fence.
-_FENCE_WITH_TEXT = re.compile(r"[\s,]*```(?!(?:j|js|jso|json)\s*\Z)\w+\b(?![\s,]*\{)")
+_FENCE_WITH_TEXT = re.compile(r"[\s,]*```(?!(?i:j|js|jso|json)\s*\Z)\w+\b(?![\s,]*\{)")
 
 #: Split JSON into strings, also a cut-off one, brackets, and the text between them.
 _JSON_PIECES = re.compile(r'"(?:\\.|[^"\\])*"?|[\[\]{}]|[^"\[\]{}]+')

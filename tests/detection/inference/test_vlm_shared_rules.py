@@ -674,6 +674,11 @@ class TestVlmSingleObject:
                 id="truncated-inside-second-opening-fence",
             ),
             pytest.param(
+                '{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```JSON',
+                ["cat"],
+                id="truncated-after-uppercase-opening-fence",
+            ),
+            pytest.param(
                 '```json\n{"bbox_2d": [1, 2, 3, 4], "label": "cat"}\n```Thanks\n'
                 '```json\n{"bbox_2d": [5, 6, 7, 8], "label": "dog"}\n```',
                 [],
