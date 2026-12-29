@@ -724,7 +724,8 @@ def test_mux_audio_leaves_target_unchanged_on_failure(tmp_path: Path) -> None:
     _write_video(target_path, [0, 40, 80])
     original = target_path.read_bytes()
 
-    _mux_audio(str(tmp_path / "missing.mp4"), str(target_path))
+    with pytest.raises(av.error.FileNotFoundError):
+        _mux_audio(str(tmp_path / "missing.mp4"), str(target_path))
 
     assert target_path.read_bytes() == original
 
