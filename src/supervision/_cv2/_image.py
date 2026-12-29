@@ -911,9 +911,9 @@ def _read_pil_source(source: Any, flags: int) -> npt.NDArray[Any] | None:
         # Pillow checks image dimensions on open, before decoding pixel data.
         with Image.open(source) as image:
             if image.format == "TIFF":
-                # Pillow 11.0 to 13.0 scramble an uncompressed TIFF that its EXIF
-                # orientation turns by 90 degrees when they memory-map the file. They
-                # map only named files; without a name they read it correctly.
+                # Pillow 11.0 to 13.0 scramble a non-square uncompressed TIFF that its
+                # EXIF orientation turns by 90 degrees when they memory-map the file.
+                # They map only named files; without a name they read it correctly.
                 image.filename = ""
             if flags == _IMREAD_GRAYSCALE:
                 values = _read_grayscale_pil_image(image)
