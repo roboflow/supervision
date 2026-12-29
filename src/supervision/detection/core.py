@@ -893,8 +893,8 @@ class Detections:
                     - Size-mismatched COCO-RLE masks are resized directly in
                       RLE space and retained full-frame, without a box crop.
                       When the RLE grid or the image has a side above 32768
-                      pixels, they are decoded and resized densely instead,
-                      then compacted full-frame.
+                      pixels, a dense mask of the image size is built
+                      instead, then compacted full-frame.
 
                     Both settings resize size-mismatched COCO-RLE with
                     nearest-neighbor sampling, so downsampling can drop
@@ -1329,7 +1329,14 @@ class Detections:
                             mask_wh=(mask_width, mask_height),
                             image_wh=(width, height),
                         )
-                    except (ValueError, KeyError, TypeError, OverflowError) as error:
+                    # Indexing an array payload by `size` raises `IndexError`.
+                    except (
+                        ValueError,
+                        KeyError,
+                        IndexError,
+                        TypeError,
+                        OverflowError,
+                    ) as error:
                         warnings.warn(
                             "SAM 3 prediction skipped because its RLE mask could not "
                             f"be decoded: {error!r}",
