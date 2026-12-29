@@ -242,6 +242,11 @@ class TestBoxAnnotator:
         pytest.param(OrientedBoxAnnotator, Detections.empty(), id="oriented-box-empty"),
         pytest.param(
             OrientedBoxAnnotator,
+            Detections(xyxy=np.empty((0, 4)), data={ORIENTED_BOX_COORDINATES: []}),
+            id="oriented-box-empty-with-corners",
+        ),
+        pytest.param(
+            OrientedBoxAnnotator,
             _create_detections(xyxy=[[10, 10, 90, 90]]),
             id="oriented-box-without-obb-data",
         ),
@@ -1921,20 +1926,55 @@ class TestFlatOrientedBoxCorners:
 
         assert annotated.sum() > 0
 
+class TestOrientedBoxAnnotatorCornerLayouts:
+    """`OrientedBoxAnnotator` reads four corners from each supported layout."""
 
-class TestFlatOrientedBoxCornersValidation:
-    """Malformed oriented corners must raise, not render silently."""
-
-    SCENE = np.zeros((100, 100, 3), dtype=np.uint8)
-
-    def test_oriented_box_annotator_rejects_malformed_corners(self) -> None:
-        """Corner counts other than 4 points raise the documented error."""
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            pytest.param((4, 2), id="nested"),
+            pytest.param((8,), id="flat"),
+            pytest.param((4, 1, 2), id="column-contour"),
+            pytest.param((1, 4, 2), id="row-contour"),
+        ],
+    )
+    def test_draws_ordered_corners(self, layout: tuple[int, ...]) -> None:
+        """Every corner layout draws the same asymmetric outline."""
+        scene = np.zeros((60, 90, 3), dtype=np.uint8)
+        corners = np.array([[35, 12], [59, 24], [49, 44], [25, 32]], dtype=np.float32)
         detections = Detections(
-            xyxy=np.array([[20, 20, 80, 80]], dtype=np.float32),
-            data={ORIENTED_BOX_COORDINATES: np.zeros((1, 6), dtype=np.float32)},
+            xyxy=np.array([[25, 12, 59, 44]], dtype=np.float32),
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: corners.reshape(1, *layout)},
+        )
+        annotator = OrientedBoxAnnotator(color=Color.WHITE, thickness=1)
+        expected = cv2.drawContours(
+            scene.copy(), [corners.astype(int)], 0, (255, 255, 255), 1
         )
 
-        with pytest.raises(ValueError, match=r"4, 2.*8"):
-            OrientedBoxAnnotator().annotate(
-                scene=self.SCENE.copy(), detections=detections
-            )
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        np.testing.assert_array_equal(result, expected)
+        np.testing.assert_array_equal(result[12, 35], [255, 255, 255])
+        np.testing.assert_array_equal(result[12, 25], [0, 0, 0])
+        np.testing.assert_array_equal(result[28, 42], [0, 0, 0])
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            pytest.param((3, 2), id="nested-triangle"),
+            pytest.param((3, 1, 2), id="contour-triangle"),
+            pytest.param((5, 1, 2), id="contour-pentagon"),
+        ],
+    )
+    def test_rejects_other_corner_counts(self, layout: tuple[int, ...]) -> None:
+        """A polygon without exactly four corners is not an oriented box."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 9, 9]], dtype=np.float32),
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: np.zeros((1, *layout))},
+        )
+        scene = np.zeros((20, 20, 3), dtype=np.uint8)
+
+        with pytest.raises(ValueError, match="must have shape"):
+            OrientedBoxAnnotator().annotate(scene=scene, detections=detections)
