@@ -893,8 +893,8 @@ class Detections:
                     - Size-mismatched COCO-RLE masks are resized directly in
                       RLE space and retained full-frame, without a box crop.
                       When the RLE grid or the image has a side above 32768
-                      pixels, they are decoded and resized densely instead,
-                      then compacted full-frame.
+                      pixels, a dense mask of the image size is built
+                      instead, then compacted full-frame.
 
                     Both settings resize size-mismatched COCO-RLE with
                     nearest-neighbor sampling, so downsampling can drop
@@ -1329,7 +1329,14 @@ class Detections:
                             mask_wh=(mask_width, mask_height),
                             image_wh=(width, height),
                         )
-                    except (ValueError, KeyError, TypeError, OverflowError) as error:
+                    # Indexing an array payload by `size` raises `IndexError`.
+                    except (
+                        ValueError,
+                        KeyError,
+                        IndexError,
+                        TypeError,
+                        OverflowError,
+                    ) as error:
                         warnings.warn(
                             "SAM 3 prediction skipped because its RLE mask could not "
                             f"be decoded: {error!r}",
@@ -1576,7 +1583,11 @@ class Detections:
             vlm: The type of VLM (Vision Language Model) to use.
             result: The model output containing the detection data: a string for
                 text-based VLMs, a dict for Florence-2 and Moondream, or the
-                `(caption, entities)` tuple returned by Kosmos-2.
+                `(caption, entities)` tuple returned by Kosmos-2. For Qwen, detection
+                objects outside a list are read only when the string holds nothing
+                else, apart from code fences. For Gemini 2.0, 2.5 and 3.5, this also
+                applies to a single object in a code fence whose opening line is
+                exactly `` ```json `` and that holds nothing else.
             **kwargs: Additional keyword arguments required by the specified VLM.
 
         Returns:
@@ -3068,10 +3079,10 @@ class Detections:
             ```
         """
         if ORIENTED_BOX_COORDINATES in self.data and anchor != Position.CENTER_OF_MASS:
-            return cast(
-                npt.NDArray[np.generic],
-                _oriented_box_anchors(_oriented_box_corners(self), anchor),
-            )
+            corners = np.asarray(self.data[ORIENTED_BOX_COORDINATES])
+            if corners.shape[1:] == (8,):
+                corners = corners.reshape(-1, 4, 2)
+            return cast(npt.NDArray[np.generic], _oriented_box_anchors(corners, anchor))
 
         xyxy = self.xyxy
 

@@ -400,26 +400,33 @@ def _patch_demuxed_packets(
     format_flags: int = 0,
     decoding_times: Sequence[int] | None = None,
     keyframes: Sequence[int] = (0,),
-) -> None:
-    """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown."""
+) -> Iterator[MagicMock]:
+    """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown.
+
+    Returns the packets that demuxing has not read yet.
+    """
     container = MagicMock()
     container.__enter__.return_value = container
-    container.demux.return_value = [
-        MagicMock(
-            size=1,
-            is_discard=index < discarded,
-            is_keyframe=index in keyframes,
-            pts=pts,
-            dts=dts,
-        )
-        for index, (pts, dts) in enumerate(
-            zip(timestamps, decoding_times or range(len(timestamps)))
-        )
-    ]
+    packets = iter(
+        [
+            MagicMock(
+                size=1,
+                is_discard=index < discarded,
+                is_keyframe=index in keyframes,
+                pts=pts,
+                dts=dts,
+            )
+            for index, (pts, dts) in enumerate(
+                zip(timestamps, decoding_times or range(len(timestamps)))
+            )
+        ]
+    )
+    container.demux.return_value = packets
     container.streams.video[0].time_base = Fraction(1, 25)
     container.format.name = "mpegts"
     container.format.flags = format_flags
     monkeypatch.setattr(av, "open", lambda path, **kwargs: container)
+    return packets
 
 
 class TestLeadingFrameTimes:
@@ -453,6 +460,29 @@ class TestLeadingFrameTimes:
         assert timing is not None
         assert timing[0] == pytest.approx([0.0, 40.0, 80.0])
 
+    def test_reads_file_when_pyav_rejects_metadata_errors(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """PyAV 19 removed the `metadata_errors` option that older versions accept."""
+        video_path = _write_constant_rate_video(tmp_path / "video.mp4", frames=4)
+        open_video = av.open
+        requested: list[dict[str, str]] = []
+
+        def open_like_pyav_19(file: str, **options: str) -> Any:
+            """Record the options and refuse the one that PyAV 19 removed."""
+            requested.append(options)
+            if "metadata_errors" in options:
+                raise TypeError("unexpected keyword argument 'metadata_errors'")
+            return open_video(file, **options)
+
+        monkeypatch.setattr(av, "open", open_like_pyav_19)
+
+        timing = _leading_frame_times(video_path, count=3)
+
+        assert requested == [{"mode": "r", "metadata_errors": "replace"}, {"mode": "r"}]
+        assert timing is not None
+        assert timing[0] == pytest.approx([0.0, 40.0, 80.0])
+
     def test_skips_invisible_vp8_frame(self, tmp_path: Path) -> None:
         """The fifth packet is never displayed, so its time belongs to no frame."""
         video_path = _write_webm_with_invisible_frame(tmp_path)
@@ -483,11 +513,26 @@ class TestLeadingFrameTimes:
             [0, 5],
         )
 
-    def test_returns_none_when_frames_run_out(self, tmp_path: Path) -> None:
-        """A file with fewer frames than requested gives no times."""
+    @pytest.mark.parametrize("min_count", [None, 11])
+    def test_returns_none_when_frames_run_out(
+        self, tmp_path: Path, min_count: int | None
+    ) -> None:
+        """A file with fewer frames than accepted gives no times."""
         video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
 
-        assert _leading_frame_times(video_path, count=11) is None
+        assert _leading_frame_times(video_path, count=11, min_count=min_count) is None
+
+    @pytest.mark.parametrize("min_count", [9, 10])
+    def test_accepts_shorter_file_down_to_min_count(
+        self, tmp_path: Path, min_count: int
+    ) -> None:
+        """A file with fewer frames than requested, but enough, gives them all."""
+        video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
+
+        timing = _leading_frame_times(video_path, count=11, min_count=min_count)
+
+        assert timing is not None
+        assert timing[0] == pytest.approx([40.0 * index for index in range(10)])
 
     @pytest.mark.parametrize("name", ["video.mpg", "video.nut"])
     def test_returns_none_for_untrusted_containers(
@@ -531,10 +576,10 @@ class TestLeadingFrameTimes:
         assert _leading_frame_times("video.ts", count=2) is None
 
     @pytest.mark.parametrize(
-        ("frames", "expected"),
+        ("frames", "expected", "expected_read"),
         [
-            pytest.param(16, ([0.0, 40.0], [0]), id="read-to-end"),
-            pytest.param(17, None, id="too-long"),
+            pytest.param(16, ([0.0, 40.0], [0]), 16, id="read-to-end"),
+            pytest.param(100, None, 17, id="too-long"),
         ],
     )
     def test_limits_reading_when_timestamps_can_restart(
@@ -542,15 +587,19 @@ class TestLeadingFrameTimes:
         monkeypatch: pytest.MonkeyPatch,
         frames: int,
         expected: tuple[list[float], list[int]] | None,
+        expected_read: int,
     ) -> None:
         """A long MPEG-TS file is not read to its end to find an early frame."""
-        _patch_demuxed_packets(
+        unread = _patch_demuxed_packets(
             monkeypatch,
             timestamps=list(range(frames)),
             format_flags=av.format.Flags.ts_discont.value,
         )
 
-        assert _leading_frame_times("video.ts", count=2) == expected
+        timing = _leading_frame_times("video.ts", count=2)
+
+        assert timing == expected
+        assert frames - len(list(unread)) == expected_read
 
 
 def _write_constant_rate_video(path: Path, frames: int, max_b_frames: int = 0) -> str:
