@@ -207,7 +207,7 @@ If you already use a PyTorch DataLoader with Hugging Face DETR, see [Evaluate ta
 
 === "Ultralytics"
 
-    Ultralytics defaults to `conf=0.25` for prediction. Use `conf=0.001` to keep low-confidence detections for the precision-recall curve. mAP cannot recover detections discarded during inference.
+    For mAP, lower the Ultralytics prediction threshold from the default `0.25` to `0.001` so low-confidence detections contribute to the precision-recall curve.
 
     ```python
     import supervision as sv
@@ -567,7 +567,7 @@ f1_result.plot()
 
 ![F1 Plot](../assets/learn/examples/f1-score-corgi.avif)
 
-To measure F1 at a deployment threshold of `0.3`, filter a separate list so `predictions_list` stays intact for mAP. Cast half-precision scores to `float32` before comparing them, and use `conf_threshold=0.3` in `benchmark()` for a matching confusion matrix.
+For deployment F1 at `0.3`, use `f1_predictions` in the F1 example above and keep `predictions_list` for mAP. Like `benchmark(conf_threshold=0.3)`, this filter promotes `float16` scores to `float32` before comparison.
 
 <!--phmdoctest-skip-->
 
@@ -579,8 +579,6 @@ for detections in predictions_list:
     dtype = np.result_type(np.float32, detections.confidence.dtype)
     scores = np.asarray(detections.confidence, dtype=dtype)
     f1_predictions.append(detections[scores >= 0.3])
-deployment_f1 = F1Score(metric_target=MetricTarget.MASKS)
-deployment_result = deployment_f1.update(f1_predictions, targets_list).compute()
 ```
 
 F1 reports the same three sizes with different limits: small is area < 32², medium is 32² ≤ area < 96², and large is area ≥ 96² pixels. For targets and predictions alike, `detections.data["area"]` takes precedence when present. Otherwise the area is the box area, mask pixel count or oriented-box area, matching `metric_target`.
