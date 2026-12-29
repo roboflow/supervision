@@ -2271,6 +2271,33 @@ class TestClassificationDatasetFolderRoundTrip:
                 img = np.full((8, 8, 3), colour, dtype=np.uint8)
                 _cv2.imwrite(str(cls_dir / f"{cls_name}_{idx}.png"), img)
 
+    @pytest.mark.parametrize(
+        ("class_ids", "scores"),
+        [
+            pytest.param([-1], None, id="unscored"),
+            pytest.param([-1, 0], [0.95, 0.05], id="highest-confidence"),
+        ],
+    )
+    def test_negative_selected_id_prevents_export(
+        self, tmp_path: Path, class_ids: list[int], scores: list[float] | None
+    ) -> None:
+        """A negative class ID on the second image prevents all output."""
+        src = tmp_path / "source"
+        self._make_folder_tree(src)
+        dataset = ClassificationDataset.from_folder_structure(str(src))
+        second = dataset.image_paths[1]
+        dataset.annotations[second] = Classifications(
+            class_id=np.array(class_ids),
+            confidence=None if scores is None else np.array(scores),
+        )
+        output = tmp_path / "export"
+
+        with pytest.raises(ValueError, match=r"class_id -1.*\[0, 1\]") as error:
+            dataset.as_folder_structure(str(output))
+
+        assert Path(second).name in str(error.value)
+        assert not output.exists()
+
     def test_reload_has_same_classes(self, tmp_path: Path) -> None:
         """Reloaded dataset has the same sorted class list."""
         src = tmp_path / "source"
@@ -2301,14 +2328,18 @@ class TestClassificationDatasetFolderRoundTrip:
         self._make_folder_tree(src)
         ds = ClassificationDataset.from_folder_structure(str(src))
 
+        ds.annotations[str(src / "cats" / "cats_0.png")] = Classifications(
+            class_id=np.array([-1, 0]), confidence=np.array([0.05, 0.95])
+        )
+
         out = tmp_path / "export"
         ds.as_folder_structure(str(out))
         ds2 = ClassificationDataset.from_folder_structure(str(out))
 
-        for image_path, ann in ds2.annotations.items():
-            class_id = int(ann.class_id[0])
-            assert 0 <= class_id < len(ds2.classes)
-            assert ds2.classes[class_id] == Path(image_path).parent.name
+        assert {
+            Path(path).name: int(ann.class_id[0])
+            for path, ann in ds2.annotations.items()
+        } == {"cats_0.png": 0, "cats_1.png": 0, "dogs_0.png": 1, "dogs_1.png": 1}
 
     @pytest.mark.parametrize(
         ("file_name", "shape", "dtype"),
