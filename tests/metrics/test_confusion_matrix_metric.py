@@ -300,6 +300,53 @@ class TestConfusionMatrixMetricIgnoreRegions:
 
         np.testing.assert_allclose(result.precision_scores[:4], [1.0, 1.0, 1.0, 0.5])
 
+    @pytest.mark.parametrize(
+        ("missing_pixels", "expected_precision"),
+        [
+            pytest.param(0, 1.0, id="exact-threshold"),
+            pytest.param(1, 0.5, id="below-threshold"),
+        ],
+    )
+    def test_large_compact_crowd_overlap_at_threshold(
+        self, missing_pixels: int, expected_precision: float
+    ) -> None:
+        """Keep crowd overlaps on opposite sides of the 0.95 threshold distinct."""
+        shape = (8192, 8195)
+        area = shape[0] * shape[1]
+        overlap = 19 * area // 20 - missing_pixels
+        offsets = np.array([[0, 0], [0, 0]], dtype=np.int32)
+        crop_shapes = np.array([[1, 1], shape], dtype=np.int32)
+        boxes = np.array([[0, 0, 1, 1], [0, 0, shape[1], shape[0]]])
+        targets = Detections(
+            xyxy=boxes,
+            mask=CompactMask(
+                [
+                    np.array([0, 1], dtype=np.int32),
+                    np.array([0, overlap, area - overlap], dtype=np.int32),
+                ],
+                crop_shapes,
+                offsets,
+                shape,
+            ),
+            class_id=np.array([0, 0]),
+            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+        )
+        predictions = Detections(
+            xyxy=boxes,
+            mask=CompactMask(
+                [np.array([0, 1], dtype=np.int32), np.array([0, area], dtype=np.int32)],
+                crop_shapes,
+                offsets,
+                shape,
+            ),
+            class_id=np.array([0, 0]),
+            confidence=np.array([0.9, 0.8]),
+        )
+
+        result = Precision(MetricTarget.MASKS).update(predictions, targets).compute()
+
+        assert result.precision_scores[9] == expected_precision
+
     def test_crowd_box_preserves_large_integer_coordinates(self) -> None:
         """An enclosed narrow integer box at a large origin is ignored."""
         origin = 2**53
