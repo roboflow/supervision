@@ -164,8 +164,14 @@ def approximate_polygon(
         if len(candidate) < 3:
             break
         if np.issubdtype(original_dtype, np.integer):
+            # An int16 polygon can have local offsets as large as 65535.
+            offset_dtype = (
+                np.int32
+                if original_dtype.kind == "i" and original_dtype.itemsize < 4
+                else original_dtype
+            )
             approximated_points = np.asarray(
-                candidate.astype(original_dtype).astype(object) + origin.astype(object),
+                candidate.astype(offset_dtype).astype(object) + origin.astype(object),
                 dtype=original_dtype,
             )
         else:
