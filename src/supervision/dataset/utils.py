@@ -16,6 +16,7 @@ from unicodedata import normalize
 import numpy as np
 import numpy.typing as npt
 from PIL import Image
+from PIL.TiffImagePlugin import IMAGELENGTH, IMAGEWIDTH, TiffImageFile
 from scipy.spatial import cKDTree
 from tqdm.auto import tqdm
 
@@ -41,6 +42,11 @@ def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
     """
     with Image.open(image_path) as image:
         width, height = image.size
+        if isinstance(image, TiffImageFile):
+            # Pillow 11 and later swap the size of a turned TIFF themselves, so read
+            # the stored one, which every version reports the same way.
+            width = int(image.tag_v2[IMAGEWIDTH])
+            height = int(image.tag_v2[IMAGELENGTH])
         orientation = image.getexif().get(_EXIF_ORIENTATION_TAG)
     if orientation in _QUARTER_TURN_EXIF_ORIENTATIONS:
         return height, width

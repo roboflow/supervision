@@ -23,6 +23,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: `Detections.from_mmdetection` now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. ([#3469](https://github.com/roboflow/supervision/pull/3469))
 
+- **Datasets and metrics**: `sv.DetectionDataset.from_yolo`, `sv.KeyPointsDataset.from_yolo` and the COCO and YOLO pose exports no longer swap the width and height of TIFF images whose EXIF orientation turns them by 90 degrees. Pillow 11 and later already report the turned size of such files, so it was swapped twice. ([#3492](https://github.com/roboflow/supervision/pull/3492))
+
 - **Video and utilities**: Fixed `_video_timing` raising `TypeError` when a decoded frame omits `duration` or `time_base`, falling back to the frame-interval estimate instead. ([#3458](https://github.com/roboflow/supervision/pull/3458))
 
 - **Annotators**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. ([#3457](https://github.com/roboflow/supervision/pull/3457))
