@@ -572,6 +572,58 @@ def test_qwen_non_detection_items_keeps_detection(
     np.testing.assert_array_equal(detections[CLASS_NAME_DATA_FIELD], ["cat"])
 
 
+class TestQwenCutOffReplies:
+    """A reply cut off by a token limit keeps the detections completed before."""
+
+    @staticmethod
+    def _labels(reply: str) -> list[str]:
+        """Return the class names read from one reply."""
+        _, _, names = from_qwen_3_vl(reply, resolution_wh=(1000, 1000))
+        return [str(name) for name in names]
+
+    @pytest.mark.parametrize("backticks", [0, 1, 2, 3])
+    def test_reads_lone_object_before_partial_fence(self, backticks: int) -> None:
+        """A lone object is read however much of its closing fence arrived."""
+        reply = f"```json\n{QWEN_CAT_JSON}\n" + "`" * backticks
+
+        assert self._labels(reply) == ["cat"]
+
+    @pytest.mark.parametrize("backticks", [1, 2])
+    def test_skips_object_after_prose_before_partial_fence(
+        self, backticks: int
+    ) -> None:
+        """An object that follows other text can be an example, so it is skipped."""
+        reply = f"No objects. Format:\n```json\n{QWEN_CAT_JSON}\n" + "`" * backticks
+
+        assert self._labels(reply) == []
+
+    @pytest.mark.parametrize(
+        "cut_off",
+        [
+            pytest.param(
+                {"meta": {"a": {"b": [1, {"c": 2}]}}, "bbox_2d": [1, 2, 3, 4]},
+                id="nested-values-before-box",
+            ),
+            pytest.param(
+                {"label": 'x } ] [ { "q"', "bbox_2d": [1, 2, 3, 4]},
+                id="brackets-in-label",
+            ),
+        ],
+    )
+    def test_keeps_complete_items_at_every_cut(self, cut_off: dict[str, Any]) -> None:
+        """Both complete items are read wherever the third item is cut."""
+        dog = '{"bbox_2d": [500, 600, 700, 800], "label": "dog"}'
+        third = json.dumps(cut_off)
+
+        incomplete_cuts = [
+            cut
+            for cut in range(len(third))
+            if self._labels(f"[{QWEN_CAT_JSON}, {dog}, {third[:cut]}") != ["cat", "dog"]
+        ]
+
+        assert incomplete_cuts == []
+
+
 class TestQwenMalformedBoxes:
     """Malformed model boxes do not discard other detections in the response."""
 

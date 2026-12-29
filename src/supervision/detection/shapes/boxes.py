@@ -674,9 +674,9 @@ def _oriented_box_anchors(
         ```
     """
     corners = cast(npt.NDArray[np.number], np.asarray(xyxyxyxy))
-    # Float64 merges neighboring integers beyond 2**53, which would hide a side of
-    # a narrow box from the axis comparisons, so integers keep their dtype.
-    if not np.issubdtype(corners.dtype, np.integer):
+    # Float64 merges neighboring values beyond 2**53, which would hide a side of a
+    # narrow box from the axis comparisons, so types that hold them are kept.
+    if corners.dtype.kind not in "iu" and corners.dtype != np.longdouble:
         corners = corners.astype(np.float64, copy=False)
     if corners.ndim != 3 or corners.shape[-2:] != (4, 2):
         raise ValueError(f"xyxyxyxy must have shape (N, 4, 2); got {corners.shape}")
@@ -730,7 +730,7 @@ def _oriented_box_anchors(
     # directly so neither coordinate is prematurely rounded at half weight.
     second_u = (u >= 0).astype(np.intp)
     second = corners[rows, np.where(v >= 0, 3 - second_u, second_u)]
-    return cast(npt.NDArray[np.float64], _box_midpoint(first, second))
+    return _box_midpoint(first, second).astype(np.float64, copy=False)
 
 
 def _opposite_edge_direction(
@@ -779,7 +779,8 @@ def _opposite_edge_direction(
         (direction == 0) & different_pairs & np.isfinite(start) & np.isfinite(end)
     )
     if np.any(rounded_tie):
-        exact = np.frompyfunc(Fraction, 1, 1)
+        # `Fraction(np.longdouble)` raises `TypeError` on Python 3.12.
+        exact = np.frompyfunc(lambda value: Fraction(*value.as_integer_ratio()), 1, 1)
         start_sum = exact(start_a[rounded_tie]) + exact(start_b[rounded_tie])
         end_sum = exact(end_a[rounded_tie]) + exact(end_b[rounded_tie])
         direction[rounded_tie] = (start_sum > end_sum).astype(np.int8) - (

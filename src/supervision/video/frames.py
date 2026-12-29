@@ -108,13 +108,14 @@ def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) 
             success, frame = capture.read()  # frame 100
         ```
     """
-    timing = _leading_frame_times(source_path, start)
+    timing = _leading_frame_times(source_path, start + 1)
     if timing is None:
         return False
-    frame_times, keyframes = timing
+    (*frame_times, start_time), keyframes = timing
     target = frame_times[-1]
     # A frame shown almost at the same time as the target would be taken for it.
-    if len(frame_times) > 1 and target - frame_times[-2] < _MIN_FRAME_GAP_MS:
+    neighbors = [*frame_times[-2:-1], start_time]
+    if any(abs(time - target) < _MIN_FRAME_GAP_MS for time in neighbors):
         return False
     # The timestamps count packets. Leading packets that cannot be decoded, or two
     # packets per frame, show up as a mismatch in the first frames.

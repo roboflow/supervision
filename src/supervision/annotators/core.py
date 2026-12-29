@@ -1,4 +1,5 @@
 import importlib
+import math
 import numbers
 import re
 from collections.abc import Iterable, Iterator
@@ -97,6 +98,7 @@ from supervision.image.types import ImageType, _is_bgra
 from supervision.utils.internal import (
     _DEPRECATION_TEMPLATE_KEYWORD,
     _DEPRECATION_WARNING_STREAM,
+    warn_deprecated,
 )
 from supervision.utils.logger import _get_logger
 
@@ -242,6 +244,55 @@ def _draw_circle(
             255,
             thickness,
         )
+
+
+def _drawable_box_corners(detections: Detections) -> npt.NDArray[np.int_]:
+    """Read oriented boxes as one integer contour per detection.
+
+    Args:
+        detections: :class:`~supervision.detection.core.Detections` with corners in
+            `data[ORIENTED_BOX_COORDINATES]`.
+
+    Returns:
+        Contours that `cv2.drawContours` accepts, in the layout of the input except
+        that flat `(N, 8)` corners become `(N, 4, 2)`.
+
+    Raises:
+        ValueError: If the corners are neither flat nor contours.
+
+    Examples:
+        ```pycon
+        >>> detections = Detections(
+        ...     xyxy=np.array([[1, 0, 3, 2]]),
+        ...     data={ORIENTED_BOX_COORDINATES: np.array([[1, 0, 3, 0, 3, 2, 1, 2]])},
+        ... )
+        >>> _drawable_box_corners(detections).tolist()
+        [[[1, 0], [3, 0], [3, 2], [1, 2]]]
+
+        ```
+    """
+    corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+    layout = corners.shape[1:]
+    # OpenCV also keeps the points of a contour in one column or one row.
+    is_contour = (
+        layout[-1:] == (2,)
+        and (
+            # Points listed directly, as `(K, 2)`.
+            len(layout) == 2
+            # Points in one column, `(K, 1, 2)`, or in one row, `(1, K, 2)`.
+            or (len(layout) == 3 and 1 in layout[:2])
+        )
+    )
+    if not is_contour or layout == (4, 2):
+        return _oriented_box_corners(detections).astype(int)
+    corner_count = math.prod(layout[:-1])
+    if corner_count != 4:
+        warn_deprecated(
+            f"Drawing oriented boxes with {corner_count} corners is deprecated in "
+            "`0.34.4` and raises `ValueError` from `0.37.0`. Pass four corners per "
+            "detection."
+        )
+    return corners.astype(int)
 
 
 def _has_custom_anchors(detections: Detections) -> bool:
@@ -611,7 +662,9 @@ class OrientedBoxAnnotator(BaseAnnotator):
                 or `PIL.Image.Image`.
             detections: Object detections to annotate. Oriented corners may have
                 shape `(N, 4, 2)` or `(N, 8)`, or be OpenCV contours of shape
-                `(N, 4, 1, 2)` or `(N, 1, 4, 2)`.
+                `(N, 4, 1, 2)` or `(N, 1, 4, 2)`. Nested corners and contours with
+                another number of points are deprecated in `0.34.4` and raise
+                `ValueError` from `0.37.0`.
             custom_color_lookup: Custom color lookup array.
                 Allows to override the default color mapping strategy.
 
@@ -661,12 +714,7 @@ class OrientedBoxAnnotator(BaseAnnotator):
             return scene
         if detections.data is None or ORIENTED_BOX_COORDINATES not in detections.data:
             return scene
-        corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
-        # OpenCV keeps the points of a contour in one column or one row.
-        if corners.shape[1:] in ((4, 1, 2), (1, 4, 2)):
-            obb_boxes = corners.reshape(-1, 4, 2).astype(int)
-        else:
-            obb_boxes = _oriented_box_corners(detections).astype(int)
+        obb_boxes = _drawable_box_corners(detections)
 
         for detection_idx, color in _iter_resolved_colors(
             detections, self.color, self.color_lookup, custom_color_lookup

@@ -400,26 +400,33 @@ def _patch_demuxed_packets(
     format_flags: int = 0,
     decoding_times: Sequence[int] | None = None,
     keyframes: Sequence[int] = (0,),
-) -> None:
-    """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown."""
+) -> Iterator[MagicMock]:
+    """Make PyAV open a 25 fps stream whose first `discarded` packets are not shown.
+
+    Returns the packets that demuxing has not read yet.
+    """
     container = MagicMock()
     container.__enter__.return_value = container
-    container.demux.return_value = [
-        MagicMock(
-            size=1,
-            is_discard=index < discarded,
-            is_keyframe=index in keyframes,
-            pts=pts,
-            dts=dts,
-        )
-        for index, (pts, dts) in enumerate(
-            zip(timestamps, decoding_times or range(len(timestamps)))
-        )
-    ]
+    packets = iter(
+        [
+            MagicMock(
+                size=1,
+                is_discard=index < discarded,
+                is_keyframe=index in keyframes,
+                pts=pts,
+                dts=dts,
+            )
+            for index, (pts, dts) in enumerate(
+                zip(timestamps, decoding_times or range(len(timestamps)))
+            )
+        ]
+    )
+    container.demux.return_value = packets
     container.streams.video[0].time_base = Fraction(1, 25)
     container.format.name = "mpegts"
     container.format.flags = format_flags
     monkeypatch.setattr(av, "open", lambda path, **kwargs: container)
+    return packets
 
 
 class TestLeadingFrameTimes:
@@ -554,10 +561,10 @@ class TestLeadingFrameTimes:
         assert _leading_frame_times("video.ts", count=2) is None
 
     @pytest.mark.parametrize(
-        ("frames", "expected"),
+        ("frames", "expected", "expected_read"),
         [
-            pytest.param(16, ([0.0, 40.0], [0]), id="read-to-end"),
-            pytest.param(17, None, id="too-long"),
+            pytest.param(16, ([0.0, 40.0], [0]), 16, id="read-to-end"),
+            pytest.param(100, None, 17, id="too-long"),
         ],
     )
     def test_limits_reading_when_timestamps_can_restart(
@@ -565,15 +572,19 @@ class TestLeadingFrameTimes:
         monkeypatch: pytest.MonkeyPatch,
         frames: int,
         expected: tuple[list[float], list[int]] | None,
+        expected_read: int,
     ) -> None:
         """A long MPEG-TS file is not read to its end to find an early frame."""
-        _patch_demuxed_packets(
+        unread = _patch_demuxed_packets(
             monkeypatch,
             timestamps=list(range(frames)),
             format_flags=av.format.Flags.ts_discont.value,
         )
 
-        assert _leading_frame_times("video.ts", count=2) == expected
+        timing = _leading_frame_times("video.ts", count=2)
+
+        assert timing == expected
+        assert frames - len(list(unread)) == expected_read
 
 
 def _write_constant_rate_video(path: Path, frames: int, max_b_frames: int = 0) -> str:

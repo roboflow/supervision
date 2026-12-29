@@ -386,8 +386,9 @@ _ARRAY_TOKENS = re.compile(
 #: Match blanks, commas and code fences up to the next detection object.
 _NEXT_OBJECT = re.compile(r"(?:[\s,]|```\w*)*(?=\{)")
 
-#: Match the same separators after the last detection object.
-_OBJECTS_END = re.compile(r"(?:[\s,]|```\w*)*")
+#: Match the same separators after the last detection object, up to a closing fence
+#: that is cut off after one or two backticks.
+_OBJECTS_END = re.compile(r"(?:[\s,]|```\w*)*`{0,2}")
 
 #: Match a fence with text glued to it, unless it opens the block of a next object or
 #: the reply is cut inside the `json` of an opening fence.
@@ -569,6 +570,34 @@ def _open_json_brackets(text: str) -> list[int]:
     return []
 
 
+def _recover_items_before_cut(text: str) -> Any | None:
+    """Parse the items of a cut-off JSON list that precede its unfinished item.
+
+    :func:`~supervision.detection.inference.vlm.recover_truncated_qwen_2_5_vl_response`
+    stops at the last `}`, which can close a value inside the unfinished item.
+
+    Args:
+        text: Text that starts with the list.
+
+    Returns:
+        The complete items, or `None` when no item is cut off or none is complete.
+
+    Example:
+        ```pycon
+        >>> _recover_items_before_cut('[{"n": 1}, {"n": 2}, {"meta": {"n": 3}')
+        [{'n': 1}, {'n': 2}]
+
+        ```
+    """
+    if not text.startswith("["):
+        return None
+    # The outermost open bracket is the list, the next one starts the cut-off item.
+    opened = _open_json_brackets(text)
+    if len(opened) < 2:
+        return None
+    return recover_truncated_qwen_2_5_vl_response(text[: opened[1]])
+
+
 def _decode_lone_objects(text: str, box_key: str) -> list[dict[str, Any]]:
     r"""Decode a model response that is nothing but detection objects.
 
@@ -634,7 +663,8 @@ def from_qwen_2_5_vl(
     else, apart from code fences. In any other text they can be an example of the
     format, so they are skipped.
 
-    A truncated response yields every complete detection before the cut. Items
+    A truncated JSON list yields every complete detection before the cut. So do
+    truncated lone objects, unless the cut-off one holds a list of detections. Items
     are skipped if they lack a four-coordinate box or any coordinate is non-finite
     before or after scaling.
 
@@ -676,10 +706,15 @@ def from_qwen_2_5_vl(
     try:
         data, _ = json.JSONDecoder().raw_decode(unsliced)
     except RecursionError:
-        # The recovery below would exceed the same depth limit.
-        data = None
+        # Decoding the cut-off item would exceed the same depth limit, so it is
+        # dropped before the items in front of it are decoded.
+        data = _recover_items_before_cut(unsliced)
     except ValueError:
         repaired = recover_truncated_qwen_2_5_vl_response(unsliced)
+        # The last `]` can close the box of a complete item, so slicing there would
+        # drop that item with the cut-off one.
+        if repaired is None:
+            repaired = _recover_items_before_cut(unsliced)
         if repaired is None:
             repaired = recover_truncated_qwen_2_5_vl_response(text)
         if repaired is not None:
@@ -697,13 +732,6 @@ def from_qwen_2_5_vl(
                 except (MemoryError, RecursionError):
                     # Every longer slice would exceed the same parser limit.
                     break
-
-    if data is None and unsliced.startswith("["):
-        opened = _open_json_brackets(unsliced)
-        # A second open bracket starts the cut-off item. Recovery above stops at the
-        # last `}`, which can close a value inside that item.
-        if len(opened) > 1:
-            data = recover_truncated_qwen_2_5_vl_response(unsliced[: opened[1]])
 
     # Without a list of detections, the response can still be lone objects.
     if not (

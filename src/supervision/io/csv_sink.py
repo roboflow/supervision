@@ -35,6 +35,47 @@ class WriterProtocol(Protocol):
     def writerow(self, row: Iterable[Any]) -> Any: ...
 
 
+def _prints_every_timestamp(dates: np.ndarray) -> bool:
+    """Tell whether `str` of a `datetime64` array shows each timestamp correctly.
+
+    Args:
+        dates: A `datetime64` array, possibly masked.
+
+    Returns:
+        `False` when NumPy leaves out values of a long array, or cannot scale a count
+        to the unit it prints without wrapping.
+
+    Example:
+        ```pycon
+        >>> _prints_every_timestamp(np.arange(3).astype("M8[D]"))
+        True
+        >>> _prints_every_timestamp(np.arange(2000).astype("M8[D]"))
+        False
+
+        ```
+    """
+    longest_axis = max(dates.shape)
+    options = np.get_printoptions()
+    is_shortened = dates.size > options["threshold"]
+    if is_shortened and longest_axis > 2 * options["edgeitems"]:
+        return False
+    # NumPy silently drops the middle of an axis when it prints a masked array.
+    longest_masked_axis = 1500 if dates.ndim == 1 else 100
+    has_mask = np.ma.getmask(dates) is not np.ma.nomask
+    if has_mask and longest_axis > longest_masked_axis:
+        return False
+
+    unit, step = np.datetime_data(dates.dtype)
+    # NumPy prints weeks as days, and cannot print a zero step at all.
+    scale = step * 7 if unit == "W" else step
+    if scale == 0:
+        return False
+    limit = np.iinfo(np.int64).max // scale
+    values = np.asarray(dates)
+    counts = values[~np.isnat(values)].astype(np.int64)
+    return bool(np.all((counts >= -limit) & (counts <= limit)))
+
+
 class CSVSink:
     """A utility class for saving detection data to a CSV file. This class is designed
     to efficiently serialize detection objects into a CSV format, allowing for the
@@ -61,11 +102,14 @@ class CSVSink:
         that use these names. For other names, `custom_data` takes precedence
         over `detections.data` when both define the same field.
 
-        In ``datetime64`` array cells, dates representable as Python dates or
-        datetimes become ISO 8601 strings. Nanosecond and finer units and dates
-        outside that range keep their integer counts. Missing (``NaT``) and masked
-        entries become ``null``. Scalar timestamps and zero-dimensional arrays
-        keep their plain text form.
+        A ``datetime64`` array cell holds NumPy's text form, such as
+        ``['2020-01-01' '2020-01-02']``. When that text would leave out or misstate
+        values, as it does by default for more than 1000 timestamps, the cell is a
+        JSON list instead. The list also replaces the text when no entry is a Python
+        date or datetime. In the list, Python dates and datetimes are ISO 8601
+        strings, nanosecond and finer units and dates outside that range are integer
+        counts, and missing (``NaT``) and masked entries are ``null``. Scalar
+        timestamps and zero-dimensional arrays keep their plain text form.
 
     Args:
         file_name: The name of the CSV file where the detections will be stored.
@@ -171,7 +215,8 @@ class CSVSink:
         non-finite values stay ``NaN``, ``Infinity`` or ``-Infinity`` where
         :class:`~supervision.io.json_sink.JSONSink` writes ``null``.
         Other values pass through unchanged, as do arrays whose serialization
-        raises ``TypeError`` or ``ValueError``.
+        raises ``TypeError`` or ``ValueError``, and ``datetime64`` arrays that
+        ``str()`` shows in full.
 
         Args:
             value: Value of one cell in a detection row.
@@ -182,9 +227,14 @@ class CSVSink:
         """
         if isinstance(value, np.ndarray) and value.ndim > 0:
             try:
-                if value.dtype.kind == "M":
-                    return json.dumps(_datetime_to_python(value))
-                return json.dumps(value.tolist())
+                if value.dtype.kind != "M":
+                    return json.dumps(value.tolist())
+                text = json.dumps(_datetime_to_python(value))
+                # Dates are the only quoted entries, and an array without them has
+                # always been written as a list of integer counts and nulls.
+                if '"' in text and _prints_every_timestamp(value):
+                    return value
+                return text
             except (TypeError, ValueError):
                 return value
         return value

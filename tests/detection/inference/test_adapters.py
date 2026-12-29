@@ -1,5 +1,4 @@
 import logging
-import tracemalloc
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
@@ -11,11 +10,14 @@ from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.inference.adapters import (
     _decode_rle_mask,
+    _rle_run_lengths,
+    _sample_rle_mask,
     extract_ultralytics_masks,
     process_roboflow_result,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import mask_to_rle, rle_to_mask
+from tests.helpers import peak_traced_bytes
 
 
 class _FakeMasksData:
@@ -884,7 +886,11 @@ class TestDecodeRleMask:
     def test_matches_nearest_resize_of_full_mask(
         self, mask_wh: tuple[int, int], image_wh: tuple[int, int], foreground: float
     ) -> None:
-        """Every scale gives the pixels of a nearest-neighbor resize."""
+        """Every scale gives the pixels of a nearest-neighbor resize.
+
+        The run sampler is also called directly, because the decoder skips it for grids
+        with many short runs.
+        """
         width, height = mask_wh
         noise = np.random.default_rng(0).random((height, width))
         # Joining vertical neighbors gives runs that end inside and across columns.
@@ -892,14 +898,16 @@ class TestDecodeRleMask:
         counts = mask_to_rle(mask, compressed=True)
 
         decoded = _decode_rle_mask(counts, mask_wh, image_wh)
+        sampled = _sample_rle_mask(_rle_run_lengths(counts, mask_wh), mask_wh, image_wh)
 
         expected = cv2.resize(
             rle_to_mask(counts, mask_wh).astype(np.uint8),
             image_wh,
             interpolation=cv2.INTER_NEAREST,
         ).astype(bool)
-        assert decoded.dtype == np.bool_
+        assert decoded.dtype == sampled.dtype == np.bool_
         np.testing.assert_array_equal(decoded, expected)
+        np.testing.assert_array_equal(sampled, expected)
 
     @pytest.mark.parametrize(
         "mask_wh",
@@ -914,12 +922,10 @@ class TestDecodeRleMask:
     ) -> None:
         """A large grid is decoded at the requested size, not at its own."""
         half = 200_000_000
-        tracemalloc.start()
-        try:
-            decoded = _decode_rle_mask([half, half], mask_wh, (10, 10))
-            _, peak_bytes = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
+
+        decoded, peak_bytes = peak_traced_bytes(
+            lambda: _decode_rle_mask([half, half], mask_wh, (10, 10))
+        )
 
         # Column order puts the change halfway down a single column, and halfway
         # across the columns of the other grids.
@@ -930,6 +936,21 @@ class TestDecodeRleMask:
             expected[:, 5:] = True
         np.testing.assert_array_equal(decoded, expected)
         assert peak_bytes < 1_000_000
+
+    def test_fragmented_grid_uses_less_memory_than_sampling_its_runs(self) -> None:
+        """A grid of one-pixel runs is decoded whole, which takes fewer bytes."""
+        counts = np.ones(1_000_000, dtype=np.int32)
+
+        decoded, peak_bytes = peak_traced_bytes(
+            lambda: _decode_rle_mask(counts, (1000, 1000), (40, 40))
+        )
+
+        # Odd grid rows are foreground, and every 25th row is sampled.
+        expected = np.zeros((40, 40), dtype=bool)
+        expected[1::2] = True
+        np.testing.assert_array_equal(decoded, expected)
+        # Sampling the runs peaks at 57 MB, decoding the grid at 21 MB.
+        assert peak_bytes < 35_000_000
 
     @pytest.mark.parametrize(
         "counts",

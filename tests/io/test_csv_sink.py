@@ -1022,16 +1022,98 @@ class TestCSVSinkArrayData:
         sink_type: type[sv.CSVSink] | type[sv.JSONSink],
         suffix: str,
     ) -> None:
-        """The sink writes the expected timestamps, preserving nested list structure."""
+        """The sink writes the expected timestamps, preserving nested list structure.
+
+        The print options shorten every array, so the CSV cell is always a list.
+        """
         detections = sv.Detections(
             xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, ...]}
         )
         path = tmp_path / f"times{suffix}"
 
-        with sink_type(str(path)) as sink:
+        with np.printoptions(threshold=0, edgeitems=0), sink_type(str(path)) as sink:
             sink.append(detections)
 
         assert self._read_timestamp_cell(path) == expected
+
+    @pytest.mark.parametrize(
+        "times",
+        [
+            pytest.param(np.array(["2020-01-01", "NaT"], dtype="M8[D]"), id="days"),
+            pytest.param(np.arange(4).reshape(2, 2).astype("M8[ms]"), id="matrix"),
+            pytest.param(
+                np.arange(3).astype(np.dtype("M8[D]").newbyteorder("S")),
+                id="non-native",
+            ),
+            pytest.param(
+                np.ma.array(np.arange(3).astype("M8[us]"), mask=[False, True, False]),
+                id="masked",
+            ),
+            pytest.param(
+                np.array(["1970-01-01", "10000-01-01"], dtype="M8[D]"),
+                id="beyond-python-dates",
+            ),
+            pytest.param(np.arange(1000).astype("M8[D]"), id="at-print-threshold"),
+            pytest.param(
+                np.arange(1296).reshape(6, 6, 6, 6).astype("M8[D]"),
+                id="short-axes-above-print-threshold",
+            ),
+        ],
+    )
+    def test_fully_printed_dates_keep_numpy_text(
+        self, tmp_path: Path, times: np.ndarray
+    ) -> None:
+        """A date array that NumPy prints in full stays in NumPy's text form."""
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, ...]}
+        )
+
+        with np.printoptions(threshold=1000, edgeitems=3):
+            rows = self._write_rows(tmp_path / "times.csv", detections)
+            expected = str(times)
+
+        assert "..." not in expected
+        assert rows[0]["times"] == expected
+
+    @pytest.mark.parametrize(
+        ("times", "expected"),
+        [
+            pytest.param(
+                np.array([2**64 // 7, 1], dtype="M8[W]"),
+                [2**64 // 7, "1970-01-08"],
+                id="week-count-wraps",
+            ),
+            pytest.param(
+                np.array([2**63 - 1, -1], dtype="M8[10ms]"),
+                [2**63 - 1, "1969-12-31T23:59:59.990"],
+                id="stepped-count-wraps",
+            ),
+            pytest.param(
+                np.array([0, 1], dtype=np.int64).view("M8[0ms]"),
+                ["1970-01-01T00:00:00.000"] * 2,
+                id="zero-step",
+            ),
+            pytest.param(
+                np.ma.array(
+                    np.zeros((101, 2), dtype="M8[D]"), mask=np.eye(101, 2, dtype=bool)
+                ),
+                [[None, "1970-01-01"], ["1970-01-01", None]]
+                + [["1970-01-01"] * 2] * 99,
+                id="long-masked-matrix",
+            ),
+        ],
+    )
+    def test_dates_numpy_cannot_print_correctly_become_a_list(
+        self, tmp_path: Path, times: np.ndarray, expected: list[Any]
+    ) -> None:
+        """A short array whose NumPy text is wrong or incomplete is a JSON list."""
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, ...]}
+        )
+
+        rows = self._write_rows(tmp_path / "times.csv", detections)
+
+        assert json.loads(rows[0]["times"]) == expected
 
     def test_scalar_timestamps_keep_plain_text(self, tmp_path: Path) -> None:
         """A timestamp per detection stays an unquoted date after CSV parsing."""

@@ -1884,7 +1884,7 @@ class TestAnnotatorRoiAndStripOptimizations:
 
 
 class TestOrientedBoxAnnotatorCornerLayouts:
-    """`OrientedBoxAnnotator` reads four corners from each supported layout."""
+    """`OrientedBoxAnnotator` reads the corners from each supported layout."""
 
     @pytest.mark.parametrize(
         "layout",
@@ -1916,16 +1916,50 @@ class TestOrientedBoxAnnotatorCornerLayouts:
         np.testing.assert_array_equal(result[12, 25], [0, 0, 0])
         np.testing.assert_array_equal(result[28, 42], [0, 0, 0])
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize("corner_count", [2, 3, 5])
     @pytest.mark.parametrize(
         "layout",
         [
-            pytest.param((3, 2), id="nested-triangle"),
-            pytest.param((3, 1, 2), id="contour-triangle"),
-            pytest.param((5, 1, 2), id="contour-pentagon"),
+            pytest.param((-1, 2), id="nested"),
+            pytest.param((-1, 1, 2), id="column-contour"),
+            pytest.param((1, -1, 2), id="row-contour"),
         ],
     )
-    def test_rejects_other_corner_counts(self, layout: tuple[int, ...]) -> None:
-        """A polygon without exactly four corners is not an oriented box."""
+    def test_draws_deprecated_corner_counts(
+        self, layout: tuple[int, ...], corner_count: int
+    ) -> None:
+        """Nested corners of another count still draw their closed outline."""
+        scene = np.zeros((60, 90, 3), dtype=np.uint8)
+        points = [[35, 12], [59, 24], [49, 44], [25, 32], [20, 20]]
+        corners = np.array(points[:corner_count], dtype=np.float32)
+        detections = Detections(
+            xyxy=np.array([[20, 12, 59, 44]], dtype=np.float32),
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: corners.reshape(layout)[np.newaxis]},
+        )
+        annotator = OrientedBoxAnnotator(color=Color.WHITE, thickness=1)
+        expected = cv2.drawContours(
+            scene.copy(), [corners.astype(int)], 0, (255, 255, 255), 1
+        )
+
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        assert expected.any()
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            pytest.param((6,), id="flat-triangle"),
+            pytest.param((3, 3), id="three-coordinates"),
+            pytest.param((2, 2, 2), id="two-by-two-grid"),
+        ],
+    )
+    def test_rejects_layouts_that_are_no_contour(self, layout: tuple[int, ...]) -> None:
+        """Corners that OpenCV cannot read as one contour raise an error."""
         detections = Detections(
             xyxy=np.array([[0, 0, 9, 9]], dtype=np.float32),
             class_id=np.array([0]),
