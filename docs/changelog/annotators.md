@@ -9,8 +9,9 @@ Annotators, colors, palettes, drawing helpers and depth rendering. Entries are g
 
 ### 0.34.4
 
-- **Fixed**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. `sv.OrientedBoxAnnotator` now raises `ValueError` for any other corner count. ([#3457](https://github.com/roboflow/supervision/pull/3457))
-- **Fixed**: Ellipse, box corner, circle, round box, blur, pixelate, crop, triangle, label, rich label, percentage bar, background overlay, heat map, dot, icon and trace annotators now draw boxes with reversed corners, such as `[40, 40, 10, 10]`, the same as ordered ones. Before, they could crash, draw nothing or draw differently; the dot and trace annotators were affected only with a non-default position such as `BOTTOM_CENTER`. The input `Detections` is not changed. Corner ordering respects masked coordinates, preserves custom anchor methods and avoids invoking subclass copy hooks. ([#3451](https://github.com/roboflow/supervision/pull/3451))
+- **Fixed**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. ([#3457](https://github.com/roboflow/supervision/pull/3457), [#3532](https://github.com/roboflow/supervision/pull/3532))
+- **Changed**: `sv.OrientedBoxAnnotator` now raises `ValueError` when boxes do not have four corners. ([#3457](https://github.com/roboflow/supervision/pull/3457))
+- **Fixed**: Ellipse, box corner, circle, round box, blur, pixelate, crop, triangle, label, rich label, percentage bar, background overlay, heat map, dot, icon and trace annotators now draw boxes with reversed corners, such as `[40, 40, 10, 10]`, the same as ordered ones. Before, they could crash, draw nothing or draw differently; the dot and trace annotators were affected only with a non-default position such as `BOTTOM_CENTER`. The input `Detections` is not changed. Corner ordering respects masked coordinates, preserves custom anchor methods and avoids invoking subclass copy hooks. `sv.TraceAnnotator` still ignores a custom anchor method when a pending track (negative `tracker_id`) shares the frame. ([#3451](https://github.com/roboflow/supervision/pull/3451), [#3532](https://github.com/roboflow/supervision/pull/3532))
 
 ### 0.34.3
 
