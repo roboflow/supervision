@@ -581,8 +581,8 @@ def _drop_unstackable_labels(
 ) -> tuple[list[Any], list[Any]]:
     """Drop list labels that cannot share an array of class names with the others.
 
-    Plain names win when the response holds any. Otherwise the first label that is
-    not ragged sets the shape, and labels of another shape are skipped.
+    Labels that are not lists win when the response holds any. Otherwise the first
+    list that NumPy can stack sets the shape, and lists of another shape are skipped.
 
     Args:
         boxes: One box per detection.
@@ -608,13 +608,14 @@ def _drop_unstackable_labels(
             shapes[index] = ()
             continue
         try:
-            shapes[index] = np.asarray(label, dtype=str).shape
+            # Wrap the label, because the detection axis counts towards NumPy's limit.
+            shapes[index] = np.asarray([label], dtype=str).shape[1:]
         except ValueError:
-            # Ragged labels cannot be represented even without their siblings.
+            # Ragged or too deeply nested labels fail even without their siblings.
             continue
     if not shapes:
         return [], []
-    # A plain name is the expected form, so list labels never displace one.
+    # A single value is the expected form, so list labels never displace one.
     shape = () if () in shapes.values() else next(iter(shapes.values()))
     kept = [index for index, candidate in shapes.items() if candidate == shape]
     return [boxes[index] for index in kept], [labels[index] for index in kept]
@@ -1618,14 +1619,14 @@ def _parse_gemini_json(result: str, recover: Callable[[str], Any]) -> Any:
 def _decode_lone_gemini_objects(text: str) -> list[dict[str, Any]]:
     """Decode a Gemini response that is nothing but detection objects.
 
-    Objects whose label is neither a string nor an integer are skipped, because the
-    parsers cannot assign a class to a list, a mapping, `null` or `NaN`.
+    Objects whose label is not a string are skipped, because the parsers cannot sort
+    or match every other JSON value as a class name.
 
     Args:
         text: Raw model response.
 
     Returns:
-        Objects with a plain label in response order, which may be none.
+        Objects with a string label in response order, which may be none.
 
     Example:
         ```pycon
@@ -1639,7 +1640,7 @@ def _decode_lone_gemini_objects(text: str) -> list[dict[str, Any]]:
     return [
         item
         for item in _decode_lone_objects(text, "box_2d")
-        if isinstance(item.get("label"), (str, int))
+        if isinstance(item.get("label"), str)
     ]
 
 

@@ -737,6 +737,23 @@ class TestQwenMalformedBoxes:
         np.testing.assert_array_equal(boxes[:, 0], kept)
         np.testing.assert_array_equal(names, [labels[index] for index in kept])
 
+    def test_skips_label_nested_to_the_numpy_limit(self) -> None:
+        """A label that leaves no room for the detection axis keeps its sibling."""
+        # NumPy raised its limit from 32 to 64 axes in 2.0.
+        limit = 64 if np.lib.NumpyVersion(np.__version__) >= "2.0.0" else 32
+        deep: Any = "cat"
+        for _ in range(limit):
+            deep = [deep]
+        items = [
+            {"bbox_2d": [1, 2, 3, 4], "label": deep},
+            {"bbox_2d": [5, 6, 7, 8], "label": ["dog"]},
+        ]
+
+        boxes, _, names = from_qwen_3_vl(json.dumps(items), resolution_wh=(1000, 1000))
+
+        np.testing.assert_array_equal(boxes, [[5, 6, 7, 8]])
+        np.testing.assert_array_equal(names, [["dog"]])
+
     def test_skips_ragged_label_with_matching_outer_length(self) -> None:
         """A nested list cannot make an otherwise valid label row unstackable."""
         items = [
