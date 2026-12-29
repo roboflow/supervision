@@ -553,16 +553,14 @@ sv.plot_images_grid(
     This example saves the [splits above](#split-dataset) in a temporary directory. To keep the files, use a new or empty directory for each run.
 
     ```python
-    from pathlib import Path
     from tempfile import TemporaryDirectory
 
     with TemporaryDirectory() as root:
         for name, subset in [("train", ds_train), ("val", ds_valid), ("test", ds_test)]:
-            directory = Path(root) / name
             subset.as_yolo(
-                images_directory_path=str(directory / "images"),
-                annotations_directory_path=str(directory / "labels"),
-                data_yaml_path=str(directory / "data.yaml"),
+                images_directory_path=f"{root}/{name}/images",
+                annotations_directory_path=f"{root}/{name}/labels",
+                data_yaml_path=f"{root}/{name}/data.yaml",
             )
     ```
 
