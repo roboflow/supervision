@@ -1,11 +1,21 @@
 ---
 description: Release notes for datasets and metrics in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-26
+date_modified: 2026-12-28
 ---
 
 # Changelog: Datasets and metrics
 
 Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.4
+
+- **Changed**: Since `0.34.2`, `sv.metrics.Precision`, `Recall` and `F1Score` compare crowd box corners directly, so results near a threshold can differ from `0.34.1` in both directions. At the 0.5 threshold, a same-class prediction `[0.5, 0, 1.5, 1]` with no other match, exactly half inside the `float32` crowd box `[0.1, 0, 1, 1]`, is now ignored where it counted as a false positive, and a prediction that only touches a very large crowd box now counts as a false positive. When a class that has only crowd targets enters or leaves the result, the aggregate `Recall` changes only with macro averaging, while `matched_classes` and the per-class rows change with every averaging method. The old results came from coordinate rounding, so they changed without a deprecation period. ([#3408](https://github.com/roboflow/supervision/pull/3408), [#3445](https://github.com/roboflow/supervision/pull/3445))
+- **Changed**: LabelMe parsing now raises `ValueError` for masked point coordinates without a deprecation window because using hidden values could produce incorrect boxes and masks. This covers NumPy masked arrays (including `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. ([#3446](https://github.com/roboflow/supervision/pull/3446))
+- **Changed**: `MeanAveragePrecision.compute()` now raises `ValueError` for missing or repeated IDs in the used portion of explicit `image_indices`. Too few IDs caused an `IndexError`. Repeated IDs let predictions match targets in other images, so a warning alone would keep reporting incorrect scores. Distinct integer IDs retain their exact values during evaluation, including values outside the signed 64-bit range. Omit `image_indices` or supply a unique ID per image. ([#3462](https://github.com/roboflow/supervision/pull/3462))
+- **Fixed**: `sv.DetectionDataset.from_coco` treats empty polygon lists such as `[[]]` and RLE dictionaries missing `counts` as box-only annotations. It skips mask allocation when masks are optional and no annotation in the image requires decoding. When area metadata is enabled, missing areas for these annotations fall back to bounding-box area even if masks are decoded for the image. Box-only export writes empty segmentation for the skipped encodings and preserves finite stored areas. ([#3444](https://github.com/roboflow/supervision/pull/3444))
+- **Fixed**: `MeanAverageRecall` now counts only targets with areas in the inclusive COCO range `[0, 1e5**2]` for overall (`ObjectSizeCategory.ANY`) recall. Targets with `NaN` area are excluded. ([#3443](https://github.com/roboflow/supervision/pull/3443))
+- **Fixed**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
+- **Fixed**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 
 ### 0.34.3
 

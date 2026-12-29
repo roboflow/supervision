@@ -1,11 +1,16 @@
 ---
 description: Release notes for annotators and drawing in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-26
+date_modified: 2026-12-28
 ---
 
 # Changelog: Annotators and drawing
 
 Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and pending changes, see the [changelog](../changelog.md).
+
+### 0.34.4
+
+- **Fixed**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. `sv.OrientedBoxAnnotator` now raises `ValueError` for any other corner count. ([#3457](https://github.com/roboflow/supervision/pull/3457))
+- **Fixed**: Ellipse, box corner, circle, round box, blur, pixelate, crop, triangle, label, rich label, percentage bar, background overlay, heat map, dot, icon and trace annotators now draw boxes with reversed corners, such as `[40, 40, 10, 10]`, the same as ordered ones. Before, they could crash, draw nothing or draw differently; the dot and trace annotators were affected only with a non-default position such as `BOTTOM_CENTER`. The input `Detections` is not changed. Corner ordering respects masked coordinates, preserves custom anchor methods and avoids invoking subclass copy hooks. ([#3451](https://github.com/roboflow/supervision/pull/3451))
 
 ### 0.34.3
 
