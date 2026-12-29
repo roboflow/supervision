@@ -4093,8 +4093,9 @@ class Detections:
         the winner's mask, and equal confidence gives their union. The fused `xyxy`
         averages the members' boxes using the same effective weights. A singleton
         cluster keeps its seed's mask and `xyxy`, with hidden masked-array pixels
-        treated as background. This extends published WBF,
-        which fuses boxes only. With `overlap_on="box"` clustering uses box overlap
+        treated as background. Mask overlap returns `np.ma.MaskedArray` masks as
+        a plain `np.ndarray`. This extends published WBF, which fuses boxes only.
+        With `overlap_on="box"` clustering uses box overlap
         and a fused detection carries
         the union of its members' masks, as
         :meth:`~supervision.detection.core.Detections.with_nmm` does.

@@ -9,7 +9,7 @@ Masks, `CompactMask`, polygons, semantic segmentation and `KeyPoints`. Entries a
 
 ### 0.34.4
 
-- **Changed**: `Detections.with_fusion` with mask overlap now treats masked pixels in `np.ma.MaskedArray` masks as background, matching `mask_iou_batch`, `with_nms`, `with_soft_nms`, and `with_nmm`. After merging such detections, the result mask is a plain `np.ndarray` rather than a `MaskedArray`. ([#3442](https://github.com/roboflow/supervision/pull/3442))
+- **Changed**: `Detections.with_fusion` with mask overlap now treats masked pixels in `np.ma.MaskedArray` masks as background, matching `mask_iou_batch`, `with_nms`, `with_soft_nms`, and `with_nmm`. After merging such detections, the result mask is a plain `np.ndarray` rather than a `MaskedArray`. There is no deprecation window because hidden pixels counted as foreground and could merge the wrong detections. ([#3442](https://github.com/roboflow/supervision/pull/3442))
 
 ### 0.34.2
 
