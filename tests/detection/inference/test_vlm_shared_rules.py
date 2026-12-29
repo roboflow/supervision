@@ -509,15 +509,14 @@ class TestVlmSingleObject:
         np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_3_6, VLM.GOOGLE_GEMINI_3_7])
-    def test_too_deep_cut_list_yields_nothing(self, vlm: VLM) -> None:
-        """A list cut inside nesting that Python cannot decode does not raise."""
+    def test_too_deep_cut_boxes_payload_keeps_complete_item(self, vlm: VLM) -> None:
+        """A `boxes` list cut inside too deep nesting keeps earlier items."""
         item = '{"box_2d": [100, 200, 300, 400], "label": "cat"}'
+        reply = f'{{"boxes": [{item}, ' + '{"a": ' * 100_000
 
-        detections = Detections.from_vlm(
-            vlm, f"[{item}, " + '{"a": ' * 100_000, resolution_wh=(1000, 1000)
-        )
+        detections = Detections.from_vlm(vlm, reply, resolution_wh=(1000, 1000))
 
-        assert detections.is_empty()
+        np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     @pytest.mark.parametrize("vlm", [VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5])
     @pytest.mark.parametrize("opening", ["```", "```JSON", " ```json", "```json "])
