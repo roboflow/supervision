@@ -203,7 +203,7 @@ detections = sv.Detections(
 
 - **Image-sized RLE** uses `CompactMask.from_coco_rle` with the detector boxes.
 - **RLE on a different grid** uses the same method with `resize=True` and no boxes, which resizes the runs directly without decoding a dense image.
-- **Any side of the RLE grid or of the image above 32768 pixels**, whether or not the sizes match: the parser instead builds one image-sized dense mask, then compacts it full-frame.
+- **Any side of the RLE grid or of the image above 32768 pixels**, whether or not the sizes match: the parser instead builds one image-sized dense mask, then compacts it full-frame. If the RLE grid is larger than the image and the mask is very fragmented (runs of 22 pixels or fewer on average), the full grid is decoded first and needs memory for it.
 
 <!--phmdoctest-skip-->
 
@@ -222,7 +222,7 @@ assert isinstance(detections.mask, sv.CompactMask)
 
     - Native COCO-RLE masks whose `size` matches the image and whose sides are at most 32768 pixels are cropped to the detector bounding box (`xyxy`). Pixels outside the box are silently dropped. With a longer side, an image-sized dense mask is built, then compacted full-frame without a box crop.
     - Polygon masks (`points`) normally use the bounds of their rounded vertices, clipped to the image. If all coordinates fit in `float64` but a rounded coordinate falls outside the `int32` range, the parser rasterizes the polygon on a dense full-frame mask and crops it to the visible foreground.
-    - COCO-RLE masks of another size are kept full-frame without a box crop. They are resized directly in RLE space when the RLE grid and image sides are at most 32768 pixels; otherwise an image-sized dense mask is built, then compacted.
+    - COCO-RLE masks of another size are kept full-frame without a box crop. They are resized directly in RLE space when the RLE grid and image sides are at most 32768 pixels; otherwise an image-sized dense mask is built, then compacted. On that dense path, a very fragmented mask on a grid larger than the image also needs memory for the full grid.
 
     Only the first path drops pixels that the dense decode keeps. For RLE masks that extend beyond the reported bounding box, use the default `compact_masks=False` (dense decode) to keep the pixels outside the box. Size-mismatched RLE is resized with nearest-neighbor sampling on both paths, so downsampling can drop foreground pixels with either setting.
 
