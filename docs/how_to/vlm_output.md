@@ -38,7 +38,7 @@ The first surprise is that "the model's answer" is not one format. A VLM returns
 A detection object outside a list can be the answer or only an example of the format, so what surrounds it matters:
 
 - **Qwen:** one or more detection objects are read when the reply holds nothing else, apart from code fences. `Format: {...}`, or `One cat:` followed by a fenced object, gives no detections, so ask the model for JSON only. A list of detections is read anywhere in the reply.
-- **Gemini 2.0, 2.5 and 3.5:** a single object in a `json` code fence follows the same rule. Without that fence, objects are read even with text around them.
+- **Gemini 2.0, 2.5 and 3.5:** a single object follows the same rule when the opening line of its code fence is exactly ```` ```json ````, in lower case, without an indent or other text, and the fence holds nothing else, not even a trailing comma. Otherwise, objects are read even with text around them, but a label with an unpaired `{` or `}` can hide its own object and the ones after it.
 
 Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. See the [Detections.from_vlm reference][supervision.detection.core.Detections.from_vlm] for response formats, examples and prompt hints. For Gemini 3.5, use the Gemini 2.5 example with `sv.VLM.GOOGLE_GEMINI_3_5`. The two models share a parser.
 
