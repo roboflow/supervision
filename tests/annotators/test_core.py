@@ -1926,6 +1926,7 @@ class TestFlatOrientedBoxCorners:
 
         assert annotated.sum() > 0
 
+
 class TestOrientedBoxAnnotatorCornerLayouts:
     """`OrientedBoxAnnotator` reads four corners from each supported layout."""
 

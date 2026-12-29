@@ -52,7 +52,9 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 - **Masks and key points**: `Detections.with_fusion` with mask overlap now treats masked pixels in `np.ma.MaskedArray` masks as background, matching `mask_iou_batch`, `with_nms`, `with_soft_nms`, and `with_nmm`. ([#3442](https://github.com/roboflow/supervision/pull/3442))
 
 - **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
+
 - **Video and utilities**: `sv.DetectionsSmoother` now smooths oriented-box corners supplied in the flat `(N, 8)` layout instead of raising, keeps corners when a track's history mixes `(N, 4, 2)` and `(N, 8)` representations, and emits the representation the track's latest frame used; the axis-aligned fallback envelope for merged frames also follows the frame's representation. ([#3500](https://github.com/roboflow/supervision/pull/3500))
+
 - **Annotators**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` accept oriented-box corners stored in the flat `(N, 8)` layout, which the rest of the library already accepts. ([#3500](https://github.com/roboflow/supervision/pull/3500))
 
 - **Video and utilities**: Fixed wraparound and overflow in `Vector.center` for NumPy integer scalars, Python floats, and NumPy floating-point coordinates. NumPy integers and narrow floats (`float16`, `float32`) are converted to Python numbers. A NumPy `float64` operand yields a `float64` midpoint unless paired with `longdouble`, which takes precedence. Large Python integers also work with floating-point coordinates when representable in the floating-point type. ([#3448](https://github.com/roboflow/supervision/pull/3448))
