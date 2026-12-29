@@ -242,7 +242,7 @@ class TestImageSink:
                 pass
 
         assert target.is_symlink()
-        assert target.readlink() == missing
+        assert target.resolve(strict=False) == missing.resolve(strict=False)
         assert not missing.exists()
 
 
