@@ -32,7 +32,11 @@ from supervision.image.conversion import (
     ensure_cv2_image_for_standalone_function,
 )
 from supervision.image.types import ImageType, _is_bgra
-from supervision.utils.internal import unwrap_legacy_real_scalar, warn_deprecated
+from supervision.utils.internal import (
+    has_masked_values,
+    unwrap_legacy_real_scalar,
+    warn_deprecated,
+)
 
 
 def _color_for_canvas(
@@ -559,7 +563,7 @@ def crop_image(
     Raises:
         TypeError: If ``image`` is not a ``numpy.ndarray`` or ``PIL.Image.Image``.
         ValueError: If ``xyxy`` cannot be interpreted as exactly four real numeric
-            coordinates or contains NaN or NaT.
+            coordinates or contains NaN, NaT or a masked coordinate as described below.
 
     Note:
         Coordinates are rounded to integers and clipped to the image bounds
@@ -567,6 +571,12 @@ def crop_image(
         negative-index wrap-around on NumPy arrays.
         A box with no pixels inside the image (outside it, or with no area)
         returns an empty image of the input type.
+
+        Masked coordinates are rejected in NumPy masked arrays (including
+        `np.ma.masked` and 0-D arrays) passed directly, nested in lists or tuples
+        up to NumPy's depth limit, or stored in object array cells. This covers
+        stored items of subclasses such as namedtuples. Other containers and
+        custom iteration, indexing or array protocols have no such guarantee.
 
         Infinite coordinates clip to the image edges. Complex coordinates with
         zero imaginary part use their real part. Passing either is deprecated
@@ -600,8 +610,12 @@ def crop_image(
 
     ![crop-image](https://media.roboflow.com/supervision-docs/supervision-docs-crop-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
+    if has_masked_values(xyxy):
+        raise ValueError("xyxy contains a masked coordinate.")
     try:
         raw_xyxy = np.asarray(xyxy)
+    except np.ma.MaskError as exc:
+        raise ValueError("xyxy contains a masked coordinate.") from exc
     except (TypeError, ValueError) as exc:
         raise ValueError(
             "xyxy must contain exactly four finite numeric values."
@@ -754,6 +768,41 @@ def _resize_linear(
     return resized
 
 
+def _is_plain_complex(value: Any) -> bool:
+    """Return whether ``value`` is a NumPy complex scalar or 0-d complex array.
+
+    Only exact types count: a subclass may redefine the arithmetic.
+
+    Example:
+        ```pycon
+        >>> _is_plain_complex(np.array(1j)), _is_plain_complex(np.array([1j]))
+        (True, False)
+
+        ```
+    """
+    value_type = type(value)
+    complex_types = (np.complex64, np.complex128, np.clongdouble)
+    # Compare by identity: `in` uses equality, which a metaclass can override.
+    if any(value_type is complex_type for complex_type in complex_types):
+        return True
+    if value_type is not np.ndarray or value.ndim:
+        return False
+    return bool(value.dtype.kind == "c")
+
+
+def _complex_image_dimension(size: int, scale_factor: np.complexfloating) -> int:
+    """Truncate the complex product to at least one pixel, as in 0.34.1.
+
+    Example:
+        ```pycon
+        >>> _complex_image_dimension(100, np.complex128(0.58))
+        57
+
+        ```
+    """
+    return max(1, int((size * scale_factor).real))
+
+
 def _scaled_image_dimension(size: int, scale_factor: float) -> int:
     """Truncate the scaled dimension to at least one pixel.
 
@@ -832,14 +881,20 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
         ValueError: If scale factor is non-numeric, non-finite, or non-positive.
 
     Note:
-        `True`, a NumPy complex factor with zero imaginary part and a
-        `numpy.timedelta64` whose `.item()` is an integer (such as nanoseconds)
-        scale like `1`, their real part and that integer count. Passing any of
-        them is deprecated in `0.34.2` and will raise `ValueError` from `0.37.0`.
-        Each axis is truncated to at least one pixel. A fractional binary64
-        product immediately below an integer is corrected to that integer when
-        the multiplication rounded it there, so a factor within one binary64
-        step of `1.0` can leave a small image unchanged.
+        `True` scales like `1` and a `numpy.timedelta64` whose `.item()` is an
+        integer (such as nanoseconds) scales like that integer count. An exact
+        NumPy complex scalar or plain zero-dimensional complex `numpy.ndarray`
+        with zero imaginary part truncates the real part of the product without
+        rounding correction. Other factors retain their `0.34.2` behavior,
+        including scalar and array subclasses. A one-element or object array
+        holding a zero-imaginary complex value still scales by its real part.
+        Passing any of these factors is deprecated in `0.34.2` and will raise
+        `ValueError` from `0.37.0`.
+        Each axis is truncated to at least one pixel. A fractional product that
+        is an instance of `float` can be corrected to the next integer when the
+        multiplication rounded the product to the binary64 value just below it.
+        A factor within one binary64 step of `1.0` can then leave a small image
+        unchanged.
         A uint8 BGRA image whose alpha varies is interpolated with alpha-weighted
         colors, so the color hidden under a transparent pixel does not bleed into
         its visible neighbors.
@@ -869,6 +924,7 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
 
     ![scale-image](https://media.roboflow.com/supervision-docs/supervision-docs-scale-image-2.png){ align=center width="1000" }
     """  # noqa E501 // docs
+    raw_factor: Any = scale_factor
     try:
         scale_factor, is_deprecated_type = unwrap_legacy_real_scalar(
             scale_factor, temporal="timedelta"
@@ -886,8 +942,14 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
         )
 
     width_old, height_old = image.shape[1], image.shape[0]
-    width_new = _scaled_image_dimension(width_old, scale_factor)
-    height_new = _scaled_image_dimension(height_old, scale_factor)
+    # A plain complex factor multiplies as given, so 0.34.1's size is reproduced.
+    # Everything else takes the path of 0.34.2.
+    if _is_plain_complex(raw_factor):
+        width_new = _complex_image_dimension(width_old, raw_factor)
+        height_new = _complex_image_dimension(height_old, raw_factor)
+    else:
+        width_new = _scaled_image_dimension(width_old, scale_factor)
+        height_new = _scaled_image_dimension(height_old, scale_factor)
     resized = _resize_linear(image, (width_new, height_new))
     return cast(npt.NDArray[np.uint8], _keep_single_channel_axis(resized, image))
 
