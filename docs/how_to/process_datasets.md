@@ -289,11 +289,13 @@ ds = sv.DetectionDataset(
 
 assert len(ds) == 1000
 
-ds_train, ds = ds.split(split_ratio=0.8, shuffle=True)
-ds_valid, ds_test = ds.split(split_ratio=0.5, shuffle=True)
+ds_train, remaining = ds.split(split_ratio=0.8, shuffle=True)
+ds_valid, ds_test = remaining.split(split_ratio=0.5, shuffle=True)
 
 assert (len(ds_train), len(ds_valid), len(ds_test)) == (800, 100, 100)
 ```
+
+In this example, each source path belongs to one split. If you rerun the notebook, an image can move from training to validation. `split()` leaves earlier exports on disk, so use a fresh output directory for each run, as in the [YOLO example](#save-dataset).
 
 ## Merge Dataset
 
@@ -548,16 +550,25 @@ sv.plot_images_grid(
 
     We can do so using the [`sv.DetectionDataset.as_yolo`](https://supervision.roboflow.com/datasets/#supervision.dataset.core.DetectionDataset.as_yolo) method to save annotations in [YOLO](https://roboflow.com/formats/yolov8-pytorch-txt) format.
 
+    `as_yolo()` does not remove old images or labels when you export a new split. Reusing the same directories can put an image in both training and validation. To keep the exports, choose a new root for each run or check that the destination is empty before writing.
+
+    This example uses the [splits above](#split-dataset). Each filename uniquely identifies a source image here, so we can check the files on disk before the temporary directory is removed.
+
     ```python
-    import supervision as sv
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
 
-    ds = sv.DetectionDataset(...)
-
-    ds.as_yolo(
-        images_directory_path="<IMAGE_DIRECTORY_PATH>",
-        annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
-        data_yaml_path="<DATA_YAML_PATH>",
-    )
+    with TemporaryDirectory() as root:
+        for name, subset in [("train", ds_train), ("val", ds_valid), ("test", ds_test)]:
+            directory = Path(root) / name
+            images = directory / "images"
+            subset.as_yolo(
+                images_directory_path=str(images),
+                annotations_directory_path=str(directory / "labels"),
+                data_yaml_path=str(directory / "data.yaml"),
+            )
+            expected = {Path(path).name for path in subset.image_paths}
+            assert {path.name for path in images.iterdir()} == expected
     ```
 
 === "Pascal VOC"

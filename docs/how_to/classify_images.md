@@ -159,11 +159,11 @@ Each annotation is a `sv.Classifications` with one class id and no confidence. F
 
 The `split()` function divides images at random, so two parts can hold different shares of each class. `as_folder_structure()` writes each part back as one folder per class.
 
+Use a fresh output root each time you split or sort images. Both examples below use temporary directories that are removed on exit. To keep the files, choose a new directory for each run or check that it is empty before writing.
+
 ```python
 ds_train, ds_test = ds.split(split_ratio=0.8, random_state=42)
 
-# A temporary directory keeps this example runnable and is deleted on exit;
-# replace it with a real directory such as `"datasets/classification"` to keep the files.
 with TemporaryDirectory() as split_directory:
     ds_train.as_folder_structure(root_directory_path=f"{split_directory}/train")
     ds_test.as_folder_structure(root_directory_path=f"{split_directory}/test")
@@ -175,6 +175,8 @@ with TemporaryDirectory() as split_directory:
 
 - A folder is created for every class, including classes to which no image was assigned.
 - The function raises `ValueError` unless every class name is a single nonempty path component on both POSIX and Windows other than `.` or `..`.
+
+If a prediction changes from cat to dog, reusing the output root leaves the old copy in `cat/`. Loading that root with `from_folder_structure()` then reads the image twice, once under each label.
 
 This example uses `model` from the **Ultralytics** tab.
 
@@ -195,7 +197,13 @@ ds = sv.ClassificationDataset(
     images=list(predictions),
     annotations=predictions,
 )
-ds.as_folder_structure(root_directory_path="<SORTED_DIR_PATH>")
+with TemporaryDirectory() as sorted_directory:
+    ds.as_folder_structure(root_directory_path=sorted_directory)
+    sorted_ds = sv.ClassificationDataset.from_folder_structure(
+        root_directory_path=sorted_directory
+    )
+    for path in sorted_ds.image_paths:
+        print(Path(path).relative_to(sorted_directory))
 ```
 
 ## Related
