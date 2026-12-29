@@ -37,7 +37,7 @@ jobs:
 
       - name: 📈 Record the stats
         id: stats
-        uses: Borda/pyRepoStats@97aa829e55760f685d83d92550059c5154772164 # main, 2026-12-21
+        uses: Borda/pyRepoStats@e5f61ac24da1ed32936e10bc1e6995e3bfbed432 # main, 2026-12-21
         with:
           package: supervision
           output: repo-stats.svg
