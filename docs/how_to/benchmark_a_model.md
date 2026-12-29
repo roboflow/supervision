@@ -567,22 +567,20 @@ f1_result.plot()
 
 ![F1 Plot](../assets/learn/examples/f1-score-corgi.avif)
 
-To measure deployment F1 at `0.3`, pass the filtered predictions to a fresh `F1Score` instance and keep `predictions_list` for mAP. Like `benchmark(conf_threshold=0.3)`, this filter promotes `float16` scores to `float32` before comparison.
+For deployment F1, filter each image’s predictions at `0.3` and keep `predictions_list` for mAP. As in `benchmark(conf_threshold=0.3)`, promote `float16` scores to `float32` before filtering.
 
 <!--phmdoctest-skip-->
 
 ```python
 import numpy as np
 
-f1_predictions = []
-for detections in predictions_list:
-    dtype = np.result_type(np.float32, detections.confidence.dtype)
-    scores = np.asarray(detections.confidence, dtype=dtype)
-    f1_predictions.append(detections[scores >= 0.3])
-
 deployment_f1 = F1Score(metric_target=MetricTarget.MASKS)
-deployment_result = deployment_f1.update(f1_predictions, targets_list).compute()
-print(deployment_result)
+for pred, target in zip(predictions_list, targets_list, strict=True):
+    dtype = np.result_type(np.float32, pred.confidence.dtype)
+    scores = np.asarray(pred.confidence, dtype=dtype)
+    deployment_f1.update(pred[scores >= 0.3], target)
+
+print(deployment_f1.compute())
 ```
 
 F1 reports the same three sizes with different limits: small is area < 32², medium is 32² ≤ area < 96², and large is area ≥ 96² pixels. For targets and predictions alike, `detections.data["area"]` takes precedence when present. Otherwise the area is the box area, mask pixel count or oriented-box area, matching `metric_target`.
