@@ -2705,7 +2705,7 @@ class ClassificationDataset(BaseDataset):
                 else annotation.get_top_k(1)[0][0]
             )
             if class_id < 0:
-                count = len(self.classes)
+                count = len(class_directories)
                 valid_range = f"[0, {count - 1}]" if count else "empty"
                 raise ValueError(
                     f"Classification for image {image_path!r} contains "

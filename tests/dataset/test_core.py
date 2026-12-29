@@ -2272,24 +2272,21 @@ class TestClassificationDatasetFolderRoundTrip:
                 _cv2.imwrite(str(cls_dir / f"{cls_name}_{idx}.png"), img)
 
     @pytest.mark.parametrize(
-        ("class_ids", "scores"),
+        ("class_ids", "confidence"),
         [
-            pytest.param([-1], None, id="unscored"),
-            pytest.param([-1, 0], [0.95, 0.05], id="highest-confidence"),
+            pytest.param(np.array([-1]), None, id="unscored"),
+            pytest.param(np.array([0, -1]), np.array([0.05, 0.95]), id="scored"),
         ],
     )
     def test_negative_selected_id_prevents_export(
-        self, tmp_path: Path, class_ids: list[int], scores: list[float] | None
+        self, tmp_path: Path, class_ids: np.ndarray, confidence: np.ndarray | None
     ) -> None:
-        """A negative class ID on the second image prevents all output."""
+        """Selecting a negative class ID for the second image prevents all output."""
         src = tmp_path / "source"
         self._make_folder_tree(src)
         dataset = ClassificationDataset.from_folder_structure(str(src))
         second = dataset.image_paths[1]
-        dataset.annotations[second] = Classifications(
-            class_id=np.array(class_ids),
-            confidence=None if scores is None else np.array(scores),
-        )
+        dataset.annotations[second] = Classifications(class_ids, confidence)
         output = tmp_path / "export"
 
         with pytest.raises(ValueError, match=r"class_id -1.*\[0, 1\]") as error:
