@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title description">
   <title id="title">roboflow/supervision weekly growth</title>
-  <desc id="description">roboflow/supervision, week ending 2026-12-27: 52,340 GitHub stars in total (+120 new), 390,437 PyPI downloads, 6,957 dependent repositories.</desc>
-  <metadata id="weekly-metrics-state">{"frequency":"week","history":[{"downloads":355849,"end":"2026-12-20","new_stars":null,"stars":52220,"start":"2026-12-14","used_by":6948},{"downloads":390437,"end":"2026-12-27","new_stars":120,"stars":52340,"start":"2026-12-21","used_by":6957}],"package":"supervision","package_since":"2026-12-14","repository":{"id":571613891,"name":"roboflow/supervision"},"schema_version":2}</metadata>
+  <desc id="description">roboflow/supervision, week ending 2026-12-27: 52,340 GitHub stars in total (+120 new), 390,437 PyPI downloads, 6,960 dependent repositories.</desc>
+  <metadata id="weekly-metrics-state">{"frequency":"week","history":[{"downloads":355849,"end":"2026-12-20","new_stars":null,"stars":52220,"start":"2026-12-14","used_by":6948},{"downloads":390437,"end":"2026-12-27","new_stars":120,"stars":52340,"start":"2026-12-21","used_by":6960}],"package":"supervision","package_since":"2026-12-14","repository":{"id":571613891,"name":"roboflow/supervision"},"schema_version":2}</metadata>
   <style>.bg{fill:#ffffff}.tx{fill:#0b0b0b}.mu{fill:#6b6a66}.cd{fill:#f6f5f0}.lg{fill:#52514e}.em{fill:#898781}.gr{stroke:#e1e0d9}.ax{stroke:#c3c2b7}.ring{stroke:#ffffff}</style>
   <rect class="bg" width="1200" height="640" rx="18"/>
   <text class="tx" x="56" y="58" font-family="DejaVu Sans, Arial, sans-serif" font-size="30.0" font-weight="700">roboflow/supervision weekly growth</text>
@@ -43,7 +43,7 @@
   </g>
   <g id="bars">
     <rect x="827.0" y="240.0" width="22.0" height="290.0" rx="4" fill="#b8860b"/>
-    <rect x="851.0" y="508.2" width="22.0" height="21.8" rx="4" fill="#8315f9"/>
+    <rect x="851.0" y="501.0" width="22.0" height="29.0" rx="4" fill="#8315f9"/>
   </g>
   <g id="downloads">
     <polyline points="350.0,272.0 850.0,246.9" fill="none" stroke="#2a78d6" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
