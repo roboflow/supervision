@@ -1,4 +1,5 @@
 import json
+import warnings
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 from defusedxml import ElementTree
+from PIL import Image
 
 from supervision import DetectionDataset, Detections
 from supervision import _cv2 as cv2
@@ -1706,3 +1708,91 @@ def test_from_coco_loads_legacy_zero_indexed_category_ids(tmp_path: Path) -> Non
     dets = dataset.annotations[str(img_path)]
     assert dets.class_id is not None
     assert sorted(dets.class_id.tolist()) == [0, 1]
+
+
+def test_from_coco_empty_and_invalid_segmentations_preserve_bbox_area(
+    tmp_path: Path,
+) -> None:
+    """Empty polygons and RLE dicts lacking counts skip masks and keep bbox area."""
+    images_dir = tmp_path / "images"
+    images_dir.mkdir()
+    img_path = images_dir / "img.png"
+    Image.new("RGB", (100, 100)).save(img_path)
+    ann_in = tmp_path / "annotations.json"
+    ann_in.write_text(
+        json.dumps(
+            {
+                "images": [
+                    {"id": 1, "file_name": "img.png", "width": 100, "height": 100}
+                ],
+                "categories": [{"id": 1, "name": "cat"}],
+                "annotations": [
+                    {
+                        "id": 1,
+                        "image_id": 1,
+                        "category_id": 1,
+                        "bbox": [10, 10, 20, 20],
+                        "segmentation": [[]],
+                    },
+                    {
+                        "id": 2,
+                        "image_id": 1,
+                        "category_id": 1,
+                        "bbox": [40, 40, 20, 20],
+                        "segmentation": {"size": [100, 100]},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    dataset = DetectionDataset.from_coco(
+        images_directory_path=str(images_dir),
+        annotations_path=str(ann_in),
+        mask_rasterizer="supervision",
+    )
+    dets = dataset.annotations[str(img_path)]
+    ann_out = tmp_path / "out.json"
+    dataset.as_coco(annotations_path=str(ann_out))
+    saved = json.loads(ann_out.read_text(encoding="utf-8"))
+
+    assert dets.mask is None
+    assert isinstance(dets.data["area"], np.ndarray)
+    assert dets.data["area"].tolist() == [400.0, 400.0]
+    assert [a["area"] for a in saved["annotations"]] == [400.0, 400.0]
+    assert [a["segmentation"] for a in saved["annotations"]] == [[], []]
+
+
+@pytest.mark.parametrize(
+    "segmentation",
+    [
+        pytest.param([], id="empty-list"),
+        pytest.param([[]], id="empty-polygon-part"),
+        pytest.param({"size": [100, 100]}, id="rle-missing-counts"),
+    ],
+)
+def test_coco_annotations_to_detections_uses_bbox_area_for_empty_segmentations(
+    segmentation: Any,
+) -> None:
+    """Empty lists, empty polygon parts, and RLE without counts keep box area."""
+    annotation = {
+        "id": 1,
+        "image_id": 1,
+        "category_id": 1,
+        "bbox": [10, 10, 20, 20],
+        "segmentation": segmentation,
+    }
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        dets = coco_annotations_to_detections(
+            image_annotations=[annotation],
+            resolution_wh=(100, 100),
+            with_masks=True,
+            use_iscrowd=True,
+            mask_rasterizer="supervision",
+        )
+
+    assert isinstance(dets.data["area"], np.ndarray)
+    assert dets.data["area"].tolist() == [400.0]

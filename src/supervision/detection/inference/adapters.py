@@ -1,7 +1,10 @@
+from __future__ import annotations
+
 import base64
 import binascii
 import io
 import logging
+import operator
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, Literal, cast, overload
 
@@ -15,11 +18,14 @@ from supervision.detection.shapes._typing import _DetectionDataType
 from supervision.detection.shapes.compact_mask import (
     _MAX_IMAGE_DIMENSION,
     CompactMask,
+    _coco_rle_counts_to_array,
     _polygon_to_compact_mask,
+    _rle_counts_int32,
 )
 from supervision.detection.shapes.converters import (
     _INT32_LIMITS,
     _mask_to_rle_counts,
+    _rle_counts_to_image_mask,
     polygon_to_mask,
     rle_to_mask,
 )
@@ -177,6 +183,160 @@ def extract_ultralytics_semantic_masks(
     return class_ids, masks
 
 
+def _rle_run_lengths(
+    counts: npt.NDArray[np.integer[Any]] | list[int] | str | bytes,
+    mask_wh: tuple[int, int],
+) -> npt.NDArray[np.int32]:
+    """Read COCO RLE run lengths without decoding the mask they describe.
+
+    Counts that do not encode the grid raise the errors of
+    :func:`~supervision.detection.shapes.converters.rle_to_mask`.
+
+    Example:
+        ```pycon
+        >>> _rle_run_lengths("52203", (4, 4)).tolist()
+        [5, 2, 2, 2, 5]
+
+        ```
+    """
+    try:
+        if not isinstance(counts, (str, bytes)):
+            # Read a mixed list as one array, the way the full decoder does.
+            counts = np.asarray(counts)
+        run_lengths = _coco_rle_counts_to_array(counts)
+        covers_grid = int(np.sum(run_lengths, dtype=np.int64)) == (
+            int(mask_wh[0]) * int(mask_wh[1])
+        )
+    except ValueError:
+        covers_grid = False
+    if covers_grid:
+        return run_lengths
+    # Counts that do not encode the grid raise the specific error of the full decoder.
+    return _mask_to_rle_counts(rle_to_mask(counts, mask_wh))
+
+
+def _nearest_sample_index(source_size: int, size: int) -> npt.NDArray[np.int64]:
+    """Return the source index of each output index in an `INTER_NEAREST` resize.
+
+    Applies the rule of ``cv2.resize`` to the output indices alone, where
+    :func:`~supervision.detection.shapes.compact_mask._nearest_source_index` resizes
+    an index ramp of the source length to read the same map.
+
+    Example:
+        ```pycon
+        >>> _nearest_sample_index(7, 3).tolist()
+        [0, 2, 4]
+
+        ```
+    """
+    # OpenCV multiplies by the reciprocal of the size ratio. Its rounding differs
+    # from `source_size / size`, which would pick another pixel for some sizes.
+    step = 1 / (size / source_size)
+    index: npt.NDArray[np.int64] = np.floor(np.arange(size) * step).astype(np.int64)
+    np.minimum(index, source_size - 1, out=index)
+    return index
+
+
+def _sample_rle_mask(
+    run_lengths: npt.NDArray[np.int32],
+    mask_wh: tuple[int, int],
+    image_wh: tuple[int, int],
+) -> npt.NDArray[np.bool_]:
+    """Decode RLE run lengths at the image size, reading only the sampled pixels.
+
+    Equals decoding the whole grid and resizing it with ``cv2.INTER_NEAREST``.
+
+    Args:
+        run_lengths: Column-major run lengths covering the RLE grid.
+        mask_wh: Width and height of the RLE grid in pixels.
+        image_wh: Width and height of the output image in pixels.
+
+    Returns:
+        Boolean mask of shape ``(image_wh[1], image_wh[0])``.
+
+    Example:
+        ```pycon
+        >>> runs = np.array([8, 8], dtype=np.int32)
+        >>> _sample_rle_mask(runs, (4, 4), (2, 2)).tolist()
+        [[False, True], [False, True]]
+
+        ```
+    """
+    # Reject fractional sizes, as the full decoder does.
+    mask_width, mask_height = map(operator.index, mask_wh)
+    image_width, image_height = image_wh
+    rows = _nearest_sample_index(mask_height, image_height)
+    columns, repeats = np.unique(
+        _nearest_sample_index(mask_width, image_width), return_counts=True
+    )
+
+    # Distinct sampled columns are visited in run order, so the end of each run
+    # becomes the number of sampled pixels before it: every sampled column on its
+    # left, plus the sampled rows above it when its own column is sampled.
+    end_columns, end_rows = np.divmod(
+        np.cumsum(run_lengths, dtype=np.int64), mask_height
+    )
+    columns_before = np.searchsorted(columns, end_columns, side="left")
+    in_sampled_column = columns_before < np.searchsorted(
+        columns, end_columns, side="right"
+    )
+    ends = columns_before * image_height + np.where(
+        in_sampled_column, np.searchsorted(rows, end_rows, side="left"), 0
+    )
+    mask = _rle_counts_to_image_mask(
+        _rle_counts_int32(np.diff(ends, prepend=0)), image_height, len(columns)
+    )
+    # A grid narrower than the image samples some columns more than once.
+    return mask if len(columns) == image_width else np.repeat(mask, repeats, axis=1)
+
+
+def _decode_rle_mask(
+    counts: npt.NDArray[np.integer[Any]] | list[int] | str | bytes,
+    mask_wh: tuple[int, int],
+    image_wh: tuple[int, int],
+) -> npt.NDArray[np.bool_]:
+    """Decode COCO RLE counts into a dense mask, resized to the image if needed.
+
+    A grid with more pixels than the image is decoded directly at the image size.
+
+    Args:
+        counts: Compressed or uncompressed COCO RLE counts.
+        mask_wh: Width and height of the RLE grid in pixels.
+        image_wh: Width and height of the output image in pixels.
+
+    Returns:
+        Boolean mask of shape ``(image_wh[1], image_wh[0])``.
+
+    Raises:
+        ValueError: If a dimension of the RLE grid is nonpositive or the counts
+            do not encode that grid.
+
+    Example:
+        ```pycon
+        >>> _decode_rle_mask([2, 2], (2, 2), (2, 2)).tolist()
+        [[False, True], [False, True]]
+
+        ```
+    """
+    # A zero-pixel RLE can pass the decoder's count check but cannot be resized.
+    if min(mask_wh) <= 0:
+        raise ValueError("COCO RLE mask dimensions must be positive.")
+    grid_area = int(mask_wh[0]) * int(mask_wh[1])
+    image_area = int(image_wh[0]) * int(image_wh[1])
+    # An empty image size is left to the resize below, which rejects it.
+    if 0 < image_area < grid_area:
+        return _sample_rle_mask(_rle_run_lengths(counts, mask_wh), mask_wh, image_wh)
+    mask = rle_to_mask(counts, mask_wh)
+    if mask_wh != image_wh:
+        # The decoder writes 0/1 bytes and nearest-neighbor sampling preserves them.
+        mask = cv2.resize(
+            src=mask.view(np.uint8),
+            dsize=image_wh,
+            interpolation=cv2.INTER_NEAREST,
+        ).view(np.bool_)
+    return mask
+
+
 def _resolve_rle_mask(
     rle_data: dict[str, Any],
     image_height: int,
@@ -213,13 +373,11 @@ def _resolve_rle_mask(
                 [rle_data], image_shape=(image_height, image_width), resize=True
             )
             return compact, None
-        mask: npt.NDArray[np.bool_] = rle_to_mask(rle_data["counts"], (w, h))
-        if (h, w) != (image_height, image_width):
-            mask = cv2.resize(
-                mask.astype(np.uint8),
-                (image_width, image_height),
-                interpolation=cv2.INTER_NEAREST,
-            ).astype(bool)
+        mask = _decode_rle_mask(
+            counts=rle_data["counts"],
+            mask_wh=(w, h),
+            image_wh=(image_width, image_height),
+        )
         return mask, None
     except (ValueError, AssertionError, KeyError, TypeError, OverflowError) as exc:
         logger.warning(

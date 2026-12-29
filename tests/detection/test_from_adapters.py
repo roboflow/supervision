@@ -612,6 +612,34 @@ class TestFromDetectron2:
 class TestFromMMDetection:
     """from_mmdetection maps MMDet pred_instances to Detections fields."""
 
+    @pytest.mark.parametrize(
+        ("box_dtype", "score_dtype"),
+        [("float32", "bfloat16"), ("bfloat16", "float32"), ("float16", "float16")],
+    )
+    def test_mixed_precision_boxes_and_scores(
+        self, box_dtype: str, score_dtype: str
+    ) -> None:
+        """Widen bfloat16 fields and preserve the other fields' precision."""
+        torch = pytest.importorskip("torch")
+        instances = _FakeMMDetPredInstances(
+            xyxy=np.array([[1, 2, 3, 4]], dtype=np.float32),
+            scores=np.array([0.75], dtype=np.float32),
+            labels=np.array([5]),
+        )
+        instances.bboxes = torch.tensor([[1, 2, 3, 4]], dtype=getattr(torch, box_dtype))
+        instances.scores = torch.tensor([0.75], dtype=getattr(torch, score_dtype))
+        expected_box = np.float32 if box_dtype == "bfloat16" else box_dtype
+        expected_score = np.float32 if score_dtype == "bfloat16" else score_dtype
+
+        det = Detections.from_mmdetection(_FakeMMDetResults(instances))
+
+        assert det.confidence is not None
+        assert det.xyxy.dtype == expected_box
+        assert det.confidence.dtype == expected_score
+        np.testing.assert_array_equal(det.xyxy, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(det.confidence, [0.75])
+        np.testing.assert_array_equal(det.class_id, [5])
+
     def test_two_detections_without_masks(self) -> None:
         """N=2, no masks attribute: xyxy, confidence, class_id set; mask is None."""
         xyxy = np.array([[0, 0, 10, 10], [5, 5, 20, 20]], dtype=np.float32)
@@ -877,7 +905,7 @@ class TestFromAzureAnalyzeImage:
             ]
         )
 
-        det = Detections.from_azure_analyze_image(result)
+        det = Detections.from_azure_analyze_image(result, include_class_names=True)
 
         assert len(det) == 2
         # cat gets id=0 (first seen), dog gets id=1
@@ -885,6 +913,46 @@ class TestFromAzureAnalyzeImage:
         assert det.confidence is not None
         np.testing.assert_allclose(det.confidence, [0.9, 0.7])
         np.testing.assert_allclose(det.xyxy[0], [0, 0, 10, 10])
+        np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], ["cat", "dog"])
+
+    def test_default_result_merges_with_detections_without_names(self) -> None:
+        """Default Azure results merge with detections that have no name metadata."""
+        result = _make_azure_result(
+            [_make_azure_detection(0, 0, 10, 10, [{"name": "cat", "confidence": 0.9}])]
+        )
+        azure_detections = Detections.from_azure_analyze_image(result)
+        other_detections = Detections(
+            xyxy=np.array([[20, 20, 30, 30]]),
+            confidence=np.array([0.7]),
+            class_id=np.array([5]),
+        )
+
+        merged = Detections.merge([azure_detections, other_detections])
+
+        np.testing.assert_array_equal(merged.xyxy, [[0, 0, 10, 10], [20, 20, 30, 30]])
+        np.testing.assert_array_equal(merged.class_id, [0, 5])
+        assert merged.data == {}
+
+    def test_default_result_supports_subclass_constructor(self) -> None:
+        """Default conversion preserves the original subclass constructor arguments."""
+
+        class CustomDetections(Detections):
+            """Accept only the arguments supplied by the released adapter."""
+
+            def __init__(
+                self, xyxy: np.ndarray, class_id: np.ndarray, confidence: np.ndarray
+            ) -> None:
+                """Initialize detections without a data keyword."""
+                super().__init__(xyxy=xyxy, class_id=class_id, confidence=confidence)
+
+        result = _make_azure_result(
+            [_make_azure_detection(0, 0, 10, 10, [{"name": "cat", "confidence": 0.9}])]
+        )
+
+        detections = CustomDetections.from_azure_analyze_image(result)
+
+        assert isinstance(detections, CustomDetections)
+        assert detections.data == {}
 
     def test_explicit_class_map_filters_unknown_classes(self) -> None:
         """With class_map, the highest-confidence mapped tag is selected."""
@@ -904,13 +972,16 @@ class TestFromAzureAnalyzeImage:
             ]
         )
 
-        det = Detections.from_azure_analyze_image(result, class_map=class_map)
+        det = Detections.from_azure_analyze_image(
+            result, class_map=class_map, include_class_names=True
+        )
 
         assert len(det) == 1
         assert det.class_id is not None
         assert det.confidence is not None
         assert int(det.class_id[0]) == 5
         np.testing.assert_allclose(det.confidence, [0.9])
+        np.testing.assert_array_equal(det.data[CLASS_NAME_DATA_FIELD], ["cat"])
 
     def test_unmapped_tags_warn_and_skip_detection(self) -> None:
         """With class_map, completely unmapped tags should warn before skipping."""
@@ -931,17 +1002,26 @@ class TestFromAzureAnalyzeImage:
         )
 
         with pytest.warns(SupervisionWarnings, match="none of its tags matched"):
-            det = Detections.from_azure_analyze_image(result, class_map=class_map)
+            det = Detections.from_azure_analyze_image(
+                result, class_map=class_map, include_class_names=True
+            )
 
         assert len(det) == 0
+        assert CLASS_NAME_DATA_FIELD not in det.data
 
-    def test_empty_values_list_returns_empty_detections(self) -> None:
-        """Zero detections in values list produce an empty Detections."""
+    @pytest.mark.parametrize("include_class_names", [False, True])
+    def test_empty_values_list_returns_empty_detections(
+        self, include_class_names: bool
+    ) -> None:
+        """Zero detections in values list produce an empty result without names."""
         result = _make_azure_result([])
 
-        det = Detections.from_azure_analyze_image(result)
+        det = Detections.from_azure_analyze_image(
+            result, include_class_names=include_class_names
+        )
 
         assert len(det) == 0
+        assert CLASS_NAME_DATA_FIELD not in det.data
 
     def test_error_key_raises_value_error(self) -> None:
         """Response containing 'error' key raises ValueError."""
@@ -1172,8 +1252,14 @@ def test_from_inference_sdk_dict_path_empty_preserves_class_name_dtype() -> None
     assert class_name.dtype.kind == "U"
 
 
-def test_from_inference_compact_masks_default_keeps_dense_mask() -> None:
-    """Default from_inference RLE output should remain a dense ndarray mask."""
+@pytest.mark.parametrize(
+    "make_size",
+    [pytest.param(list, id="list"), pytest.param(iter, id="single-pass-iterator")],
+)
+def test_from_inference_compact_masks_default_keeps_dense_mask(
+    make_size: Callable[[list[int]], object],
+) -> None:
+    """Default RLE decoding keeps dense masks even for single-pass dimensions."""
     result = {
         "predictions": [
             {
@@ -1184,16 +1270,18 @@ def test_from_inference_compact_masks_default_keeps_dense_mask() -> None:
                 "confidence": 0.9,
                 "class_id": 0,
                 "class": "person",
-                "rle": {"size": [4, 4], "counts": "52203"},
+                "rle": {"size": make_size([4, 4]), "counts": "52203"},
             }
         ],
         "image": {"width": 4, "height": 4},
     }
+    expected = np.zeros((1, 4, 4), dtype=bool)
+    expected[0, 1:3, 1:3] = True
 
     detections = Detections.from_inference(result)
 
     assert isinstance(detections.mask, np.ndarray)
-    assert not isinstance(detections.mask, CompactMask)
+    np.testing.assert_array_equal(detections.mask, expected)
 
 
 def test_from_inference_compact_masks_matches_dense_default() -> None:
