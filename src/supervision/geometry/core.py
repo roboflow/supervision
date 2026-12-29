@@ -139,6 +139,80 @@ def _box_integer_product(value: int, promoted: float) -> float:
     return value
 
 
+def _midpoint(start: float, end: float) -> float:
+    """Calculate the midpoint of two coordinates without wraparound or overflow.
+
+    NumPy integers and narrow floating-point scalars (`float16`, `float32`)
+    are unboxed to Python numbers. For mixed integers and floats, the integer
+    is converted to the floating-point type before arithmetic. A NumPy
+    `float64` operand produces a `float64` result unless either operand is
+    `longdouble`, in which case both operands are promoted to `longdouble`.
+    Any other type, such as `Fraction`, keeps its own arithmetic.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _midpoint(np.uint8(200), np.uint8(200))
+        200.0
+
+        ```
+    """
+    start = _unbox_coordinate(start)
+    end = _unbox_coordinate(end)
+    real_types = (int, float, np.floating)
+    if not (isinstance(start, real_types) and isinstance(end, real_types)):
+        # The checks below reject other types, which define their own arithmetic.
+        return (start + end) / 2
+    if not isinstance(start, (float, np.floating)) and not isinstance(
+        end, (float, np.floating)
+    ):
+        return (start + end) / 2
+    is_longdouble = isinstance(start, np.longdouble) or isinstance(end, np.longdouble)
+    if is_longdouble:
+        start = np.longdouble(start)
+        end = np.longdouble(end)
+    # Give a mixed integer the other operand's precision before NumPy inspects it.
+    elif isinstance(start, int):
+        start = np.float64(start) if isinstance(end, np.float64) else float(start)
+    elif isinstance(end, int):
+        end = np.float64(end) if isinstance(start, np.float64) else float(end)
+    if not (np.isfinite(start) and np.isfinite(end)):
+        return (start + end) / 2
+    # Halving before adding avoids overflow when finite coordinates share a sign.
+    same_sign = (
+        # Both coordinates strictly positive.
+        (start > 0 and end > 0)
+        # Both coordinates strictly negative.
+        or (start < 0 and end < 0)
+    )
+    if same_sign:
+        finfo = np.finfo(np.longdouble) if is_longdouble else np.finfo(np.float64)
+        two_tiny = 2 * finfo.tiny
+        if abs(start) >= two_tiny and abs(end) >= two_tiny:
+            return start / 2 + end / 2
+    return (start + end) / 2
+
+
+def _scaled_padding(padding: float, sides: int, coordinate: float) -> float:
+    """Multiply padding by `sides` in a type that `coordinate` can add safely.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _scaled_padding(np.uint8(200), sides=2, coordinate=300)
+        400
+
+        ```
+    """
+    if not isinstance(padding, np.integer):
+        return sides * padding
+    if isinstance(coordinate, (float, np.number)):
+        # Scale in the promoted dtype, since the padding's own dtype can wrap.
+        return type(coordinate)(sides) * padding
+    # NumPy would force a Python integer into the dtype of the padding.
+    return sides * int(padding)
+
+
 def _is_integral(value: float) -> bool:
     """Check that a float or NumPy longdouble is finite with no fractional part.
 
@@ -227,8 +301,8 @@ class Vector:
             The center point of the vector.
         """
         return Point(
-            x=(self.start.x + self.end.x) / 2,
-            y=(self.start.y + self.end.y) / 2,
+            x=_midpoint(self.start.x, self.end.x),
+            y=_midpoint(self.start.y, self.end.y),
         )
 
     def cross_product(self, point: Point) -> float:
@@ -354,11 +428,17 @@ class Rect:
 
     def pad(self, padding: int) -> Rect:
         """Return a rectangle expanded by `padding` pixels on every side."""
+        x, y, width, height = self.x, self.y, self.width, self.height
+        # Unsigned arithmetic can wrap as padding moves an edge past the dtype range.
+        x = int(x) if isinstance(x, np.unsignedinteger) else x
+        y = int(y) if isinstance(y, np.unsignedinteger) else y
+        width = int(width) if isinstance(width, np.unsignedinteger) else width
+        height = int(height) if isinstance(height, np.unsignedinteger) else height
         return Rect(
-            x=self.x - padding,
-            y=self.y - padding,
-            width=self.width + 2 * padding,
-            height=self.height + 2 * padding,
+            x=x - _scaled_padding(padding, sides=1, coordinate=x),
+            y=y - _scaled_padding(padding, sides=1, coordinate=y),
+            width=width + _scaled_padding(padding, sides=2, coordinate=width),
+            height=height + _scaled_padding(padding, sides=2, coordinate=height),
         )
 
     def as_xyxy_int_tuple(self) -> tuple[int, int, int, int]:
