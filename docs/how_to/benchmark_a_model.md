@@ -207,6 +207,8 @@ If you already use a PyTorch DataLoader with Hugging Face DETR, see [Evaluate ta
 
 === "Ultralytics"
 
+    Ultralytics defaults to `conf=0.25` for prediction. Use `conf=0.001` to keep low-confidence detections for the precision-recall curve. mAP cannot recover detections discarded during inference.
+
     ```python
     import supervision as sv
 
@@ -221,7 +223,7 @@ If you already use a PyTorch DataLoader with Hugging Face DETR, see [Evaluate ta
     targets_list = []
 
     for image_path, image, label in test_set:
-        result = model(image)[0]
+        result = model(image, conf=0.001)[0]
         predictions = sv.Detections.from_ultralytics(result)
 
         image_paths.append(image_path)
@@ -345,7 +347,7 @@ Check `test_set.classes` after loading, especially when the keys in `data.yaml` 
     targets_list = []
 
     for image_path, image, label in test_set:
-        result = model(image)[0]
+        result = model(image, conf=0.001)[0]
         predictions = sv.Detections.from_ultralytics(result)
 
         remap_classes(
@@ -520,7 +522,7 @@ A target's area is `detections.data["area"]` when present. Otherwise, and always
 
 The [F1 Score](https://supervision.roboflow.com/latest/metrics/f1_score/) is another useful metric, especially when dealing with an imbalance between false positives and false negatives. It’s the harmonic mean of **precision** (how many predictions are correct) and **recall** (how many actual instances were detected).
 
-`F1Score` applies no confidence cutoff. To evaluate at a deployment threshold `t`, pass `conf_threshold=t` to `benchmark()` and filter each image's predictions to `confidence >= t` (cast `float16` scores to `float32` first, as the matrix does) before updating F1. Keep the original predictions for mAP.
+`F1Score` applies no confidence cutoff. The example below uses the same predictions as mAP.
 
 <!--phmdoctest-skip-->
 
@@ -564,6 +566,22 @@ f1_result.plot()
 ```
 
 ![F1 Plot](../assets/learn/examples/f1-score-corgi.avif)
+
+To measure F1 at a deployment threshold of `0.3`, filter a separate list so `predictions_list` stays intact for mAP. Cast half-precision scores to `float32` before comparing them, and use `conf_threshold=0.3` in `benchmark()` for a matching confusion matrix.
+
+<!--phmdoctest-skip-->
+
+```python
+import numpy as np
+
+f1_predictions = []
+for detections in predictions_list:
+    dtype = np.result_type(np.float32, detections.confidence.dtype)
+    scores = np.asarray(detections.confidence, dtype=dtype)
+    f1_predictions.append(detections[scores >= 0.3])
+deployment_f1 = F1Score(metric_target=MetricTarget.MASKS)
+deployment_result = deployment_f1.update(f1_predictions, targets_list).compute()
+```
 
 F1 reports the same three sizes with different limits: small is area < 32², medium is 32² ≤ area < 96², and large is area ≥ 96² pixels. For targets and predictions alike, `detections.data["area"]` takes precedence when present. Otherwise the area is the box area, mask pixel count or oriented-box area, matching `metric_target`.
 
