@@ -5,6 +5,6 @@ inference
 # pytube
 pytubefix
 jsonargparse[signatures]
-rfdetr
+rfdetr>=1.4.0
 trackers
 yt_dlp
