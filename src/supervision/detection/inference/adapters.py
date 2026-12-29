@@ -33,6 +33,11 @@ from supervision.utils.internal import _to_numpy
 
 logger = logging.getLogger(__name__)
 
+#: Grid pixels per run up to which decoding a whole RLE grid needs less memory than
+#: sampling its runs. Decoding peaks near 2 bytes per pixel plus 9 per run, sampling
+#: near 53 bytes per run.
+_DENSE_DECODE_PIXELS_PER_RUN: int = 22
+
 
 class _BoundedPrediction(dict):  # type: ignore[type-arg]
     """Prediction that carries exact `[x_min, y_min, x_max, y_max]` bounds.
@@ -297,7 +302,10 @@ def _decode_rle_mask(
 ) -> npt.NDArray[np.bool_]:
     """Decode COCO RLE counts into a dense mask, resized to the image if needed.
 
-    A grid with more pixels than the image is decoded directly at the image size.
+    A grid with more pixels than the image is decoded directly at the image size,
+    unless its runs are so short that decoding the whole grid needs less memory. Besides
+    the image, the memory used is therefore bounded by the number of runs, not by the
+    grid size that a response states.
 
     Args:
         counts: Compressed or uncompressed COCO RLE counts.
@@ -321,12 +329,18 @@ def _decode_rle_mask(
     # A zero-pixel RLE can pass the decoder's count check but cannot be resized.
     if min(mask_wh) <= 0:
         raise ValueError("COCO RLE mask dimensions must be positive.")
-    grid_area = int(mask_wh[0]) * int(mask_wh[1])
+    # NumPy integer dimensions must not overflow the dense decoder's grid product.
+    mask_wh = (operator.index(mask_wh[0]), operator.index(mask_wh[1]))
+    grid_area = mask_wh[0] * mask_wh[1]
     image_area = int(image_wh[0]) * int(image_wh[1])
     # An empty image size is left to the resize below, which rejects it.
     if 0 < image_area < grid_area:
-        return _sample_rle_mask(_rle_run_lengths(counts, mask_wh), mask_wh, image_wh)
-    mask = rle_to_mask(counts, mask_wh)
+        run_lengths = _rle_run_lengths(counts, mask_wh)
+        if grid_area > _DENSE_DECODE_PIXELS_PER_RUN * len(run_lengths):
+            return _sample_rle_mask(run_lengths, mask_wh, image_wh)
+        mask = _rle_counts_to_image_mask(run_lengths, mask_wh[1], mask_wh[0])
+    else:
+        mask = rle_to_mask(counts, mask_wh)
     if mask_wh != image_wh:
         # The decoder writes 0/1 bytes and nearest-neighbor sampling preserves them.
         mask = cv2.resize(

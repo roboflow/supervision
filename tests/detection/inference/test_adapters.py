@@ -1,5 +1,5 @@
 import logging
-import tracemalloc
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
@@ -11,11 +11,14 @@ from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.inference.adapters import (
     _decode_rle_mask,
+    _rle_run_lengths,
+    _sample_rle_mask,
     extract_ultralytics_masks,
     process_roboflow_result,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.converters import mask_to_rle, rle_to_mask
+from tests.helpers import peak_traced_bytes
 
 
 class _FakeMasksData:
@@ -863,9 +866,23 @@ def test_rle_size_mismatch_resizes_dense_mask() -> None:
     assert masks[0].sum() > 0
 
 
+def _sample_rle_counts(
+    counts: str, mask_wh: tuple[int, int], image_wh: tuple[int, int]
+) -> np.ndarray:
+    """Decode compressed runs with the sampler for resize parity tests."""
+    return _sample_rle_mask(_rle_run_lengths(counts, mask_wh), mask_wh, image_wh)
+
+
 class TestDecodeRleMask:
     """Check RLE decoding at the image size against a decode and resize."""
 
+    @pytest.mark.parametrize(
+        "decode",
+        [
+            pytest.param(_decode_rle_mask, id="decoder"),
+            pytest.param(_sample_rle_counts, id="sampler"),
+        ],
+    )
     @pytest.mark.parametrize("foreground", [0.0, 0.02, 0.5, 1.0])
     @pytest.mark.parametrize(
         ("mask_wh", "image_wh"),
@@ -882,7 +899,11 @@ class TestDecodeRleMask:
         ],
     )
     def test_matches_nearest_resize_of_full_mask(
-        self, mask_wh: tuple[int, int], image_wh: tuple[int, int], foreground: float
+        self,
+        mask_wh: tuple[int, int],
+        image_wh: tuple[int, int],
+        foreground: float,
+        decode: Callable[[str, tuple[int, int], tuple[int, int]], np.ndarray],
     ) -> None:
         """Every scale gives the pixels of a nearest-neighbor resize."""
         width, height = mask_wh
@@ -891,7 +912,8 @@ class TestDecodeRleMask:
         mask = (noise < foreground) | (np.roll(noise, 1, axis=0) < foreground)
         counts = mask_to_rle(mask, compressed=True)
 
-        decoded = _decode_rle_mask(counts, mask_wh, image_wh)
+        assert isinstance(counts, str)
+        decoded = decode(counts, mask_wh, image_wh)
 
         expected = cv2.resize(
             rle_to_mask(counts, mask_wh).astype(np.uint8),
@@ -900,6 +922,18 @@ class TestDecodeRleMask:
         ).astype(bool)
         assert decoded.dtype == np.bool_
         np.testing.assert_array_equal(decoded, expected)
+
+    @pytest.mark.parametrize("dimension_type", [int, np.uint8])
+    def test_downscales_fragmented_grid_with_integer_dimensions(
+        self, dimension_type: type
+    ) -> None:
+        """Compute dense grid size without overflowing NumPy integer dimensions."""
+        side = dimension_type(16)
+        counts = [0] + [1] * 256
+
+        decoded = _decode_rle_mask(counts, (side, side), (8, 8))
+
+        np.testing.assert_array_equal(decoded, np.ones((8, 8), dtype=bool))
 
     @pytest.mark.parametrize(
         "mask_wh",
@@ -914,12 +948,10 @@ class TestDecodeRleMask:
     ) -> None:
         """A large grid is decoded at the requested size, not at its own."""
         half = 200_000_000
-        tracemalloc.start()
-        try:
-            decoded = _decode_rle_mask([half, half], mask_wh, (10, 10))
-            _, peak_bytes = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
+
+        decoded, peak_bytes = peak_traced_bytes(
+            lambda: _decode_rle_mask([half, half], mask_wh, (10, 10))
+        )
 
         # Column order puts the change halfway down a single column, and halfway
         # across the columns of the other grids.
@@ -930,6 +962,22 @@ class TestDecodeRleMask:
             expected[:, 5:] = True
         np.testing.assert_array_equal(decoded, expected)
         assert peak_bytes < 1_000_000
+
+    def test_fragmented_grid_keeps_traced_peak_below_25_mb(self) -> None:
+        """Decoding a grid of one-pixel runs keeps traced allocations below 25 MB."""
+        # The first 300 of 1000 columns are background.
+        counts = np.ones(700_001, dtype=np.int32)
+        counts[0] = 300_000
+
+        decoded, peak_bytes = peak_traced_bytes(
+            lambda: _decode_rle_mask(counts, (1000, 1000), (40, 40))
+        )
+
+        # Behind them even rows are foreground. Every 25th row and column is sampled.
+        expected = np.zeros((40, 40), dtype=bool)
+        expected[::2, 12:] = True
+        np.testing.assert_array_equal(decoded, expected)
+        assert peak_bytes < 25_000_000
 
     @pytest.mark.parametrize(
         "counts",
