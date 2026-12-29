@@ -1951,6 +1951,67 @@ class TestOrientedBoxAnnotatorCornerLayouts:
         assert expected.any()
         np.testing.assert_array_equal(result, expected)
 
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        ("corners", "contour"),
+        [
+            pytest.param(
+                [
+                    [[35, 12], [59, 24], [49, 44], [25, 32]],
+                    [[5, 5], [15, 5], [15, 15], [5, 15]],
+                ],
+                [[35, 12], [59, 24], [49, 44], [25, 32]],
+                id="more-rows-than-detections",
+            ),
+            pytest.param([[35, 12]], [[35, 12]], id="one-point-per-box"),
+            pytest.param([[35, 12], [5, 7]], [[35, 12]], id="more-points-than-boxes"),
+        ],
+    )
+    def test_draws_first_rows_and_single_points(
+        self, corners: list[Any], contour: list[list[int]]
+    ) -> None:
+        """Deprecated corners that OpenCV can draw give the outline of the first row."""
+        scene = np.zeros((60, 90, 3), dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[20, 12, 59, 44]], dtype=np.float32), class_id=np.array([0])
+        )
+        detections.data[ORIENTED_BOX_COORDINATES] = np.array(corners, dtype=np.float32)
+        annotator = OrientedBoxAnnotator(color=Color.WHITE, thickness=1)
+        expected = cv2.drawContours(
+            scene.copy(), [np.array(contour)], 0, (255, 255, 255), 1
+        )
+
+        result = annotator.annotate(scene=scene, detections=detections)
+
+        np.testing.assert_array_equal(result[12, 35], [255, 255, 255])
+        np.testing.assert_array_equal(result, expected)
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            pytest.param((0,), id="flat"),
+            pytest.param((0, 2), id="nested"),
+            pytest.param((0, 1, 2), id="contour"),
+        ],
+    )
+    def test_draws_nothing_without_corners(self, layout: tuple[int, ...]) -> None:
+        """A detection with an empty corner array leaves the scene unchanged."""
+        scene = np.zeros((60, 90, 3), dtype=np.uint8)
+        detections = Detections(
+            xyxy=np.array([[20, 12, 59, 44]], dtype=np.float32),
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: np.empty((1, *layout), dtype=np.float32)},
+        )
+
+        result = OrientedBoxAnnotator().annotate(scene=scene, detections=detections)
+
+        assert not result.any()
+
     @pytest.mark.parametrize(
         "layout",
         [

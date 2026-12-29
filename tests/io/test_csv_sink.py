@@ -1114,6 +1114,38 @@ class TestCSVSinkArrayData:
         assert rows[0]["times"] == str(harmless)
         assert np.asarray(times).astype(np.int64)[1] == 2**63 - 1
 
+    def test_cell_holds_no_masked_count(self) -> None:
+        """The value handed to the CSV writer has `NaT` under its mask."""
+        # Only NumPy 2.6 fails on a hidden count, so the text alone cannot show it.
+        times = np.ma.array(np.arange(2).astype("M8[D]"), mask=[False, True])
+
+        cell = sv.CSVSink._format_cell(times)
+
+        assert np.isnat(np.asarray(cell)).tolist() == [False, True]
+        assert str(cell) == str(times)
+
+    @pytest.mark.parametrize(
+        ("length", "is_list"),
+        [
+            pytest.param(1500, False, id="printed-in-full"),
+            pytest.param(1501, True, id="middle-dropped"),
+        ],
+    )
+    def test_long_masked_array_becomes_a_list(
+        self, tmp_path: Path, length: int, is_list: bool
+    ) -> None:
+        """NumPy drops the middle of a long masked array whatever its print options."""
+        times = np.ma.array(np.arange(length).astype("M8[D]"), mask=False)
+        times[length // 2] = np.ma.masked
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, ...]}
+        )
+
+        with np.printoptions(threshold=2 * length):
+            rows = self._write_rows(tmp_path / "times.csv", detections)
+
+        assert rows[0]["times"].startswith('["1970-01-01", ') is is_list
+
     @pytest.mark.parametrize(
         ("times", "expected"),
         [
