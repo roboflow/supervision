@@ -295,7 +295,7 @@ ds_valid, ds_test = remaining.split(split_ratio=0.5, shuffle=True)
 assert (len(ds_train), len(ds_valid), len(ds_test)) == (800, 100, 100)
 ```
 
-In this example, each source path belongs to one split. If you rerun the notebook, an image can move from training to validation. `split()` leaves earlier exports on disk, so use a fresh output directory for each run, as in the [YOLO example](#save-dataset).
+After reshuffling, [export the new splits to an empty directory](#save-dataset).
 
 ## Merge Dataset
 
@@ -548,11 +548,9 @@ sv.plot_images_grid(
 
 === "YOLO"
 
-    We can do so using the [`sv.DetectionDataset.as_yolo`](https://supervision.roboflow.com/datasets/#supervision.dataset.core.DetectionDataset.as_yolo) method to save annotations in [YOLO](https://roboflow.com/formats/yolov8-pytorch-txt) format.
+    [`sv.DetectionDataset.as_yolo`](https://supervision.roboflow.com/datasets/#supervision.dataset.core.DetectionDataset.as_yolo) exports images and [YOLO](https://roboflow.com/formats/yolov8-pytorch-txt) labels without removing old files. Reusing directories after reshuffling can leave the same image in both training and validation.
 
-    `as_yolo()` does not remove old images or labels when you export a new split. Reusing the same directories can put an image in both training and validation. To keep the exports, choose a new root for each run or check that the destination is empty before writing.
-
-    This example uses the [splits above](#split-dataset). Each filename uniquely identifies a source image here, so we can check the files on disk before the temporary directory is removed.
+    The [split example](#split-dataset) uses unique filenames, so we can check each export by name. To keep the files, replace the temporary directory with a new or empty directory for each run.
 
     ```python
     from pathlib import Path
