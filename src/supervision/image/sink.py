@@ -78,6 +78,12 @@ class ImageSink:
             NotADirectoryError: If the target path already exists and does not
                 refer to a directory.
         """
+        if os.path.lexists(self.target_dir_path) and not os.path.isdir(
+            self.target_dir_path
+        ):
+            raise NotADirectoryError(
+                f"Target path is not a directory: {self.target_dir_path}"
+            )
         try:
             os.makedirs(self.target_dir_path, exist_ok=True)
         except FileExistsError as error:
