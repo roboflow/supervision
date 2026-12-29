@@ -140,9 +140,9 @@ class TestSkeletons:
 
     def test_coco_skeleton_edges(self) -> None:
         """Test COCO skeleton has the edges of the COCO person category."""
-        expected = {frozenset(edge) for edge in COCO}
+        expected = sorted(sorted(edge) for edge in COCO)
 
-        actual = {frozenset(edge) for edge in Skeleton.COCO.value}
+        actual = sorted(sorted(edge) for edge in Skeleton.COCO.value)
 
         assert actual == expected
 
