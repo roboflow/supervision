@@ -512,6 +512,15 @@ QWEN_CAT_LITERAL = "{'bbox_2d': [100, 200, 300, 400], 'label': 'cat'}"
             id="truncated-empty-list-field-before-box",
         ),
         pytest.param(
+            f'[null, {QWEN_CAT_JSON}, {{"metadata": {{}}, "bbox_2d": [5, 6, 7, 8]',
+            id="truncated-after-nested-object-in-later-item",
+        ),
+        pytest.param(
+            f'```json\n{{"detections": [{QWEN_CAT_JSON}, '
+            '{"tags": [{"name": "}"}], "label": "do\n```',
+            id="truncated-wrapped-array-after-nested-list-in-later-item",
+        ),
+        pytest.param(
             f"Thinking [] about [x1, y1]\n```json\n[null, [], {QWEN_CAT_JSON}]\n```",
             id="prose-empty-list-before-fence",
         ),
@@ -534,12 +543,29 @@ QWEN_CAT_LITERAL = "{'bbox_2d': [100, 200, 300, 400], 'label': 'cat'}"
             "Here's [] then [{'bbox_2d': [100, 200, 300, 400], 'label': 'cat'}]",
             id="prose-apostrophe-before-python-literal",
         ),
+        pytest.param(f'{{"detections": [{QWEN_CAT_JSON}]}}', id="wrapped-array"),
+        pytest.param(
+            f'```json\n{{"count": 1, "tags": [], "objects": [{QWEN_CAT_JSON}]}}\n```',
+            id="fenced-wrapped-array-after-other-fields",
+        ),
+        pytest.param(
+            f"{{'detections': [{QWEN_CAT_LITERAL}]}}",
+            id="python-literal-wrapped-array",
+        ),
+        pytest.param(
+            f"Output: '[null, {QWEN_CAT_JSON},]'", id="quoted-malformed-array"
+        ),
+        pytest.param(
+            f'{{"detections": [{QWEN_CAT_JSON}]}}\n'
+            'Example: {"bbox_2d": [5, 6, 7, 8], "label": "dog"}',
+            id="wrapped-array-before-example",
+        ),
     ],
 )
 def test_qwen_non_detection_items_keeps_detection(
     result: str, vlm: VLM, kwargs: dict[str, Any]
 ) -> None:
-    """The valid detection survives null, empty-list and nested-list items."""
+    """The detection survives sibling items and fields that are not detections."""
     detections = Detections.from_vlm(vlm, result, resolution_wh=(1000, 1000), **kwargs)
 
     np.testing.assert_allclose(detections.xyxy, [[100, 200, 300, 400]])
