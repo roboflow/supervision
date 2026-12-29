@@ -612,6 +612,44 @@ def test_rect_pad_of_arrays_follows_numpy_arithmetic(dtype: type, padding: Any) 
     assert actual_dtypes == (expected_origin.dtype, expected_extent.dtype)
 
 
+@pytest.mark.parametrize(
+    ("extent", "expected"),
+    [
+        (np.float16(2048), 2250),
+        (np.float32(16777216), 16777418),
+        (np.float64(0.5), 202.5),
+    ],
+)
+def test_rect_pad_adds_wrapped_double_padding_in_one_step(
+    extent: Any, expected: float
+) -> None:
+    """Padding whose double exceeds its dtype is not rounded once for each side."""
+    padding: Any = np.int8(101)
+
+    padded = Rect(x=extent, y=extent, width=extent, height=extent).pad(padding)
+
+    assert padded.width == padded.height == expected
+    with np.errstate(over="ignore"):
+        assert type(padded.width) is type(extent + 2 * padding)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        pytest.param(np.timedelta64(5, "s"), id="duration"),
+        pytest.param(np.datetime64("2024-01-01T00:00:05"), id="date"),
+    ],
+)
+def test_rect_pad_accepts_durations(field: Any) -> None:
+    """Durations are not integers, so padding with one follows NumPy arithmetic."""
+    padding: Any = np.timedelta64(2, "s")
+
+    padded = Rect(x=field, y=field, width=field, height=field).pad(padding)
+
+    assert padded.x == field - padding
+    assert padded.width == field + 2 * padding
+
+
 def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
     """Padding a box near the origin moves its integer corners below zero."""
     corners = np.array([3, 5, 119, 102], dtype=np.uint16)

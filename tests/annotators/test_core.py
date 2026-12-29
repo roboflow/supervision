@@ -2001,7 +2001,7 @@ class TestOrientedBoxAnnotatorCornerLayouts:
     )
     def test_draws_nothing_without_corners(self, layout: tuple[int, ...]) -> None:
         """A detection with an empty corner array leaves the scene unchanged."""
-        scene = np.zeros((60, 90, 3), dtype=np.uint8)
+        scene = np.full((60, 90, 3), 7, dtype=np.uint8)
         detections = Detections(
             xyxy=np.array([[20, 12, 59, 44]], dtype=np.float32),
             class_id=np.array([0]),
@@ -2010,7 +2010,7 @@ class TestOrientedBoxAnnotatorCornerLayouts:
 
         result = OrientedBoxAnnotator().annotate(scene=scene, detections=detections)
 
-        assert not result.any()
+        assert (result == 7).all()
 
     @pytest.mark.parametrize(
         "layout",

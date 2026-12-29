@@ -960,15 +960,17 @@ assert "av" not in sys.modules, "seeking imported PyAV"
     def test_seeks_near_end_in_one_capture(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: int
     ) -> None:
-        """A start at the end needs no second capture that decodes every frame."""
+        """A start at the end decodes only from the last keyframe, in one capture."""
         video_path = _write_timed_video(tmp_path / "constant.mp4", _CONSTANT_RATE_MS)
-        open_capture = Mock(wraps=cv2.VideoCapture)
+        capture = Mock(wraps=cv2.VideoCapture(video_path))
+        open_capture = Mock(return_value=capture)
         monkeypatch.setattr(cv2, "VideoCapture", open_capture)
 
         frames = get_video_frames_generator(video_path, start=start)
 
         assert _frame_indices(frames) == list(range(start, 60))
         assert open_capture.call_count == 1
+        assert capture.grab.call_count + capture.read.call_count < 30
 
     @pytest.mark.parametrize("start", [45, 76, 119, 150])
     @pytest.mark.parametrize("restart_ms", [0, 1020])

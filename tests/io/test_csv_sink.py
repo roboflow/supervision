@@ -1143,8 +1143,10 @@ class TestCSVSinkArrayData:
 
         with np.printoptions(threshold=2 * length):
             rows = self._write_rows(tmp_path / "times.csv", detections)
+            printed = str(times)
 
-        assert rows[0]["times"].startswith('["1970-01-01", ') is is_list
+        dates = [None if date is None else str(date) for date in times.tolist()]
+        assert rows[0]["times"] == (json.dumps(dates) if is_list else printed)
 
     @pytest.mark.parametrize(
         ("times", "expected"),

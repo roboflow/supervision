@@ -267,9 +267,12 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
         return _box_exact_integer(exact, padded, wider=(np.int64,))
     if isinstance(value, np.ndarray):
         return padded
-    if isinstance(scaled, np.integer) and int(scaled) != abs(sides) * int(padding):
-        # The doubled padding wrapped, so add it once for each side.
-        padded = value + padding + padding
+    if _is_integer_scalar(scaled) and int(scaled) != abs(sides) * int(padding):
+        # The doubled padding wrapped. Adding its exact value once rounds only once,
+        # and adding each side in NumPy arithmetic gives the promoted type.
+        with np.errstate(over="ignore"):
+            promoted = type(value + padding + padding)
+            padded = promoted(_unbox_coordinate(value) + sides * int(padding))
     if isinstance(padded, (float, np.floating)) and not np.isfinite(padded):
         with np.errstate(all="ignore"):
             wide = _unbox_coordinate(value) + sides * _unbox_coordinate(padding)
