@@ -1,6 +1,6 @@
 ---
 description: Pending changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-28
+date_modified: 2026-12-29
 ---
 
 # Changelog

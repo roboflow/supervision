@@ -1,6 +1,6 @@
 ---
 description: Release notes for annotators and drawing in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-28
+date_modified: 2026-12-29
 ---
 
 # Changelog: Annotators and drawing
@@ -10,7 +10,7 @@ Annotators, colors, palettes, drawing helpers and depth rendering. Entries are g
 ### 0.34.4
 
 - **Fixed**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. ([#3457](https://github.com/roboflow/supervision/pull/3457), [#3532](https://github.com/roboflow/supervision/pull/3532))
-- **Changed**: `sv.OrientedBoxAnnotator` now raises `ValueError` when boxes do not have four corners. ([#3457](https://github.com/roboflow/supervision/pull/3457))
+- **Deprecated**: `sv.OrientedBoxAnnotator` still draws boxes whose corner count is not four, and nested corners with more rows than detections, but now warns. Both raise `ValueError` from `0.37.0`. Pass one row of four corners per detection. ([#3457](https://github.com/roboflow/supervision/pull/3457), [#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 - **Fixed**: Ellipse, box corner, circle, round box, blur, pixelate, crop, triangle, label, rich label, percentage bar, background overlay, heat map, dot, icon and trace annotators now draw boxes with reversed corners, such as `[40, 40, 10, 10]`, the same as ordered ones. Before, they could crash, draw nothing or draw differently; the dot and trace annotators were affected only with a non-default position such as `BOTTOM_CENTER`. The input `Detections` is not changed. Corner ordering respects masked coordinates, preserves custom anchor methods and avoids invoking subclass copy hooks. `sv.TraceAnnotator` still ignores a custom anchor method when a pending track (negative `tracker_id`) shares the frame. ([#3451](https://github.com/roboflow/supervision/pull/3451), [#3532](https://github.com/roboflow/supervision/pull/3532))
 
 ### 0.34.3
