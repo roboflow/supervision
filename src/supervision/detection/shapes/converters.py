@@ -1152,8 +1152,10 @@ def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
     """Encode a 2D boolean mask as COCO F-order run lengths (int32 array).
 
     Pixels are scanned column-by-column (Fortran order), matching the COCO /
-    pycocotools RLE convention. The first value is always the count of leading
-    ``False`` pixels (may be 0 if the mask starts with ``True``).
+    pycocotools RLE convention. Counts alternate between background and
+    foreground, starting with zero if the first pixel is foreground. Runs
+    longer than the int32 maximum are split into shorter runs separated by
+    a zero-length run of the opposite value.
 
     This is the shared low-level encoder used by both
     :func:`~supervision.detection.shapes.converters.mask_to_rle` and
@@ -1163,7 +1165,7 @@ def _mask_to_rle_counts(mask_2d: npt.NDArray[Any]) -> npt.NDArray[np.int32]:
         mask_2d: 2D boolean array of shape ``(H, W)``.
 
     Returns:
-        int32 array of run lengths starting with the False count.
+        int32 array of run lengths starting with a background run.
 
     Examples:
         ```pycon

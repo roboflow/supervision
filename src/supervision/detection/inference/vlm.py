@@ -3,6 +3,7 @@ from __future__ import annotations
 import array
 import ast
 import base64
+import contextlib
 import io
 import json
 import re
@@ -20,7 +21,12 @@ from supervision.detection.shapes.converters import (
     polygon_to_mask,
     polygon_to_xyxy,
 )
-from supervision.utils.internal import unwrap_legacy_real_elements, warn_deprecated
+from supervision.utils.internal import (
+    has_masked_values,
+    reports_mask,
+    unwrap_legacy_real_elements,
+    warn_deprecated,
+)
 from supervision.validators import _validate_resolution
 
 
@@ -377,6 +383,33 @@ _ARRAY_TOKENS = re.compile(
     r'[\[\]{}]|"(?:\\.|[^"\\])*"\s*:?|(?<!\w)\'(?:\\.|[^\'\\])*\'\s*:?'
 )
 
+#: Match blanks, commas and code fences up to the next detection object.
+_NEXT_OBJECT = re.compile(r"(?:[\s,]|```\w*)*(?=\{)")
+
+#: Match the same separators after the last detection object.
+_OBJECTS_END = re.compile(r"(?:[\s,]|```\w*)*")
+
+#: Match a fence with text glued to it, unless it opens the block of a next object or
+#: the reply is cut inside the `json` of an opening fence.
+_FENCE_WITH_TEXT = re.compile(r"[\s,]*```(?!(?i:j|js|jso|json)\s*\Z)\w+\b(?![\s,]*\{)")
+
+#: Split JSON into strings, also a cut-off one, brackets, and the text between them.
+_JSON_PIECES = re.compile(r'"(?:\\.|[^"\\])*"?|[\[\]{}]|[^"\[\]{}]+')
+
+#: Endings that, before its closing bracket, complete a JSON value cut anywhere.
+_JSON_ENDINGS = [
+    # After a bracket or a value, inside a number, or before a value, colon or key.
+    *("", "0", ":0", '"":0'),
+    # Inside a literal.
+    *(word[cut:] for word in ("true", "false", "null") for cut in range(1, len(word))),
+    # Inside a string or a key, possibly after a backslash or inside a unicode escape.
+    *(
+        escape + quote
+        for escape in ("", "\\", "0", "00", "000", "0000")
+        for quote in ('"', '":0')
+    ),
+]
+
 
 def _find_qwen_detection_array(text: str) -> int:
     """Return the index of the ``[`` that opens the Qwen detection array.
@@ -404,7 +437,8 @@ def _find_qwen_detection_array(text: str) -> int:
             continue
         try:
             decoded, decoded_until = decoder.raw_decode(text, bracket.start())
-        except json.JSONDecodeError:
+        except ValueError:
+            # Malformed JSON, or an integer above Python's digit limit.
             continue
         except RecursionError:
             break
@@ -477,6 +511,108 @@ def _as_finite_box(value: Any) -> npt.NDArray[np.float64] | None:
     return box
 
 
+def _open_json_brackets(text: str) -> list[int]:
+    """Locate the brackets that a cut-off JSON object or list leaves open.
+
+    Each bracket is decoded on its own, with the closed values inside it replaced by
+    `null`, so the nesting may be deeper than Python can decode.
+
+    Args:
+        text: Text that starts with `{` or `[`.
+
+    Returns:
+        Indexes into `text`, outermost bracket first. Empty when the JSON is complete,
+        or when the text holds anything else, such as prose.
+
+    Example:
+        ```pycon
+        >>> _open_json_brackets('[{"tags": []}, {"label": "do')
+        [0, 15]
+        >>> _open_json_brackets('{"tags": [] No objects found.')
+        []
+
+        ```
+    """
+    # Reading integers as text avoids Python's digit limit.
+    decoder = json.JSONDecoder(parse_int=str)
+    closing = {"[": "]", "{": "}"}
+    starts: list[int] = []
+    levels: list[list[str]] = []
+    try:
+        for piece in _JSON_PIECES.finditer(text):
+            symbol = piece.group()
+            # An opening bracket starts a level of its own.
+            if symbol in closing:
+                starts.append(piece.start())
+                levels.append([symbol])
+                continue
+            # A closing bracket turns its valid level into one value of the parent.
+            if symbol in ("]", "}"):
+                starts.pop()
+                decoder.decode("".join(levels.pop()) + symbol)
+                symbol = "null"
+            # The outermost bracket is closed, so nothing is cut off.
+            if not levels:
+                return []
+            levels[-1].append(symbol)
+
+        for level in levels[:-1]:
+            decoder.decode("".join(level) + "null" + closing[level[0]])
+    except ValueError:
+        return []
+
+    innermost = "".join(levels[-1])
+    for ending in _JSON_ENDINGS:
+        with contextlib.suppress(ValueError):
+            decoder.decode(innermost + ending + closing[innermost[0]])
+            return starts
+    return []
+
+
+def _decode_lone_objects(text: str, box_key: str) -> list[dict[str, Any]]:
+    r"""Decode a model response that is nothing but detection objects.
+
+    Blanks, commas and code fences may stand around the objects, and a truncated
+    response may end inside one more JSON object. With any other content, an object
+    can be an example of the format, so none is read.
+
+    Args:
+        text: Raw model response.
+        box_key: Key that marks a detection object, such as `bbox_2d`.
+
+    Returns:
+        Complete objects in response order, or an empty list when the response holds
+        anything else.
+
+    Example:
+        ```pycon
+        >>> cat = '{"box_2d": [1, 2, 3, 4], "label": "cat"}'
+        >>> _decode_lone_objects(f"```json\n{cat}\n```", "box_2d")
+        [{'box_2d': [1, 2, 3, 4], 'label': 'cat'}]
+        >>> _decode_lone_objects(f"Format: {cat}", "box_2d")
+        []
+
+        ```
+    """
+    decoder = json.JSONDecoder()
+    objects: list[dict[str, Any]] = []
+    position = 0
+    while opening := _NEXT_OBJECT.match(text, position):
+        try:
+            item, position = decoder.raw_decode(text, opening.end())
+        except (ValueError, RecursionError):
+            # Cut off, malformed, an oversized integer or too deep nesting.
+            rest = text[opening.end() :].rstrip()
+            # A reply can close its code fence after the cut.
+            rest = rest.removesuffix("```").rstrip()
+            return objects if _open_json_brackets(rest) else []
+        # An object without a box, or text glued to its closing fence, is no answer.
+        if box_key not in item or _FENCE_WITH_TEXT.match(text, position):
+            return []
+        objects.append(item)
+    return objects if _OBJECTS_END.fullmatch(text, position) else []
+
+
 def from_qwen_2_5_vl(
     result: str,
     input_wh: tuple[int, int],
@@ -492,6 +628,11 @@ def from_qwen_2_5_vl(
           ...
       ]
       ```
+
+    A list held by another object, such as `{"detections": [...]}`, is accepted too.
+    Without a list, detection objects are read only when the response is nothing
+    else, apart from code fences. In any other text they can be an example of the
+    format, so they are skipped.
 
     A truncated response yields every complete detection before the cut. Items
     are skipped if they lack a four-coordinate box or any coordinate is non-finite
@@ -519,11 +660,11 @@ def from_qwen_2_5_vl(
     in_w, in_h = _validate_resolution(input_wh, name="input_wh")
     out_w, out_h = _validate_resolution(resolution_wh)
 
-    text = result.strip()
+    response = result.strip()
     # Decode from the detection array itself so Markdown fences and backticks
     # inside JSON strings never become payload delimiters.
-    start = _find_qwen_detection_array(text)
-    text = re.sub(r"```$", "", text[start:]).strip()
+    start = _find_qwen_detection_array(response)
+    text = re.sub(r"```$", "", response[start:]).strip()
 
     # Recovery reads the unsliced response first: the last closing bracket can
     # belong to an unfinished box rather than the outer array.
@@ -534,7 +675,10 @@ def from_qwen_2_5_vl(
 
     try:
         data, _ = json.JSONDecoder().raw_decode(unsliced)
-    except json.JSONDecodeError:
+    except RecursionError:
+        # The recovery below would exceed the same depth limit.
+        data = None
+    except ValueError:
         repaired = recover_truncated_qwen_2_5_vl_response(unsliced)
         if repaired is None:
             repaired = recover_truncated_qwen_2_5_vl_response(text)
@@ -550,9 +694,25 @@ def from_qwen_2_5_vl(
                     break
                 except (ValueError, SyntaxError, TypeError):
                     continue
+                except (MemoryError, RecursionError):
+                    # Every longer slice would exceed the same parser limit.
+                    break
 
-    if not isinstance(data, list):
-        return (np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str))
+    if data is None and unsliced.startswith("["):
+        opened = _open_json_brackets(unsliced)
+        # A second open bracket starts the cut-off item. Recovery above stops at the
+        # last `}`, which can close a value inside that item.
+        if len(opened) > 1:
+            data = recover_truncated_qwen_2_5_vl_response(unsliced[: opened[1]])
+
+    # Without a list of detections, the response can still be lone objects.
+    if not (
+        # Recovery of a malformed array can return a value that is not a list.
+        isinstance(data, list)
+        # An array can also be a field of a lone object, such as its tags.
+        and any(isinstance(item, dict) and "bbox_2d" in item for item in data)
+    ):
+        data = _decode_lone_objects(response, "bbox_2d")
 
     boxes_list = []
     labels_list = []
@@ -793,6 +953,12 @@ def _florence_2_sequence(value: Any, name: str) -> list[Any] | npt.NDArray[Any]:
 def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     """Convert real Florence-2 coordinates without discarding imaginary values.
 
+    Mask detection covers NumPy masked arrays (including `np.ma.masked` and 0-D
+    arrays) passed directly, nested in lists or tuples up to NumPy's depth limit,
+    or stored in object array cells. This covers stored items of subclasses such
+    as namedtuples. Other containers and custom iteration, indexing or array
+    protocols have no such guarantee.
+
     Args:
         value: Raw box, quadrilateral, or polygon coordinates from the model.
 
@@ -813,8 +979,10 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
     """
     try:
         with np.errstate(over="ignore", invalid="ignore", under="ignore"):
+            if has_masked_values(value):
+                return None
             coordinates = np.asarray(value)
-            if np.ma.is_masked(value):
+            if reports_mask(value):
                 return None
             if coordinates.dtype.kind in "OSUc":
                 # Object and text inference can conceal complex scalar types, and a
@@ -837,7 +1005,7 @@ def _as_florence_2_coordinates(value: Any) -> npt.NDArray[np.float64] | None:
                 value = elements
             # Cast the original values to preserve conversion of mixed real inputs.
             return np.asarray(value, dtype=np.float64)
-    except (TypeError, ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError, np.ma.MaskError):
         return None
 
 
@@ -1053,13 +1221,18 @@ def from_florence_2(
 
     For `<REFERRING_EXPRESSION_SEGMENTATION>` and `<REGION_TO_SEGMENTATION>`, each
     entry of `result["polygons"]` is one instance whose polygons are merged into a
-    single mask and a single box. Polygons that are malformed, non-finite, outside
-    `int32` range after rounding, or have fewer than three vertices are ignored, and
-    an instance left without any usable polygon is skipped.
+    single mask and a single box. Polygons with fewer than three vertices or with
+    malformed, masked, non-finite or out-of-range coordinates (`int32` after rounding)
+    are ignored. An instance left without any usable polygon is skipped.
 
-    Malformed, non-finite, or `float32`-overflowing boxes and OCR quadrilaterals are
-    skipped together with their paired labels. Empty box and OCR results preserve
-    the documented `(0, 4)` and `(0, 4, 2)` shapes.
+    Boxes and OCR quadrilaterals with malformed, masked, non-finite or
+    `float32`-overflowing coordinates are skipped together with their paired labels.
+    Empty results preserve the documented `(0, 4)` and `(0, 4, 2)` shapes.
+
+    Mask detection covers NumPy masked arrays passed directly, nested in lists
+    or tuples (including namedtuples), or stored in object array cells. Other
+    containers and custom iteration, indexing or array protocols are outside
+    this guarantee.
 
     Required labels must form a one-dimensional sequence, not a mapping. A
     `None` entry keeps its position, but the sequence itself cannot be `None`.
@@ -1316,9 +1489,9 @@ def _parse_gemini_json(result: str, recover: Callable[[str], Any]) -> Any:
     :func:`~supervision.detection.inference.vlm.from_google_gemini_2_5`,
     :func:`~supervision.detection.inference.vlm.from_google_gemini_3_6`) that all
     fence-strip then `json.loads`, falling back to
-    a recovery function on `JSONDecodeError` - extracting it once keeps that
-    strip/decode/recover sequence from drifting between callers as each targets a
-    different malformed-response shape.
+    a recovery function on malformed or too deeply nested JSON - extracting it once
+    keeps that strip/decode/recover sequence from drifting between callers as each
+    targets a different malformed-response shape.
 
     Args:
         result: Raw response text, which may wrap its JSON in a ```json fence.
@@ -1331,7 +1504,7 @@ def _parse_gemini_json(result: str, recover: Callable[[str], Any]) -> Any:
     stripped = _strip_gemini_json_fence(result)
     try:
         return json.loads(stripped)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         return recover(stripped)
 
 
@@ -1467,6 +1640,9 @@ def from_google_gemini_2_0(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
+    # Without a list, the response must be nothing but detection objects.
+    if isinstance(data, dict):
+        data = _decode_lone_objects(result, "box_2d")
 
     if not isinstance(data, list):
         return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str)
@@ -1546,6 +1722,9 @@ def from_google_gemini_2_5(
     w, h = _validate_resolution(resolution_wh)
 
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
+    # Without a list, the response must be nothing but detection objects.
+    if isinstance(data, dict):
+        data = _decode_lone_objects(result, "box_2d")
 
     empty_result = (
         np.empty((0, 4)),
