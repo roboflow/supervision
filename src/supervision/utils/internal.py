@@ -2,7 +2,8 @@ import functools
 import inspect
 import os
 import warnings
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterator
 from typing import Any, Generic, TypeVar
 
 import numpy as np
@@ -298,6 +299,112 @@ def unwrap_legacy_real_scalar(
     return value, False
 
 
+def _without_broadcast_repeats(values: npt.ArrayLike) -> np.ndarray:
+    """Keep one copy along each zero-stride axis without expanding the view.
+
+    Args:
+        values: Array or array-like, possibly a broadcast view.
+
+    Returns:
+        An array holding one element along every axis that repeats one value.
+        It is a view when the input is an array.
+
+    Example:
+        ```pycon
+        >>> _without_broadcast_repeats(np.broadcast_to(np.arange(3), (1000, 3))).shape
+        (1, 3)
+
+        ```
+    """
+    array = np.asarray(values)
+    if 0 not in array.strides:
+        return array
+    index = tuple(slice(1) if stride == 0 else slice(None) for stride in array.strides)
+    return array[index]
+
+
+def reports_mask(value: Any) -> bool:
+    """Ask a value that is not a real masked array for its mask, as before.
+
+    Args:
+        value: Directly passed input of any class.
+
+    Returns:
+        Whether the value reports a masked element.
+
+    Example:
+        ```pycon
+        >>> reports_mask([1, 2])
+        False
+
+        ```
+    """
+    real_masked = issubclass(type(value), np.ma.MaskedArray)
+    return not real_masked and bool(np.ma.is_masked(value))
+
+
+def has_masked_values(values: Any) -> bool:
+    """Check stored coordinates for masks before coercion can lose them.
+
+    Check NumPy masked arrays (including `np.ma.masked` and 0-D arrays) directly,
+    in stored list or tuple items (including namedtuples), and as object array
+    cells. Other containers and custom iteration, indexing or array protocols
+    are outside this guarantee.
+
+    Args:
+        values: Original scalar, sequence or array, since conversion can drop masks.
+
+    Returns:
+        Whether a masked element occurs within NumPy's 64 nesting levels.
+
+    Example:
+        ```pycon
+        >>> has_masked_values([np.ma.array([1, 2], mask=[False, True]), [3, 4]])
+        True
+
+        ```
+    """
+    # Visit shared rows at their shallowest depth before applying the depth limit.
+    pending = deque([(values, 0)])
+    seen = {id(values)}
+    while pending:
+        value, depth = pending.popleft()
+        # The built-in readers below need the real type, but `isinstance` also
+        # accepts the type a proxy only reports through `__class__`.
+        kind = type(value)
+        if issubclass(kind, np.ma.MaskedArray):
+            mask = np.ma.getmask(value)
+            if mask is not np.ma.nomask:
+                mask = _without_broadcast_repeats(mask)
+                # Structured masks need a boolean reduction across all fields.
+                if mask.dtype.names is not None:
+                    mask = np.ma.flatten_mask(mask)
+                if mask.any():
+                    return True
+        # Read stored items even when a subclass overrides iteration.
+        items: Iterator[Any]
+        if depth < 64 and issubclass(kind, list):
+            items = list.__iter__(value)
+        elif depth < 64 and issubclass(kind, tuple):
+            items = tuple.__iter__(value)
+        elif issubclass(kind, np.ndarray) and np.asarray(value).dtype.kind == "O":
+            # Cells are read past the depth limit: a 0-D array adds no dimension.
+            # NumPy's flat iterator is limited to 32 dimensions even on NumPy 2.
+            array = _without_broadcast_repeats(value)
+            items = map(array.item, range(array.size))
+        else:
+            continue
+        for item in items:
+            if (
+                not issubclass(type(item), (list, tuple, np.ndarray))
+                or id(item) in seen
+            ):
+                continue
+            seen.add(id(item))
+            pending.append((item, depth + 1))
+    return False
+
+
 def unwrap_legacy_real_elements(
     values: Any, *, temporal: str = "none", python_complex: bool = False
 ) -> tuple[npt.NDArray[Any], bool]:
@@ -317,7 +424,7 @@ def unwrap_legacy_real_elements(
         whether any element had a deprecated type.
 
     Raises:
-        ValueError: If an element is a masked or self-referential array.
+        ValueError: If any value is masked or a scalar wrapper contains itself.
 
     Example:
         ```pycon
@@ -327,7 +434,7 @@ def unwrap_legacy_real_elements(
 
         ```
     """
-    if np.ma.is_masked(values):
+    if has_masked_values(values) or reports_mask(values):
         raise ValueError("masked value")
     source = np.asarray(values, dtype=object)
     elements: list[Any] = []
