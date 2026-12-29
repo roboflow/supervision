@@ -672,10 +672,8 @@ def _best_effort_cleanup(action: Callable[[], None], description: str) -> None:
         logger.debug("Cleanup step failed (%s): %s", description, exc)
 
 
-def _mux_audio(
-    source_path: str, video_path: str, *, raise_on_failure: bool = False
-) -> None:
-    """Remux audio and preserve its delay, optionally raising on failure."""
+def _mux_audio(source_path: str, video_path: str) -> None:
+    """Remux audio and preserve its delay, raising when remuxing fails."""
     source_container: Any = None
     video_container: Any = None
     output_container: Any = None
@@ -767,12 +765,6 @@ def _mux_audio(
         source_container = None
         os.replace(temporary_path, video_path)
         temporary_path = None
-    except Exception as exc:
-        if raise_on_failure:
-            raise RuntimeError(
-                f"Audio remuxing failed for output video {video_path!r}."
-            ) from exc
-        logger.warning("Audio remuxing failed: %s. Output video has no audio.", exc)
     finally:
         # Cleanup runs best-effort: a failing close/remove here must not mask the
         # primary result or replace the original exception handled above.

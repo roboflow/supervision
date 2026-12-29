@@ -1,6 +1,5 @@
 """Tests for video processing, pipeline shutdown and audio preservation."""
 
-import logging
 import os
 import threading
 from collections.abc import Callable, Generator
@@ -1327,7 +1326,7 @@ def test_process_video_preserve_audio_calls_mux(
         preserve_audio=True,
     )
     mock_mux.assert_called_once_with(
-        source_path=dummy_video_path, video_path=target_path, raise_on_failure=False
+        source_path=dummy_video_path, video_path=target_path
     )
 
 
@@ -1360,7 +1359,7 @@ def source_with_audio(tmp_path: Path) -> str:
 
 
 class TestProcessVideoAudioRemuxFailure:
-    """Check strict and default handling of a mux failure."""
+    """Check handling of an audio remux failure."""
 
     def test_raises_on_remux_failure(
         self, source_with_audio: str, tmp_path: Path
@@ -1378,7 +1377,6 @@ class TestProcessVideoAudioRemuxFailure:
                     target_path=target_path,
                     callback=lambda frame, idx: frame,
                     preserve_audio=True,
-                    strict_audio=True,
                 )
 
         assert error.value.__cause__ is failure
@@ -1390,37 +1388,8 @@ class TestProcessVideoAudioRemuxFailure:
             "target.mp4",
         }
 
-    def test_falls_back_by_default_on_remux_failure(
-        self,
-        source_with_audio: str,
-        tmp_path: Path,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Warn and keep the video available when strict audio is omitted."""
-        target_path = str(tmp_path / "target.mp4")
-        failure = PermissionError("could not replace output video")
-        mux_logger = logging.getLogger("supervision._cv2._video")
-        # The mux logger has its own handlers and can disable propagation.
-        monkeypatch.setattr(mux_logger, "handlers", [caplog.handler])
 
-        with patch(
-            "supervision._cv2._video.os.replace", autospec=True, side_effect=failure
-        ):
-            process_video(
-                source_path=source_with_audio,
-                target_path=target_path,
-                callback=lambda frame, idx: frame,
-                preserve_audio=True,
-            )
-
-        assert "Audio remuxing failed: could not replace output video." in caplog.text
-        with av.open(target_path) as output:
-            assert sum(1 for _ in output.decode(video=0)) == 12
-            assert not output.streams.audio
-
-
-def test_process_video_strict_audio_skips_silent_source(
+def test_process_video_skips_silent_source(
     dummy_video_path: str, tmp_path: Path
 ) -> None:
     """Skip reading the processed target for a source with no audio stream."""
@@ -1432,7 +1401,6 @@ def test_process_video_strict_audio_skips_silent_source(
             target_path=target_path,
             callback=lambda frame, idx: frame,
             preserve_audio=True,
-            strict_audio=True,
         )
 
     assert call(dummy_video_path, mode="r") in open_container.call_args_list
