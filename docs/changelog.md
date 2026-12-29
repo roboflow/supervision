@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `sv.LabelMapAnnotator` now leaves the scene unchanged when every entry of a NumPy masked `label_map` is masked, instead of raising `numpy.ma.MaskError` while reading the class range. Hidden ids still stay out of the color lookup. ([#3551](https://github.com/roboflow/supervision/pull/3551))
+
 ## Releases
 
 Each release links to its GitHub release page.

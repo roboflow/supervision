@@ -85,7 +85,8 @@ class LabelMapAnnotator:
                 grayscale image (`L`, `LA`, `I;16`) to `RGB` first. It is drawn on in
                 place.
             label_map: Per-pixel class ids, an `(H, W)` integer array or tensor with
-                the scene's height and width.
+                the scene's height and width. Entries hidden by a NumPy masked
+                array are left unpainted, so a fully masked map draws nothing.
 
         Returns:
             The annotated image, matching the type of `scene` (`numpy.ndarray` or
@@ -126,6 +127,12 @@ class LabelMapAnnotator:
             )
         class_ids = self._check_label_map(label_map, scene.shape[:2])
         if class_ids.size == 0:
+            return scene
+        # Every entry hidden leaves no class extremes or lookup table to build.
+        if (
+            isinstance(class_ids, np.ma.MaskedArray)
+            and np.ma.getmaskarray(class_ids).all()
+        ):
             return scene
 
         painted = class_ids >= 0
