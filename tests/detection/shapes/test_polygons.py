@@ -249,18 +249,21 @@ class TestApproximatePolygon:
         assert np.all(result >= origin)
         assert np.all(np.ptp(result, axis=0) > 0)
 
-    @pytest.mark.parametrize("dtype", [np.int8, np.int16])
-    def test_approximate_polygon_spans_signed_range(self, dtype: type) -> None:
+    @pytest.mark.parametrize(
+        ("dtype", "left", "right"),
+        [
+            pytest.param(np.int8, -126, 126, id="int8"),
+            pytest.param(np.int16, -32766, 32766, id="int16"),
+            pytest.param(np.int32, -(2**30), 2**30, id="int32-exact-offset"),
+            pytest.param(np.int32, -(2**31), 2**31 - 1, id="int32-full-range"),
+        ],
+    )
+    def test_approximate_polygon_spans_signed_range(
+        self, dtype: type, left: int, right: int
+    ) -> None:
         """Local offsets can exceed the dtype even when all vertices fit."""
-        extent = np.iinfo(dtype).max - 1
-        polygon = np.array(
-            [
-                [-extent, -10],
-                [0, -10],
-                [extent, -10],
-                [extent, 20],
-                [-extent, 20],
-            ],
+        polygon: npt.NDArray[np.number] = np.array(
+            [[left, -10], [0, -10], [right, -10], [right, 20], [left, 20]],
             dtype=dtype,
         )
 
