@@ -1,6 +1,7 @@
 """Tests for the `KeyPoints.from_*` model connectors."""
 
 from collections.abc import Callable
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -848,10 +849,12 @@ def _boxed_detectron2_poses(**kwargs: bool) -> KeyPoints:
     return KeyPoints.from_detectron2({"instances": instances}, **kwargs)
 
 
-def _boxed_yolo_nas_poses(**kwargs: bool) -> KeyPoints:
+def _boxed_yolo_nas_poses(
+    boxes: np.ndarray | _FakeTensor = _MODEL_BOXES, **kwargs: bool
+) -> KeyPoints:
     """Load `_BOXED_POSES` with `_MODEL_BOXES` through the YOLO-NAS connector."""
     prediction = _FakeYoloNasKeyPoint(poses=_BOXED_POSES, scores=[0.9, 0.8])
-    prediction.bboxes_xyxy = _MODEL_BOXES
+    prediction.bboxes_xyxy = boxes
     return KeyPoints.from_yolo_nas(_FakeYoloNasKeyPointResults(prediction), **kwargs)
 
 
@@ -862,6 +865,10 @@ def _boxed_yolo_nas_poses(**kwargs: bool) -> KeyPoints:
         pytest.param(_boxed_ultralytics_poses, id="ultralytics"),
         pytest.param(_boxed_detectron2_poses, id="detectron2"),
         pytest.param(_boxed_yolo_nas_poses, id="yolo-nas"),
+        pytest.param(
+            partial(_boxed_yolo_nas_poses, _FakeTensor(_MODEL_BOXES)),
+            id="yolo-nas-tensor-boxes",
+        ),
     ],
 )
 class TestModelBoxes:

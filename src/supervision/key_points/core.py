@@ -1102,7 +1102,7 @@ class KeyPoints:
             data[CLASS_NAME_DATA_FIELD] = class_names
         boxes = getattr(yolo_nas_results.prediction, "bboxes_xyxy", None)
         if include_boxes and boxes is not None:
-            data[XYXY_DATA_FIELD] = boxes
+            data[XYXY_DATA_FIELD] = _to_numpy(boxes)
 
         return cls(
             xy=xy,
