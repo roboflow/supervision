@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `Detections.from_detectron2` and `Detections.from_yolov5` now widen bfloat16 boxes and confidence scores to float32 and preserve floating-point dtypes that PyTorch can already convert to NumPy. ([#3548](https://github.com/roboflow/supervision/pull/3548))
+
 ## Releases
 
 Each release links to its GitHub release page.
