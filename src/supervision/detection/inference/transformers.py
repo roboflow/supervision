@@ -177,24 +177,20 @@ def process_transformers_v5_semantic_or_instance_segmentation_result(
     segments_info = segmentation_result["segments_info"]
     segmentation_array = _to_numpy(segmentation_result["segmentation"].detach())
     if segmentation_array.ndim == 2:
-        segments_info = _segments_in_map(segments_info, segmentation_array)
-    scores = np.array([segment["score"] for segment in segments_info], dtype=float)
-    class_ids = np.array([segment["label_id"] for segment in segments_info], dtype=int)
-    if len(segments_info) == 0:
+        segments_info, masks = _segments_in_map(segments_info, segmentation_array)
+    elif len(segments_info) == 0:
         # An empty binary-map stack is `(0, H, W)`; only its last two axes are the
-        # image, as for a segment-id map.
+        # image.
         masks = np.empty((0, *segmentation_array.shape[-2:]), dtype=bool)
-    elif segmentation_array.ndim == 3:
+    else:
         # Binary maps are stacked in `segments_info` order, so the k-th entry owns
         # the k-th map. Segment ids cannot index the stack: Mask2Former and
         # MaskFormer number them from 0, RF-DETR from 1. Reading the maps directly
         # also keeps pixels shared by overlapping instances, which a segment-id map
         # drops.
         masks = segmentation_array.astype(bool)
-    else:
-        masks = np.array(
-            [segmentation_array == segment["id"] for segment in segments_info]
-        ).astype(bool)
+    scores = np.array([segment["score"] for segment in segments_info], dtype=float)
+    class_ids = np.array([segment["label_id"] for segment in segments_info], dtype=int)
     data = append_class_names_to_data(class_ids, id2label, {})
 
     return dict(
@@ -208,8 +204,8 @@ def process_transformers_v5_semantic_or_instance_segmentation_result(
 
 def _segments_in_map(
     segments_info: list[dict[str, Any]], segmentation_map: npt.NDArray[Any]
-) -> list[dict[str, Any]]:
-    """Merge repeated fused entries of `segments_info` and drop empty ones.
+) -> tuple[list[dict[str, Any]], npt.NDArray[np.bool_]]:
+    """Merge repeated fused entries of `segments_info`, drop empty ones, build masks.
 
     Some image processors list a fused segment once per merged query, all with the
     same id. Some keep the entry of an instance that a later one covers completely,
@@ -221,8 +217,9 @@ def _segments_in_map(
         segmentation_map: Map of segment ids with shape `(H, W)`.
 
     Returns:
-        The entries whose id occurs in the map, in input order. Fused entries that
-        share an id and a label become one, with the highest score.
+        The entries whose id occurs in the map, in input order, and their masks with
+        shape `(N, H, W)`. Fused entries that share an id and a label become one, with
+        the highest score.
 
     Example:
         ```pycon
@@ -232,8 +229,13 @@ def _segments_in_map(
         ...     {"id": 1, "label_id": 7, "was_fused": True, "score": 0.9},
         ...     {"id": 2, "label_id": 5, "was_fused": False, "score": 0.6},
         ... ]
-        >>> _segments_in_map(segments_info, np.array([[0, 1], [1, 1]]))
+        >>> segments, masks = _segments_in_map(
+        ...     segments_info, np.array([[0, 1], [1, 1]])
+        ... )
+        >>> segments
         [{'id': 1, 'label_id': 7, 'was_fused': True, 'score': 0.9}]
+        >>> masks.astype(int).tolist()
+        [[[0, 1], [1, 1]]]
 
         ```
     """
@@ -245,11 +247,14 @@ def _segments_in_map(
         key = (segment["id"], segment["label_id"]) if is_fused else index
         if key not in segments or segment["score"] > segments[key]["score"]:
             segments[key] = segment
-    return [
-        segment
-        for segment in segments.values()
-        if (segmentation_map == segment["id"]).any()
-    ]
+    masks = np.zeros((len(segments), *segmentation_map.shape), dtype=bool)
+    visible: list[dict[str, Any]] = []
+    for segment in segments.values():
+        # The next entry overwrites the mask of an entry without pixels.
+        mask = np.equal(segmentation_map, segment["id"], out=masks[len(visible)])
+        if mask.any():
+            visible.append(segment)
+    return visible, masks[: len(visible)]
 
 
 def process_transformers_v4_panoptic_segmentation_result(
