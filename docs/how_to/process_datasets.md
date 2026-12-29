@@ -550,7 +550,7 @@ sv.plot_images_grid(
 
     [`sv.DetectionDataset.as_yolo`](https://supervision.roboflow.com/datasets/#supervision.dataset.core.DetectionDataset.as_yolo) exports images and [YOLO](https://roboflow.com/formats/yolov8-pytorch-txt) labels without removing old files. Reusing directories after reshuffling can leave the same image in both training and validation.
 
-    The [split example](#split-dataset) uses unique filenames, so we can check each export by name. To keep the files, replace the temporary directory with a new or empty directory for each run.
+    This example saves the [splits above](#split-dataset) in a temporary directory. To keep the files, use a new or empty directory for each run.
 
     ```python
     from pathlib import Path
@@ -559,14 +559,11 @@ sv.plot_images_grid(
     with TemporaryDirectory() as root:
         for name, subset in [("train", ds_train), ("val", ds_valid), ("test", ds_test)]:
             directory = Path(root) / name
-            images = directory / "images"
             subset.as_yolo(
-                images_directory_path=str(images),
+                images_directory_path=str(directory / "images"),
                 annotations_directory_path=str(directory / "labels"),
                 data_yaml_path=str(directory / "data.yaml"),
             )
-            expected = {Path(path).name for path in subset.image_paths}
-            assert {path.name for path in images.iterdir()} == expected
     ```
 
 === "Pascal VOC"

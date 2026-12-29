@@ -199,9 +199,6 @@ predicted_ds = sv.ClassificationDataset(
 )
 with TemporaryDirectory() as sorted_dir:
     predicted_ds.as_folder_structure(root_directory_path=sorted_dir)
-    reloaded = sv.ClassificationDataset.from_folder_structure(sorted_dir)
-    for path in reloaded.image_paths:
-        print(Path(path).relative_to(sorted_dir))
 ```
 
 ## Related
