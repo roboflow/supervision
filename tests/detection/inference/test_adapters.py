@@ -1,4 +1,5 @@
 import logging
+import tracemalloc
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
@@ -9,11 +10,12 @@ import pytest
 from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.inference.adapters import (
+    _decode_rle_mask,
     extract_ultralytics_masks,
     process_roboflow_result,
 )
 from supervision.detection.shapes.compact_mask import CompactMask
-from supervision.detection.shapes.converters import mask_to_rle
+from supervision.detection.shapes.converters import mask_to_rle, rle_to_mask
 
 
 class _FakeMasksData:
@@ -859,6 +861,100 @@ def test_rle_size_mismatch_resizes_dense_mask() -> None:
     assert masks is not None
     assert masks.shape == (1, 4, 4)
     assert masks[0].sum() > 0
+
+
+class TestDecodeRleMask:
+    """Check RLE decoding at the image size against a decode and resize."""
+
+    @pytest.mark.parametrize("foreground", [0.0, 0.02, 0.5, 1.0])
+    @pytest.mark.parametrize(
+        ("mask_wh", "image_wh"),
+        [
+            pytest.param((64, 48), (64, 48), id="same-size"),
+            pytest.param((64, 48), (32, 24), id="half"),
+            pytest.param((34, 51), (6, 17), id="reciprocal-rounding"),
+            pytest.param((97, 61), (40, 23), id="downscale"),
+            pytest.param((23, 40), (61, 97), id="upscale"),
+            pytest.param((9, 200), (31, 20), id="wider-and-shorter"),
+            pytest.param((200, 9), (20, 31), id="narrower-and-taller"),
+            pytest.param((50, 40), (1, 1), id="single-pixel"),
+            pytest.param((500, 1), (7, 3), id="single-row"),
+        ],
+    )
+    def test_matches_nearest_resize_of_full_mask(
+        self, mask_wh: tuple[int, int], image_wh: tuple[int, int], foreground: float
+    ) -> None:
+        """Every scale gives the pixels of a nearest-neighbor resize."""
+        width, height = mask_wh
+        noise = np.random.default_rng(0).random((height, width))
+        # Joining vertical neighbors gives runs that end inside and across columns.
+        mask = (noise < foreground) | (np.roll(noise, 1, axis=0) < foreground)
+        counts = mask_to_rle(mask, compressed=True)
+
+        decoded = _decode_rle_mask(counts, mask_wh, image_wh)
+
+        expected = cv2.resize(
+            rle_to_mask(counts, mask_wh).astype(np.uint8),
+            image_wh,
+            interpolation=cv2.INTER_NEAREST,
+        ).astype(bool)
+        assert decoded.dtype == np.bool_
+        np.testing.assert_array_equal(decoded, expected)
+
+    @pytest.mark.parametrize(
+        "mask_wh",
+        [
+            pytest.param((20_000, 20_000), id="square"),
+            pytest.param((400_000_000, 1), id="single-row"),
+            pytest.param((1, 400_000_000), id="single-column"),
+        ],
+    )
+    def test_decodes_large_grid_at_requested_size(
+        self, mask_wh: tuple[int, int]
+    ) -> None:
+        """A large grid is decoded at the requested size, not at its own."""
+        half = 200_000_000
+        tracemalloc.start()
+        try:
+            decoded = _decode_rle_mask([half, half], mask_wh, (10, 10))
+            _, peak_bytes = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        # Column order puts the change halfway down a single column, and halfway
+        # across the columns of the other grids.
+        expected = np.zeros((10, 10), dtype=bool)
+        if mask_wh[0] == 1:
+            expected[5:] = True
+        else:
+            expected[:, 5:] = True
+        np.testing.assert_array_equal(decoded, expected)
+        assert peak_bytes < 1_000_000
+
+    @pytest.mark.parametrize(
+        "counts",
+        [
+            pytest.param([], id="empty"),
+            pytest.param([1, 2, 3], id="wrong-pixel-count"),
+            pytest.param([-1, 17], id="negative"),
+            pytest.param([0.5, 15.5], id="fractional"),
+            pytest.param([2**31], id="above-int32"),
+            pytest.param([[8, 8]], id="two-dimensional"),
+            pytest.param(None, id="missing"),
+            pytest.param("!", id="invalid-text"),
+            pytest.param("o" * 40, id="text-above-int32"),
+            pytest.param(["8", 8.0], id="mixed-text-and-float"),
+        ],
+    )
+    def test_invalid_counts_raise_full_decoder_error(self, counts: Any) -> None:
+        """Invalid counts raise the same error as decoding the whole grid."""
+        with pytest.raises((ValueError, OverflowError)) as expected:
+            rle_to_mask(counts, (4, 4))
+
+        with pytest.raises(expected.type) as actual:
+            _decode_rle_mask(counts, (4, 4), (2, 2))
+
+        assert str(actual.value) == str(expected.value)
 
 
 def test_process_roboflow_result_compact_masks_batch_retry_logs_warning(
