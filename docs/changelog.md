@@ -21,7 +21,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Qwen 2.5/3 parsing keeps complete detections before a truncated list item or scalar and accepts lone detection objects before a partial closing fence. Ragged list labels are skipped, preserving siblings whose labels share a shape. Class filters match only unambiguous single names. ([#3549](https://github.com/roboflow/supervision/pull/3549))
 
-- **Masks and key points**: Selecting or reordering joints in `KeyPoints` now selects or reorders RF-DETR's `keypoint_precision_cholesky` values too. Converting to and from `Detections` keeps the values with their joints and zeros padding. There is no deprecation period because the old result could silently pair a joint with another joint's uncertainty.
+- **Masks and key points**: Selecting or reordering joints in `KeyPoints` now selects or reorders RF-DETR's `keypoint_precision_cholesky` values too. Converting to and from `Detections` keeps the values with their joints and zeros padding. There is no deprecation period because the old result could silently pair a joint with another joint's uncertainty. ([#3556](https://github.com/roboflow/supervision/pull/3556))
 
 - **Masks and key points**: SAM 3 skips malformed array payloads in RLE predictions with a warning. Downsampling fragmented RLE grids uses less peak memory, and NumPy integer grid dimensions retain valid detections without overflow. ([#3549](https://github.com/roboflow/supervision/pull/3549))
 
