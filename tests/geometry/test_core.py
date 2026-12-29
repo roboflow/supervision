@@ -1,3 +1,4 @@
+from enum import IntEnum
 from fractions import Fraction
 from typing import Any
 
@@ -455,9 +456,13 @@ def test_rect_pad_does_not_wrap_integers(
         pytest.param(np.uint16, np.float16(2.5), id="uint16-float16"),
         pytest.param(np.uint32, 2, id="uint32-python-int"),
         pytest.param(np.uint64, np.int64(2), id="uint64-int64"),
+        pytest.param(int, np.uint8(2), id="python-int-uint8"),
+        pytest.param(int, np.int8(2), id="python-int-int8"),
+        pytest.param(int, np.int32(2), id="python-int-int32"),
+        pytest.param(int, np.uint64(2), id="python-int-uint64"),
     ],
 )
-def test_rect_pad_keeps_promoted_type_of_unsigned_fields(
+def test_rect_pad_keeps_promoted_type_of_integer_fields(
     dtype: type, padding: Any
 ) -> None:
     """A padded value that fits keeps the type of NumPy's own arithmetic."""
@@ -496,16 +501,33 @@ def test_rect_pad_keeps_promoted_type_of_unsigned_fields(
             (1 - 2**70, 1 + 2**71),
             id="beyond-int64",
         ),
+        pytest.param(
+            0,
+            300,
+            np.uint8(200),
+            (np.int64(-200), np.int64(700)),
+            id="python-fields",
+        ),
+        pytest.param(
+            -(2**70),
+            2**70,
+            np.int32(2),
+            (-(2**70) - 2, 2**70 + 4),
+            id="python-fields-beyond-int64",
+        ),
     ],
 )
-def test_rect_pad_widens_unsigned_fields_outside_their_range(
+def test_rect_pad_widens_integer_fields_outside_the_promoted_range(
     origin: Any, extent: Any, padding: Any, expected: tuple[Any, Any]
 ) -> None:
-    """A value outside the unsigned range becomes int64, or a Python int beyond it."""
+    """A value too large for NumPy's type is an int64, or a Python int beyond it."""
     padded = Rect(x=origin, y=origin, width=extent, height=extent).pad(padding)
 
-    assert (padded.x, padded.width) == (padded.y, padded.height) == expected
-    assert (type(padded.x), type(padded.width)) == tuple(map(type, expected))
+    actual = (padded.x, padded.y, padded.width, padded.height)
+    expected_origin, expected_extent = expected
+    expected_fields = (*[expected_origin] * 2, *[expected_extent] * 2)
+    assert actual == expected_fields
+    assert tuple(map(type, actual)) == tuple(map(type, expected_fields))
 
 
 def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
@@ -688,6 +710,18 @@ def test_vector_center_keeps_promoted_type(start: Any, end: Any) -> None:
 
     assert result == Point(expected, expected)
     assert type(result.x) is type(result.y) is type(expected)
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.float16])
+def test_vector_center_accepts_enum_coordinate(dtype: type) -> None:
+    """An integer enum without a zero member keeps the type of NumPy's arithmetic."""
+    level = IntEnum("level", {"ONE": 1})
+    expected_type = type((dtype(20) + level.ONE) / 2)
+
+    result = Vector(Point(dtype(20), 0), Point(level.ONE, 0)).center
+
+    assert type(result.x) is expected_type
+    assert result == Point(10.5, 0)
 
 
 def test_vector_center_widens_when_promoted_type_would_overflow() -> None:

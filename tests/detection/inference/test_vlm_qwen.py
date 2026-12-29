@@ -655,6 +655,33 @@ class TestQwenMalformedBoxes:
         np.testing.assert_array_equal(class_ids, [0])
         np.testing.assert_array_equal(names, ["cat"])
 
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            pytest.param("]", id="complete"),
+            pytest.param(', {"meta": {}', id="cut-off"),
+        ],
+    )
+    def test_skips_item_whose_label_is_a_list(self, ending: str) -> None:
+        """A list label drops its own item and keeps the named sibling."""
+        listed = '{"bbox_2d": [1, 2, 3, 4], "label": ["dog"]}'
+
+        boxes, _, names = from_qwen_3_vl(
+            f"[{QWEN_CAT_JSON}, {listed}{ending}", resolution_wh=(1000, 1000)
+        )
+
+        assert len(boxes) == 1
+        np.testing.assert_array_equal(names, ["cat"])
+
+    def test_keeps_list_labels_of_one_length(self) -> None:
+        """Labels that are all lists of one length keep their boxes, as before."""
+        items = [{"bbox_2d": [1, 2, 3, 4], "label": [name]} for name in ("dog", "cat")]
+
+        boxes, _, names = from_qwen_3_vl(json.dumps(items), resolution_wh=(1000, 1000))
+
+        assert len(boxes) == 2
+        np.testing.assert_array_equal(names, [["dog"], ["cat"]])
+
     def test_returns_empty_when_no_box_is_valid(self) -> None:
         """A response with only malformed boxes returns the standard empty arrays."""
         response = json.dumps([{"bbox_2d": None, "label": "dog"}])

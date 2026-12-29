@@ -676,7 +676,7 @@ def _oriented_box_anchors(
     corners = cast(npt.NDArray[np.number], np.asarray(xyxyxyxy))
     # Float64 merges neighboring values beyond 2**53, which would hide a side of a
     # narrow box from the axis comparisons, so types that hold them are kept.
-    if corners.dtype.kind not in "iu" and corners.dtype != np.longdouble:
+    if corners.dtype.kind not in "iu" and corners.dtype.type is not np.longdouble:
         corners = corners.astype(np.float64, copy=False)
     if corners.ndim != 3 or corners.shape[-2:] != (4, 2):
         raise ValueError(f"xyxyxyxy must have shape (N, 4, 2); got {corners.shape}")

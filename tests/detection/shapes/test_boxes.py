@@ -38,6 +38,11 @@ _ALL_ANCHORS = [
     Position.BOTTOM_RIGHT,
 ]
 
+_requires_precise_longdouble = pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+    reason="longdouble has no extra precision beyond float64",
+)
+
 
 def _rotate(corners: np.ndarray, angle_deg: float, about: np.ndarray) -> np.ndarray:
     """Rotate points counterclockwise by ``angle_deg`` around ``about``."""
@@ -787,12 +792,11 @@ def test_oriented_box_anchors_trapezoid_all_permutations(
     [
         "int64",
         "uint64",
+        pytest.param("longdouble", marks=_requires_precise_longdouble),
         pytest.param(
-            "longdouble",
-            marks=pytest.mark.skipif(
-                np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
-                reason="longdouble has no extra precision beyond float64",
-            ),
+            np.dtype(np.longdouble).newbyteorder("S"),
+            id="byte-swapped-longdouble",
+            marks=_requires_precise_longdouble,
         ),
     ],
 )
@@ -810,7 +814,11 @@ def test_oriented_box_anchors_trapezoid_all_permutations(
     ],
 )
 def test_oriented_box_anchors_separate_adjacent_large_coordinates(
-    dtype: str, shift: int, reverse: bool, anchor: Position, expected: list[int]
+    dtype: npt.DTypeLike,
+    shift: int,
+    reverse: bool,
+    anchor: Position,
+    expected: list[int],
 ) -> None:
     """A one-pixel-wide box keeps its sides where float64 merges its x coordinates."""
     base = np.array(
@@ -885,7 +893,8 @@ def test_oriented_box_top_center_is_invariant_at_axis_ties(
 
     actual = oriented_box_anchors(batch, Position.TOP_CENTER)
 
-    np.testing.assert_array_equal(actual, np.broadcast_to(expected, actual.shape))
+    assert actual.shape == (8, 2)
+    np.testing.assert_array_equal(actual, np.broadcast_to(expected, (8, 2)))
 
 
 def test_oriented_box_axes_avoid_intermediate_overflow() -> None:

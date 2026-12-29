@@ -1050,6 +1050,10 @@ class TestCSVSinkArrayData:
                 id="masked",
             ),
             pytest.param(
+                np.array([0, 2**63 - 1971], dtype="M8[Y]"), id="last-printable-year"
+            ),
+            pytest.param(np.array([0, 2**63 - 1], dtype="M8[M]"), id="last-month"),
+            pytest.param(
                 np.array(["1970-01-01", "10000-01-01"], dtype="M8[D]"),
                 id="beyond-python-dates",
             ),
@@ -1075,6 +1079,20 @@ class TestCSVSinkArrayData:
         assert "..." not in expected
         assert rows[0]["times"] == expected
 
+    def test_masked_count_that_wraps_keeps_numpy_text(self, tmp_path: Path) -> None:
+        """A hidden count too large for its unit does not change the text of a cell."""
+        mask = [False, True]
+        harmless = np.ma.array(np.array([0, 1], dtype="M8[10ms]"), mask=mask)
+        times = np.ma.array(np.array([0, 2**63 - 1], dtype="M8[10ms]"), mask=mask)
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": times[None, ...]}
+        )
+
+        rows = self._write_rows(tmp_path / "times.csv", detections)
+
+        assert rows[0]["times"] == str(harmless)
+        assert np.asarray(times).astype(np.int64)[1] == 2**63 - 1
+
     @pytest.mark.parametrize(
         ("times", "expected"),
         [
@@ -1087,6 +1105,16 @@ class TestCSVSinkArrayData:
                 np.array([2**63 - 1, -1], dtype="M8[10ms]"),
                 [2**63 - 1, "1969-12-31T23:59:59.990"],
                 id="stepped-count-wraps",
+            ),
+            pytest.param(
+                np.array([0, 2**63 - 1970], dtype="M8[Y]"),
+                ["1970", 2**63 - 1970],
+                id="year-wraps",
+            ),
+            pytest.param(
+                np.array([0, 10957 - 2**63 - 1], dtype="M8[D]"),
+                ["1970-01-01", 10957 - 2**63 - 1],
+                id="day-before-2000-wraps",
             ),
             pytest.param(
                 np.array([0, 1], dtype=np.int64).view("M8[0ms]"),

@@ -272,8 +272,7 @@ class TestCornerOrderingCompatibility:
     ) -> None:
         """Place the crop of a reversed box where the custom anchor puts it.
 
-        The built-in anchor of the same box draws elsewhere, so an annotator that
-        ignores custom anchors fails.
+        The custom anchor, (32, 32), is the lower right corner of the enlarged crop.
         """
         image = np.random.default_rng(0).integers(0, 255, (64, 64, 3), np.uint8)
         ordered_box = make_detections(
@@ -284,11 +283,10 @@ class TestCornerOrderingCompatibility:
         )
         annotator = sv.CropAnnotator(position=sv.Position.TOP_LEFT)
         expected = annotator.annotate(image.copy(), ordered_box)
-        built_in_anchor = annotator.annotate(
-            image.copy(), _make_detections([4, 4, 14, 14])
-        )
+        enlarged_crop = sv.scale_image(image[4:14, 4:14], scale_factor=2)
 
         result = annotator.annotate(image.copy(), reversed_box)
 
         np.testing.assert_array_equal(result, expected)
-        assert not np.array_equal(result, built_in_anchor)
+        # The border covers the outermost pixels of the crop.
+        np.testing.assert_array_equal(result[15:30, 15:30], enlarged_crop[3:18, 3:18])

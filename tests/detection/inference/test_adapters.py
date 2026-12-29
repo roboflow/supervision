@@ -939,18 +939,20 @@ class TestDecodeRleMask:
 
     def test_fragmented_grid_uses_less_memory_than_sampling_its_runs(self) -> None:
         """A grid of one-pixel runs is decoded whole, which takes fewer bytes."""
-        counts = np.ones(1_000_000, dtype=np.int32)
+        # The first 300 of 1000 columns are background.
+        counts = np.ones(700_001, dtype=np.int32)
+        counts[0] = 300_000
 
         decoded, peak_bytes = peak_traced_bytes(
             lambda: _decode_rle_mask(counts, (1000, 1000), (40, 40))
         )
 
-        # Odd grid rows are foreground, and every 25th row is sampled.
+        # Behind them even rows are foreground. Every 25th row and column is sampled.
         expected = np.zeros((40, 40), dtype=bool)
-        expected[1::2] = True
+        expected[::2, 12:] = True
         np.testing.assert_array_equal(decoded, expected)
-        # Sampling the runs peaks at 57 MB, decoding the grid at 21 MB.
-        assert peak_bytes < 35_000_000
+        # Sampling the runs peaks at 40 MB, decoding the grid at 15 MB.
+        assert peak_bytes < 25_000_000
 
     @pytest.mark.parametrize(
         "counts",

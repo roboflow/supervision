@@ -222,9 +222,13 @@ def _midpoint(start: float, end: float) -> float:
     # Only unboxed NumPy scalars give a Python float; other results keep their type.
     if type(midpoint) is not float or not is_numpy:
         return midpoint
-    # Zeros give the promoted type without the overflow of the real values.
-    promoted = type((type(start)(0) + type(end)(0)) / 2)
-    with np.errstate(over="ignore", under="ignore"):
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        try:
+            # This sum can wrap or overflow, so only its type is used.
+            promoted = type((start + end) / 2)
+        except OverflowError:
+            # NumPy 2 rejects a Python integer outside the range of the other type.
+            promoted = np.float64
         narrowed = promoted(midpoint)
     # A narrow type can be too small when the other coordinate is a Python float.
     if isfinite(midpoint) and not isfinite(narrowed):
@@ -249,16 +253,17 @@ def _scaled_padding(padding: float, sides: int, coordinate: float) -> float:
     if isinstance(coordinate, (float, np.number)):
         # Scale in the promoted dtype, since the padding's own dtype can wrap.
         return type(coordinate)(sides) * padding
-    # NumPy would force a Python integer into the dtype of the padding.
+    # A Python integer adds to numbers of other types, such as `Fraction`.
     return sides * int(padding)
 
 
 def _add_padding(coordinate: float, padding: float, sides: int) -> float:
     """Add `sides` times the padding to one field of a rectangle.
 
-    An unsigned field and an integer padding give the exact sum in the type of
-    NumPy's own arithmetic. A sum outside the range of that type becomes `int64`, or
-    a Python integer beyond it.
+    An unsigned NumPy field with an integer padding, and a Python integer field with
+    a NumPy integer padding, give the exact sum in the type of NumPy's own
+    arithmetic. A sum outside the range of that type becomes `int64`, or a Python
+    integer beyond it.
 
     Args:
         coordinate: Value of the field.
@@ -276,8 +281,21 @@ def _add_padding(coordinate: float, padding: float, sides: int) -> float:
 
         ```
     """
-    is_integer = isinstance(padding, (int, np.integer, np.bool_))
-    if not (isinstance(coordinate, np.unsignedinteger) and is_integer):
+    # NumPy counts durations as signed integers, but they have no integer range.
+    is_numpy_padding = isinstance(padding, np.integer) and not isinstance(
+        padding, np.timedelta64
+    )
+    # Whether NumPy's integer arithmetic can wrap or reject one of the operands.
+    needs_exact_sum = (
+        # An unsigned field moves below zero or above its maximum.
+        (
+            isinstance(coordinate, np.unsignedinteger)
+            and (is_numpy_padding or isinstance(padding, (int, np.bool_)))
+        )
+        # A Python integer is converted to the type of the padding.
+        or (isinstance(coordinate, int) and is_numpy_padding)
+    )
+    if not needs_exact_sum:
         scaled = _scaled_padding(padding, abs(sides), coordinate)
         return coordinate - scaled if sides < 0 else coordinate + scaled
 
@@ -289,8 +307,8 @@ def _add_padding(coordinate: float, padding: float, sides: int) -> float:
             else:
                 promoted = coordinate + sides * padding
     except OverflowError:
-        # NumPy 2 rejects a Python integer outside the range of the field's type.
-        promoted = coordinate
+        # NumPy 2 rejects a Python integer outside the range of the other type.
+        promoted = coordinate if isinstance(coordinate, np.generic) else padding
     exact = int(coordinate) + sides * int(padding)
     return _box_exact_integer(exact, promoted, wider=(np.int64,))
 
@@ -511,9 +529,9 @@ class Rect:
     def pad(self, padding: int) -> Rect:
         """Return a rectangle expanded by `padding` pixels on every side.
 
-        NumPy unsigned integer fields keep NumPy's result type when it can hold the
-        padded value. A negative or larger value becomes `int64`, or a Python integer
-        beyond its range, instead of wrapping.
+        With unsigned NumPy fields, or Python integer fields and a NumPy padding, a
+        value has NumPy's result type when that type holds it. Otherwise it is an
+        `int64`, or a Python integer beyond that range, instead of wrapping.
         """
         return Rect(
             x=_add_padding(self.x, padding, sides=-1),

@@ -1919,19 +1919,20 @@ class TestOrientedBoxAnnotatorCornerLayouts:
     @pytest.mark.filterwarnings(
         "ignore::supervision.utils.internal.SupervisionWarnings"
     )
-    @pytest.mark.parametrize("corner_count", [2, 3, 5])
+    @pytest.mark.parametrize("corner_count", [2, 3, 4, 5])
     @pytest.mark.parametrize(
         "layout",
         [
             pytest.param((-1, 2), id="nested"),
             pytest.param((-1, 1, 2), id="column-contour"),
             pytest.param((1, -1, 2), id="row-contour"),
+            pytest.param((-1, 2, 1), id="single-channel-contour"),
         ],
     )
-    def test_draws_deprecated_corner_counts(
+    def test_draws_contours_of_any_corner_count(
         self, layout: tuple[int, ...], corner_count: int
     ) -> None:
-        """Nested corners of another count still draw their closed outline."""
+        """Every contour layout draws its closed outline, also deprecated counts."""
         scene = np.zeros((60, 90, 3), dtype=np.uint8)
         points = [[35, 12], [59, 24], [49, 44], [25, 32], [20, 20]]
         corners = np.array(points[:corner_count], dtype=np.float32)

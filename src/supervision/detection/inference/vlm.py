@@ -570,8 +570,45 @@ def _open_json_brackets(text: str) -> list[int]:
     return []
 
 
+def _drop_unstackable_labels(
+    boxes: list[Any], labels: list[Any]
+) -> tuple[list[Any], list[Any]]:
+    """Drop list labels that cannot share an array of class names with the others.
+
+    Lists of one length stack into a two-dimensional array and are kept. A list
+    beside a plain name, or beside a list of another length, stacks with neither.
+
+    Args:
+        boxes: One box per detection.
+        labels: One label per detection, as the response holds it.
+
+    Returns:
+        The boxes and labels that remain, still aligned.
+
+    Example:
+        ```pycon
+        >>> _drop_unstackable_labels([1, 2], ["cat", ["dog"]])
+        ([1], ['cat'])
+        >>> _drop_unstackable_labels([1, 2], [["cat"], ["dog"]])
+        ([1, 2], [['cat'], ['dog']])
+
+        ```
+    """
+    lengths = {
+        len(label) if isinstance(label, (list, tuple)) else None for label in labels
+    }
+    if len(lengths) <= 1:
+        return boxes, labels
+    kept = [
+        index
+        for index, label in enumerate(labels)
+        if not isinstance(label, (list, tuple))
+    ]
+    return [boxes[index] for index in kept], [labels[index] for index in kept]
+
+
 def _recover_items_before_cut(text: str) -> Any | None:
-    """Parse the items of a cut-off JSON list that precede its unfinished item.
+    """Recover the objects of a cut-off JSON list in front of its unfinished item.
 
     :func:`~supervision.detection.inference.vlm.recover_truncated_qwen_2_5_vl_response`
     stops at the last `}`, which can close a value inside the unfinished item.
@@ -580,7 +617,9 @@ def _recover_items_before_cut(text: str) -> Any | None:
         text: Text that starts with the list.
 
     Returns:
-        The complete items, or `None` when no item is cut off or none is complete.
+        The list up to its last object in front of the cut-off item, so without other
+        values behind that object. `None` when no item is cut off, or when that part
+        holds no object or cannot be decoded.
 
     Example:
         ```pycon
@@ -666,7 +705,8 @@ def from_qwen_2_5_vl(
     A truncated JSON list yields every complete detection before the cut. So do
     truncated lone objects, unless the cut-off one holds a list of detections. Items
     are skipped if they lack a four-coordinate box or any coordinate is non-finite
-    before or after scaling.
+    before or after scaling, and if their label is a list that cannot share an array
+    with the other labels.
 
     Args:
         result: String containing Qwen-2.5-VL JSON bounding box and label data.
@@ -754,6 +794,7 @@ def from_qwen_2_5_vl(
         boxes_list.append(box)
         labels_list.append(item["label"])
 
+    boxes_list, labels_list = _drop_unstackable_labels(boxes_list, labels_list)
     if not boxes_list:
         return (np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str))
 
