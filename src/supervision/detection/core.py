@@ -2362,9 +2362,10 @@ class Detections:
         :meth:`~supervision.detection.core.Detections.merge` needs the same number
         of joints in every input.
 
-        Joint-aligned ``keypoint_visibility`` and ``covariance`` entries move with
-        the coordinates. The other entries of ``data`` are copied as they are, so a
-        shared zero-dimensional entry stays zero-dimensional and
+        Joint-aligned ``keypoint_visibility``, ``covariance`` and
+        ``keypoint_precision_cholesky`` move with the coordinates. Other entries
+        of ``data`` are copied as they are, so a shared zero-dimensional entry
+        stays zero-dimensional and
         :meth:`~supervision.detection.core.Detections.merge` rejects it. Entries
         stored under the ``keypoints_*`` names above are rebuilt from the key
         points and replace the ones in ``data``.
