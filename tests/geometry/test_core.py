@@ -539,6 +539,26 @@ def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
     assert padded.as_xyxy_int_tuple() == (-7, -5, 129, 112)
 
 
+def test_padded_unsigned_rect_keeps_exact_integer_corners() -> None:
+    """Small fields can still sum to a corner outside their unsigned dtype."""
+    padded = Rect(*(np.uint8(value) for value in (250, 250, 10, 10))).pad(1)
+
+    corners = padded.as_xyxy_int_tuple()
+
+    assert corners == (249, 249, 261, 261)
+    assert type(padded.x) is np.uint8
+    assert type(padded.width) is np.uint8
+
+
+def test_padded_unsigned_rect_keeps_exact_bottom_right() -> None:
+    """The bottom-right corner can exceed the type of the padded fields."""
+    padded = Rect(*(np.uint8(value) for value in (250, 250, 10, 10))).pad(1)
+
+    corner = padded.bottom_right
+
+    assert corner == Point(x=261, y=261)
+
+
 def test_rect_pad_preserves_numpy_float_fields() -> None:
     """Padding preserves NumPy floating-point fields."""
     rect = Rect(

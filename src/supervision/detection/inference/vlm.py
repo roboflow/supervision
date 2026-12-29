@@ -397,6 +397,9 @@ _FENCE_WITH_TEXT = re.compile(r"[\s,]*```(?!(?i:j|js|jso|json)\s*\Z)\w+\b(?![\s,
 #: Split JSON into strings, also a cut-off one, brackets, and the text between them.
 _JSON_PIECES = re.compile(r'"(?:\\.|[^"\\])*"?|[\[\]{}]|[^"\[\]{}]+')
 
+#: Skip the four whitespace characters JSON permits between array items.
+_JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
+
 #: Endings that, before its closing bracket, complete a JSON value cut anywhere.
 _JSON_ENDINGS = [
     # After a bracket or a value, inside a number, or before a value, colon or key.
@@ -415,10 +418,10 @@ _JSON_ENDINGS = [
 def _find_qwen_detection_array(text: str) -> int:
     """Return the index of the ``[`` that opens the Qwen detection array.
 
-    The leftmost ``[`` that decodes as a JSON list holding a ``bbox_2d`` object
-    wins, so the outer array is chosen over any inner ``[]`` item or field, and
-    coordinates in surrounding prose never decode as detections. Truncated JSON
-    and Python literals cannot be decoded whole; for them the innermost ``[``
+    The leftmost ``[`` that contains a complete JSON detection item wins,
+    including an item before the cut in a truncated list. This prefers the
+    enclosing list when an unfinished item holds its own array. When no such
+    item can be decoded, including in Python literals, the innermost ``[``
     still open at the first enclosed ``bbox_2d`` key marks the array. Without a
     key, the first ``[`` that opens an object or an empty array is returned, or
     ``0`` when there is none.
@@ -438,6 +441,9 @@ def _find_qwen_detection_array(text: str) -> int:
             continue
         try:
             decoded, decoded_until = decoder.raw_decode(text, bracket.start())
+        except json.JSONDecodeError:
+            # Try the enclosing list before any complete array in its unfinished item.
+            decoded = _recover_items_before_cut(text[bracket.start() :])
         except ValueError:
             # Malformed JSON, or an integer above Python's digit limit.
             continue
@@ -575,8 +581,8 @@ def _drop_unstackable_labels(
 ) -> tuple[list[Any], list[Any]]:
     """Drop list labels that cannot share an array of class names with the others.
 
-    Lists of one length stack into a two-dimensional array and are kept. A list
-    beside a plain name, or beside a list of another length, stacks with neither.
+    Keep a common shape at the shallowest label depth. Ragged labels and labels
+    nested more deeply than their siblings are skipped.
 
     Args:
         boxes: One box per detection.
@@ -594,32 +600,38 @@ def _drop_unstackable_labels(
 
         ```
     """
-    lengths = {
-        len(label) if isinstance(label, (list, tuple)) else None for label in labels
-    }
-    if len(lengths) <= 1:
-        return boxes, labels
-    kept = [
-        index
-        for index, label in enumerate(labels)
-        if not isinstance(label, (list, tuple))
-    ]
+    shapes: dict[int, tuple[int, ...]] = {}
+    for index, label in enumerate(labels):
+        if not isinstance(label, (list, tuple)):
+            shapes[index] = ()
+            continue
+        try:
+            shapes[index] = np.asarray(label, dtype=str).shape
+        except ValueError:
+            # Ragged labels cannot be represented even without their siblings.
+            continue
+    if not shapes:
+        return [], []
+    # Prefer scalar or shallower labels when a response mixes nesting depths.
+    depth = min(map(len, shapes.values()))
+    kept = [index for index, shape in shapes.items() if len(shape) == depth]
+    if len({shapes[index] for index in kept}) > 1:
+        return [], []
     return [boxes[index] for index in kept], [labels[index] for index in kept]
 
 
-def _recover_items_before_cut(text: str) -> Any | None:
-    """Recover the objects of a cut-off JSON list in front of its unfinished item.
+def _recover_items_before_cut(text: str) -> list[Any] | None:
+    """Recover complete top-level items preceding a cut in a JSON list.
 
-    :func:`~supervision.detection.inference.vlm.recover_truncated_qwen_2_5_vl_response`
-    stops at the last `}`, which can close a value inside the unfinished item.
+    Validate that the list is a JSON prefix, then read items individually. The
+    decoder consumes strings whole and never treats their braces as item boundaries.
 
     Args:
         text: Text that starts with the list.
 
     Returns:
-        The list up to its last object in front of the cut-off item, so without other
-        values behind that object. `None` when no item is cut off, or when that part
-        holds no object or cannot be decoded.
+        Complete items from the list, or `None` if the text is not a truncated
+        JSON list.
 
     Example:
         ```pycon
@@ -628,13 +640,29 @@ def _recover_items_before_cut(text: str) -> Any | None:
 
         ```
     """
-    if not text.startswith("["):
+    if not text.startswith("[") or not _open_json_brackets(text):
         return None
-    # The outermost open bracket is the list, the next one starts the cut-off item.
-    opened = _open_json_brackets(text)
-    if len(opened) < 2:
-        return None
-    return recover_truncated_qwen_2_5_vl_response(text[: opened[1]])
+    decoder = json.JSONDecoder()
+    items = []
+    position = 1
+    while position < len(text):
+        start = _JSON_WHITESPACE.match(text, position)
+        assert start is not None
+        try:
+            item, position = decoder.raw_decode(text, start.end())
+        except (ValueError, RecursionError):
+            break
+        end = _JSON_WHITESPACE.match(text, position)
+        assert end is not None
+        position = end.end()
+        if position == len(text):
+            items.append(item)
+            break
+        if text[position] != ",":
+            break
+        items.append(item)
+        position += 1
+    return items
 
 
 def _decode_lone_objects(text: str, box_key: str) -> list[dict[str, Any]]:
@@ -714,13 +742,14 @@ def from_qwen_2_5_vl(
             are normalized.
         resolution_wh: Target width and height to scale bounding boxes.
         classes: Optional list of valid class names to filter results. If provided,
-            only boxes with labels in this list are returned.
+            only boxes with a single label in this list are returned. A list
+            containing exactly one label is treated as that label.
 
     Returns:
-        A tuple of `(xyxy, class_id, class_name)` where `xyxy` is an array of
-            shape `(N, 4)` in `(x_min, y_min, x_max, y_max)` format, `class_id`
-            is an optional array of shape `(N,)` with class indices, and
-            `class_name` is an array of shape `(N,)` with class names.
+        A tuple of `(xyxy, class_id, class_name)` where `xyxy` has shape
+            `(N, 4)` and `class_id` is an optional array of shape `(N,)`.
+            `class_name` has shape `(N,)` for scalar names. Without a class
+            filter, compatible list labels retain their trailing dimensions.
 
     Raises:
         ValueError: If `input_wh` or `resolution_wh` is not a tuple of two
@@ -733,8 +762,10 @@ def from_qwen_2_5_vl(
     response = result.strip()
     # Decode from the detection array itself so Markdown fences and backticks
     # inside JSON strings never become payload delimiters.
-    start = _find_qwen_detection_array(response)
-    text = re.sub(r"```$", "", response[start:]).strip()
+    # Ignore the final fence before choosing between enclosing and nested arrays.
+    payload = response.removesuffix("```").rstrip()
+    start = _find_qwen_detection_array(payload)
+    text = payload[start:].strip()
 
     # Recovery reads the unsliced response first: the last closing bracket can
     # belong to an unfinished box rather than the outer array.
@@ -750,11 +781,10 @@ def from_qwen_2_5_vl(
         # dropped before the items in front of it are decoded.
         data = _recover_items_before_cut(unsliced)
     except ValueError:
-        repaired = recover_truncated_qwen_2_5_vl_response(unsliced)
-        # The last `]` can close the box of a complete item, so slicing there would
-        # drop that item with the cut-off one.
+        # Recover complete top-level items before trying legacy malformed JSON repair.
+        repaired = _recover_items_before_cut(unsliced)
         if repaired is None:
-            repaired = _recover_items_before_cut(unsliced)
+            repaired = recover_truncated_qwen_2_5_vl_response(unsliced)
         if repaired is None:
             repaired = recover_truncated_qwen_2_5_vl_response(text)
         if repaired is not None:
@@ -791,10 +821,18 @@ def from_qwen_2_5_vl(
         box = _as_finite_box(item["bbox_2d"])
         if box is None:
             continue
+        label = item["label"]
+        if classes is not None:
+            # Normalize each single name before comparing its shape with siblings.
+            while isinstance(label, (list, tuple)) and len(label) == 1:
+                label = label[0]
+            if isinstance(label, (list, tuple)):
+                continue
         boxes_list.append(box)
-        labels_list.append(item["label"])
+        labels_list.append(label)
 
-    boxes_list, labels_list = _drop_unstackable_labels(boxes_list, labels_list)
+    if classes is None:
+        boxes_list, labels_list = _drop_unstackable_labels(boxes_list, labels_list)
     if not boxes_list:
         return (np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str))
 

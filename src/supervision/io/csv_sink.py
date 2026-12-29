@@ -42,8 +42,8 @@ def _prints_every_timestamp(dates: np.ndarray) -> bool:
         dates: A `datetime64` array, possibly masked.
 
     Returns:
-        `False` when NumPy leaves out values of a long array, or when a count that is
-        not masked wraps while NumPy converts it to a date.
+        `False` when NumPy shortens the array, applies a custom timestamp
+        formatter, or wraps an unmasked count during date conversion.
 
     Example:
         ```pycon
@@ -56,12 +56,18 @@ def _prints_every_timestamp(dates: np.ndarray) -> bool:
     """
     longest_axis = max(dates.shape)
     options = np.get_printoptions()
+    formatters = options["formatter"] or {}
+    if "all" in formatters or "datetime" in formatters:
+        return False
     is_shortened = dates.size > options["threshold"]
     if is_shortened and longest_axis > 2 * options["edgeitems"]:
         return False
     # NumPy silently drops the middle of an axis when it prints a masked array.
     longest_masked_axis = 1500 if dates.ndim == 1 else 100
     has_mask = np.ma.getmask(dates) is not np.ma.nomask
+    # Masked arrays display via an object array, so its formatter can replace dates.
+    if has_mask and "object" in formatters:
+        return False
     if has_mask and longest_axis > longest_masked_axis:
         return False
 

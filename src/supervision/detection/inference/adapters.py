@@ -329,7 +329,9 @@ def _decode_rle_mask(
     # A zero-pixel RLE can pass the decoder's count check but cannot be resized.
     if min(mask_wh) <= 0:
         raise ValueError("COCO RLE mask dimensions must be positive.")
-    grid_area = int(mask_wh[0]) * int(mask_wh[1])
+    # NumPy integer dimensions must not overflow the dense decoder's grid product.
+    mask_wh = (operator.index(mask_wh[0]), operator.index(mask_wh[1]))
+    grid_area = mask_wh[0] * mask_wh[1]
     image_area = int(image_wh[0]) * int(image_wh[1])
     # An empty image size is left to the resize below, which rejects it.
     if 0 < image_area < grid_area:

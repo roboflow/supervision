@@ -313,6 +313,37 @@ def _add_padding(coordinate: float, padding: float, sides: int) -> float:
     return _box_exact_integer(exact, promoted, wider=(np.int64,))
 
 
+def _rect_far_edge(origin: float, extent: float) -> float:
+    """Add integer rectangle fields exactly, preserving their type when it fits.
+
+    Example:
+        ```pycon
+        >>> int(_rect_far_edge(np.uint8(249), np.uint8(12)))
+        261
+
+        ```
+    """
+    if not isinstance(origin, np.integer) and not isinstance(extent, np.integer):
+        return origin + extent
+    start, size = _unbox_coordinate(origin), _unbox_coordinate(extent)
+    if not isinstance(start, int) or not isinstance(size, int):
+        return origin + extent
+
+    exact = start + size
+    try:
+        # Use the scalar operation only to identify the promoted type.
+        with np.errstate(over="ignore"):
+            promoted = origin + extent
+    except OverflowError:
+        # Use zero NumPy scalars without constructing a Python integer subclass.
+        origin_zero = origin.dtype.type(0) if isinstance(origin, np.integer) else 0
+        extent_zero = extent.dtype.type(0) if isinstance(extent, np.integer) else 0
+        promoted = origin_zero + extent_zero
+    if isinstance(promoted, np.generic):
+        return _box_exact_integer(exact, promoted)
+    return exact
+
+
 def _is_integral(value: float) -> bool:
     """Check that a float or NumPy longdouble is finite with no fractional part.
 
@@ -524,7 +555,10 @@ class Rect:
     def bottom_right(self) -> Point:
         """Return the bottom-right corner as a
         :class:`~supervision.geometry.core.Point`."""
-        return Point(x=self.x + self.width, y=self.y + self.height)
+        return Point(
+            x=_rect_far_edge(self.x, self.width),
+            y=_rect_far_edge(self.y, self.height),
+        )
 
     def pad(self, padding: int) -> Rect:
         """Return a rectangle expanded by `padding` pixels on every side.
@@ -545,8 +579,8 @@ class Rect:
         return (
             int(self.x),
             int(self.y),
-            int(self.x + self.width),
-            int(self.y + self.height),
+            int(_rect_far_edge(self.x, self.width)),
+            int(_rect_far_edge(self.y, self.height)),
         )
 
 

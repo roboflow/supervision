@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
@@ -865,9 +866,23 @@ def test_rle_size_mismatch_resizes_dense_mask() -> None:
     assert masks[0].sum() > 0
 
 
+def _sample_rle_counts(
+    counts: str, mask_wh: tuple[int, int], image_wh: tuple[int, int]
+) -> np.ndarray:
+    """Decode compressed runs with the sampler for resize parity tests."""
+    return _sample_rle_mask(_rle_run_lengths(counts, mask_wh), mask_wh, image_wh)
+
+
 class TestDecodeRleMask:
     """Check RLE decoding at the image size against a decode and resize."""
 
+    @pytest.mark.parametrize(
+        "decode",
+        [
+            pytest.param(_decode_rle_mask, id="decoder"),
+            pytest.param(_sample_rle_counts, id="sampler"),
+        ],
+    )
     @pytest.mark.parametrize("foreground", [0.0, 0.02, 0.5, 1.0])
     @pytest.mark.parametrize(
         ("mask_wh", "image_wh"),
@@ -884,30 +899,41 @@ class TestDecodeRleMask:
         ],
     )
     def test_matches_nearest_resize_of_full_mask(
-        self, mask_wh: tuple[int, int], image_wh: tuple[int, int], foreground: float
+        self,
+        mask_wh: tuple[int, int],
+        image_wh: tuple[int, int],
+        foreground: float,
+        decode: Callable[[str, tuple[int, int], tuple[int, int]], np.ndarray],
     ) -> None:
-        """Every scale gives the pixels of a nearest-neighbor resize.
-
-        The run sampler is also called directly, because the decoder skips it for grids
-        with many short runs.
-        """
+        """Every scale gives the pixels of a nearest-neighbor resize."""
         width, height = mask_wh
         noise = np.random.default_rng(0).random((height, width))
         # Joining vertical neighbors gives runs that end inside and across columns.
         mask = (noise < foreground) | (np.roll(noise, 1, axis=0) < foreground)
         counts = mask_to_rle(mask, compressed=True)
 
-        decoded = _decode_rle_mask(counts, mask_wh, image_wh)
-        sampled = _sample_rle_mask(_rle_run_lengths(counts, mask_wh), mask_wh, image_wh)
+        assert isinstance(counts, str)
+        decoded = decode(counts, mask_wh, image_wh)
 
         expected = cv2.resize(
             rle_to_mask(counts, mask_wh).astype(np.uint8),
             image_wh,
             interpolation=cv2.INTER_NEAREST,
         ).astype(bool)
-        assert decoded.dtype == sampled.dtype == np.bool_
+        assert decoded.dtype == np.bool_
         np.testing.assert_array_equal(decoded, expected)
-        np.testing.assert_array_equal(sampled, expected)
+
+    @pytest.mark.parametrize("dimension_type", [int, np.uint8])
+    def test_downscales_fragmented_grid_with_integer_dimensions(
+        self, dimension_type: type
+    ) -> None:
+        """Compute dense grid size without overflowing NumPy integer dimensions."""
+        side = dimension_type(16)
+        counts = [0] + [1] * 256
+
+        decoded = _decode_rle_mask(counts, (side, side), (8, 8))
+
+        np.testing.assert_array_equal(decoded, np.ones((8, 8), dtype=bool))
 
     @pytest.mark.parametrize(
         "mask_wh",
@@ -937,8 +963,8 @@ class TestDecodeRleMask:
         np.testing.assert_array_equal(decoded, expected)
         assert peak_bytes < 1_000_000
 
-    def test_fragmented_grid_uses_less_memory_than_sampling_its_runs(self) -> None:
-        """A grid of one-pixel runs is decoded whole, which takes fewer bytes."""
+    def test_fragmented_grid_keeps_traced_peak_below_25_mb(self) -> None:
+        """Decoding a grid of one-pixel runs keeps traced allocations below 25 MB."""
         # The first 300 of 1000 columns are background.
         counts = np.ones(700_001, dtype=np.int32)
         counts[0] = 300_000
@@ -951,7 +977,6 @@ class TestDecodeRleMask:
         expected = np.zeros((40, 40), dtype=bool)
         expected[::2, 12:] = True
         np.testing.assert_array_equal(decoded, expected)
-        # Sampling the runs peaks at 40 MB, decoding the grid at 15 MB.
         assert peak_bytes < 25_000_000
 
     @pytest.mark.parametrize(

@@ -1079,6 +1079,27 @@ class TestCSVSinkArrayData:
         assert "..." not in expected
         assert rows[0]["times"] == expected
 
+    @pytest.mark.parametrize(
+        "formatter",
+        [
+            pytest.param({"datetime": lambda _: "same"}, id="datetime"),
+            pytest.param({"all": lambda _: "same"}, id="all"),
+        ],
+    )
+    def test_custom_numpy_formatter_preserves_dates(
+        self, tmp_path: Path, formatter: Any
+    ) -> None:
+        """A display formatter cannot replace stored date values in a CSV array."""
+        dates = np.array([["2020-01-01", "2020-01-02"]], dtype="M8[D]")
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 10, 10]]), data={"times": dates}
+        )
+
+        with np.printoptions(formatter=formatter):
+            rows = self._write_rows(tmp_path / "times.csv", detections)
+
+        assert json.loads(rows[0]["times"]) == ["2020-01-01", "2020-01-02"]
+
     def test_masked_count_that_wraps_keeps_numpy_text(self, tmp_path: Path) -> None:
         """A hidden count too large for its unit does not change the text of a cell."""
         mask = [False, True]

@@ -623,6 +623,29 @@ class TestQwenCutOffReplies:
 
         assert incomplete_cuts == []
 
+    @pytest.mark.parametrize(
+        "unfinished",
+        [
+            pytest.param('"unfinished }', id="brace-in-cut-string"),
+            pytest.param(
+                '{"metadata": [{"bbox_2d": [1, 2, 3, 4], "label": "dog"}]',
+                id="complete-array-in-cut-metadata",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("fenced", [False, True])
+    def test_keeps_completed_detection_before_cut_suffix(
+        self, unfinished: str, fenced: bool
+    ) -> None:
+        """A truncated outer list keeps its completed detection before the suffix."""
+        reply = f"[{QWEN_CAT_JSON}, {unfinished}"
+        reply = f"```json\n{reply}\n```" if fenced else reply
+
+        boxes, _, names = from_qwen_3_vl(reply, resolution_wh=(1000, 1000))
+
+        np.testing.assert_array_equal(boxes, [[100, 200, 300, 400]])
+        np.testing.assert_array_equal(names, ["cat"])
+
 
 class TestQwenMalformedBoxes:
     """Malformed model boxes do not discard other detections in the response."""
@@ -670,7 +693,7 @@ class TestQwenMalformedBoxes:
             f"[{QWEN_CAT_JSON}, {listed}{ending}", resolution_wh=(1000, 1000)
         )
 
-        assert len(boxes) == 1
+        np.testing.assert_array_equal(boxes, [[100, 200, 300, 400]])
         np.testing.assert_array_equal(names, ["cat"])
 
     def test_keeps_list_labels_of_one_length(self) -> None:
@@ -681,6 +704,60 @@ class TestQwenMalformedBoxes:
 
         assert len(boxes) == 2
         np.testing.assert_array_equal(names, [["dog"], ["cat"]])
+
+    def test_skips_ragged_label_with_matching_outer_length(self) -> None:
+        """A nested list cannot make an otherwise valid label row unstackable."""
+        items = [
+            {"bbox_2d": [1, 2, 3, 4], "label": ["dog", "fox"]},
+            {"bbox_2d": [5, 6, 7, 8], "label": ["cat", ["wolf"]]},
+        ]
+
+        boxes, _, names = from_qwen_3_vl(json.dumps(items), resolution_wh=(1000, 1000))
+
+        np.testing.assert_array_equal(boxes, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(names, [["dog", "fox"]])
+
+    @pytest.mark.parametrize(
+        ("label", "names", "ids", "boxes"),
+        [
+            pytest.param(["cat"], ["cat"], [0], [[1, 2, 3, 4]], id="one-name"),
+            pytest.param(["cat", "dog"], [], [], [], id="multiple-names"),
+        ],
+    )
+    def test_filters_only_single_class_labels(
+        self, label: list[str], names: list[str], ids: list[int], boxes: list[list[int]]
+    ) -> None:
+        """Class filtering can assign one class ID only to an unambiguous label."""
+        response = json.dumps([{"bbox_2d": [1, 2, 3, 4], "label": label}])
+
+        xyxy, class_ids, class_names = from_qwen_3_vl(
+            response, resolution_wh=(1000, 1000), classes=["cat"]
+        )
+
+        np.testing.assert_array_equal(xyxy, np.array(boxes).reshape(-1, 4))
+        np.testing.assert_array_equal(class_ids, ids)
+        np.testing.assert_array_equal(class_names, names)
+
+    @pytest.mark.parametrize(
+        "sibling_label",
+        ["dog", pytest.param(["dog", "fox"], id="multiple-names")],
+    )
+    def test_class_filter_keeps_single_name_beside_incompatible_label(
+        self, sibling_label: str | list[str]
+    ) -> None:
+        """A sibling label of a different shape cannot hide a valid class match."""
+        items = [
+            {"bbox_2d": [1, 2, 3, 4], "label": ["cat"]},
+            {"bbox_2d": [5, 6, 7, 8], "label": sibling_label},
+        ]
+
+        boxes, ids, names = from_qwen_3_vl(
+            json.dumps(items), resolution_wh=(1000, 1000), classes=["cat"]
+        )
+
+        np.testing.assert_array_equal(boxes, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(ids, [0])
+        np.testing.assert_array_equal(names, ["cat"])
 
     def test_returns_empty_when_no_box_is_valid(self) -> None:
         """A response with only malformed boxes returns the standard empty arrays."""

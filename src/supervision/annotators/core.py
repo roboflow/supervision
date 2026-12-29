@@ -658,9 +658,9 @@ class OrientedBoxAnnotator(BaseAnnotator):
                 or `PIL.Image.Image`.
             detections: Object detections to annotate. Oriented corners may have
                 shape `(N, 4, 2)` or `(N, 8)`, or be OpenCV contours of shape
-                `(N, 4, 1, 2)`, `(N, 1, 4, 2)` or `(N, 4, 2, 1)`. Nested corners
-                and contours with another number of points are deprecated in
-                `0.34.4` and raise `ValueError` from `0.37.0`.
+                `(N, 4, 1, 2)`, `(N, 1, 4, 2)` or `(N, 4, 2, 1)`. Contours
+                with a corner count other than four are deprecated in `0.34.4`
+                and raise `ValueError` from `0.37.0`.
             custom_color_lookup: Custom color lookup array.
                 Allows to override the default color mapping strategy.
 
