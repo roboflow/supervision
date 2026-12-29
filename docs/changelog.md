@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `OrientedBoxAnnotator` again draws contours with a corner count other than four. Passing such a contour is deprecated in `0.34.4` and will raise `ValueError` in `0.37.0`. Use four corners per oriented box. ([#3549](https://github.com/roboflow/supervision/pull/3549))
+- **Annotators**: `OrientedBoxAnnotator` again draws contours with a corner count other than four, and corners with more rows than detections. Passing either is deprecated in `0.34.4` and will raise `ValueError` in `0.37.0`. Use one row of four corners per detection. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 
 - **Detections**: Qwen 2.5/3 parsing keeps complete detections before a truncated list item or scalar and accepts lone detection objects before a partial closing fence. Ragged list labels are skipped, preserving siblings whose labels share a shape. Class filters match only unambiguous single names. ([#3549](https://github.com/roboflow/supervision/pull/3549))
 
@@ -25,9 +25,9 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: `LineZone` retries non-finite endpoint projections for every floating-point dtype, and oriented-box anchor selection preserves extended-precision corners for edge comparisons. ([#3549](https://github.com/roboflow/supervision/pull/3549))
 
-- **Video and utilities**: `Rect.pad` restores NumPy promotion for padded fields when the values fit and widens results that would wrap. The far corner is the exact sum of the stored integer fields even when their sum exceeds their dtype. ([#3549](https://github.com/roboflow/supervision/pull/3549))
+- **Video and utilities**: `Rect.pad` restores NumPy promotion for padded fields when the values fit and widens scalar results that would wrap. Array fields follow NumPy's own arithmetic, and `np.timedelta64` padding works again. The far corner is the exact sum of the stored integer fields even when their sum exceeds their dtype. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 
-- **Video and utilities**: Timestamp-based video seeks retain the requested start frame when it is displayed almost simultaneously with its predecessor. ([#3549](https://github.com/roboflow/supervision/pull/3549))
+- **Video and utilities**: Timestamp-based video seeks retain the requested start frame when it is displayed almost simultaneously with its predecessor. In files that support this seek, a `start` equal to the frame count decodes only from the last keyframe. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 
 - **Video and utilities**: `sv.scale_image` gives the `0.34.1` size again for an exact NumPy complex scalar or a plain zero-dimensional complex `ndarray` when the `scale_factor` has a zero imaginary part: a 100 px side times `np.complex128(0.58)` is 57 px, where `0.34.2` returned 58 px against its own release notes. A float `0.58` still gives 58 px. Other complex factors, including scalar and array subclasses, keep their `0.34.2` behavior. Passing a NumPy complex factor with a zero imaginary part stays deprecated. The `0.34.2` size was wrong against that promise, so it changed without a deprecation period. ([#3445](https://github.com/roboflow/supervision/pull/3445))
 
@@ -65,7 +65,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 
-- **Video and utilities**: `Vector.center` avoids intermediate wraparound and overflow while restoring NumPy's midpoint result types. It widens a result when the promoted type would overflow. Large Python integers also work with floating-point coordinates when representable. ([#3448](https://github.com/roboflow/supervision/pull/3448), [#3549](https://github.com/roboflow/supervision/pull/3549))
+- **Video and utilities**: `Vector.center` avoids intermediate wraparound and overflow while restoring NumPy's midpoint result types. It widens a result when the promoted type would overflow. Large Python integers also work with floating-point coordinates when representable. ([#3448](https://github.com/roboflow/supervision/pull/3448), [#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 
 - **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
 
