@@ -583,6 +583,7 @@ def _drop_unstackable_labels(
 
     Labels that are not lists win when the response holds any. Otherwise the first
     list that NumPy can stack sets the shape, and lists of another shape are skipped.
+    A tuple, which a Python-style response can hold, counts as a list.
 
     Args:
         boxes: One box per detection.
