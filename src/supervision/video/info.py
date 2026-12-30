@@ -67,7 +67,9 @@ def _video_timing(video_path: str) -> tuple[float, int] | None:
             last_interval = 0.0
             for frame in container.decode(video=0):
                 count += 1
-                if frame.time is not None:
+                # Without a time base, PyAV gives NaN as the time or divides by zero.
+                # PyAV reports an unset time base as None, or as zero from 19.1.
+                if frame.time_base and frame.time is not None:
                     timestamp_count += 1
                     if first_time is None:
                         first_time = frame.time
@@ -76,7 +78,7 @@ def _video_timing(video_path: str) -> tuple[float, int] | None:
                     last_time = frame.time
                     last_duration = (
                         float(frame.duration * frame.time_base)
-                        if frame.duration is not None and frame.time_base is not None
+                        if frame.duration is not None
                         else 0.0
                     )
     except (av.FFmpegError, OSError) as exc:
