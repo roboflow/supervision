@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `sv.process_video` with `preserve_audio=True` keeps the output's usual permissions on Linux and macOS. Before, only the file's owner could open the video, even if an existing target was shared.
+
 ## Releases
 
 Each release links to its GitHub release page.

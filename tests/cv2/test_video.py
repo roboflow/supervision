@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import stat
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -727,6 +728,44 @@ def test_mux_audio_leaves_target_unchanged_on_failure(tmp_path: Path) -> None:
     _mux_audio(str(tmp_path / "missing.mp4"), str(target_path))
 
     assert target_path.read_bytes() == original
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+@pytest.mark.parametrize(
+    "mode",
+    [
+        pytest.param(0o644, id="world-readable"),
+        pytest.param(0o664, id="group-writable"),
+        pytest.param(0o600, id="private"),
+    ],
+)
+def test_mux_audio_keeps_permissions(tmp_path: Path, mode: int) -> None:
+    """Adding audio neither hides the video from other users nor exposes it."""
+    source_path = tmp_path / "source_with_audio.mp4"
+    target_path = tmp_path / "target.mp4"
+    _write_video_with_audio(source_path)
+    _write_video(target_path, [0, 40, 80])
+    target_path.chmod(mode)
+
+    _mux_audio(str(source_path), str(target_path))
+
+    with av.open(str(target_path)) as output:
+        assert len(output.streams.audio) == 1
+    assert stat.S_IMODE(target_path.stat().st_mode) == mode
+
+
+def test_mux_audio_adds_audio_where_permissions_are_fixed(tmp_path: Path) -> None:
+    """A file system that rejects permission changes does not cost the audio."""
+    source_path = tmp_path / "source_with_audio.mp4"
+    target_path = tmp_path / "target.mp4"
+    _write_video_with_audio(source_path)
+    _write_video(target_path, [0, 40, 80])
+
+    with patch("os.chmod", side_effect=PermissionError("Operation not permitted")):
+        _mux_audio(str(source_path), str(target_path))
+
+    with av.open(str(target_path)) as output:
+        assert len(output.streams.audio) == 1
 
 
 @pytest.mark.parametrize("video_start", [0, 2])
