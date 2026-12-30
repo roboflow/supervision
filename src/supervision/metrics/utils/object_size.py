@@ -442,7 +442,8 @@ def get_detection_areas(
         return _geometry_areas(detections, metric_target)
     areas, is_missing = stored
     if is_missing.any():
-        areas[is_missing] = _geometry_areas(detections, metric_target)[is_missing]
+        missing = cast("Detections", detections[is_missing])
+        areas[is_missing] = _geometry_areas(missing, metric_target)
     return areas
 
 
@@ -511,6 +512,6 @@ def get_detection_size_category(
     areas, is_missing = stored
     categories = get_area_size_category(areas)
     if is_missing.any():
-        geometry_categories = _geometry_size_category(detections, metric_target)
-        categories[is_missing] = geometry_categories[is_missing]
+        missing = cast("Detections", detections[is_missing])
+        categories[is_missing] = _geometry_size_category(missing, metric_target)
     return categories

@@ -731,6 +731,15 @@ def test_rect_from_xyxy_does_not_wrap_integers(
     assert rect.as_xyxy_int_tuple() == corners
 
 
+def test_rect_from_mixed_integer_corners_keeps_far_corner() -> None:
+    """Corners that NumPy subtracts as floats still lead back to the far corner."""
+    near, far = np.int64(2**53 + 1), np.uint64(2**53 + 2)
+
+    rect = Rect.from_xyxy((near, 0, far, 1))
+
+    assert rect.as_xyxy_int_tuple()[2] == 2**53 + 2
+
+
 def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
     """Padding a box near the origin moves its integer corners below zero."""
     corners = np.array([3, 5, 119, 102], dtype=np.uint16)

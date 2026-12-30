@@ -315,6 +315,23 @@ def test_masked_area_is_taken_from_metric_target(
     np.testing.assert_array_equal(areas, [2500.0, geometry_area, np.nan])
 
 
+def test_only_masked_areas_are_measured() -> None:
+    """A box whose own area is given is not measured, so it cannot overflow."""
+    detections = Detections(
+        xyxy=np.array([[0, 0, 1e200, 1e200], [0, 0, 10, 10]]),
+        data={AREA_DATA_FIELD: np.ma.array([2500.0, 1.0], mask=[False, True])},
+    )
+
+    with np.errstate(over="raise"):
+        areas = get_detection_areas(detections)
+        categories = get_detection_size_category(detections)
+
+    np.testing.assert_array_equal(areas, [2500.0, 100.0])
+    np.testing.assert_array_equal(
+        categories, [ObjectSizeCategory.MEDIUM.value, ObjectSizeCategory.SMALL.value]
+    )
+
+
 @pytest.mark.parametrize(
     ("origin", "width", "height", "expected_category"),
     [

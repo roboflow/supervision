@@ -302,7 +302,11 @@ def _rect_extent(near: float, far: float) -> float:
     """
     if _is_integer_scalar(near) and _is_integer_scalar(far):
         # Moving the far corner back by the near one is what padding does to an origin.
-        return _add_padding(far, near, sides=-1)
+        extent = _add_padding(far, near, sides=-1)
+        # Mixed `int64` and `uint64` corners subtract as floats, which cannot wrap.
+        # Their rounded difference is the one that leads back to the far corner.
+        if not isinstance(extent, np.floating):
+            return extent
     return far - near
 
 

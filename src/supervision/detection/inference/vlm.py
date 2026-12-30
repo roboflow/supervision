@@ -401,8 +401,10 @@ _JSON_PIECES = re.compile(r'"(?:\\.|[^"\\])*"?|[\[\]{}]|[^"\[\]{}]+')
 _JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
 
 #: Match the rest of a cut-off text from the place where decoding fails: a string, or
-#: what is left of a literal, number or unicode escape, or nothing.
-_CUT_TOKEN = re.compile(r'(?:"(?:\\.|[^"\\])*\\?|[-+.\w]*)[ \t\r\n]*')
+#: what is left of a literal, number or unicode escape, or nothing. Blanks at the
+#: end of a string are matched only after a lone backslash, because the string already
+#: holds them otherwise, and matching them twice would take quadratic time.
+_CUT_TOKEN = re.compile(r'"(?:\\.|[^"\\])*(?:\\[ \t\r\n]*)?|[-+.\w]*[ \t\r\n]*')
 
 #: Endings that, before its closing bracket, complete a JSON value cut anywhere.
 _JSON_ENDINGS = [
