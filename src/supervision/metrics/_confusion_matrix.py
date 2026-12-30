@@ -46,6 +46,7 @@ from supervision.metrics.mean_average_precision import (
 )
 from supervision.metrics.utils.object_size import (
     ObjectSizeCategory,
+    _normalize_obb_corners,
     get_detection_size_category,
 )
 from supervision.metrics.utils.utils import ensure_pandas_installed
@@ -399,7 +400,7 @@ def _detections_content_for_target(
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         obb = detections.data.get(ORIENTED_BOX_COORDINATES)
         if obb is not None and len(obb) > 0:
-            result_obb: npt.NDArray[Any] = np.array(obb)
+            result_obb: npt.NDArray[Any] = _normalize_obb_corners(np.array(obb))
             # Widen half-precision corners to float32; float16 overflows above 65504.
             if np.issubdtype(result_obb.dtype, np.float16):
                 result_obb = result_obb.astype(np.float32)

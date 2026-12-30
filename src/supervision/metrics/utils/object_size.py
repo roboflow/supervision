@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -208,6 +208,33 @@ def get_mask_size_category(
     return result
 
 
+def _normalize_obb_corners(xyxyxyxy: npt.NDArray[Any]) -> npt.NDArray[Any]:
+    """Return oriented boxes shaped ``(N, 4, 2)``, accepting flat ``(N, 8)``.
+
+    Args:
+        xyxyxyxy: Oriented box corners shaped ``(N, 4, 2)`` or ``(N, 8)``.
+
+    Returns:
+        Array of shape ``(N, 4, 2)`` preserving the input dtype.
+
+    Raises:
+        ValueError: If ``xyxyxyxy`` is not shaped ``(N, 4, 2)`` or ``(N, 8)``.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> _normalize_obb_corners(np.zeros((1, 8))).shape
+        (1, 4, 2)
+
+        ```
+    """
+    if xyxyxyxy.ndim == 2 and xyxyxyxy.shape[1] == 8:
+        return xyxyxyxy.reshape(-1, 4, 2)
+    if xyxyxyxy.ndim == 3 and xyxyxyxy.shape[1:] == (4, 2):
+        return xyxyxyxy
+    raise ValueError("Oriented bounding boxes must be shaped (N, 4, 2) or (N, 8)")
+
+
 def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.int_]:
     """Get the size category of a oriented bounding boxes array.
 
@@ -237,8 +264,7 @@ def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.in
         ```
     """
     _check_real_coordinates(xyxyxyxy)
-    if len(xyxyxyxy.shape) != 3 or xyxyxyxy.shape[1] != 4 or xyxyxyxy.shape[2] != 2:
-        raise ValueError("Oriented bounding boxes must be shaped (N, 4, 2)")
+    xyxyxyxy = _normalize_obb_corners(xyxyxyxy)
 
     coordinates: npt.NDArray[np.number] | npt.NDArray[np.object_]
     if np.issubdtype(xyxyxyxy.dtype, np.integer):
@@ -331,10 +357,9 @@ def _mask_areas(mask: npt.NDArray[np.bool_] | CompactMask) -> npt.NDArray[np.flo
 
 
 def _obb_areas(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.float64]:
-    """Pixel areas of oriented boxes shaped ``(N, 4, 2)``."""
+    """Pixel areas of oriented boxes shaped ``(N, 4, 2)`` or ``(N, 8)``."""
     _check_real_coordinates(xyxyxyxy)
-    if len(xyxyxyxy.shape) != 3 or xyxyxyxy.shape[1] != 4 or xyxyxyxy.shape[2] != 2:
-        raise ValueError("Oriented bounding boxes must be shaped (N, 4, 2)")
+    xyxyxyxy = _normalize_obb_corners(xyxyxyxy)
     if np.issubdtype(xyxyxyxy.dtype, np.integer):
         exact_coordinates = xyxyxyxy.astype(object)
         coordinates = exact_coordinates - exact_coordinates[:, :1]

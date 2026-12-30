@@ -9,6 +9,10 @@ from supervision.metrics.mean_average_precision import MeanAveragePrecision
 from supervision.metrics.mean_average_recall import MeanAverageRecall
 from supervision.metrics.precision import Precision
 from supervision.metrics.recall import Recall
+from supervision.metrics.utils.object_size import (
+    _obb_areas,
+    get_obb_size_category,
+)
 
 
 def _non_square_obb_detections(confidence: bool = False) -> Detections:
@@ -229,3 +233,49 @@ def test_oriented_box_iou_on_threshold_matches_like_axis_aligned_box(
         np.isclose(boxes_result.iou_thresholds, threshold)
     )[0]
     assert getattr(obb_result, scores_name)[..., threshold_index] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    ("metric_class", "score_attr"),
+    [
+        pytest.param(MeanAverageRecall, "mAR_at_100", id="mean-average-recall"),
+        pytest.param(Precision, "precision_at_50", id="precision"),
+        pytest.param(Recall, "recall_at_50", id="recall"),
+        pytest.param(F1Score, "f1_50", id="f1-score"),
+        pytest.param(MeanAveragePrecision, "map50", id="mean-average-precision"),
+    ],
+)
+def test_obb_metrics_accept_flat_xyxyxyxy_layout(
+    metric_class: type, score_attr: str
+) -> None:
+    """All OBB metrics accept flat (N, 8) oriented box coordinate arrays."""
+    flat_obb = np.array([[0, 0, 10, 0, 10, 10, 0, 10]], dtype=np.float32)
+    predictions = Detections(
+        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+        class_id=np.array([0]),
+        confidence=np.array([0.9], dtype=np.float32),
+        data={ORIENTED_BOX_COORDINATES: flat_obb},
+    )
+    targets = Detections(
+        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+        class_id=np.array([0]),
+        data={ORIENTED_BOX_COORDINATES: flat_obb},
+    )
+
+    result = (
+        metric_class(metric_target=MetricTarget.ORIENTED_BOUNDING_BOXES)
+        .update([predictions], [targets])
+        .compute()
+    )
+
+    assert getattr(result, score_attr) == pytest.approx(1.0)
+
+
+def test_obb_size_rejects_malformed_shape() -> None:
+    """Oriented box arrays with invalid shapes still raise ValueError."""
+    bad = np.zeros((1, 6), dtype=np.float32)
+
+    with pytest.raises(ValueError, match=r"\(N, 4, 2\) or \(N, 8\)"):
+        get_obb_size_category(bad)
+    with pytest.raises(ValueError, match=r"\(N, 4, 2\) or \(N, 8\)"):
+        _obb_areas(bad)
