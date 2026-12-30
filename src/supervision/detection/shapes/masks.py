@@ -248,7 +248,7 @@ def calculate_masks_centroids(
     # decimal cancellation snaps to (0, 0) without suppressing resolvable mass.
     tol_factor = (
         min(
-            8.0 * float(np.finfo(cast(np.dtype[np.floating[Any]], masks.dtype)).eps),
+            8.0 * float(np.finfo(cast("np.dtype[np.floating[Any]]", masks.dtype)).eps),
             1e-3,
         )
         if masks.dtype.kind == "f"
