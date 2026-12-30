@@ -1,9 +1,11 @@
 """Test tiled inference and translation of per-tile detections."""
 
+import pickle
 import threading
 import warnings
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from copy import copy, deepcopy
 from types import SimpleNamespace
 from typing import Any
 
@@ -714,7 +716,7 @@ def test_threaded_out_of_bounds_tiles_warn_once() -> None:
     )
     # Every worker reaches the lock before any sets the flag, so only the check
     # repeated under the lock can keep the warning to one.
-    slicer._out_of_slice_bounds_lock = _WorkerBarrierLock(workers=4)  # type: ignore[assignment]
+    slicer._locks.bounds_warning = _WorkerBarrierLock(workers=4)  # type: ignore[assignment]
     image = np.zeros((512, 512, 3), dtype=np.uint8)
 
     with warnings.catch_warnings(record=True) as recorded_warnings:
@@ -723,6 +725,67 @@ def test_threaded_out_of_bounds_tiles_warn_once() -> None:
 
     messages = [str(w.message) for w in recorded_warnings]
     assert sum("outside the slice bounds" in message for message in messages) == 1
+
+
+def _tagged_box_past_tile_edge(tile: np.ndarray) -> Detections:
+    """Return a box wider than its tile, with metadata that differs per tile."""
+    return Detections(
+        xyxy=np.array([[4, 5, 40, 12]], dtype=float),
+        confidence=np.array([0.9]),
+        class_id=np.array([0]),
+        metadata={"tile": int(tile[0, 0, 0])},
+    )
+
+
+def _pickle_round_trip(slicer: InferenceSlicer) -> InferenceSlicer:
+    """Return the slicer a worker process would receive."""
+    restored: InferenceSlicer = pickle.loads(pickle.dumps(slicer))  # noqa: S301
+    return restored
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        pytest.param(copy, id="copy"),
+        pytest.param(deepcopy, id="deepcopy"),
+        pytest.param(_pickle_round_trip, id="pickle"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("original_warned", "expected_warnings"),
+    [
+        pytest.param(False, 1, id="unused-original"),
+        pytest.param(True, 0, id="original-already-warned"),
+    ],
+)
+def test_inference_slicer_duplicate_detects_and_warns_once(
+    duplicate: Callable[[InferenceSlicer], InferenceSlicer],
+    original_warned: bool,
+    expected_warnings: int,
+) -> None:
+    """A duplicate finds the same boxes and repeats no one-time warning."""
+    image = np.zeros((32, 96, 3), dtype=np.uint8)
+    image[:, 32:64] = 1
+    image[:, 64:] = 2
+    slicer = InferenceSlicer(
+        callback=_tagged_box_past_tile_edge,
+        slice_wh=32,
+        overlap_wh=0,
+        thread_workers=2,
+    )
+    slicer._out_of_slice_bounds_warned = original_warned
+    slicer._dropped_metadata_warned = original_warned
+    duplicated = duplicate(slicer)
+
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always", SupervisionWarnings)
+        results = [duplicated(image) for _ in range(2)]
+
+    expected_boxes = [[4, 5, 40, 12], [36, 5, 72, 12], [68, 5, 104, 12]]
+    assert [result.xyxy.tolist() for result in results] == [expected_boxes] * 2
+    messages = [str(w.message) for w in recorded]
+    for problem in ("outside the slice bounds", "dropped metadata keys"):
+        assert sum(problem in message for message in messages) == expected_warnings
 
 
 def test_run_callback_warns_when_detections_have_negative_coordinates() -> None:

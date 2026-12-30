@@ -326,6 +326,35 @@ def move_detections(
     )
 
 
+class _SlicerLocks:
+    """Locks of one slicer, created anew when the slicer is deep-copied or unpickled.
+
+    ``threading.Lock`` objects can be neither deep-copied nor pickled, and neither
+    can an object that holds one directly. A shallow copy of the slicer shares this
+    holder, so both still take turns reading one raster.
+
+    Example:
+        ```pycon
+        >>> from copy import deepcopy
+        >>> locks = _SlicerLocks()
+        >>> with locks.raster_read:
+        ...     deepcopy(locks).raster_read.locked()
+        False
+
+        ```
+    """
+
+    def __init__(self) -> None:
+        """Create free locks for the one-time warnings and for raster reads."""
+        self.bounds_warning = threading.Lock()
+        self.merge_warning = threading.Lock()
+        self.raster_read = threading.Lock()
+
+    def __reduce__(self) -> tuple[type[_SlicerLocks], tuple[()]]:
+        """Rebuild with new locks, because a held lock has no meaning in a copy."""
+        return type(self), ()
+
+
 class InferenceSlicer:
     """Perform tiled inference on large images by slicing them into overlapping patches.
 
@@ -340,6 +369,11 @@ class InferenceSlicer:
     tracker IDs before merging and emits a
     :class:`~supervision.utils.internal.SupervisionWarnings` warning once per
     instance. Empty slices are ignored when checking tracker ID consistency.
+
+    A slicer can be deep-copied or pickled if its callback can be, for example to
+    send it to a ``multiprocessing`` worker. A function defined at module level can
+    be pickled; a lambda or a nested function cannot. A copy does not repeat the
+    one-time warnings that the original has already emitted.
 
     Args:
         callback: Inference function called for each slice (or batch of slices).
@@ -554,11 +588,9 @@ class InferenceSlicer:
         self.compact_masks = compact_masks
         self.batch_size = batch_size
         self._out_of_slice_bounds_warned: bool = False
-        self._out_of_slice_bounds_lock = threading.Lock()
         self._dropped_metadata_warned: bool = False
         self._dropped_tracker_ids_warned: bool = False
-        self._merge_warning_lock = threading.Lock()
-        self._raster_read_lock = threading.Lock()
+        self._locks = _SlicerLocks()
 
     def __call__(self, image: ImageType | WindowedRasterDataset) -> Detections:
         """Perform tiled inference on the full image and return merged detections.
@@ -843,7 +875,7 @@ class InferenceSlicer:
 
         self._warn_dropped_metadata(dropped_keys)
         if mixed_tracker_ids and not self._dropped_tracker_ids_warned:
-            with self._merge_warning_lock:
+            with self._locks.merge_warning:
                 if not self._dropped_tracker_ids_warned:
                     self._dropped_tracker_ids_warned = True
                     warnings.warn(
@@ -859,7 +891,7 @@ class InferenceSlicer:
         """Warn once per slicer instance about metadata keys lost while merging."""
         if not dropped_keys or self._dropped_metadata_warned:
             return
-        with self._merge_warning_lock:
+        with self._locks.merge_warning:
             # Re-check under the lock so concurrent calls warn exactly once.
             if self._dropped_metadata_warned:
                 return
@@ -954,7 +986,7 @@ class InferenceSlicer:
 
             ```
         """
-        with self._out_of_slice_bounds_lock:
+        with self._locks.bounds_warning:
             # Re-check under the lock to ensure correctness with multiple threads.
             if self._out_of_slice_bounds_warned or len(detections) == 0:
                 return
@@ -997,7 +1029,7 @@ class InferenceSlicer:
             x_min, y_min, x_max, y_max = (int(v) for v in offset)
             # rasterio tuple window: ((row_start, row_stop), (col_start, col_stop))
             window = ((y_min, y_max), (x_min, x_max))
-            with self._raster_read_lock:
+            with self._locks.raster_read:
                 bands = image.read(window=window)  # shape (channels, height, width)
             image_slice = np.ascontiguousarray(
                 np.transpose(bands, (1, 2, 0))
@@ -1063,7 +1095,7 @@ class InferenceSlicer:
             for offset in offsets:
                 x_min, y_min, x_max, y_max = (int(v) for v in offset)
                 window = ((y_min, y_max), (x_min, x_max))
-                with self._raster_read_lock:
+                with self._locks.raster_read:
                     bands = image.read(window=window)
                 slices.append(np.ascontiguousarray(np.transpose(bands, (1, 2, 0))))
             resolution_wh = (image.width, image.height)

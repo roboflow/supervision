@@ -3,6 +3,8 @@
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from copy import copy, deepcopy
 
 import numpy as np
 import pytest
@@ -384,8 +386,17 @@ class TestInferenceSlicerGeoTIFF:
             expected_mask[y1:y2, x1:x2] = True
             np.testing.assert_array_equal(mask, expected_mask)
 
+    @pytest.mark.parametrize(
+        "prepare",
+        [
+            pytest.param(lambda slicer: slicer, id="original"),
+            pytest.param(deepcopy, id="deepcopy"),
+        ],
+    )
     def test_thread_workers_with_raster_serializes_reads(
-        self, fn_fixed_detection_callback: TileCallback
+        self,
+        prepare: Callable[[InferenceSlicer], InferenceSlicer],
+        fn_fixed_detection_callback: TileCallback,
     ) -> None:
         """Raster reads are serialized even when thread_workers > 1."""
         rng = np.random.default_rng(3)
@@ -399,7 +410,21 @@ class TestInferenceSlicerGeoTIFF:
             thread_workers=4,
         )
 
-        slicer(dataset)
+        prepare(slicer)(dataset)
+
+        assert dataset.peak_concurrent == 1
+
+    def test_shallow_copies_serialize_reads_of_one_raster(
+        self, fn_fixed_detection_callback: TileCallback
+    ) -> None:
+        """A slicer and its shallow copy never read a shared raster together."""
+        dataset = _ConcurrencyCheckDataset(np.zeros((256, 256, 3), dtype=np.uint8))
+        slicer = InferenceSlicer(
+            callback=fn_fixed_detection_callback, slice_wh=64, overlap_wh=0
+        )
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            list(executor.map(lambda each: each(dataset), [slicer, copy(slicer)]))
 
         assert dataset.peak_concurrent == 1
 
