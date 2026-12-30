@@ -316,12 +316,28 @@ def test_group_coco_annotations_by_image_id(
         pytest.param(
             np.array([0, 0, 300, 300], dtype=np.float16), 90000.0, id="float16"
         ),
+        pytest.param(
+            np.array([0, 0, 2**53 + 1, 3], dtype=np.int64),
+            float((2**53 + 1) * 3),
+            id="int64-round-after-multiplication",
+        ),
+        pytest.param(
+            np.array(
+                [0, 0, np.longdouble(32) - 2.0**-49, np.longdouble(32) - 2.0**-49]
+            ),
+            np.nextafter(1024.0, 0.0),
+            id="longdouble-below-small-object-threshold",
+            marks=pytest.mark.skipif(
+                np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+                reason="longdouble must have more precision than float64",
+            ),
+        ),
     ],
 )
 def test_coco_annotations_to_detections_defaults_missing_area_and_iscrowd(
     bbox: list[int] | np.ndarray, expected_area: float
 ) -> None:
-    """With masks disabled, the COCO box-area fallback handles narrow NumPy dtypes."""
+    """With masks disabled, box area avoids overflow and premature rounding."""
     annotation = {
         "id": 1,
         "image_id": 1,
