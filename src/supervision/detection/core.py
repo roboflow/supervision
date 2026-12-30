@@ -2914,6 +2914,22 @@ class Detections:
             for key in shared_keys
             if any(isinstance(d.data[key], np.ndarray) for d in contributors)
         }
+        converted_array_fields: dict[str, list[Any]] = {}
+        if nonempty:
+            for key in array_keys:
+                converted = [as_array_unless_ragged(d.data[key]) for d in contributors]
+                # Only promote lists when every contributor converts to a shape
+                # that merge_data can stack; otherwise keep original values so
+                # merge_data preserves a ragged list.
+                if (
+                    key != ORIENTED_BOX_COORDINATES
+                    and all(
+                        isinstance(value, np.ndarray) and value.ndim >= 1
+                        for value in converted
+                    )
+                    and len({(value.ndim, value.shape[1:]) for value in converted}) == 1
+                ):
+                    converted_array_fields[key] = converted
         oriented_shape = None
         # Empty corners may have any shape, so only rows give a layout to follow.
         if nonempty and ORIENTED_BOX_COORDINATES in shared_keys:
@@ -2922,7 +2938,7 @@ class Detections:
             ).shape[1:]
         metadata, _ = merge_metadata_lenient([d.metadata for d in contributors])
         aligned = []
-        for item in contributors:
+        for item_index, item in enumerate(contributors):
             aligned_detections = copy(item)
             if not keep_mask:
                 aligned_detections.mask = None
@@ -2936,9 +2952,8 @@ class Detections:
             for key, value in item.data.items():
                 if key not in shared_keys:
                     continue
-                if nonempty and key in array_keys:
-                    # Ragged lists must reach merge_data without forced conversion.
-                    value = as_array_unless_ragged(value)
+                if key in converted_array_fields:
+                    value = converted_array_fields[key][item_index]
                 aligned_detections.data[key] = value
             if oriented_shape is not None:
                 corners = np.asarray(item.data[ORIENTED_BOX_COORDINATES])
