@@ -840,7 +840,7 @@ class LineZone:
             (start_limit, start, end),
             (end_limit, end, start),
         ):
-            if limit.dtype != np.dtype(np.longdouble):
+            if limit.dtype.kind != "f":
                 continue
             overflowed = ~np.isfinite(limit)
             if overflowed.any():

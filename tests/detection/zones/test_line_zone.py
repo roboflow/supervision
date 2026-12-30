@@ -38,6 +38,11 @@ from tests.helpers import (
 WHITE = [255, 255, 255]
 BLACK = [0, 0, 0]
 
+_requires_wide_longdouble = pytest.mark.skipif(
+    np.finfo(np.longdouble).maxexp <= np.finfo(np.float64).maxexp,
+    reason="longdouble has no extra exponent range beyond float64",
+)
+
 
 class _TiltTransform:
     """A camera motion that moves each point down by `factor` times its x."""
@@ -2646,10 +2651,7 @@ def test_cross_product_preserves_longdouble_sign() -> None:
     assert result.item() == -delta
 
 
-@pytest.mark.skipif(
-    np.finfo(np.longdouble).maxexp <= np.finfo(np.float64).maxexp,
-    reason="longdouble has no extra exponent range beyond float64",
-)
+@_requires_wide_longdouble
 def test_exact_anchor_signs_preserves_anchors_beyond_float64() -> None:
     """Finite longdouble anchors beyond float64 range retain their exact sides."""
     large = np.ldexp(np.longdouble(1), np.finfo(np.float64).maxexp)
@@ -2660,40 +2662,50 @@ def test_exact_anchor_signs_preserves_anchors_beyond_float64() -> None:
     np.testing.assert_array_equal(signs, [1.0, -1.0, 0.0])
 
 
-@pytest.mark.skipif(
-    np.finfo(np.longdouble).maxexp <= np.finfo(np.float64).maxexp,
-    reason="longdouble has no extra exponent range beyond float64",
-)
 @pytest.mark.parametrize(
-    ("exponent", "start", "end", "initial", "past"),
+    ("dtype", "exponent", "start", "end", "initial", "past"),
     [
         pytest.param(
+            np.longdouble,
             np.finfo(np.longdouble).maxexp // 2 + 10,
             (0.0, 0.0),
             (1.0, 1.0),
             (0.25, 0.75),
             (4.0, 0.5),
             id="direction-exceeds-float64",
+            marks=_requires_wide_longdouble,
         ),
         pytest.param(
+            np.longdouble,
             np.finfo(np.longdouble).maxexp - 1,
             (-1.0, -1.0),
             (0.5, 0.5),
             (-0.75, -0.5),
             (31 / 16, -7 / 8),
-            id="opposing-projection-overflow",
+            id="longdouble-projection-overflow",
+            marks=_requires_wide_longdouble,
+        ),
+        pytest.param(
+            np.float64,
+            np.finfo(np.float64).maxexp - 1,
+            (-1.0, -1.0),
+            (0.5, 0.5),
+            (-0.75, -0.5),
+            (31 / 16, -7 / 8),
+            id="float64-projection-overflow",
         ),
     ],
 )
-def test_line_zone_skips_wide_longdouble_observation_past_endpoint(
+def test_line_zone_skips_observation_past_endpoint_near_type_limit(
+    dtype: type[np.floating],
     exponent: int,
     start: tuple[float, float],
     end: tuple[float, float],
     initial: tuple[float, float],
     past: tuple[float, float],
 ) -> None:
-    """A side change beyond an endpoint does not count as a crossing."""
-    large = np.ldexp(np.longdouble(1), exponent)
+    """A side change beyond an endpoint does not count, one within the segment does."""
+    large = np.ldexp(dtype(1), exponent)
     zone = LineZone(
         start=Point(start[0] * large, start[1] * large),
         end=Point(end[0] * large, end[1] * large),
@@ -2701,20 +2713,26 @@ def test_line_zone_skips_wide_longdouble_observation_past_endpoint(
     )
     tracker_id = np.array([1])
     first = Detections(
-        xyxy=np.array([[*initial, *initial]], dtype=np.longdouble) * large,
+        xyxy=np.array([[*initial, *initial]], dtype=dtype) * large,
         tracker_id=tracker_id,
     )
     beyond = Detections(
-        xyxy=np.array([[*past, *past]], dtype=np.longdouble) * large,
+        xyxy=np.array([[*past, *past]], dtype=dtype) * large,
+        tracker_id=tracker_id,
+    )
+    # Swapping x and y mirrors the first anchor across the diagonal line.
+    mirrored = Detections(
+        xyxy=np.array([[*initial[::-1]] * 2], dtype=dtype) * large,
         tracker_id=tracker_id,
     )
     zone.trigger(first)
 
-    crossed_in, crossed_out = zone.trigger(beyond)
+    crossed_beyond = zone.trigger(beyond)
+    crossed_within = zone.trigger(mirrored)
 
-    assert not crossed_in.item()
-    assert not crossed_out.item()
-    assert zone.in_count == zone.out_count == 0
+    assert not np.any(crossed_beyond)
+    assert np.count_nonzero(crossed_within) == 1
+    assert zone.in_count + zone.out_count == 1
 
 
 @pytest.mark.parametrize(
