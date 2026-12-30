@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `sv.process_video(..., preserve_audio=True)` now preserves the source video's relative frame timestamps when remuxing into variable-frame-rate containers (such as MP4, MOV, and Matroska) whenever each processed frame maps cleanly to a unique, uninterrupted source timestamp and positive duration, keeping audio synchronized and `max_frames` audio cutoffs accurate on variable-frame-rate recordings while falling back to constant-rate timestamps otherwise. ([#3567](https://github.com/roboflow/supervision/pull/3567))
+
 ## Releases
 
 Each release links to its GitHub release page.
