@@ -17,7 +17,29 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: On plain 8-bit BGR arrays, `sv.HaloAnnotator` blends only halo pixels when they cover less than half of a strip. It still blends the full strip when halos cover at least half. The output is unchanged for any finite `opacity`. ([#3464](https://github.com/roboflow/supervision/pull/3464))
+- **Video and utilities**: `sv.Rect.from_xyxy` preserves exact extents and reconstructed far corners for integer coordinates, including mixed signed and unsigned 64-bit inputs. `np.int8` corners -100 and 100 give a width of 200 instead of -56. Extents that require widening use `int64` or a Python integer. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Detections**: `sv.Detections.from_inference` validates RLE counts without allocating a dense mask when an ordinary detection needs dense resize to an image with a nonpositive dimension. A valid payload raises `ValueError` in that case. Malformed counts still produce a box-only detection, as does a rejected compact resize. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Datasets and metrics**: A target whose `data["area"]` entry is masked is sized by its box, mask or oriented box, so the hidden value no longer changes size categories or `MeanAverageRecall`. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Annotators**: `OrientedBoxAnnotator` again draws contours with a corner count other than four, corners with more rows than detections, and grids of corners such as `(N, 2, 2, 2)`. Passing any of these is deprecated in `0.34.4` and will raise `ValueError` in `0.37.0`. Use one row of four corners per detection. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554), [#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Detections**: Qwen 2.5/3 parsing keeps complete detections before a truncated list item or scalar and accepts lone detection objects before a partial closing fence. Ragged list labels are skipped, preserving siblings whose labels share a shape. Class filters match only unambiguous single names. ([#3549](https://github.com/roboflow/supervision/pull/3549))
+
+- **Detections**: Qwen 2.5/3 parsing shares cut-off list recovery work across lists left open at the same position, reducing repeated recovery scans on nested replies. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Video and utilities**: `Rect.pad` and `Vector.center` honor the caller’s NumPy error settings for array operands. Scalar padding recovers representable results when doubling the padding would overflow. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Detections**: A Gemini 2.0, 2.5 or 3.5 reply that is a single detection object is read only when its label is a string. A list label there raised `TypeError` or `ValueError`. When a Qwen 2.5/3 reply holds only list labels, detections whose label has the shape of the first one are kept, where labels of different lengths dropped them all. ([#3557](https://github.com/roboflow/supervision/pull/3557))
+
+- **Masks and key points**: SAM 3 skips malformed array payloads in RLE predictions with a warning. Downsampling fragmented RLE grids uses less peak memory, and NumPy integer grid dimensions retain valid detections without overflow. ([#3549](https://github.com/roboflow/supervision/pull/3549))
+
+- **Detections**: `LineZone` retries non-finite endpoint projections for every floating-point dtype, and oriented-box anchor selection preserves extended-precision corners for edge comparisons. ([#3549](https://github.com/roboflow/supervision/pull/3549))
+
+- **Video and utilities**: `Rect.pad` restores NumPy promotion for padded fields when the values fit and widens results of scalar numbers that would wrap. Arrays and durations follow NumPy's own arithmetic, and `np.timedelta64` padding works again. The far corner is the exact sum of the stored integer fields even when their sum exceeds their dtype. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
+
+- **Video and utilities**: Timestamp-based video seeks retain the requested start frame when it is displayed almost simultaneously with its predecessor. In files that support this seek, a `start` equal to the frame count decodes only from an earlier keyframe, when one lies at least 18 frames before `start`. On macOS it still reads every frame. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 
 - **Video and utilities**: `sv.scale_image` gives the `0.34.1` size again for an exact NumPy complex scalar or a plain zero-dimensional complex `ndarray` when the `scale_factor` has a zero imaginary part: a 100 px side times `np.complex128(0.58)` is 57 px, where `0.34.2` returned 58 px against its own release notes. A float `0.58` still gives 58 px. Other complex factors, including scalar and array subclasses, keep their `0.34.2` behavior. Passing a NumPy complex factor with a zero imaginary part stays deprecated. The `0.34.2` size was wrong against that promise, so it changed without a deprecation period. ([#3445](https://github.com/roboflow/supervision/pull/3445))
 
@@ -25,11 +47,11 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: `Detections.from_mmdetection` now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. ([#3469](https://github.com/roboflow/supervision/pull/3469))
 
-- **Video and utilities**: Fixed `_video_timing` raising `TypeError` when a decoded frame omits `duration` or `time_base`, falling back to the frame-interval estimate instead. ([#3458](https://github.com/roboflow/supervision/pull/3458))
+- **Video and utilities**: Fixed `_video_timing` raising `TypeError` when a decoded frame omits `duration` or `time_base`. A missing final duration uses the frame interval. If a missing time base makes decoded timing unusable while correcting an implausible reported frame rate, `VideoInfo.from_video_path` uses the sampled rate and rescales a positive reported frame count. ([#3458](https://github.com/roboflow/supervision/pull/3458), [#3559](https://github.com/roboflow/supervision/pull/3559))
 
 - **Annotators**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. ([#3457](https://github.com/roboflow/supervision/pull/3457))
 
-- **Video and utilities**: `CSVSink` now writes NumPy `datetime64` arrays that remain in a cell after per-detection slicing as JSON lists. This includes short arrays that previously used NumPy text. The change takes effect immediately because NumPy can replace timestamps in long arrays with an ellipsis, losing data. Scalar timestamps and zero-dimensional arrays keep their text format. `JSONSink` now preserves the original integer count when scaling a timestamp would overflow and produce a different date. ([#3455](https://github.com/roboflow/supervision/pull/3455))
+- **Video and utilities**: `CSVSink` keeps NumPy text for date arrays that NumPy can display in full and with their original values. It writes JSON lists when NumPy would truncate or misstate the data, including with a custom timestamp formatter. Scalar timestamps and zero-dimensional arrays keep their text format. `JSONSink` preserves the original integer count when scaling a timestamp would overflow and produce a different date. ([#3455](https://github.com/roboflow/supervision/pull/3455), [#3549](https://github.com/roboflow/supervision/pull/3549))
 
 - **Detections**: `sv.Detections.from_vlm` now reads a Qwen 2.5/3 or Gemini 2.0/2.5/3.5 response that is only a detection object, bare or in a code fence, without a list around it. Qwen responses with several such objects in a row are read too, as Gemini ones already were. Previously, these responses could return no detections and raise no error. With other text around the object, Qwen responses, and Gemini responses with a single object in a code fence whose opening line is exactly ```` ```json ```` and that holds nothing else, still give no detections, because the object can be an example of the format. Several Gemini objects, or one in another code fence, can still be missed when a label holds an unpaired `{` or `}`. ([#3453](https://github.com/roboflow/supervision/pull/3453), [#3537](https://github.com/roboflow/supervision/pull/3537), [#3539](https://github.com/roboflow/supervision/pull/3539))
 
@@ -55,7 +77,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 
-- **Video and utilities**: Fixed wraparound and overflow in `Vector.center` for NumPy integer scalars, Python floats, and NumPy floating-point coordinates. NumPy integers and narrow floats (`float16`, `float32`) are converted to Python numbers. A NumPy `float64` operand yields a `float64` midpoint unless paired with `longdouble`, which takes precedence. Large Python integers also work with floating-point coordinates when representable in the floating-point type. ([#3448](https://github.com/roboflow/supervision/pull/3448))
+- **Video and utilities**: `Vector.center` avoids intermediate wraparound and overflow of scalar numbers while restoring NumPy's midpoint result types. Arrays and durations follow NumPy's own arithmetic. It widens a result when the promoted type would overflow. Large Python integers also work with floating-point coordinates when representable. ([#3448](https://github.com/roboflow/supervision/pull/3448), [#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 
 - **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
 
@@ -74,6 +96,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 - **Detections**: Fixed `sv.Detections.from_sam3` silently dropping predictions sent with `format="rle"`. Their masks are now decoded like polygon predictions and resized when they differ from `resolution_wh`. RLE masks that cannot be decoded, including zero-sized grids, are skipped with a warning. Downsampling can remove all foreground pixels and skip a detection. ([#3465](https://github.com/roboflow/supervision/pull/3465))
 
 - **Detections**: Pass `include_class_names=True` to `sv.Detections.from_azure_analyze_image` to store the selected tag name for each retained detection in `data["class_name"]` for default annotation labels. Empty results omit this field. ([#3466](https://github.com/roboflow/supervision/pull/3466))
+
+- **Annotators**: On plain 8-bit BGR arrays, `sv.HaloAnnotator` blends only halo pixels when they cover less than half of a strip. It still blends the full strip when halos cover at least half. The output is unchanged for any finite `opacity`. ([#3464](https://github.com/roboflow/supervision/pull/3464))
 
 ## Releases
 
