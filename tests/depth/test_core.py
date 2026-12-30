@@ -1368,6 +1368,37 @@ class TestDepthMapMeasureDetections:
         with pytest.raises(ValueError, match=match):
             self._depth_map().measure_detections(detections)
 
+    def test_excludes_hidden_foreground_from_depth_measurements(self) -> None:
+        """Hidden segmentation pixels provide no depth, even when their data is True."""
+        depth_map = sv.DepthMap(np.array([[2, 40, 80]], dtype=np.float32), "depth_m")
+        masks = np.ma.array(
+            np.ones((2, 1, 3), dtype=bool),
+            mask=[[[False, True, True]], [[True, True, True]]],
+        )
+        detections = sv.Detections(
+            xyxy=np.array([[0, 0, 3, 1], [0, 0, 3, 1]], dtype=float), mask=masks
+        )
+
+        measured = depth_map.measure_detections(detections)
+
+        np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [2, np.nan])
+
+    def test_plain_array_subclass_is_not_treated_as_masked(self) -> None:
+        """A non-masked ndarray can use 'filled' for unrelated metadata."""
+
+        class PlainMask(np.ndarray):
+            """Plain boolean data with unrelated metadata."""
+
+            filled = True
+
+        depth_map = sv.DepthMap(np.array([[7, 42]], dtype=np.float32), "depth_m")
+        mask = np.array([[[True, False]]]).view(PlainMask)
+        detections = sv.Detections(xyxy=np.array([[0, 0, 2, 1]]), mask=mask)
+
+        measured = depth_map.measure_detections(detections)
+
+        np.testing.assert_array_equal(measured.data[DEPTH_M_DATA_FIELD], [7])
+
     def test_measures_median_inside_boxes(self) -> None:
         """Without masks, the median of each box is stored under depth_m."""
         detections = sv.Detections(
