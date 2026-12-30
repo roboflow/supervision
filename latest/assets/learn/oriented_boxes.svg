@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" role="img" aria-labelledby="t d">
+<title id="t">NMS keeps one rotated box, NMM merges the group</title>
+<desc id="d">Two panels. Two overlapping rotated boxes of one object and a parallel neighbour. With NMS the lower-confidence box fades and the best one stays. With NMM both boxes fade into one tight rotated box. The neighbour stays in both panels.</desc>
+<style>svg{font-family:system-ui,sans-serif}text{fill:#e2e8f0}.s{font-size:15px}.b{font-weight:700}.m{font-size:13px;fill:#cbd5e1}@keyframes lose{0.0%{opacity:1}40.0%{opacity:1}55.0%{opacity:0}100.0%{opacity:0}}.lose{animation:lose 9s ease-in-out infinite}@keyframes gh{0.0%{opacity:1}40.0%{opacity:1}55.0%{opacity:.3}100.0%{opacity:.3}}.ga,.gb{animation:gh 9s ease-in-out infinite}@keyframes mg{0.0%{opacity:0}40.0%{opacity:0}55.0%{opacity:1}100.0%{opacity:1}}.mg{animation:mg 9s ease-in-out infinite}@media (prefers-reduced-motion: reduce){*{animation:none !important}}</style>
+<rect width="640" height="300" rx="10" fill="#0f172a"/>
+<text x="170" y="34" text-anchor="middle" class="s b">with_nms: keep the best</text>
+<polygon points="141.4,179.1 247.4,122.7 268.0,161.6 162.1,217.9" fill="#fbbf24" fill-opacity=".15" stroke="#fbbf24" stroke-width="3"/>
+<polygon points="106.7,113.7 212.6,57.4 233.3,96.3 127.4,152.6" fill="#38bdf8" fill-opacity=".2" stroke="#38bdf8" stroke-width="3"/>
+<polygon points="114.7,118.7 220.6,62.4 241.3,101.3 135.4,157.6" class="lose" fill="#f87171" fill-opacity=".2" stroke="#f87171" stroke-width="3" opacity="0"/>
+<text x="170" y="262" text-anchor="middle" class="m">0.90 stays, 0.80 is dropped</text>
+<text x="490" y="34" text-anchor="middle" class="s b">with_nmm: merge the group</text>
+<polygon points="461.4,179.1 567.4,122.7 588.0,161.6 482.1,217.9" fill="#fbbf24" fill-opacity=".15" stroke="#fbbf24" stroke-width="3"/>
+<polygon points="426.7,113.7 532.6,57.4 553.3,96.3 447.4,152.6" class="ga" fill="none" stroke="#38bdf8" stroke-width="3" opacity=".3"/>
+<polygon points="434.7,118.7 540.6,62.4 561.3,101.3 455.4,157.6" class="gb" fill="none" stroke="#f87171" stroke-width="3" opacity=".3"/>
+<polygon points="426.7,113.7 536.8,55.2 561.3,101.3 451.2,159.8" class="mg" fill="#4ade80" fill-opacity=".2" stroke="#4ade80" stroke-width="3"/>
+<text x="490" y="262" text-anchor="middle" class="m">one box, tightest at the winner's tilt</text>
+<text x="320" y="288" text-anchor="middle" class="m">Yellow neighbour: its rotated body does not overlap, so both methods keep it.</text>
+</svg>

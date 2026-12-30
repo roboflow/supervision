@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 380" role="img" aria-labelledby="t d">
+  <title id="t">Key point visibility flags and the visible mask</title>
+  <desc id="d">Three key points of one pose label carry the flags 2, 1 and 0. A marker visits each one. Flag 2 is visible, flag 1 is occluded but still counts as visible, flag 0 is not visible. The visible mask is true for every flag above zero.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #f1f5f9; }
+    .dim { fill: #cbd5e1; }
+    .scan { animation: scan 9s ease-in-out infinite; }
+    .s1 { animation: s1 9s linear infinite; }
+    .s2 { animation: s2 9s linear infinite; opacity: 0; }
+    .s3 { animation: s3 9s linear infinite; opacity: 0; }
+    @keyframes scan { 0%,25% { transform: translate(0,0); } 33%,58% { transform: translate(120px,-100px); } 66%,91% { transform: translate(240px,-20px); } 100% { transform: translate(0,0); } }
+    @keyframes s1 { 0%,28% { opacity: 1; } 31%,94% { opacity: 0; } 98%,100% { opacity: 1; } }
+    @keyframes s2 { 0%,29% { opacity: 0; } 33%,58% { opacity: 1; } 61%,100% { opacity: 0; } }
+    @keyframes s3 { 0%,61% { opacity: 0; } 66%,91% { opacity: 1; } 94%,100% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .scan, .s1, .s2, .s3 { animation: none; }
+      .scan { transform: translate(120px,-100px); }
+      .s1 { opacity: 0; }
+      .s2 { opacity: 1; }
+    }
+  </style>
+  <rect width="720" height="380" rx="12" fill="#1b2433"/>
+  <text x="24" y="34" font-size="18" font-weight="700">One pose label, three key points</text>
+  <polyline points="110,250 230,150 350,230" fill="none" stroke="#64748b" stroke-width="4"/>
+  <circle cx="110" cy="250" r="12" fill="#4ade80"/>
+  <circle cx="230" cy="150" r="12" fill="#1b2433" stroke="#fbbf24" stroke-width="4"/>
+  <path d="M338 218 L362 242 M362 218 L338 242" stroke="#f87171" stroke-width="5" stroke-linecap="round"/>
+  <text x="76" y="296" font-size="16">flag 2</text>
+  <text x="196" y="116" font-size="16">flag 1</text>
+  <text x="316" y="276" font-size="16">flag 0</text>
+  <g class="scan">
+    <circle cx="110" cy="250" r="28" fill="none" stroke="#f1f5f9" stroke-width="3"/>
+  </g>
+  <rect x="440" y="60" width="260" height="226" rx="10" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+  <g class="s1">
+    <text x="460" y="96" font-size="18" class="dim">flag 2: visible</text>
+    <text x="460" y="148" font-size="26" font-weight="700">visible = True</text>
+    <text x="460" y="196" font-size="18">The joint is labelled and in view.</text>
+  </g>
+  <g class="s2">
+    <text x="460" y="96" font-size="18" class="dim">flag 1: occluded</text>
+    <text x="460" y="148" font-size="26" font-weight="700">visible = True</text>
+    <text x="460" y="196" font-size="18">Hidden joints still count.</text>
+    <text x="460" y="226" font-size="18">Read the raw flag to tell.</text>
+  </g>
+  <g class="s3">
+    <text x="460" y="96" font-size="18" class="dim">flag 0: not visible</text>
+    <text x="460" y="148" font-size="26" font-weight="700">visible = False</text>
+    <text x="460" y="196" font-size="18">The only flag that is off.</text>
+  </g>
+  <text x="460" y="268" font-size="14" class="dim">visible means flag &gt; 0</text>
+  <text x="24" y="340" font-size="15" class="dim">The raw flags stay in data["keypoint_visibility"]; both flags 1 and 2 are written back as read.</text>
+</svg>
