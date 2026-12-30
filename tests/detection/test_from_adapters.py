@@ -344,14 +344,30 @@ def test_from_tensorflow_keeps_only_valid_rows(count: int, dtype: type) -> None:
     np.testing.assert_array_equal(det.class_id, classes[:count])
 
 
-@pytest.mark.parametrize("count", [-1, 1.5, 2, np.nan, np.inf, True, "1"])
-def test_from_tensorflow_rejects_invalid_count(count: float | str) -> None:
+@pytest.mark.parametrize(
+    "counts",
+    [
+        pytest.param([-1], id="negative"),
+        pytest.param([1.5], id="fractional"),
+        pytest.param([2], id="too-many-boxes"),
+        pytest.param([np.nan], id="nan"),
+        pytest.param([np.inf], id="infinite"),
+        pytest.param([True], id="boolean"),
+        pytest.param(["1"], id="string"),
+        pytest.param([], id="empty"),
+        pytest.param(1, id="scalar"),
+        pytest.param([[1]], id="matrix"),
+        pytest.param([1, 0], id="extra-count-after-one"),
+        pytest.param([0, 1], id="extra-count-after-zero"),
+    ],
+)
+def test_from_tensorflow_rejects_invalid_count(counts: object) -> None:
     """A malformed count must not silently truncate the model output."""
     results = {
         "detection_boxes": [_FakeTensor(np.zeros((1, 4)))],
         "detection_scores": [_FakeTensor(np.ones(1))],
         "detection_classes": [_FakeTensor(np.ones(1))],
-        "num_detections": np.array([count]),
+        "num_detections": np.array(counts),
     }
     with pytest.raises(ValueError, match="num_detections"):
         Detections.from_tensorflow(results, resolution_wh=(100, 40))

@@ -570,6 +570,10 @@ class Detections:
         Returns:
             A new Detections object.
 
+        Raises:
+            ValueError: If ``num_detections`` has a shape other than ``[1]``
+                or does not contain an integer count from 0 to N.
+
         Note:
             TensorFlow Hub object-detection models return bounding boxes
             normalized as ``[ymin, xmin, ymax, xmax]``. This method rescales
@@ -604,8 +608,8 @@ class Detections:
         classes = tensorflow_results["detection_classes"][0].numpy()
         if "num_detections" in tensorflow_results:
             counts = np.asarray(tensorflow_results["num_detections"])
-            if counts.ndim != 1 or not counts.size or counts.dtype.kind not in "iuf":
-                raise ValueError("Expected a numeric vector for num_detections.")
+            if counts.shape != (1,) or counts.dtype.kind not in "iuf":
+                raise ValueError("Expected numeric num_detections with shape (1,).")
             # SSD exports the count as a float, even though it counts rows.
             count = counts[0].item()
             if not 0 <= count <= len(boxes) or int(count) != count:
