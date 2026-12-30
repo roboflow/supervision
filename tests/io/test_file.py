@@ -362,6 +362,24 @@ class TestSaveJsonFile:
         assert result == expected
         assert type(result) is type(expected)
 
+    def test_opens_output_file_with_utf8_encoding(self, tmp_path: Path) -> None:
+        """save_json_file explicitly writes UTF-8 regardless of platform locale."""
+        import builtins
+
+        file_path = tmp_path / "data.json"
+        seen_encodings: list[str | None] = []
+        real_open = builtins.open
+
+        def tracking_open(*args: Any, **kwargs: Any) -> Any:
+            seen_encodings.append(kwargs.get("encoding"))
+            return real_open(*args, **kwargs)
+
+        with patch("builtins.open", side_effect=tracking_open):
+            save_json_file({"label": "café"}, file_path)
+
+        assert seen_encodings == ["utf-8"]
+        assert read_json_file(file_path) == {"label": "café"}
+
 
 class _Point(NamedTuple):
     """Tuple subclass whose instances PyYAML would tag as Python objects."""
@@ -650,6 +668,24 @@ class TestSaveYamlFile:
         save_yaml_file(data, file_path)
 
         assert read_yaml_file(file_path) == {"names": {0: "cat", 1: "dog"}}
+
+    def test_opens_output_file_with_utf8_encoding(self, tmp_path: Path) -> None:
+        """save_yaml_file explicitly writes UTF-8 regardless of platform locale."""
+        import builtins
+
+        file_path = tmp_path / "data.yaml"
+        seen_encodings: list[str | None] = []
+        real_open = builtins.open
+
+        def tracking_open(*args: Any, **kwargs: Any) -> Any:
+            seen_encodings.append(kwargs.get("encoding"))
+            return real_open(*args, **kwargs)
+
+        with patch("builtins.open", side_effect=tracking_open):
+            save_yaml_file({"label": "café"}, file_path)
+
+        assert seen_encodings == ["utf-8"]
+        assert read_yaml_file(file_path) == {"label": "café"}
 
 
 def test_import_succeeds_when_numpy_raises_on_every_float_error() -> None:
