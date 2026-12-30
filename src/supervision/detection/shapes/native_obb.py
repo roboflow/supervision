@@ -1,7 +1,8 @@
-"""Parse native Inference OBB tuples without altering ordered sides or front."""
+"""Parse native Inference OBB geometry without altering ordered sides or front."""
 
 from collections.abc import Iterator, Mapping, Sequence
 from decimal import Decimal
+from itertools import compress
 from typing import Any, Literal, TypeGuard
 
 import numpy as np
@@ -263,10 +264,57 @@ def _is_strict_obb(payload: Any) -> bool:
     )
 
 
+def _quadrilateral_corners(
+    rows: Sequence[Mapping[str, Any]],
+) -> npt.NDArray[np.float64]:
+    """Read explicit Workflows footprints without fitting a rectangle.
+
+    Args:
+        rows: Native predictions without an `obb` tuple.
+
+    Returns:
+        Ordered pixel corners of shape `(N, 4, 2)`, with the front edge first.
+
+    Raises:
+        ValueError: If a row is not an explicit, strictly convex quadrilateral.
+
+    Example:
+        ```pycon
+        >>> points = [[0, 0], [4, 1], [3, 3], [1, 3]]
+        >>> row = {"geometry_type": "quadrilateral", "corners": points}
+        >>> _quadrilateral_corners([row])[0, 1].tolist()
+        [4.0, 1.0]
+
+        ```
+    """
+    tags = _required_values(rows, "geometry_type")
+    if any(not isinstance(tag, str) or tag != "quadrilateral" for tag in tags):
+        raise ValueError("Native OBB predictions require 'obb' or a quadrilateral")
+    message = "Native quadrilaterals require four ordered pairs of finite numbers"
+    try:
+        # Keep booleans and strings distinct from the numbers beside them.
+        raw = np.asarray(_required_values(rows, "corners"), dtype=object)
+        if raw.shape != (len(rows), 4, 2) or not all(map(_is_real_number, raw.flat)):
+            raise ValueError(message)
+        corners = np.asarray(raw, dtype=np.float64)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise ValueError(message) from error
+    if not np.isfinite(corners).all():
+        raise ValueError(message)
+
+    # Each footprint must turn strictly the same way at all four vertices.
+    edges = np.roll(corners, -1, axis=1) - corners
+    following = np.roll(edges, -1, axis=1)
+    turns = edges[..., 0] * following[..., 1] - edges[..., 1] * following[..., 0]
+    if not np.all((turns > 0).all(axis=1) | (turns < 0).all(axis=1)):
+        raise ValueError("Native quadrilaterals must be strictly convex")
+    return corners
+
+
 def _native_corners(
     rows: Sequence[Mapping[str, Any]], lenient: bool = False
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-    """Return axis-aligned bounds and ordered float corners of native `obb` rows.
+    """Return axis-aligned bounds and ordered float corners of native predictions.
 
     With `lenient`, each `obb` is converted as `0.33.0` converted it: any five values
     NumPy reads as floats, such as numeric strings, even in a nested list. Corners
@@ -277,10 +325,15 @@ def _native_corners(
         return np.empty((0, 4), dtype=np.float64), np.empty((0, 4, 2), dtype=np.float64)
 
     message = "Native OBB predictions require [cx,cy,width,height,theta] in 'obb'"
+    box_mask = None
     try:
         payloads = [row["obb"] for row in rows]
     except KeyError as error:
-        raise ValueError(message) from error
+        # The legacy pass must not coerce fields on newly supported responses.
+        if lenient:
+            raise ValueError(message) from error
+        box_mask = np.array(["obb" in row for row in rows])
+        payloads = [row["obb"] for row in compress(rows, box_mask)]
     try:
         malformed = not lenient and not all(map(_is_strict_obb, payloads))
     except TypeError as error:
@@ -295,7 +348,7 @@ def _native_corners(
         raise ValueError(message) from error
     # Only a lenient conversion can give rows of other sizes, such as two rows of
     # ten values that reshape into four.
-    if obb.shape != (len(rows), 5):
+    if obb.shape != (len(payloads), 5):
         raise ValueError(message)
     if not np.isfinite(obb).all() or np.any(obb[:, 2:4] <= 0):
         raise ValueError(
@@ -309,6 +362,12 @@ def _native_corners(
         overflow = "raise"
     with np.errstate(over=overflow):
         corners = _obb_corners(obb)
+    if box_mask is not None:
+        # Workflows can warp some boxes and leave others rectangular in one image.
+        ordered = np.empty((len(rows), 4, 2), dtype=np.float64)
+        ordered[box_mask] = corners
+        ordered[~box_mask] = _quadrilateral_corners(list(compress(rows, ~box_mask)))
+        corners = ordered
     bounds = np.concatenate((corners.min(1), corners.max(1)), axis=1)
     return bounds, corners
 
@@ -450,7 +509,7 @@ def _native_image_dimensions(image: Any, lenient: bool = False) -> list[int]:
 def _parse_native_obb_result(
     result: dict[str, Any], lenient: bool = False
 ) -> _NativeOBBResult:
-    """Validate frozen semantics and derive float corners from native image tuples.
+    """Validate frozen semantics and read ordered corners from native predictions.
 
     Every malformed field raises `ValueError` naming that field. Tracker ids are kept
     only when every row carries one, matching the ordinary parser.
@@ -458,8 +517,8 @@ def _parse_native_obb_result(
     Args:
         result: Inference response with `class_heading`.
         lenient: Whether to convert `obb`, `confidence`, `class_id`, `tracker_id`
-            and the `image` size as leniently as `0.33.0` did. Other fields are
-            validated the same either way.
+            and the `image` size as leniently as `0.33.0` did. As in that version,
+            lenient parsing requires an `obb` on every row.
 
     Returns:
         Bounds, confidence, class IDs, tracker IDs, data and metadata of the native

@@ -926,12 +926,17 @@ class Detections:
                 than a dense boolean array.
                 Native `oriented-object-detection` responses retain float ordered
                 corners in `data["xyxyxyxy"]`, required class front capability in
-                `data["heading"]`, and stable `data["detection_id"]`. Each
-                prediction's `obb` is `[cx, cy, width, height, theta]` with
+                `data["heading"]`, and stable `data["detection_id"]`.
+                A prediction's `obb` is `[cx, cy, width, height, theta]` with
                 `theta` in radians; positive `theta` rotates the box clockwise on
                 screen because the image y axis points down. The positive first-edge
                 direction is the native front axis; ordered width and height are
-                never canonicalized. Frozen capabilities are retained in
+                never canonicalized. For Workflows predictions without `obb`
+                and with `geometry_type="quadrilateral"`, the four ordered
+                pixel pairs from `corners` are kept without fitting a rectangle.
+                They must form a strictly convex quadrilateral in either winding.
+                Both forms can appear in one response.
+                Frozen capabilities are retained in
                 `metadata["class_heading"]`. Native validation requires an
                 explicit direction capability. Values that native validation
                 rejects but `0.33.0` converted, such as numeric strings, booleans,
