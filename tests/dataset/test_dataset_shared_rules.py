@@ -639,3 +639,67 @@ def test_size_falls_back_to_image_reader(tmp_path: Path, loader: str) -> None:
     else:
         assert isinstance(annotation, Detections)
         np.testing.assert_allclose(annotation.xyxy, [[10, 5, 30, 15]])
+
+
+def _save_palette_gif(path: Path, **options: int) -> None:
+    """Save a GIF with a red left half and a green right half."""
+    image = Image.new("P", (40, 20), 0)
+    image.putpalette([255, 0, 0, 0, 255, 0, 0, 0, 255])
+    image.paste(1, (20, 0, 40, 20))
+    image.save(path, **options)
+
+
+@pytest.mark.parametrize("loader", ["yolo", "voc"])
+def test_gif_loads_when_opencv_cannot_read_it(tmp_path: Path, loader: str) -> None:
+    """A GIF that OpenCV fails on is listed and loaded through Pillow."""
+    folder = _image_folder(tmp_path, loader)
+    _save_palette_gif(folder / "a.gif")
+    _write_label(folder, loader, "a")
+
+    with patch.object(cv2, "imread", return_value=None):
+        dataset = _load(tmp_path, loader)
+        ((_, image, annotation),) = list(dataset)
+
+    assert image.shape == (20, 40, 3)
+    assert image.dtype == np.uint8
+    assert image[0, 0].tolist() == [0, 0, 255]
+    assert image[0, -1].tolist() == [0, 255, 0]
+    assert isinstance(annotation, Detections)
+    assert len(annotation) == 1
+
+
+@pytest.mark.parametrize("content", [b"not an image", b"GIF89a\x28\x00\x14\x00"])
+def test_file_neither_reader_opens_is_skipped(tmp_path: Path, content: bytes) -> None:
+    """Text and truncated files stay skipped with the Pillow fallback."""
+    folder = _image_folder(tmp_path, "yolo")
+    _save_image(folder / "a.jpg")
+    (folder / "b.dat").write_bytes(content)
+
+    with pytest.warns(UserWarning, match=r"could not be loaded.*b\.dat"):
+        dataset = _load(tmp_path, "yolo")
+
+    assert _names(dataset) == ["a.jpg"]
+
+
+@requires_opencv
+@pytest.mark.parametrize("transparency", [0, 1])
+@pytest.mark.parametrize("background", [0, 2])
+def test_gif_fallback_matches_opencv(
+    tmp_path: Path, transparency: int, background: int
+) -> None:
+    """The Pillow fallback colors transparent GIF pixels as OpenCV does."""
+    from supervision.dataset.utils import _read_image
+
+    path = str(tmp_path / "a.gif")
+    _save_palette_gif(
+        Path(path),
+        transparency=transparency,
+        background=background,
+        optimize=False,
+    )
+    expected = cv2.imread(path)
+
+    with patch.object(cv2, "imread", return_value=None):
+        actual = _read_image(path)
+
+    np.testing.assert_array_equal(actual, expected)

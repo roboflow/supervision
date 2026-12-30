@@ -62,6 +62,7 @@ from supervision.dataset.formats.yolo_pose import (
 )
 from supervision.dataset.utils import (
     _check_image_destinations,
+    _read_image,
     _select_image_paths,
     _validate_flip_idx,
     _warn_skipped_files,
@@ -538,10 +539,10 @@ class DetectionDataset(BaseDataset):
 
     def _get_image(self, image_path: str) -> npt.NDArray[np.uint8]:
         """Assumes that image is in dataset."""
-        image = cv2.imread(image_path)
+        image = _read_image(image_path)
         if image is None:
             raise ValueError(f"Could not read image from path: {image_path}")
-        return cast(npt.NDArray[np.uint8], image)
+        return image
 
     def __len__(self) -> int:
         return len(self.image_paths)
@@ -2042,10 +2043,10 @@ class KeyPointsDataset(BaseDataset):
 
     def _get_image(self, image_path: str) -> npt.NDArray[np.uint8]:
         """Read an image of the dataset from disk."""
-        image = cv2.imread(image_path)
+        image = _read_image(image_path)
         if image is None:
             raise ValueError(f"Could not read image from path: {image_path}")
-        return cast(npt.NDArray[np.uint8], image)
+        return image
 
     def __len__(self) -> int:
         """Return the number of images in the dataset."""
@@ -2514,10 +2515,10 @@ class ClassificationDataset(BaseDataset):
         """Assumes that image is in dataset."""
         if self._images_in_memory:
             return self._images_in_memory[image_path]
-        image = cv2.imread(image_path)
+        image = _read_image(image_path)
         if image is None:
             raise ValueError(f"Could not read image from path: {image_path}")
-        return cast(npt.NDArray[np.uint8], image)
+        return image
 
     def __len__(self) -> int:
         return len(self._images_in_memory) or len(self.image_paths)

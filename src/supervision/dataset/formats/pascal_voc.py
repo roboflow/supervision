@@ -15,10 +15,10 @@ from defusedxml.ElementTree import parse, tostring
 from defusedxml.minidom import parseString
 from tqdm.auto import tqdm
 
-from supervision import _cv2 as cv2
 from supervision.dataset.utils import (
     _check_class_index,
     _index_class_names,
+    _read_image,
     _select_image_paths,
     _warn_skipped_files,
     approximate_mask_with_polygons,
@@ -464,7 +464,7 @@ def load_pascal_voc_annotations(
         if root is None:
             raise ValueError(f"Failed to parse XML root from {annotation_path}")
 
-        image = cv2.imread(image_path)
+        image = _read_image(image_path)
         if image is None:
             raise ValueError(f"Could not read image from path: {image_path}")
         resolution_wh = (image.shape[1], image.shape[0])

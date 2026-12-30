@@ -21,7 +21,7 @@ from scipy.spatial import cKDTree
 from tqdm.auto import tqdm
 
 from supervision import _cv2 as cv2
-from supervision._cv2._image import _EXIF_ORIENTATION_TAG
+from supervision._cv2._image import _EXIF_ORIENTATION_TAG, _read_pil_source
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.shapes.converters import mask_to_polygons
@@ -42,8 +42,50 @@ _DATASET_METADATA_FILE_NAMES = frozenset(
 _MAX_NAMED_SKIPPED_FILES = 10
 
 
+def _read_gif_with_background(image_path: str) -> npt.NDArray[np.uint8] | None:
+    """Read a transparent GIF with the colors `cv2.imread` gives it.
+
+    OpenCV paints transparent pixels with the GIF background color, while Pillow keeps
+    the color of the transparent palette entry. Returns `None` for any other file.
+    """
+    with Image.open(image_path) as image:
+        transparency = image.info.get("transparency")
+        if image.format != "GIF" or transparency is None:
+            return None
+        background = image.info.get("background", 0)
+        if image.mode == "P":
+            color = (image.getpalette() or [])[background * 3 : background * 3 + 3]
+        else:
+            color = [background] * 3
+        rgb = np.array(image.convert("RGB"), dtype=np.uint8)
+        if len(color) == 3:
+            rgb[np.asarray(image) == transparency] = color
+    return np.ascontiguousarray(rgb[..., ::-1])
+
+
+def _read_image(image_path: str) -> npt.NDArray[np.uint8] | None:
+    """Read a dataset image as a BGR array, with OpenCV first and then Pillow.
+
+    Both the check for loadable files and the loading of pixels use this function, so a
+    file that passes the check also loads. Returns `None` if neither can read it.
+    """
+    try:
+        image = cv2.imread(image_path)
+    except Exception:
+        # OpenCV raises instead of returning None for some files, such as huge images.
+        image = None
+    if image is None:
+        try:
+            image = _read_gif_with_background(image_path)
+            if image is None:
+                image = _read_pil_source(image_path, cv2.IMREAD_COLOR)
+        except Exception:
+            return None
+    return cast("npt.NDArray[np.uint8] | None", image)
+
+
 def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
-    """Return the `(width, height)` at which `cv2.imread` loads an image file.
+    """Return the `(width, height)` at which `_read_image` loads an image file.
 
     Only the file header is read, which is much faster than decoding the image (#1554).
     Loading applies the EXIF orientation tag, and orientations 5 to 8 turn the image a
@@ -55,7 +97,7 @@ def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
             orientation = image.getexif().get(_EXIF_ORIENTATION_TAG)
     except UnidentifiedImageError:
         # OpenCV decodes some formats that Pillow cannot identify.
-        decoded = cv2.imread(image_path)
+        decoded = _read_image(image_path)
         if decoded is None:
             raise
         return decoded.shape[1], decoded.shape[0]
@@ -66,11 +108,7 @@ def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
 
 def _can_open_image(image_path: Path) -> bool:
     """Return whether the dataset image reader can decode a file."""
-    try:
-        return cv2.imread(str(image_path)) is not None
-    except Exception:
-        # OpenCV raises instead of returning None for some files, such as huge images.
-        return False
+    return _read_image(str(image_path)) is not None
 
 
 def _select_image_paths(
