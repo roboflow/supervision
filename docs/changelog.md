@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `coco_annotations_to_detections` now computes missing box areas without overflowing narrow NumPy coordinates. In `0.34.3`, a 100 × 100 box stored as `uint8` gave metrics an area of 16 instead of 10,000.
+- **Datasets and metrics**: `coco_annotations_to_detections` now computes missing box areas without overflowing narrow NumPy coordinates. In `0.34.3`, a 100 × 100 box stored as `uint8` gave metrics an area of 16 instead of 10,000. ([#3558](https://github.com/roboflow/supervision/pull/3558))
 
 - **Annotators**: `OrientedBoxAnnotator` again draws contours with a corner count other than four, and corners with more rows than detections. Passing either is deprecated in `0.34.4` and will raise `ValueError` in `0.37.0`. Use one row of four corners per detection. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 
