@@ -1636,6 +1636,8 @@ class DetectionDataset(BaseDataset):
             force_masks: If True,
                 forces masks to be loaded for all annotations,
                 regardless of whether they are present.
+                With the default, an image whose annotations hold no mask, such
+                as empty polygon lists or RLE without `counts`, has `mask=None`.
             show_progress: If True, display a progress bar during loading.
             use_iscrowd: If True, includes COCO ``iscrowd`` and ``area``
                 annotation fields in ``Detections.data``.

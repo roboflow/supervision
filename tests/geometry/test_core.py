@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from enum import IntEnum
 from fractions import Fraction
 from typing import Any
@@ -5,7 +6,14 @@ from typing import Any
 import numpy as np
 import pytest
 
-from supervision.geometry.core import Point, Position, Rect, Vector, _unbox_coordinate
+from supervision.geometry.core import (
+    Point,
+    Position,
+    Rect,
+    Vector,
+    _add_padding,
+    _unbox_coordinate,
+)
 
 
 def test_position_list_returns_enum_values_in_definition_order() -> None:
@@ -604,7 +612,7 @@ def test_rect_pad_of_arrays_follows_numpy_arithmetic(dtype: type, padding: Any) 
     with np.errstate(over="ignore"):
         expected_origin, expected_extent = values - padding, values + 2 * padding
 
-    padded = Rect(x=values, y=values, width=values, height=values).pad(padding)
+        padded = Rect(x=values, y=values, width=values, height=values).pad(padding)
 
     np.testing.assert_array_equal(padded.x, expected_origin)
     np.testing.assert_array_equal(padded.height, expected_extent)
@@ -665,7 +673,7 @@ def test_rect_pad_with_zero_dimensional_array_follows_numpy(
     with np.errstate(over="ignore"):
         expected = (field - padding, field + 2 * padding)
 
-    padded = Rect(x=field, y=field, width=field, height=field).pad(padding)
+        padded = Rect(x=field, y=field, width=field, height=field).pad(padding)
 
     assert (padded.x, padded.width) == expected
     assert (padded.y, padded.height) == expected
@@ -677,9 +685,98 @@ def test_vector_center_of_zero_dimensional_arrays_follows_numpy() -> None:
     coordinate: Any = np.array(60000, dtype=np.float16)
     point = Point(coordinate, coordinate)
 
-    center = Vector(point, point).center
+    with np.errstate(over="ignore"):
+        center = Vector(point, point).center
 
     assert center == Point(np.inf, np.inf)
+
+
+@pytest.mark.parametrize(
+    "compute",
+    [
+        pytest.param(
+            lambda: Vector(*[Point(*np.full((2, 1), 3e38, np.float32))] * 2).center,
+            id="center-of-float32-arrays",
+        ),
+        pytest.param(
+            lambda: Rect(*np.full((4, 1), 3e38, np.float32)).pad(np.float32(1e38)),
+            id="padded-float32-arrays",
+        ),
+        pytest.param(
+            lambda: Rect(*np.full(4, 1.7e308)).pad(np.float64(1e308)),
+            id="padded-float64-scalars",
+        ),
+    ],
+)
+def test_unrecovered_overflow_follows_numpy_error_settings(
+    compute: Callable[[], object],
+) -> None:
+    """Overflow of arrays, and of scalars without a wider type, is still reported."""
+    with np.errstate(over="raise"), pytest.raises(FloatingPointError):
+        compute()
+
+
+@pytest.mark.parametrize(
+    ("corners", "dtype", "expected_width"),
+    [
+        pytest.param((-100, 0, 100, 10), np.int8, np.int64(200), id="int8"),
+        pytest.param((-20000, 0, 20000, 10), np.int16, np.int64(40000), id="int16"),
+        pytest.param((250, 0, 200, 10), np.uint8, np.int64(-50), id="reversed-uint8"),
+        pytest.param(
+            (-(2**63), 0, 2**63 - 1, 10), np.int64, 2**64 - 1, id="beyond-int64"
+        ),
+    ],
+)
+def test_rect_from_xyxy_does_not_wrap_integers(
+    corners: tuple[int, int, int, int], dtype: type, expected_width: Any
+) -> None:
+    """An extent outside the range of the corner type is exact and keeps the corners."""
+    rect = Rect.from_xyxy(tuple(np.array(corners, dtype=dtype)))
+
+    assert (rect.width, type(rect.width)) == (expected_width, type(expected_width))
+    assert (rect.height, type(rect.height)) == (10, dtype)
+    assert rect.as_xyxy_int_tuple() == corners
+
+
+@pytest.mark.parametrize(
+    ("near", "far"),
+    [
+        pytest.param(2**53 + 1, 2**53 + 2, id="rounded-near"),
+        pytest.param(2**53 + 2, 2**53 + 3, id="rounded-far"),
+        pytest.param(0, 2**53 + 1, id="nonrepresentable-extent"),
+        pytest.param(-(2**63), 2**64 - 1, id="extent-beyond-int64"),
+    ],
+)
+def test_rect_from_mixed_integer_corners_keeps_far_corner(near: int, far: int) -> None:
+    """Mixed integer corners preserve the exact extent and reconstructed far edge."""
+    corners = (np.int64(near), 0, np.uint64(far), 1)
+
+    rect = Rect.from_xyxy(corners)
+
+    assert rect.width == far - near
+    assert rect.as_xyxy_int_tuple() == (near, 0, far, 1)
+
+
+def test_padding_recovers_representable_scalar_extent() -> None:
+    """Opposite-sign padding can cancel before a doubled term would overflow."""
+    extent = np.float64(1e308)
+
+    with np.errstate(over="raise"):
+        result = _add_padding(extent, -extent, sides=2)
+
+    assert result == -extent
+    assert type(result) is np.float64
+
+
+def test_rect_pad_recovers_finite_extent_from_large_integer_padding() -> None:
+    """An integer padding term can fit on each side even when its double cannot."""
+    extent = np.float64(1e308)
+    rect = Rect(0, 0, extent, extent)
+
+    with np.errstate(over="raise"):
+        result = rect.pad(-(10**308))
+
+    assert (result.width, result.height) == (-extent, -extent)
 
 
 def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
