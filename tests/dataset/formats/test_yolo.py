@@ -2875,3 +2875,17 @@ class TestFromYoloImageOrder:
             splits.append((train.image_paths, test.image_paths))
 
         assert splits[0] == splits[1]
+
+
+@pytest.mark.parametrize("class_id_value", [False, True])
+def test_detections_to_yolo_annotations_rejects_bool_class_id(
+    class_id_value: bool,
+) -> None:
+    """Boolean class IDs must be rejected instead of exporting as 0 or 1."""
+    detections = Detections(
+        xyxy=np.array([[10, 10, 20, 20]], dtype=np.float32),
+        class_id=np.array([class_id_value], dtype=object),
+    )
+
+    with pytest.raises(ValueError, match="must be an integer"):
+        detections_to_yolo_annotations(detections, image_shape=(100, 100, 3))
