@@ -1011,6 +1011,13 @@ def load_yolo_annotations(
     device and inode number. A label file whose status cannot be read, or whose
     inode is reported as `0`, does not warn.
 
+    Files with a ``.bmp``, ``.dng``, ``.jpg``, ``.jpeg``, ``.mpo``, ``.png``, ``.tif``,
+    ``.tiff`` or ``.webp`` extension are loaded as images, and so is any other file that
+    can be opened as one. Files that cannot be opened are skipped with one warning
+    naming them; hidden files and the ``.txt`` file of an image are ignored silently.
+    Images with the same stem, such as ``cat.jpg`` and ``cat.gif``, share one label
+    file, so saving their labels raises ``ValueError`` until one is renamed.
+
     Args:
         images_directory_path: The path to the directory containing the images.
         annotations_directory_path: The path to the directory

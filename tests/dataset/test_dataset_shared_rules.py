@@ -455,6 +455,7 @@ class TestLoadSharedPascalVocXml:
             pytest.param(("a.jpg", "a.gif"), "a.gif", "a.gif", id="names-unlisted"),
             pytest.param(("a.jpg", "a.png"), "a.png", "a.png", id="names-listed"),
             pytest.param(("a.gif", "a.jfif"), "a.jfif", "a.jfif", id="unlisted-pair"),
+            pytest.param(("a.jpg", "a.gif"), "A.GIF", "a.gif", id="other-capitals"),
         ],
     )
     def test_filename_picks_the_photo(
@@ -471,41 +472,115 @@ class TestLoadSharedPascalVocXml:
         boxes = {Path(p).name: len(d) for p, d in dataset.annotations.items()}
         assert boxes == {photo: int(photo == owner) for photo in photos}
 
-    @pytest.mark.parametrize("named", ["", "IMG_204.jpg"])
-    def test_listed_photo_keeps_labels_with_a_warning(
-        self, tmp_path: Path, named: str
-    ) -> None:
-        """Without a deciding `<filename>`, the only listed photo wins."""
-        folder = _image_folder(tmp_path, "voc")
-        _save_image(folder / "a.jpg")
-        _save_image(folder / "a.gif", "GIF")
-        _write_label(folder, "voc", "a", filename=named)
-
-        with pytest.warns(UserWarning, match=r"a\.xml.*a\.jpg"):
-            dataset = _load(tmp_path, "voc")
-
-        boxes = {Path(p).name: len(d) for p, d in dataset.annotations.items()}
-        assert boxes == {"a.gif": 0, "a.jpg": 1}
-
     @pytest.mark.parametrize(
-        "photos",
+        ("photos", "named"),
         [
-            pytest.param(("a.gif", "a.jfif"), id="none-listed"),
-            pytest.param(("a.jpg", "a.png"), id="several-listed"),
+            pytest.param(("a.gif", "a.jfif"), "", id="no-filename"),
+            pytest.param(("a.gif", "a.jpg"), "", id="no-filename-one-jpg"),
+            pytest.param(("a.gif", "a.jpg"), "IMG_204.jpg", id="names-no-photo"),
+            pytest.param(("a.JPG", "a.jpg"), "A.jpg", id="names-two-photos"),
         ],
     )
     def test_undecided_photos_raise(
-        self, tmp_path: Path, photos: tuple[str, str]
+        self, tmp_path: Path, photos: tuple[str, str], named: str
     ) -> None:
         """The error names the XML, the photos and the fix."""
         folder = _image_folder(tmp_path, "voc")
         for photo in photos:
             _save_image(folder / photo)
-        _write_label(folder, "voc", "a")
+        if len(list(folder.iterdir())) != len(photos):
+            pytest.skip("Requires case-sensitive filenames")
+        _write_label(folder, "voc", "a", filename=named)
         first, second = (re.escape(photo) for photo in photos)
 
         with pytest.raises(ValueError, match=rf"a\.xml.*{first}.*{second}.*<filename>"):
             _load(tmp_path, "voc")
+
+    @pytest.mark.parametrize(
+        ("second_xml", "error"),
+        [
+            pytest.param("FRAME", None, id="each-set-own-xml"),
+            pytest.param("Frame", "expected a unique 'FRAME.xml'", id="no-exact-xml"),
+        ],
+    )
+    def test_two_xml_files_differing_in_case(
+        self, tmp_path: Path, second_xml: str, error: str | None
+    ) -> None:
+        """Each XML serves only the photos whose stem it spells exactly."""
+        folder = _image_folder(tmp_path, "voc")
+        for photo in ("frame.gif", "frame.jpg", "FRAME.png"):
+            _save_image(folder / photo)
+        _write_label(folder, "voc", "frame", filename="frame.gif")
+        if (folder / f"{second_xml}.xml").exists():
+            pytest.skip("Requires case-sensitive filenames")
+        _write_label(folder, "voc", second_xml)
+
+        if error:
+            with pytest.raises(ValueError, match=error):
+                _load(tmp_path, "voc")
+            return
+        dataset = _load(tmp_path, "voc")
+
+        boxes = {Path(p).name: len(d) for p, d in dataset.annotations.items()}
+        assert boxes == {"FRAME.png": 1, "frame.gif": 1, "frame.jpg": 0}
+
+
+@pytest.mark.filterwarnings("ignore:YOLO annotation file:UserWarning")
+@pytest.mark.parametrize("labels_only", [False, True])
+@pytest.mark.parametrize("loader", _FOLDER_LOADERS)
+def test_saving_photos_that_share_a_label_name_raises(
+    tmp_path: Path, loader: str, labels_only: bool
+) -> None:
+    """`cat.jpg` and `cat.gif` load, but nothing is written when saving labels."""
+    folder = _image_folder(tmp_path, loader)
+    _save_image(folder / "cat.jpg")
+    _save_image(folder / "cat.gif", "GIF")
+    _write_label(folder, loader, "cat", filename="cat.jpg")
+    dataset = _load(tmp_path, loader)
+    output = tmp_path / "out"
+    images = None if labels_only else str(output / "images")
+    labels = str(output / "labels")
+    assert not isinstance(dataset, ClassificationDataset)
+    if loader == "voc":
+        assert isinstance(dataset, DetectionDataset)
+        export = partial(dataset.as_pascal_voc, images, labels)
+    else:
+        export = partial(dataset.as_yolo, images, labels)
+
+    with pytest.raises(ValueError, match=r"cat\.gif.*cat\.jpg.*Rename one"):
+        export()
+
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("loader", ["yolo", "pose"])
+def test_photos_with_one_stem_share_the_label(tmp_path: Path, loader: str) -> None:
+    """`a.jpg` and `a.gif` both get the objects of `a.txt`, with a warning."""
+    folder = _image_folder(tmp_path, loader)
+    _save_image(folder / "a.jpg")
+    _save_image(folder / "a.gif", "GIF")
+    _write_label(folder, loader, "a")
+
+    with pytest.warns(UserWarning, match=r"a\.txt"):
+        dataset = _load(tmp_path, loader)
+
+    assert _names(dataset) == ["a.gif", "a.jpg"]
+    assert all(len(annotation) == 1 for annotation in dataset.annotations.values())
+
+
+@requires_opencv
+@pytest.mark.parametrize("loader", _LOADERS)
+def test_file_the_image_reader_rejects_is_skipped(tmp_path: Path, loader: str) -> None:
+    """A file that makes OpenCV raise is skipped with the usual warning."""
+    folder = _image_folder(tmp_path, loader)
+    _save_image(folder / "a.jpg")
+    # A header past OpenCV's pixel limit makes `imread` raise, not return None.
+    (folder / "huge.dat").write_bytes(b"P6\n100000 100000\n255\n")
+
+    with pytest.warns(UserWarning, match=r"could not be loaded.*huge\.dat"):
+        dataset = _load(tmp_path, loader)
+
+    assert _names(dataset) == ["a.jpg"]
 
 
 @requires_opencv

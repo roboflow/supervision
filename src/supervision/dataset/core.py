@@ -1070,6 +1070,14 @@ class DetectionDataset(BaseDataset):
         the device and inode number of the label file, so it is skipped where the
         filesystem reports inode `0` or cannot read the file status.
 
+        Files with a ``.bmp``, ``.dng``, ``.jpg``, ``.jpeg``, ``.mpo``, ``.png``,
+        ``.tif``, ``.tiff`` or ``.webp`` extension are loaded as images, and so is any
+        other file that can be opened as one. Files that cannot be opened are skipped
+        with one warning naming them; hidden files and the ``.txt`` file of an image are
+        ignored silently. Images with the same stem, such as ``cat.jpg`` and
+        ``cat.gif``, share one label file, so saving their labels raises ``ValueError``
+        until one is renamed.
+
         Args:
             images_directory_path: The path to the
                 directory containing the images.
@@ -2252,6 +2260,14 @@ class KeyPointsDataset(BaseDataset):
         Images load in sorted path order, so ``image_paths`` and seeded
         :meth:`~supervision.dataset.core.KeyPointsDataset.split` results do not
         depend on the order in which the filesystem lists files.
+
+        Files with a ``.bmp``, ``.dng``, ``.jpg``, ``.jpeg``, ``.mpo``, ``.png``,
+        ``.tif``, ``.tiff`` or ``.webp`` extension are loaded as images, and so is any
+        other file that can be opened as one. Files that cannot be opened are skipped
+        with one warning naming them; hidden files and the ``.txt`` file of an image are
+        ignored silently. Images with the same stem, such as ``cat.jpg`` and
+        ``cat.gif``, share one label file, so saving their labels raises ``ValueError``
+        until one is renamed.
 
         Args:
             images_directory_path: Directory holding the images.

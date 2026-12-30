@@ -305,6 +305,13 @@ def load_yolo_pose_annotations(
     An image without a label file in ``annotations_directory_path`` loads with
     empty key points, as a negative example.
 
+    Files with a ``.bmp``, ``.dng``, ``.jpg``, ``.jpeg``, ``.mpo``, ``.png``, ``.tif``,
+    ``.tiff`` or ``.webp`` extension are loaded as images, and so is any other file that
+    can be opened as one. Files that cannot be opened are skipped with one warning
+    naming them; hidden files and the ``.txt`` file of an image are ignored silently.
+    Images with the same stem, such as ``cat.jpg`` and ``cat.gif``, share one label
+    file, so saving their labels raises ``ValueError`` until one is renamed.
+
     Args:
         images_directory_path: Directory holding the images.
         annotations_directory_path: Directory holding the ``.txt`` label files.
