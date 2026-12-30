@@ -39,6 +39,7 @@ from supervision.metrics.core import (
     _scores_to_pandas,
     _show_bar_plot,
 )
+from supervision.utils.internal import warn_deprecated
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
@@ -1569,7 +1570,10 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 used when no input has class IDs.
             image_indices: One unique ID per image, in update order. Only IDs
                 for images accumulated since the last reset are used. Omit this
-                argument to assign sequential IDs automatically.
+                argument to assign sequential IDs automatically. Repeated IDs are
+                deprecated in `0.34.4` and raise `ValueError` from `0.37.0`; until
+                then predictions can match targets of other images with the same
+                ID.
             max_detection_thresholds: Exactly three strictly increasing positive
                 integer limits, defaulting to COCO's `(1, 10, 100)`. AP uses the
                 largest limit: the highest-confidence predictions per image and
@@ -1721,7 +1725,12 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
             # COCO groups detections by image ID. A repeated ID would let a
             # prediction match a target from a different image.
             if len({img["id"] for img in images}) != len(images):
-                raise ValueError("image_indices must be unique across images.")
+                warn_deprecated(
+                    "Repeating an ID in `image_indices` is deprecated in `0.34.4` and "
+                    "raises `ValueError` from `0.37.0`. Predictions can match targets "
+                    "of other images with the same ID, so the score can be wrong. "
+                    "Pass one unique ID per image."
+                )
         # Annotations list
         annotations: list[_TypeCocoDict] = []
         for image_id, image_targets in enumerate(targets):
@@ -1883,8 +1892,7 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
 
         Raises:
             ValueError: If the accumulated prediction and target counts differ,
-                or if `image_indices` is too short or repeats an ID among the
-                accumulated images.
+                or if `image_indices` is too short for the accumulated images.
         """
         total_images_predictions = len(self._predictions_list)
         total_images_targets = len(self._targets_list)
