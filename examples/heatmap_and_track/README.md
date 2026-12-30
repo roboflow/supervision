@@ -13,11 +13,20 @@ This script performs heatmap and tracking analysis using an object-detection mod
   cd supervision/examples/heatmap_and_track
   ```
 
-- setup python environment and activate it [optional]
+- create and activate a Python virtual environment, or skip this step if one is already active. `uv pip install` needs a virtual environment for the commands shown here.
+
+  macOS/Linux:
 
   ```bash
   uv venv
   source .venv/bin/activate
+  ```
+
+  Windows PowerShell:
+
+  ```powershell
+  uv venv
+  .\.venv\Scripts\Activate.ps1
   ```
 
 - install required dependencies
@@ -55,6 +64,8 @@ This script performs heatmap and tracking analysis using an object-detection mod
   - `--minimum_matching_threshold` (optional): Threshold for matching tracks with detections.
 
 ## ⚙️ run
+
+Both examples track people, not every class supported by the detector. A vehicle-only video may therefore have no track labels or heatmap. Both examples also skip detections with a track ID of `-1` until ByteTrack confirms the track.
 
 - rfdetr
 

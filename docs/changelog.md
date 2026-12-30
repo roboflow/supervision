@@ -97,6 +97,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: Pass `include_class_names=True` to `sv.Detections.from_azure_analyze_image` to store the selected tag name for each retained detection in `data["class_name"]` for default annotation labels. Empty results omit this field. ([#3466](https://github.com/roboflow/supervision/pull/3466))
 
+- **Video and utilities**: Fix the lost-track timeout in both heatmap examples so `track_seconds` stays independent of video frame rate.
+
 ## Releases
 
 Each release links to its GitHub release page.
