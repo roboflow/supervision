@@ -410,6 +410,24 @@ class TestConfusionMatrixMetricIgnoreRegions:
         np.testing.assert_allclose(result.precision_scores[:2], [1.0, 0.5])
 
 
+def test_match_unscored_targets_keeps_targets_consumed_across_blocks() -> None:
+    """A target taken by an early prediction stays taken for a much later one."""
+    matched = np.full((130, 1), -1, dtype=np.int32)
+
+    _match_unscored_targets(
+        matched_target_indices=matched,
+        prediction_class_ids=np.zeros(130, dtype=np.int32),
+        prediction_confidence=np.linspace(1.0, 0.5, 130),
+        target_class_ids=np.array([0], dtype=np.int32),
+        iou=np.ones((1, 130)),
+        iou_thresholds=np.array([0.5]),
+        target_scored=np.array([False]),
+        target_crowd=np.array([False]),
+    )
+
+    assert np.flatnonzero(matched[:, 0] == 0).tolist() == [0]
+
+
 def test_match_unscored_targets_shares_crowds_but_consumes_other_targets() -> None:
     """Predictions compete by confidence for an ignored target and a crowd."""
     matched = np.full((4, 2), -1, dtype=np.int32)
