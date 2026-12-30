@@ -38,6 +38,11 @@ _ALL_ANCHORS = [
     Position.BOTTOM_RIGHT,
 ]
 
+_requires_precise_longdouble = pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+    reason="longdouble has no extra precision beyond float64",
+)
+
 
 def _rotate(corners: np.ndarray, angle_deg: float, about: np.ndarray) -> np.ndarray:
     """Rotate points counterclockwise by ``angle_deg`` around ``about``."""
@@ -782,7 +787,19 @@ def test_oriented_box_anchors_trapezoid_all_permutations(
     np.testing.assert_array_equal(actual, [expected])
 
 
-@pytest.mark.parametrize("dtype", ["int64", "uint64"])
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        "int64",
+        "uint64",
+        pytest.param("longdouble", marks=_requires_precise_longdouble),
+        pytest.param(
+            np.dtype(np.longdouble).newbyteorder("S"),
+            id="byte-swapped-longdouble",
+            marks=_requires_precise_longdouble,
+        ),
+    ],
+)
 @pytest.mark.parametrize("shift", [0, 1, 2, 3])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize(
@@ -796,8 +813,12 @@ def test_oriented_box_anchors_trapezoid_all_permutations(
         pytest.param(Position.BOTTOM_RIGHT, [2**53, 10], id="bottom-right"),
     ],
 )
-def test_oriented_box_anchors_separate_adjacent_large_integers(
-    dtype: str, shift: int, reverse: bool, anchor: Position, expected: list[int]
+def test_oriented_box_anchors_separate_adjacent_large_coordinates(
+    dtype: npt.DTypeLike,
+    shift: int,
+    reverse: bool,
+    anchor: Position,
+    expected: list[int],
 ) -> None:
     """A one-pixel-wide box keeps its sides where float64 merges its x coordinates."""
     base = np.array(
@@ -830,6 +851,7 @@ def test_oriented_box_anchors_unequal_bases_invariance(anchor: Position) -> None
     np.testing.assert_array_equal(actual, np.broadcast_to(actual[0], actual.shape))
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.longdouble])
 @pytest.mark.parametrize(
     ("corners", "expected"),
     [
@@ -855,10 +877,12 @@ def test_oriented_box_anchors_unequal_bases_invariance(anchor: Position) -> None
     ],
 )
 def test_oriented_box_top_center_is_invariant_at_axis_ties(
-    corners: list[list[float]], expected: list[float]
+    corners: list[list[float]],
+    expected: list[float],
+    dtype: type[np.floating],
 ) -> None:
     """Select the same physical edge across all eight valid corner orders."""
-    base = np.asarray(corners, dtype=np.float64)
+    base = np.asarray(corners, dtype=dtype)
     batch = np.stack(
         [
             np.roll(base[::-1] if rev else base, shift, axis=0)
@@ -869,7 +893,8 @@ def test_oriented_box_top_center_is_invariant_at_axis_ties(
 
     actual = oriented_box_anchors(batch, Position.TOP_CENTER)
 
-    np.testing.assert_array_equal(actual, np.broadcast_to(expected, actual.shape))
+    assert actual.shape == (8, 2)
+    np.testing.assert_array_equal(actual, np.broadcast_to(expected, (8, 2)))
 
 
 def test_oriented_box_axes_avoid_intermediate_overflow() -> None:

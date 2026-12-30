@@ -33,6 +33,11 @@ from supervision.utils.internal import _to_numpy
 
 logger = logging.getLogger(__name__)
 
+#: Grid pixels per run up to which decoding a whole RLE grid needs less memory than
+#: sampling its runs. Decoding peaks near 2 bytes per pixel plus 9 per run, sampling
+#: near 53 bytes per run.
+_DENSE_DECODE_PIXELS_PER_RUN: int = 22
+
 
 class _BoundedPrediction(dict):  # type: ignore[type-arg]
     """Prediction that carries exact `[x_min, y_min, x_max, y_max]` bounds.
@@ -297,12 +302,15 @@ def _decode_rle_mask(
 ) -> npt.NDArray[np.bool_]:
     """Decode COCO RLE counts into a dense mask, resized to the image if needed.
 
-    A grid with more pixels than the image is decoded directly at the image size.
+    A grid with more pixels than the image is decoded directly at the image size,
+    unless its runs are so short that decoding the whole grid needs less memory. Besides
+    the image, the memory used is therefore bounded by the number of runs, not by the
+    grid size that a response states.
 
     Args:
         counts: Compressed or uncompressed COCO RLE counts.
         mask_wh: Width and height of the RLE grid in pixels.
-        image_wh: Width and height of the output image in pixels.
+        image_wh: Width and height of the output image in pixels, both positive.
 
     Returns:
         Boolean mask of shape ``(image_wh[1], image_wh[0])``.
@@ -321,12 +329,17 @@ def _decode_rle_mask(
     # A zero-pixel RLE can pass the decoder's count check but cannot be resized.
     if min(mask_wh) <= 0:
         raise ValueError("COCO RLE mask dimensions must be positive.")
-    grid_area = int(mask_wh[0]) * int(mask_wh[1])
+    # NumPy integer dimensions must not overflow the dense decoder's grid product.
+    mask_wh = (operator.index(mask_wh[0]), operator.index(mask_wh[1]))
+    grid_area = mask_wh[0] * mask_wh[1]
     image_area = int(image_wh[0]) * int(image_wh[1])
-    # An empty image size is left to the resize below, which rejects it.
-    if 0 < image_area < grid_area:
-        return _sample_rle_mask(_rle_run_lengths(counts, mask_wh), mask_wh, image_wh)
-    mask = rle_to_mask(counts, mask_wh)
+    if image_area < grid_area:
+        run_lengths = _rle_run_lengths(counts, mask_wh)
+        if grid_area > _DENSE_DECODE_PIXELS_PER_RUN * len(run_lengths):
+            return _sample_rle_mask(run_lengths, mask_wh, image_wh)
+        mask = _rle_counts_to_image_mask(run_lengths, mask_wh[1], mask_wh[0])
+    else:
+        mask = rle_to_mask(counts, mask_wh)
     if mask_wh != image_wh:
         # The decoder writes 0/1 bytes and nearest-neighbor sampling preserves them.
         mask = cv2.resize(
@@ -360,6 +373,10 @@ def _resolve_rle_mask(
         a size-matched grid to the post-loop batch call. Returns
         ``(None, None)`` on decode failure, fractional counts included, so the
         caller can skip the mask.
+
+    Raises:
+        ValueError: If a valid dense RLE mask has to be resized to an image with
+            a nonpositive dimension.
     """
     try:
         h, w = rle_data["size"]
@@ -373,12 +390,24 @@ def _resolve_rle_mask(
                 [rle_data], image_shape=(image_height, image_width), resize=True
             )
             return compact, None
-        mask = _decode_rle_mask(
-            counts=rle_data["counts"],
-            mask_wh=(w, h),
-            image_wh=(image_width, image_height),
-        )
-        return mask, None
+        # An empty grid goes to the decoder as well, which rejects it before decoding.
+        if min(image_height, image_width) > 0 or min(h, w) <= 0:
+            mask = _decode_rle_mask(
+                counts=rle_data["counts"],
+                mask_wh=(w, h),
+                image_wh=(image_width, image_height),
+            )
+            return mask, None
+        # Malformed counts still produce box-only detections. Check the runs without
+        # calling the dense decoder, because there is no valid output image to fill.
+        encoded = rle_data["counts"]
+        if not isinstance(encoded, (str, bytes)):
+            # Infer mixed sequence dtypes before validating, just like dense decoding.
+            encoded = np.asarray(encoded)
+        counts = _coco_rle_counts_to_array(encoded)
+        grid_area = operator.index(w) * operator.index(h)
+        if int(np.sum(counts, dtype=np.int64)) != grid_area:
+            raise ValueError("COCO RLE counts do not cover the expected grid.")
     except (ValueError, AssertionError, KeyError, TypeError, OverflowError) as exc:
         logger.warning(
             "Failed to decode RLE mask payload; falling back to box-only "
@@ -386,6 +415,11 @@ def _resolve_rle_mask(
             exc,
         )
         return None, None
+    # Raised here because the handler above would turn it into a box-only detection.
+    raise ValueError(
+        "An RLE mask needs a positive image size, got width "
+        f"{image_width} and height {image_height}."
+    )
 
 
 def _polygon_vertices(prediction: dict[str, Any]) -> npt.NDArray[np.float64] | None:
@@ -684,6 +718,8 @@ def process_roboflow_result(
     Raises:
         ValueError: If a polygon prediction has a vertex that is not a finite
             number.
+        ValueError: If an RLE mask has to be decoded into a dense mask of an image
+            without pixels.
 
     Examples:
         ```pycon
