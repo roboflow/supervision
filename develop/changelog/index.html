@@ -4446,128 +4446,6 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <h2 id="pending">Pending<a class="headerlink" href="#pending" title="Permanent link">&para;</a></h2>
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-<ul>
-<li>
-<p><strong>Video and utilities</strong>: <code>sv.Rect.from_xyxy</code> preserves exact extents and reconstructed far corners for integer coordinates, including mixed signed and unsigned 64-bit inputs. <code>np.int8</code> corners -100 and 100 give a width of 200 instead of -56. Extents that require widening use <code>int64</code> or a Python integer. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>sv.Detections.from_inference</code> validates RLE counts without allocating a dense mask when an ordinary detection needs dense resize to an image with a nonpositive dimension. A valid payload raises <code>ValueError</code> in that case. Malformed counts still produce a box-only detection, as does a rejected compact resize. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: A target whose <code>data["area"]</code> entry is masked is sized by its box, mask or oriented box, so the hidden value no longer changes size categories or <code>MeanAverageRecall</code>. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
-</li>
-<li>
-<p><strong>Annotators</strong>: <code>OrientedBoxAnnotator</code> again draws contours with a corner count other than four, corners with more rows than detections, and grids of corners such as <code>(N, 2, 2, 2)</code>. Passing any of these is deprecated in <code>0.34.4</code> and will raise <code>ValueError</code> in <code>0.37.0</code>. Use one row of four corners per detection. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>, <a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Qwen 2.5/3 parsing keeps complete detections before a truncated list item or scalar and accepts lone detection objects before a partial closing fence. Ragged list labels are skipped, preserving siblings whose labels share a shape. Class filters match only unambiguous single names. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Qwen 2.5/3 parsing shares cut-off list recovery work across lists left open at the same position, reducing repeated recovery scans on nested replies. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>Rect.pad</code> and <code>Vector.center</code> honor the caller’s NumPy error settings for array operands. Scalar padding recovers representable results when doubling the padding would overflow. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: A Gemini 2.0, 2.5 or 3.5 reply that is a single detection object is read only when its label is a string. A list label there raised <code>TypeError</code> or <code>ValueError</code>. When a Qwen 2.5/3 reply holds only list labels, detections whose label has the shape of the first one are kept, where labels of different lengths dropped them all. (<a href="https://github.com/roboflow/supervision/pull/3557">#3557</a>)</p>
-</li>
-<li>
-<p><strong>Masks and key points</strong>: SAM 3 skips malformed array payloads in RLE predictions with a warning. Downsampling fragmented RLE grids uses less peak memory, and NumPy integer grid dimensions retain valid detections without overflow. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>LineZone</code> retries non-finite endpoint projections for every floating-point dtype, and oriented-box anchor selection preserves extended-precision corners for edge comparisons. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>Rect.pad</code> restores NumPy promotion for padded fields when the values fit and widens results of scalar numbers that would wrap. Arrays and durations follow NumPy's own arithmetic, and <code>np.timedelta64</code> padding works again. The far corner is the exact sum of the stored integer fields even when their sum exceeds their dtype. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: Timestamp-based video seeks retain the requested start frame when it is displayed almost simultaneously with its predecessor. In files that support this seek, a <code>start</code> equal to the frame count decodes only from an earlier keyframe, when one lies at least 18 frames before <code>start</code>. On macOS it still reads every frame. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>sv.scale_image</code> gives the <code>0.34.1</code> size again for an exact NumPy complex scalar or a plain zero-dimensional complex <code>ndarray</code> when the <code>scale_factor</code> has a zero imaginary part: a 100 px side times <code>np.complex128(0.58)</code> is 57 px, where <code>0.34.2</code> returned 58 px against its own release notes. A float <code>0.58</code> still gives 58 px. Other complex factors, including scalar and array subclasses, keep their <code>0.34.2</code> behavior. Passing a NumPy complex factor with a zero imaginary part stays deprecated. The <code>0.34.2</code> size was wrong against that promise, so it changed without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3445">#3445</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: Since <code>0.34.2</code>, <code>sv.metrics.Precision</code>, <code>Recall</code> and <code>F1Score</code> compare crowd box corners directly, so results near a threshold can differ from <code>0.34.1</code> in both directions. At the 0.5 threshold, a same-class prediction <code>[0.5, 0, 1.5, 1]</code> with no other match, exactly half inside the <code>float32</code> crowd box <code>[0.1, 0, 1, 1]</code>, is now ignored where it counted as a false positive, and a prediction that only touches a very large crowd box now counts as a false positive. When a class that has only crowd targets enters or leaves the result, the aggregate <code>Recall</code> changes only with macro averaging, while <code>matched_classes</code> and the per-class rows change with every averaging method. The old results came from coordinate rounding, so they changed without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3408">#3408</a>, <a href="https://github.com/roboflow/supervision/pull/3445">#3445</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>Detections.from_mmdetection</code> now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. (<a href="https://github.com/roboflow/supervision/pull/3469">#3469</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: Fixed <code>_video_timing</code> raising <code>TypeError</code> when a decoded frame omits <code>duration</code> or <code>time_base</code>. A missing final duration uses the frame interval. If a missing time base makes decoded timing unusable while correcting an implausible reported frame rate, <code>VideoInfo.from_video_path</code> uses the sampled rate and rescales a positive reported frame count. (<a href="https://github.com/roboflow/supervision/pull/3458">#3458</a>, <a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
-</li>
-<li>
-<p><strong>Annotators</strong>: <code>sv.OrientedBoxAnnotator</code> and <code>sv.ComparisonAnnotator</code> now draw oriented boxes with either flat <code>(N, 8)</code> or nested <code>(N, 4, 2)</code> corner arrays. (<a href="https://github.com/roboflow/supervision/pull/3457">#3457</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>CSVSink</code> keeps NumPy text for date arrays that NumPy can display in full and with their original values. It writes JSON lists when NumPy would truncate or misstate the data, including with a custom timestamp formatter. Scalar timestamps and zero-dimensional arrays keep their text format. <code>JSONSink</code> preserves the original integer count when scaling a timestamp would overflow and produce a different date. (<a href="https://github.com/roboflow/supervision/pull/3455">#3455</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>sv.Detections.from_vlm</code> now reads a Qwen 2.5/3 or Gemini 2.0/2.5/3.5 response that is only a detection object, bare or in a code fence, without a list around it. Qwen responses with several such objects in a row are read too, as Gemini ones already were. Previously, these responses could return no detections and raise no error. With other text around the object, Qwen responses, and Gemini responses with a single object in a code fence whose opening line is exactly <code>```json</code> and that holds nothing else, still give no detections, because the object can be an example of the format. Several Gemini objects, or one in another code fence, can still be missed when a label holds an unpaired <code>{</code> or <code>}</code>. (<a href="https://github.com/roboflow/supervision/pull/3453">#3453</a>, <a href="https://github.com/roboflow/supervision/pull/3537">#3537</a>, <a href="https://github.com/roboflow/supervision/pull/3539">#3539</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>sv.Detections.from_vlm</code> no longer loses every detection of a truncated Qwen 2.5/3 list when the cut-off item holds nested data. Qwen responses that are too complex for Python's literal parser no longer raise <code>MemoryError</code>, and Gemini responses cut inside too deeply nested JSON no longer raise <code>RecursionError</code>. (<a href="https://github.com/roboflow/supervision/pull/3539">#3539</a>)</p>
-</li>
-<li>
-<p><strong>Annotators</strong>: Ellipse, box corner, circle, round box, blur, pixelate, crop, triangle, label, rich label, percentage bar, background overlay, heat map, dot, icon and trace annotators now draw boxes with reversed corners, such as <code>[40, 40, 10, 10]</code>, the same as ordered ones. Before, they could crash, draw nothing or draw differently; the dot and trace annotators were affected only with a non-default position such as <code>BOTTOM_CENTER</code>. The input <code>Detections</code> is not changed. Corner ordering respects masked coordinates, preserves custom anchor methods and avoids invoking subclass copy hooks. (<a href="https://github.com/roboflow/supervision/pull/3451">#3451</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>sv.crop_image</code> now raises <code>ValueError</code> for masked coordinates without a deprecation window because using the hidden value could crop the wrong pixels. This covers NumPy masked arrays (including <code>np.ma.masked</code> and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: LabelMe parsing now raises <code>ValueError</code> for masked point coordinates without a deprecation window because using hidden values could produce incorrect boxes and masks. This covers NumPy masked arrays (including <code>np.ma.masked</code> and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Florence-2 parsing in <code>sv.Detections.from_vlm</code> now skips boxes, OCR quadrilaterals and polygon parts with masked coordinates without a deprecation window because hidden values could place detections incorrectly. This covers NumPy masked arrays (including <code>np.ma.masked</code> and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>sv.LineZone</code> now keeps <code>np.longdouble</code> line directions at their original precision when computing endpoint projections and retries non-finite extended-precision projections with exact arithmetic. When the side calculation returns NaN and all values in the exact fallback are finite, it computes the determinant sign from the original values. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: Preserve narrow <code>float16</code> box and polygon coordinates when applying the 1-based Pascal VOC export offset. (<a href="https://github.com/roboflow/supervision/pull/3438">#3438</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: <code>sv.DetectionDataset.from_coco</code> treats empty polygon lists such as <code>[[]]</code> and RLE dictionaries missing <code>counts</code> as box-only annotations. It skips mask allocation when masks are optional and no annotation in the image requires decoding. When area metadata is enabled, missing areas for these annotations fall back to bounding-box area even if masks are decoded for the image. Box-only export writes empty segmentation for the skipped encodings and preserves finite stored areas. (<a href="https://github.com/roboflow/supervision/pull/3444">#3444</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: <code>MeanAverageRecall</code> now counts only targets with areas in the inclusive COCO range <code>[0, 1e5**2]</code> for overall (<code>ObjectSizeCategory.ANY</code>) recall. Targets with <code>NaN</code> area are excluded. (<a href="https://github.com/roboflow/supervision/pull/3443">#3443</a>)</p>
-</li>
-<li>
-<p><strong>Masks and key points</strong>: <code>Detections.with_fusion</code> with mask overlap now treats masked pixels in <code>np.ma.MaskedArray</code> masks as background, matching <code>mask_iou_batch</code>, <code>with_nms</code>, <code>with_soft_nms</code>, and <code>with_nmm</code>. (<a href="https://github.com/roboflow/supervision/pull/3442">#3442</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: Treat hidden entries in NumPy <code>MaskedArray</code> masks as background during <code>MeanAveragePrecision</code> mask evaluation. (<a href="https://github.com/roboflow/supervision/pull/3439">#3439</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>Vector.center</code> avoids intermediate wraparound and overflow of scalar numbers while restoring NumPy's midpoint result types. Arrays and durations follow NumPy's own arithmetic. It widens a result when the promoted type would overflow. Large Python integers also work with floating-point coordinates when representable. (<a href="https://github.com/roboflow/supervision/pull/3448">#3448</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>--target_video_path</code> is now optional in the <code>traffic_analysis</code> <code>inference</code> example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. (<a href="https://github.com/roboflow/supervision/pull/3435">#3435</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: Prevent unsigned NumPy scalar wraparound when padding <code>sv.Rect</code> near image borders. (<a href="https://github.com/roboflow/supervision/pull/3440">#3440</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: <code>MeanAveragePrecision.compute()</code> now raises <code>ValueError</code> for missing or repeated IDs in the used portion of explicit <code>image_indices</code>. Too few IDs caused an <code>IndexError</code>. Repeated IDs let predictions match targets in other images, so a warning alone would keep reporting incorrect scores. Distinct integer IDs retain their exact values during evaluation, including values outside the signed 64-bit range. Omit <code>image_indices</code> or supply a unique ID per image. (<a href="https://github.com/roboflow/supervision/pull/3462">#3462</a>)</p>
-</li>
-<li>
-<p><strong>Datasets and metrics</strong>: Preserve exact IoU threshold matches for large dense and <code>CompactMask</code> masks in <code>Precision</code>, <code>Recall</code>, <code>F1Score</code>, and <code>MeanAverageRecall</code>. Matching uses the mask overlap precision and the public <code>iou_thresholds</code> grid remains <code>float32</code>. (<a href="https://github.com/roboflow/supervision/pull/3441">#3441</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>sv.plot_image</code> and <code>sv.plot_images_grid</code> preserve transparency in indexed Pillow images, including PNGs with a transparent index or an alpha table, without changing the source palette. (<a href="https://github.com/roboflow/supervision/pull/3468">#3468</a>)</p>
-</li>
-<li>
-<p><strong>Video and utilities</strong>: <code>sv.get_video_frames_generator</code> with OpenCV now begins at the requested <code>start</code> frame of local variable frame rate and MPEG-TS videos, unless damage makes the decoder drop earlier frames, and except for HEVC in MPEG-TS on OpenCV 4.6. Previously OpenCV's index seek could silently begin at another frame, so splitting a video into ranges repeated and lost frames; because those frames were wrong, the change has no deprecation period. Reaching a far <code>start</code> takes longer, because the timestamps up to <code>start</code>, and past it in formats such as MPEG-TS whose timestamps can restart, are read to confirm the position; when they cannot confirm it, all earlier frames are decoded. On macOS, local OpenCV seeks count earlier frames to avoid loading PyAV’s native libraries into the same process. The timestamp check also works with PyAV 19, which removed the <code>metadata_errors</code> option of <code>av.open</code>. (<a href="https://github.com/roboflow/supervision/pull/3461">#3461</a>, <a href="https://github.com/roboflow/supervision/pull/3536">#3536</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: <code>Detections.get_anchors_coordinates</code> uses actual vertices and edge midpoints for perspective quadrilaterals such as EasyOCR boxes. Anchors are stable under cyclic shifts and winding reversal of consecutive convex quadrilateral corners. (<a href="https://github.com/roboflow/supervision/pull/3447">#3447</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Fixed <code>sv.Detections.from_sam3</code> silently dropping predictions sent with <code>format="rle"</code>. Their masks are now decoded like polygon predictions and resized when they differ from <code>resolution_wh</code>. RLE masks that cannot be decoded, including zero-sized grids, are skipped with a warning. Downsampling can remove all foreground pixels and skip a detection. (<a href="https://github.com/roboflow/supervision/pull/3465">#3465</a>)</p>
-</li>
-<li>
-<p><strong>Detections</strong>: Pass <code>include_class_names=True</code> to <code>sv.Detections.from_azure_analyze_image</code> to store the selected tag name for each retained detection in <code>data["class_name"]</code> for default annotation labels. Empty results omit this field. (<a href="https://github.com/roboflow/supervision/pull/3466">#3466</a>)</p>
-</li>
-</ul>
 <h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
 <p>Each release links to its GitHub release page.</p>
 <ul>
@@ -4580,6 +4458,10 @@ APIs described here may change or may never ship in a release, so use the <a hre
 </li>
 <li><a id="0343-dec-26-2026"></a><a href="https://github.com/roboflow/supervision/releases/tag/0.34.3">0.34.3</a> · <em>Dec 26, 2026</em> · <strong>Dates in JSON output, alpha-preserving plots and overflow-safe geometry</strong><ul>
 <li><strong>Deprecations</strong>: Boolean, non-real and non-finite padding in <code>sv.pad_boxes</code> and boolean or NumPy complex <code>opacity</code> in <code>sv.tint_image</code> now warn and raise <code>ValueError</code> from <code>0.37.0</code>.</li>
+</ul>
+</li>
+<li><a id="0344-dec-30-2026"></a><a href="https://github.com/roboflow/supervision/releases/tag/0.34.4">0.34.4</a> · <em>Dec 30, 2026</em> · <strong>Exact frame seeking, SAM 3 RLE masks and reversed-box drawing</strong><ul>
+<li><strong>Deprecations</strong>: Oriented boxes with a corner count other than four, more rows of nested corners than detections, and grids of corners such as <code>(N, 2, 2, 2)</code> in <code>sv.OrientedBoxAnnotator</code> now warn and raise <code>ValueError</code> from <code>0.37.0</code>.</li>
 </ul>
 </li>
 </ul>
@@ -4700,7 +4582,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 12:09:22 UTC">December 30, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 16:23:18 UTC">December 30, 2026</span>
   </span>
 
     

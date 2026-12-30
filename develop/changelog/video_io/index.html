@@ -4251,6 +4251,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0344" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0343" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4848,6 +4859,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0344" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0343" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5360,6 +5382,19 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-video-images-and-utilities">Changelog: Video, images and utilities<a class="headerlink" href="#changelog-video-images-and-utilities" title="Permanent link">&para;</a></h1>
 <p>Video and image helpers, sinks, windows, the cv2-free fallback, packaging, docs and examples. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0344">0.34.4<a class="headerlink" href="#0344" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.scale_image</code> gives the <code>0.34.1</code> size again for an exact NumPy complex scalar or a plain zero-dimensional complex <code>ndarray</code> when the <code>scale_factor</code> has a zero imaginary part: a 100 px side times <code>np.complex128(0.58)</code> is 57 px, where <code>0.34.2</code> returned 58 px against its own release notes. A float <code>0.58</code> still gives 58 px. Other complex factors, including scalar and array subclasses, keep their <code>0.34.2</code> behavior. Passing a NumPy complex factor with a zero imaginary part stays deprecated. The <code>0.34.2</code> size was wrong against that promise, so it changed without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3445">#3445</a>)</li>
+<li><strong>Changed</strong>: <code>CSVSink</code> now writes a NumPy <code>datetime64</code> array that remains in a cell after per-detection slicing as a JSON list when NumPy would shorten its text with an ellipsis or misstate its values. The change has no deprecation period because the old text lost data. Arrays in nanosecond and finer units, and arrays without a value that NumPy prints as a date, such as only <code>NaT</code>, were already lists. A custom NumPy datetime formatter also gives a list. Other arrays that NumPy displays in full, scalar timestamps and zero-dimensional arrays keep their text format. <code>JSONSink</code> now preserves the original integer count when scaling a timestamp would overflow and produce a different date. (<a href="https://github.com/roboflow/supervision/pull/3455">#3455</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</li>
+<li><strong>Changed</strong>: <code>sv.crop_image</code> now raises <code>ValueError</code> for masked coordinates without a deprecation window because using the hidden value could crop the wrong pixels. This covers NumPy masked arrays (including <code>np.ma.masked</code> and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</li>
+<li><strong>Changed</strong>: <code>--target_video_path</code> is now optional in the <code>traffic_analysis</code> <code>inference</code> example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. The parameters of that example's <code>main()</code> after <code>target_video_path</code> are now keyword-only, so update positional calls. (<a href="https://github.com/roboflow/supervision/pull/3435">#3435</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.get_video_frames_generator</code> with OpenCV now begins at the requested <code>start</code> frame of local variable frame rate and MPEG-TS videos, unless damage makes the decoder drop earlier frames, and except for HEVC in MPEG-TS on OpenCV 4.6. Previously OpenCV's index seek could silently begin at another frame, so splitting a video into ranges repeated and lost frames; because those frames were wrong, the change has no deprecation period. In a damaged file, <code>start</code> can now give a later frame than in <code>0.34.3</code>, because lost frames are not counted. Reaching a far <code>start</code> takes longer, because the timestamps up to <code>start</code>, and past it in formats such as MPEG-TS whose timestamps can restart, are read to confirm the position; when they cannot confirm it, or the file reports no usable frame count, all earlier frames are decoded. A <code>start</code> equal to the frame count decodes only the first two frames and those from an earlier keyframe, when the file supports this and a keyframe lies at least 18 frames before <code>start</code>. On macOS, local OpenCV seeks count earlier frames to avoid loading PyAV’s native libraries into the same process. The timestamp check also works with PyAV 19, which removed the <code>metadata_errors</code> option of <code>av.open</code>. (<a href="https://github.com/roboflow/supervision/pull/3461">#3461</a>, <a href="https://github.com/roboflow/supervision/pull/3533">#3533</a>, <a href="https://github.com/roboflow/supervision/pull/3536">#3536</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>)</li>
+<li><strong>Fixed</strong>: With OpenCV, <code>sv.VideoInfo.from_video_path</code> no longer raises <code>TypeError</code> or <code>ZeroDivisionError</code>, or gives a <code>NaN</code> frame rate with PyAV 19.1, when it corrects an implausible reported frame rate, above 240 fps, and a decoded frame has no time base. The frame rate is then the one measured from the first frames, and a positive frame count is rescaled to it. (<a href="https://github.com/roboflow/supervision/pull/3458">#3458</a>, <a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.plot_image</code> and <code>sv.plot_images_grid</code> preserve transparency in indexed Pillow images, including PNGs with a transparent index or an alpha table, without changing the source palette. (<a href="https://github.com/roboflow/supervision/pull/3468">#3468</a>)</li>
+<li><strong>Fixed</strong>: <code>Vector.center</code> no longer wraps or overflows for NumPy scalar coordinates. For example, the midpoint of two <code>np.uint8(200)</code> values is 200, where <code>0.34.3</code> returned 72. Results keep NumPy's type and are widened only when that type cannot hold the midpoint. Arrays follow NumPy's own arithmetic. Large Python integers also work with floating-point coordinates when representable in the floating-point type. (<a href="https://github.com/roboflow/supervision/pull/3448">#3448</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Rect.pad</code> no longer wraps scalar fields, for unsigned NumPy fields near image borders as well as for narrow NumPy padding such as <code>np.uint8(200)</code>. Fields that already padded correctly keep their NumPy type; one that would wrap comes back as the exact integer in a type that holds it, usually <code>int64</code>, so the fields of one <code>Rect</code> can have different types. Array fields follow NumPy's own arithmetic. The far corner in <code>bottom_right</code> and <code>as_xyxy_int_tuple</code> no longer wraps either. A floating-point scalar size that fits its type is kept when only twice the padding overflows; it became infinite. (<a href="https://github.com/roboflow/supervision/pull/3440">#3440</a>, <a href="https://github.com/roboflow/supervision/pull/3534">#3534</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>, <a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Rect.from_xyxy</code> no longer wraps the width or height of integer corners. <code>np.int8</code> corners -100 and 100 give a width of 200, where <code>0.34.3</code> gave -56. A size that the type of the corners cannot hold is an <code>int64</code>, or a Python integer beyond that range. Corners that mix <code>int64</code> and <code>uint64</code> keep their exact size too. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</li>
+</ul>
 <h3 id="0343">0.34.3<a class="headerlink" href="#0343" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Deprecated</strong>: Boolean <code>opacity</code>, and NumPy complex <code>opacity</code> with a zero imaginary part, in <code>sv.tint_image</code> warn from <code>0.34.3</code> and raise <code>ValueError</code> from <code>0.37.0</code>. Pass a real number instead. (<a href="https://github.com/roboflow/supervision/pull/3434">#3434</a>)</li>
@@ -5831,7 +5866,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 18:09:05 UTC">December 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 16:23:18 UTC">December 30, 2026</span>
   </span>
 
     

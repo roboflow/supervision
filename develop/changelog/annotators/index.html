@@ -4223,6 +4223,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0344" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0343" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4804,6 +4815,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0344" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0343" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5272,6 +5294,12 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-annotators-and-drawing">Changelog: Annotators and drawing<a class="headerlink" href="#changelog-annotators-and-drawing" title="Permanent link">&para;</a></h1>
 <p>Annotators, colors, palettes, drawing helpers and depth rendering. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0344">0.34.4<a class="headerlink" href="#0344" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fixed</strong>: <code>sv.OrientedBoxAnnotator</code> and <code>sv.ComparisonAnnotator</code> now draw oriented boxes with either flat <code>(N, 8)</code> or nested <code>(N, 4, 2)</code> corner arrays. (<a href="https://github.com/roboflow/supervision/pull/3457">#3457</a>, <a href="https://github.com/roboflow/supervision/pull/3532">#3532</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</li>
+<li><strong>Deprecated</strong>: <code>sv.OrientedBoxAnnotator</code> still draws boxes whose corner count is not four, nested corners with more rows than detections, and grids of corners such as <code>(N, 2, 2, 2)</code>, which <code>0.34.3</code> drew only without OpenCV, but now warns. All of them raise <code>ValueError</code> from <code>0.37.0</code>. Of the flat arrays, only shapes <code>(N, 2)</code> and <code>(N, 0)</code> warn; others without eight values per row already raised an error. Pass one row of four corners per detection. (<a href="https://github.com/roboflow/supervision/pull/3457">#3457</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>, <a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</li>
+<li><strong>Fixed</strong>: Ellipse, box corner, circle, round box, blur, pixelate, crop, triangle, label, rich label, percentage bar, background overlay, heat map, dot, icon and trace annotators now draw boxes with reversed corners, such as <code>[40, 40, 10, 10]</code>, the same as ordered ones. Before, they could crash, draw nothing or draw differently; the dot and trace annotators were affected only with a non-default position such as <code>BOTTOM_CENTER</code>. The input <code>Detections</code> is not changed. Corner ordering respects masked coordinates, preserves custom anchor methods and avoids invoking subclass copy hooks. <code>sv.TraceAnnotator</code> still ignores a custom anchor method when a pending track (negative <code>tracker_id</code>) shares the frame. (<a href="https://github.com/roboflow/supervision/pull/3451">#3451</a>, <a href="https://github.com/roboflow/supervision/pull/3532">#3532</a>)</li>
+</ul>
 <h3 id="0343">0.34.3<a class="headerlink" href="#0343" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Fixed</strong>: <code>sv.Color.from_hex</code> now raises a clearer <code>TypeError</code> for non-string inputs. The RGB, BGR, RGBA and BGRA tuple constructors report incomparable channel values with <code>ValueError</code> and reject NumPy durations at construction. Durations previously passed validation and could raise during conversion to hex. (<a href="https://github.com/roboflow/supervision/pull/3432">#3432</a>)</li>
@@ -5762,7 +5790,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 18:09:05 UTC">December 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 16:23:18 UTC">December 30, 2026</span>
   </span>
 
     

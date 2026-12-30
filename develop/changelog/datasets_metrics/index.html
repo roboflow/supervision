@@ -4303,6 +4303,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0344" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0343" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4916,6 +4927,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0344" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0343" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5472,6 +5494,16 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-datasets-and-metrics">Changelog: Datasets and metrics<a class="headerlink" href="#changelog-datasets-and-metrics" title="Permanent link">&para;</a></h1>
 <p>Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and confusion matrices. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0344">0.34.4<a class="headerlink" href="#0344" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Changed</strong>: Calling <code>supervision.dataset.formats.labelme.labelme_shapes_to_detections</code> directly now raises <code>ValueError</code> for masked point coordinates nested in lists or tuples or stored in object array cells, as it already did for a masked array passed directly. There is no deprecation window because using hidden values could produce incorrect boxes and masks. Nesting is covered up to NumPy's depth limit, including stored subclass items and namedtuple fields. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</li>
+<li><strong>Deprecated</strong>: Repeated IDs in the used portion of explicit <code>image_indices</code> of <code>MeanAveragePrecision</code> now give a warning in <code>compute()</code> and will raise <code>ValueError</code> in <code>0.37.0</code>. Until then <code>compute()</code> still returns a score, but predictions can match targets in other images with the same ID, so it can be wrong. Too few IDs now raise <code>ValueError</code> instead of <code>IndexError</code>. Distinct integer IDs retain their exact values during evaluation, including values outside the signed 64-bit range. Omit <code>image_indices</code> or supply a unique ID per image. (<a href="https://github.com/roboflow/supervision/pull/3462">#3462</a>)</li>
+<li><strong>Changed</strong>: <code>sv.DetectionDataset.from_coco</code> treats empty polygon lists such as <code>[[]]</code> and RLE dictionaries missing <code>counts</code> as box-only annotations. It skips mask allocation when masks are optional and no annotation in the image requires decoding. When area metadata is enabled, missing areas for these annotations fall back to bounding-box area even if masks are decoded for the image. Box-only export writes empty segmentation for the skipped encodings and preserves finite stored areas. For an image with only such annotations <code>detections.mask</code> is now <code>None</code> rather than an all-<code>False</code> array, so check for <code>None</code> before reading it, and <code>detections.area</code> gives box areas rather than zeros. There is no deprecation window because these annotations hold no mask, and the array presented them as empty ones. (<a href="https://github.com/roboflow/supervision/pull/3444">#3444</a>)</li>
+<li><strong>Fixed</strong>: <code>MeanAverageRecall</code> now counts only targets with areas in the inclusive COCO range <code>[0, 1e5**2]</code> for overall (<code>ObjectSizeCategory.ANY</code>) recall. Targets with <code>NaN</code> area are excluded. (<a href="https://github.com/roboflow/supervision/pull/3443">#3443</a>)</li>
+<li><strong>Fixed</strong>: A detection whose entry in <code>data["area"]</code> is masked is now sized by its box, mask or oriented box, so the hidden value no longer changes its size category or the size results of <code>MeanAverageRecall</code>, <code>Precision</code>, <code>Recall</code> and <code>F1Score</code>. <code>MeanAveragePrecision</code> still reads the hidden value. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</li>
+<li><strong>Fixed</strong>: Preserve exact IoU threshold matches for large dense and <code>CompactMask</code> masks in <code>Precision</code>, <code>Recall</code>, <code>F1Score</code>, and <code>MeanAverageRecall</code>. Matching uses the mask overlap precision and the public <code>iou_thresholds</code> grid remains <code>float32</code>. (<a href="https://github.com/roboflow/supervision/pull/3441">#3441</a>)</li>
+<li><strong>Fixed</strong>: Treat hidden entries in NumPy <code>MaskedArray</code> masks as background during <code>MeanAveragePrecision</code> mask evaluation. (<a href="https://github.com/roboflow/supervision/pull/3439">#3439</a>)</li>
+</ul>
 <h3 id="0343">0.34.3<a class="headerlink" href="#0343" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Fixed</strong>: <code>sv.DetectionDataset.as_pascal_voc</code> now adds the 1-based offset to <code>float16</code> and <code>float32</code> coordinates in double precision, so rounding no longer moves a box corner. (<a href="https://github.com/roboflow/supervision/pull/3438">#3438</a>)</li>
@@ -5488,6 +5520,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li><strong>Fixed</strong>: <code>sv.ConfusionMatrix</code> now allows overlapping pairs whose computed IoU equals <code>iou_threshold</code> to match, and accepts empty detections without <code>class_id</code> or <code>confidence</code>. Previously an exact tie was counted as a miss, so this correction changes those counts without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3404">#3404</a>)</li>
 <li><strong>Fixed</strong>: <code>sv.ConfusionMatrix.from_detections()</code>, <code>benchmark()</code> and the validation panels no longer count crowd and ignored targets as misses. They are now skipped, along with the predictions they absorb after ordinary matching. The matrix retains its own ordinary box precision and cross-class assignment. The old counts were wrong, so they change without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3408">#3408</a>)</li>
 <li><strong>Fixed</strong>: <code>sv.metrics.Precision</code>, <code>Recall</code>, <code>F1Score</code> and <code>MeanAverageRecall</code> now accept <code>ignore</code> and <code>iscrowd</code> target flags shaped <code>(N, 1)</code>. Previously they raised a NumPy broadcasting <code>ValueError</code>. (<a href="https://github.com/roboflow/supervision/pull/3408">#3408</a>, <a href="https://github.com/roboflow/supervision/pull/3428">#3428</a>)</li>
+<li><strong>Changed</strong>: <code>sv.metrics.Precision</code>, <code>Recall</code> and <code>F1Score</code> compare crowd box corners directly, so results near a threshold can differ from <code>0.34.1</code> in both directions. At the 0.5 threshold, a same-class prediction <code>[0.5, 0, 1.5, 1]</code> with no other match, exactly half inside the <code>float32</code> crowd box <code>[0.1, 0, 1, 1]</code>, is now ignored where it counted as a false positive, and a prediction that only touches a very large crowd box now counts as a false positive. When a class that has only crowd targets enters or leaves the result, the aggregate <code>Recall</code> changes only with macro averaging, while <code>matched_classes</code> and the per-class rows change with every averaging method. The old results came from coordinate rounding, so they changed without a deprecation period. (<a href="https://github.com/roboflow/supervision/pull/3408">#3408</a>, <a href="https://github.com/roboflow/supervision/pull/3445">#3445</a>)</li>
 </ul>
 <h3 id="0341">0.34.1<a class="headerlink" href="#0341" title="Permanent link">&para;</a></h3>
 <ul>
@@ -6016,7 +6049,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 18:09:05 UTC">December 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 16:23:18 UTC">December 30, 2026</span>
   </span>
 
     

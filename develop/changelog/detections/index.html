@@ -4167,6 +4167,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0344" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0343" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5024,6 +5035,17 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#0344" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.34.4
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#0343" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5712,6 +5734,21 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <h1 id="changelog-detections-tracking-and-zones">Changelog: Detections, tracking and zones<a class="headerlink" href="#changelog-detections-tracking-and-zones" title="Permanent link">&para;</a></h1>
 <p><code>Detections</code>, model connectors, overlap and NMS, zones, tracking, slicing and VLM parsing. Entries are grouped by release, newest first. For the release list and pending changes, see the <a href="../">changelog</a>.</p>
+<h3 id="0344">0.34.4<a class="headerlink" href="#0344" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Added</strong>: Pass <code>include_class_names=True</code> to <code>sv.Detections.from_azure_analyze_image</code> to store the selected tag name for each retained detection in <code>data["class_name"]</code> for default annotation labels. Empty results omit this field. (<a href="https://github.com/roboflow/supervision/pull/3466">#3466</a>)</li>
+<li><strong>Changed</strong>: Florence-2 parsing in <code>sv.Detections.from_vlm</code> now skips boxes, OCR quadrilaterals and polygon parts with masked coordinates without a deprecation window because hidden values could place detections incorrectly. This covers NumPy masked arrays (including <code>np.ma.masked</code> and 0-D arrays) passed directly, nested in lists or tuples up to NumPy's depth limit, or stored in object array cells. Stored subclass items, including namedtuple fields, are covered. Other containers and custom iteration, indexing or array protocols are outside this guarantee. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>)</li>
+<li><strong>Fixed</strong>: <code>Detections.from_mmdetection</code> now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. (<a href="https://github.com/roboflow/supervision/pull/3469">#3469</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Detections.from_vlm</code> now reads a Qwen 2.5/3 or Gemini 2.0/2.5/3.5 response that is only a JSON detection object, bare or in a code fence, without a list around it. Qwen responses with several such objects in a row are read too, as Gemini ones already were. Previously, these responses could return no detections and raise no error. With other text around the object, Qwen responses, and Gemini responses with a single object in a code fence whose opening line is exactly <code>```json</code> and that holds nothing else, still give no detections, because the object can be an example of the format. Several Gemini objects, or one in another code fence, can still be missed when a label holds an unpaired <code>{</code> or <code>}</code>. A single Gemini object, bare or in a <code>json</code> code fence, is read only when its label is a string. In a JSON list or another code fence, a label that is a list can still raise <code>TypeError</code> or <code>ValueError</code>. For Gemini 2.5 and 3.5, a single object whose <code>confidence</code> cannot be converted to a number raises <code>ValueError</code> or <code>TypeError</code>, and <code>null</code> is read as <code>NaN</code>, as in a list. <code>0.34.3</code> returned no detections for such a single object. (<a href="https://github.com/roboflow/supervision/pull/3453">#3453</a>, <a href="https://github.com/roboflow/supervision/pull/3531">#3531</a>, <a href="https://github.com/roboflow/supervision/pull/3537">#3537</a>, <a href="https://github.com/roboflow/supervision/pull/3539">#3539</a>, <a href="https://github.com/roboflow/supervision/pull/3557">#3557</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Detections.from_vlm</code> no longer loses every detection of a truncated Qwen 2.5/3 JSON list when the cut-off item holds nested data. It also reads a lone Qwen object whose closing code fence is cut off. Without a <code>classes</code> filter, an item whose label is a list is skipped next to plain labels instead of making the whole reply raise. If every label is a list, the items whose label has the shape of the first usable one are kept. Qwen responses that are too complex for Python's parsers no longer raise <code>MemoryError</code>, <code>RecursionError</code> or an integer digit-limit <code>ValueError</code>, and Gemini responses cut inside too deeply nested JSON no longer raise <code>RecursionError</code>. A Gemini response that holds a complete item nested that deeply still raises it. A Qwen response that repeats an unclosed list, such as <code>[1, [1, [1,</code>, is read faster. (<a href="https://github.com/roboflow/supervision/pull/3531">#3531</a>, <a href="https://github.com/roboflow/supervision/pull/3539">#3539</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3557">#3557</a>, <a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</li>
+<li><strong>Changed</strong>: With a <code>classes</code> filter, <code>sv.Detections.from_vlm</code> treats a Qwen 2.5/3 label that is a list holding one name as that name, and skips an item whose list holds several names. Before, one-name lists gave nested names of shape <code>(N, 1)</code> in <code>data["class_name"]</code>, and a list label beside a plain one could raise <code>ValueError</code>. There is no deprecation period because <code>data["class_name"]</code> is meant to hold one name per box when <code>classes</code> is set. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.Detections.from_sam3</code> no longer silently drops predictions sent with <code>format="rle"</code>. Their masks are now decoded like polygon predictions and resized when they differ from <code>resolution_wh</code>. RLE masks that cannot be decoded, including zero-sized grids and payloads that are arrays, are skipped with a warning. Downsampling can remove all foreground pixels and skip a detection. (<a href="https://github.com/roboflow/supervision/pull/3465">#3465</a>, <a href="https://github.com/roboflow/supervision/pull/3534">#3534</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</li>
+<li><strong>Changed</strong>: <code>sv.Detections.from_inference</code> decodes an RLE mask grid larger than the image directly at the image size, and the new RLE support in <code>sv.Detections.from_sam3</code> does the same. This uses far less memory for ordinary masks on a much larger grid. Very fragmented masks, with at most 22 grid pixels per run on average, are still decoded on the full grid first and can take hundreds of megabytes. (<a href="https://github.com/roboflow/supervision/pull/3534">#3534</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</li>
+<li><strong>Changed</strong>: <code>sv.Detections.from_inference</code> now raises <code>ValueError</code> for a valid RLE mask when the image width or height is not positive, before it decodes the mask. <code>0.34.3</code> decoded the whole grid, which could take hundreds of megabytes, and then raised <code>cv2.error</code>; without OpenCV it returned the box without a mask. Malformed masks, and masks read with <code>compact_masks=True</code> when neither the grid nor the image has a side above 32768 pixels, give a box without a mask. There is no deprecation period because such an image has no pixels to hold a mask. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</li>
+<li><strong>Fixed</strong>: <code>Detections.get_anchors_coordinates</code> uses actual vertices and edge midpoints for perspective quadrilaterals such as EasyOCR boxes. Anchors are stable under cyclic shifts and winding reversal of consecutive convex quadrilateral corners. <code>sv.PolygonZone.trigger</code> results can change for perspective quadrilaterals, for rotated boxes whose two sides are equally wide horizontally, such as squares rotated by exactly 45 degrees, and for rotated boxes with rounded corners. (<a href="https://github.com/roboflow/supervision/pull/3447">#3447</a>)</li>
+<li><strong>Fixed</strong>: Anchors of quadrilaterals and oriented boxes no longer depend on corner order for very large or mutually cancelling coordinates, such as <code>int64</code> corners above <code>2**53</code>. <code>np.longdouble</code> corners keep their precision when the box edges are compared. (<a href="https://github.com/roboflow/supervision/pull/3532">#3532</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</li>
+<li><strong>Fixed</strong>: <code>sv.LineZone</code> now keeps <code>np.longdouble</code> line directions at their original precision when computing endpoint projections and retries non-finite endpoint projections of every floating-point type with exact arithmetic. When the side calculation returns NaN and all values in the exact fallback are finite, it computes the determinant sign from the original values. (<a href="https://github.com/roboflow/supervision/pull/3446">#3446</a>, <a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</li>
+</ul>
 <h3 id="0343">0.34.3<a class="headerlink" href="#0343" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Deprecated</strong>: <code>sv.pad_boxes</code> calls that used to succeed with boolean, non-real or non-finite <code>px</code>/<code>py</code>, such as Boolean padding, integer-convertible strings or NumPy durations on integer boxes, and non-finite padding on floating boxes, keep their results and warn from <code>0.34.3</code>. This includes <code>Decimal</code> padding on integer boxes, zero-dimensional NumPy arrays such as <code>np.array(5)</code>, and one-element arrays on integer boxes. These inputs raise <code>ValueError</code> from <code>0.37.0</code>. Pass a finite <code>int</code> or <code>float</code> instead. (<a href="https://github.com/roboflow/supervision/pull/3433">#3433</a>)</li>
@@ -6742,7 +6779,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 26, 2026 18:09:05 UTC">December 26, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 16:23:18 UTC">December 30, 2026</span>
   </span>
 
     

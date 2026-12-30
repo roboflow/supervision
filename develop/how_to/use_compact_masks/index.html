@@ -5195,7 +5195,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <ul>
 <li><strong>Image-sized RLE</strong> uses <code>CompactMask.from_coco_rle</code> with the detector boxes.</li>
 <li><strong>RLE on a different grid</strong> uses the same method with <code>resize=True</code> and no boxes, which resizes the runs directly without decoding a dense image.</li>
-<li><strong>Any side of the RLE grid or of the image above 32768 pixels</strong>, whether or not the sizes match: the parser instead decodes a dense mask (resizing it if the grid differs), then compacts it full-frame.</li>
+<li><strong>Any side of the RLE grid or of the image above 32768 pixels</strong>, whether or not the sizes match: the parser instead builds one image-sized dense mask, then compacts it full-frame. If the RLE grid is larger than the image and the mask is very fragmented (runs of 22 pixels or fewer on average), the full grid is decoded first and needs memory for it.</li>
 </ul>
 <!--phmdoctest-skip-->
 
@@ -5210,9 +5210,9 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p class="admonition-title">Warning</p>
 <p>With <code>compact_masks=True</code>, the crop depends on how each prediction encodes its mask:</p>
 <ul>
-<li>Native COCO-RLE masks whose <code>size</code> matches the image and whose sides are at most 32768 pixels are cropped to the detector bounding box (<code>xyxy</code>). Pixels outside the box are silently dropped. Larger grids are decoded densely and compacted full-frame without a box crop.</li>
+<li>Native COCO-RLE masks whose <code>size</code> matches the image and whose sides are at most 32768 pixels are cropped to the detector bounding box (<code>xyxy</code>). Pixels outside the box are silently dropped. With a longer side, an image-sized dense mask is built, then compacted full-frame without a box crop.</li>
 <li>Polygon masks (<code>points</code>) normally use the bounds of their rounded vertices, clipped to the image. If all coordinates fit in <code>float64</code> but a rounded coordinate falls outside the <code>int32</code> range, the parser rasterizes the polygon on a dense full-frame mask and crops it to the visible foreground.</li>
-<li>COCO-RLE masks of another size are kept full-frame without a box crop. They are resized directly in RLE space when the RLE grid and image sides are at most 32768 pixels; otherwise they are decoded and resized densely before compaction.</li>
+<li>COCO-RLE masks of another size are kept full-frame without a box crop. They are resized directly in RLE space when the RLE grid and image sides are at most 32768 pixels; otherwise an image-sized dense mask is built, then compacted. On that dense path, a very fragmented mask on a grid larger than the image also needs memory for the full grid.</li>
 </ul>
 <p>Only the first path drops pixels that the dense decode keeps. For RLE masks that extend beyond the reported bounding box, use the default <code>compact_masks=False</code> (dense decode) to keep the pixels outside the box. Size-mismatched RLE is resized with nearest-neighbor sampling on both paths, so downsampling can drop foreground pixels with either setting.</p>
 </div>
@@ -5651,7 +5651,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 21, 2026 22:37:51 UTC">December 21, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 16:23:18 UTC">December 30, 2026</span>
   </span>
 
     
@@ -5684,14 +5684,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
           <img src="https://avatars.githubusercontent.com/u/6035284?v=4&size=72" alt="Borda">
         </a>
       
-        <a href="https://github.com/aymanaboghonim" class="md-author" title="@aymanaboghonim">
-          
-          <img src="https://avatars.githubusercontent.com/u/62246708?v=4&size=72" alt="aymanaboghonim">
-        </a>
-      
         <a href="https://github.com/web-flow" class="md-author" title="@web-flow">
           
           <img src="https://avatars.githubusercontent.com/u/19864447?v=4&size=72" alt="web-flow">
+        </a>
+      
+        <a href="https://github.com/aymanaboghonim" class="md-author" title="@aymanaboghonim">
+          
+          <img src="https://avatars.githubusercontent.com/u/62246708?v=4&size=72" alt="aymanaboghonim">
         </a>
       
         <a href="https://github.com/iurisilvio" class="md-author" title="@iurisilvio">
