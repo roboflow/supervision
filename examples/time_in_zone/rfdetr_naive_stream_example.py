@@ -68,9 +68,14 @@ def load_model(
 def adjust_resolution(checkpoint: ModelSize | str, resolution: int) -> int:
     checkpoint = ModelSize.from_value(checkpoint)
 
-    if checkpoint in {ModelSize.NANO, ModelSize.SMALL, ModelSize.MEDIUM}:
+    if checkpoint in {
+        ModelSize.NANO,
+        ModelSize.SMALL,
+        ModelSize.MEDIUM,
+        ModelSize.LARGE,
+    }:
         divisor = 32
-    elif checkpoint in {ModelSize.BASE, ModelSize.LARGE}:
+    elif checkpoint == ModelSize.BASE:
         divisor = 56
     else:
         raise ValueError(
