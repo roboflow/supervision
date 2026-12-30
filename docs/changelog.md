@@ -15,7 +15,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
-- **Detections**: `Detections.from_tensorflow` now uses `num_detections` when available to exclude padding from the returned detections.
+- **Detections**: `Detections.from_tensorflow` now uses `num_detections` when available to exclude padding from the returned detections. ([#3568](https://github.com/roboflow/supervision/pull/3568))
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
