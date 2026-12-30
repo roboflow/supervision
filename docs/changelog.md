@@ -101,4 +101,3 @@ Each release links to its GitHub release page.
 - <a id="020-february-2-2023"></a>[0.2.0](https://github.com/roboflow/supervision/releases/tag/0.2.0) · *February 2, 2023*
 - <a id="010-january-19-2023"></a>[0.1.0](https://github.com/roboflow/supervision/releases/tag/0.1.0) · *January 19, 2023*
     - Say hello to Supervision 👋
-- **Datasets and metrics**: `detections_to_yolo_annotations` now rejects Python `bool` values in `class_id` with `ValueError` instead of silently exporting `False`/`True` as class indices `0`/`1`.
