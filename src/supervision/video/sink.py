@@ -39,7 +39,9 @@ class VideoSink:
         video_info: Resolution and frame rate of the output.
         codec: Four-character FOURCC code of the output codec, `"mp4v"` by default.
             If FOURCC conversion raises `TypeError`, the sink logs a warning and
-            uses `"mp4v"`.
+            uses `"mp4v"`. H.264 (`"avc1"` or `"h264"`) needs an even width and
+            height, so it drops the last column or row of an odd size. It cannot
+            store frames that are one pixel wide or high.
 
     Example:
         ```python
