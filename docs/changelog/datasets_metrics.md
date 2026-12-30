@@ -1,6 +1,6 @@
 ---
 description: Release notes for datasets and metrics in the supervision Python library, every version from 0.1.0 to the latest.
-date_modified: 2026-12-28
+date_modified: 2026-12-30
 ---
 
 # Changelog: Datasets and metrics
@@ -13,6 +13,7 @@ Dataset loaders and exporters (YOLO, COCO, Pascal VOC), splits, mAP, mAR and con
 - **Changed**: `MeanAveragePrecision.compute()` now raises `ValueError` for missing or repeated IDs in the used portion of explicit `image_indices`. Too few IDs caused an `IndexError`. Repeated IDs let predictions match targets in other images, so a warning alone would keep reporting incorrect scores. Distinct integer IDs retain their exact values during evaluation, including values outside the signed 64-bit range. Omit `image_indices` or supply a unique ID per image. ([#3462](https://github.com/roboflow/supervision/pull/3462))
 - **Changed**: `sv.DetectionDataset.from_coco` treats empty polygon lists such as `[[]]` and RLE dictionaries missing `counts` as box-only annotations. It skips mask allocation when masks are optional and no annotation in the image requires decoding. When area metadata is enabled, missing areas for these annotations fall back to bounding-box area even if masks are decoded for the image. Box-only export writes empty segmentation for the skipped encodings and preserves finite stored areas. For an image with only such annotations `detections.mask` is now `None` rather than an all-`False` array, so check for `None` before reading it, and `detections.area` gives box areas rather than zeros. There is no deprecation window because these annotations hold no mask, and the array presented them as empty ones. ([#3444](https://github.com/roboflow/supervision/pull/3444))
 - **Fixed**: `MeanAverageRecall` now counts only targets with areas in the inclusive COCO range `[0, 1e5**2]` for overall (`ObjectSizeCategory.ANY`) recall. Targets with `NaN` area are excluded. ([#3443](https://github.com/roboflow/supervision/pull/3443))
+- **Fixed**: A detection whose entry in `data["area"]` is masked is now sized by its box, mask or oriented box, so the hidden value no longer changes its size category or `MeanAverageRecall`. `MeanAveragePrecision` still reads the hidden value. ([#3559](https://github.com/roboflow/supervision/pull/3559))
 - **Fixed**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
 - **Fixed**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
 
