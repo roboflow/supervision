@@ -1893,6 +1893,13 @@ class TestOrientedBoxAnnotatorCornerLayouts:
             pytest.param((8,), id="flat"),
             pytest.param((4, 1, 2), id="column-contour"),
             pytest.param((1, 4, 2), id="row-contour"),
+            pytest.param(
+                (2, 2, 2),
+                id="deprecated-grid",
+                marks=pytest.mark.filterwarnings(
+                    "ignore::supervision.utils.internal.SupervisionWarnings"
+                ),
+            ),
         ],
     )
     def test_draws_ordered_corners(self, layout: tuple[int, ...]) -> None:
@@ -2017,11 +2024,11 @@ class TestOrientedBoxAnnotatorCornerLayouts:
         [
             pytest.param((6,), id="flat-triangle"),
             pytest.param((3, 3), id="three-coordinates"),
-            pytest.param((2, 2, 2), id="two-by-two-grid"),
+            pytest.param((2, 1, 2, 2), id="four-axes"),
         ],
     )
     def test_rejects_layouts_that_are_no_contour(self, layout: tuple[int, ...]) -> None:
-        """Corners that OpenCV cannot read as one contour raise an error."""
+        """Corners that no drawing backend read as one contour raise an error."""
         detections = Detections(
             xyxy=np.array([[0, 0, 9, 9]], dtype=np.float32),
             class_id=np.array([0]),
