@@ -307,25 +307,38 @@ def test_group_coco_annotations_by_image_id(
         assert result == expected_result
 
 
-def test_coco_annotations_to_detections_defaults_missing_area_and_iscrowd() -> None:
-    """COCO annotations missing optional area/iscrowd fields still load."""
+@pytest.mark.parametrize(
+    ("bbox", "expected_area"),
+    [
+        pytest.param([1, 2, 3, 4], 12.0, id="plain-list"),
+        pytest.param(np.array([0, 0, 100, 100], dtype=np.uint8), 10000.0, id="uint8"),
+        pytest.param(np.array([0, 0, 200, 200], dtype=np.int16), 40000.0, id="int16"),
+        pytest.param(
+            np.array([0, 0, 300, 300], dtype=np.float16), 90000.0, id="float16"
+        ),
+    ],
+)
+def test_coco_annotations_to_detections_defaults_missing_area_and_iscrowd(
+    bbox: list[int] | np.ndarray, expected_area: float
+) -> None:
+    """With masks disabled, the COCO box-area fallback handles narrow NumPy dtypes."""
     annotation = {
         "id": 1,
         "image_id": 1,
         "category_id": 1,
-        "bbox": [1, 2, 3, 4],
+        "bbox": bbox,
         "segmentation": [],
     }
 
     detections = coco_annotations_to_detections(
         image_annotations=[annotation],
-        resolution_wh=(10, 10),
+        resolution_wh=(512, 512),
         with_masks=False,
         use_iscrowd=True,
     )
 
     assert np.asarray(detections.data["iscrowd"]).tolist() == [0]
-    assert np.asarray(detections.data["area"]).tolist() == [12.0]
+    assert np.asarray(detections.data["area"]).tolist() == [expected_area]
 
 
 def test_load_coco_annotations_can_skip_iscrowd_metadata(tmp_path: Path) -> None:

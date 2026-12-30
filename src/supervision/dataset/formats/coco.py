@@ -552,7 +552,9 @@ def coco_annotations_to_detections(
             elif mask is not None and _with_seg_mask(image_annotation):
                 area.append(float(np.count_nonzero(mask[index])))
             else:
-                area.append(image_annotation["bbox"][2] * image_annotation["bbox"][3])
+                # The product can overflow the NumPy dtype of the box coordinates.
+                bbox = image_annotation["bbox"]
+                area.append(float(bbox[2]) * float(bbox[3]))
         data = dict(
             iscrowd=np.asarray(iscrowd, dtype=int), area=np.asarray(area, dtype=float)
         )
