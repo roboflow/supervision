@@ -17,9 +17,19 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: `OrientedBoxAnnotator` again draws contours with a corner count other than four, and corners with more rows than detections. Passing either is deprecated in `0.34.4` and will raise `ValueError` in `0.37.0`. Use one row of four corners per detection. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
+- **Video and utilities**: `sv.Rect.from_xyxy` preserves exact extents and reconstructed far corners for integer coordinates, including mixed signed and unsigned 64-bit inputs. `np.int8` corners -100 and 100 give a width of 200 instead of -56. Extents that require widening use `int64` or a Python integer. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Detections**: `sv.Detections.from_inference` validates RLE counts without allocating a dense mask when an ordinary detection needs dense resize to an image with a nonpositive dimension. A valid payload raises `ValueError` in that case. Malformed counts still produce a box-only detection, as does a rejected compact resize. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Datasets and metrics**: A target whose `data["area"]` entry is masked is sized by its box, mask or oriented box, so the hidden value no longer changes size categories or `MeanAverageRecall`. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Annotators**: `OrientedBoxAnnotator` again draws contours with a corner count other than four, corners with more rows than detections, and grids of corners such as `(N, 2, 2, 2)`. Passing any of these is deprecated in `0.34.4` and will raise `ValueError` in `0.37.0`. Use one row of four corners per detection. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554), [#3559](https://github.com/roboflow/supervision/pull/3559))
 
 - **Detections**: Qwen 2.5/3 parsing keeps complete detections before a truncated list item or scalar and accepts lone detection objects before a partial closing fence. Ragged list labels are skipped, preserving siblings whose labels share a shape. Class filters match only unambiguous single names. ([#3549](https://github.com/roboflow/supervision/pull/3549))
+
+- **Detections**: Qwen 2.5/3 parsing shares cut-off list recovery work across lists left open at the same position, reducing repeated recovery scans on nested replies. ([#3559](https://github.com/roboflow/supervision/pull/3559))
+
+- **Video and utilities**: `Rect.pad` and `Vector.center` honor the caller’s NumPy error settings for array operands. Scalar padding recovers representable results when doubling the padding would overflow. ([#3559](https://github.com/roboflow/supervision/pull/3559))
 
 - **Detections**: A Gemini 2.0, 2.5 or 3.5 reply that is a single detection object is read only when its label is a string. A list label there raised `TypeError` or `ValueError`. When a Qwen 2.5/3 reply holds only list labels, detections whose label has the shape of the first one are kept, where labels of different lengths dropped them all. ([#3557](https://github.com/roboflow/supervision/pull/3557))
 
@@ -37,7 +47,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 - **Detections**: `Detections.from_mmdetection` now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. ([#3469](https://github.com/roboflow/supervision/pull/3469))
 
-- **Video and utilities**: Fixed `_video_timing` raising `TypeError` when a decoded frame omits `duration` or `time_base`, falling back to the frame-interval estimate instead. ([#3458](https://github.com/roboflow/supervision/pull/3458))
+- **Video and utilities**: Fixed `_video_timing` raising `TypeError` when a decoded frame omits `duration` or `time_base`. A missing final duration uses the frame interval. If a missing time base makes decoded timing unusable while correcting an implausible reported frame rate, `VideoInfo.from_video_path` uses the sampled rate and rescales a positive reported frame count. ([#3458](https://github.com/roboflow/supervision/pull/3458), [#3559](https://github.com/roboflow/supervision/pull/3559))
 
 - **Annotators**: `sv.OrientedBoxAnnotator` and `sv.ComparisonAnnotator` now draw oriented boxes with either flat `(N, 8)` or nested `(N, 4, 2)` corner arrays. ([#3457](https://github.com/roboflow/supervision/pull/3457))
 
