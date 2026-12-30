@@ -518,6 +518,8 @@ def _values_under_mask(
         x_min, y_min = int(offset[0]), int(offset[1])
         crop_height, crop_width = mask.shape
         values = values[y_min : y_min + crop_height, x_min : x_min + crop_width]
+    if isinstance(mask, np.ma.MaskedArray):
+        mask = mask.filled(False)
     region: npt.NDArray[np.float32] = values[np.asarray(mask, dtype=bool)]
     return region
 
@@ -1217,8 +1219,9 @@ class DepthMap:
         """Return the detections with the median depth under each object in `data`.
 
         The median uses valid pixels inside each mask (dense or
-        :class:`~supervision.detection.shapes.compact_mask.CompactMask`). Without
-        masks, oriented boxes in `data[ORIENTED_BOX_COORDINATES]` can have shape
+        :class:`~supervision.detection.shapes.compact_mask.CompactMask`). Masked-out
+        pixels of a dense segmentation mask are not foreground. Without masks,
+        oriented boxes in `data[ORIENTED_BOX_COORDINATES]` can have shape
         `(N, 4, 2)` or `(N, 8)` with four consecutive pairs of x and y coordinates.
         The median uses the filled polygon, including its boundary, with vertices
         truncated to integer pixels.
