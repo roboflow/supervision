@@ -1633,6 +1633,32 @@ class TestLineZoneAnnotatorOrientedLabel:
 
         assert not np.array_equal(annotated_frame, line_only)
 
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            pytest.param(Point(100, 30), Point(100, 170), id="vertical"),
+            pytest.param(Point(30, 40), Point(170, 160), id="sloped"),
+        ],
+    )
+    def test_annotate_without_text_box_draws_no_dark_outline(
+        self, start: Point, end: Point
+    ) -> None:
+        """White labels without a box leave a white frame white at the glyph edges."""
+        frame = np.full((200, 200, 3), 255, dtype=np.uint8)
+        annotator = LineZoneAnnotator(
+            color=Color.WHITE,
+            text_color=Color.WHITE,
+            display_text_box=False,
+            text_orient_to_line=True,
+        )
+
+        annotated_frame = annotator.annotate(
+            frame=frame.copy(), line_counter=LineZone(start=start, end=end)
+        )
+
+        # Rotating the label rounds its colors by up to one level.
+        np.testing.assert_allclose(annotated_frame, frame, rtol=0, atol=1)
+
     def test_label_at_180_degrees_reads_upright(self) -> None:
         """Render the label of a right-to-left line the way an upright label reads.
 
