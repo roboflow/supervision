@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from supervision import _cv2 as cv2
 from supervision.dataset.core import (
     ClassificationDataset,
     DetectionDataset,
@@ -32,6 +33,7 @@ from supervision.dataset.formats.pascal_voc import (
 )
 from supervision.detection.core import Detections
 from supervision.key_points.core import KeyPoints
+from tests.helpers import requires_opencv
 
 _DatasetT = TypeVar("_DatasetT", DetectionDataset, KeyPointsDataset)
 
@@ -504,3 +506,23 @@ class TestLoadSharedPascalVocXml:
 
         with pytest.raises(ValueError, match=rf"a\.xml.*{first}.*{second}.*<filename>"):
             _load(tmp_path, "voc")
+
+
+@requires_opencv
+@pytest.mark.parametrize("loader", ["yolo", "pose"])
+def test_size_falls_back_to_image_reader(tmp_path: Path, loader: str) -> None:
+    """An image only the image reader can read gets its size from it."""
+    folder = _image_folder(tmp_path, loader)
+    # Pillow cannot identify Radiance HDR, but OpenCV decodes it.
+    assert cv2.imwrite(str(folder / "a.hdr"), np.zeros((20, 40, 3), np.float32))
+    _write_label(folder, loader, "a")
+
+    dataset = _load(tmp_path, loader)
+
+    (annotation,) = dataset.annotations.values()
+    if loader == "pose":
+        assert isinstance(annotation, KeyPoints)
+        np.testing.assert_allclose(annotation.xy, [[[20, 10]]])
+    else:
+        assert isinstance(annotation, Detections)
+        np.testing.assert_allclose(annotation.xyxy, [[10, 5, 30, 15]])
