@@ -6,12 +6,14 @@ from contextlib import AbstractContextManager
 from contextlib import nullcontext as does_not_raise
 from functools import partial
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
+from supervision.detection.inference import vlm
 from supervision.detection.inference.vlm import (
     VLM,
     from_qwen_2_5_vl,
@@ -572,6 +574,105 @@ def test_qwen_non_detection_items_keeps_detection(
     np.testing.assert_array_equal(detections[CLASS_NAME_DATA_FIELD], ["cat"])
 
 
+class TestQwenCutOffReplies:
+    """A reply cut off by a token limit keeps the detections completed before."""
+
+    @staticmethod
+    def _labels(reply: str) -> list[str]:
+        """Return the class names read from one reply."""
+        _, _, names = from_qwen_3_vl(reply, resolution_wh=(1000, 1000))
+        return [str(name) for name in names]
+
+    @pytest.mark.parametrize("backticks", [0, 1, 2, 3])
+    def test_reads_lone_object_before_partial_fence(self, backticks: int) -> None:
+        """A lone object is read however much of its closing fence arrived."""
+        reply = f"```json\n{QWEN_CAT_JSON}\n" + "`" * backticks
+
+        assert self._labels(reply) == ["cat"]
+
+    @pytest.mark.parametrize("backticks", [1, 2])
+    def test_skips_object_after_prose_before_partial_fence(
+        self, backticks: int
+    ) -> None:
+        """An object that follows other text can be an example, so it is skipped."""
+        reply = f"No objects. Format:\n```json\n{QWEN_CAT_JSON}\n" + "`" * backticks
+
+        assert self._labels(reply) == []
+
+    @pytest.mark.parametrize(
+        "cut_off",
+        [
+            pytest.param(
+                {"meta": {"a": {"b": [1, {"c": 2}]}}, "bbox_2d": [1, 2, 3, 4]},
+                id="nested-values-before-box",
+            ),
+            pytest.param(
+                {"label": 'x } ] [ { "q"', "bbox_2d": [1, 2, 3, 4]},
+                id="brackets-in-label",
+            ),
+        ],
+    )
+    def test_keeps_complete_items_at_every_cut(self, cut_off: dict[str, Any]) -> None:
+        """Both complete items are read wherever the third item is cut."""
+        dog = '{"bbox_2d": [500, 600, 700, 800], "label": "dog"}'
+        third = json.dumps(cut_off)
+
+        incomplete_cuts = [
+            cut
+            for cut in range(len(third))
+            if self._labels(f"[{QWEN_CAT_JSON}, {dog}, {third[:cut]}") != ["cat", "dog"]
+        ]
+
+        assert incomplete_cuts == []
+
+    @pytest.mark.parametrize(
+        ("pattern", "minimum_scans"),
+        [
+            pytest.param("[1,x ", 0, id="broken-lists"),
+            pytest.param('[{"a":1},x ', 0, id="broken-lists-of-objects"),
+            pytest.param('[{"a":', 1, id="nested-cut-off-lists"),
+        ],
+    )
+    def test_scans_repeated_unfinished_lists_a_few_times(
+        self, pattern: str, minimum_scans: int
+    ) -> None:
+        """Bound recovery work and check that nested input exercises the scan."""
+        reply = pattern * 120
+
+        with patch.object(
+            vlm, "_open_json_brackets", wraps=vlm._open_json_brackets
+        ) as scan:
+            labels = self._labels(reply)
+
+        scanned = sum(len(call.args[0]) for call in scan.call_args_list)
+        assert labels == []
+        assert scan.call_count >= minimum_scans
+        assert scanned <= 4 * len(reply)
+
+    @pytest.mark.parametrize(
+        "unfinished",
+        [
+            pytest.param('"unfinished }', id="brace-in-cut-string"),
+            pytest.param(
+                '{"metadata": [{"bbox_2d": [1, 2, 3, 4], "label": "dog"}]',
+                id="complete-array-in-cut-metadata",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("fenced", [False, True])
+    def test_keeps_completed_detection_before_cut_suffix(
+        self, unfinished: str, fenced: bool
+    ) -> None:
+        """A truncated outer list keeps its completed detection before the suffix."""
+        reply = f"[{QWEN_CAT_JSON}, {unfinished}"
+        reply = f"```json\n{reply}\n```" if fenced else reply
+
+        boxes, _, names = from_qwen_3_vl(reply, resolution_wh=(1000, 1000))
+
+        np.testing.assert_array_equal(boxes, [[100, 200, 300, 400]])
+        np.testing.assert_array_equal(names, ["cat"])
+
+
 class TestQwenMalformedBoxes:
     """Malformed model boxes do not discard other detections in the response."""
 
@@ -601,6 +702,137 @@ class TestQwenMalformedBoxes:
         )
         np.testing.assert_array_equal(boxes, [[20, 60, 60, 120]])
         np.testing.assert_array_equal(class_ids, [0])
+        np.testing.assert_array_equal(names, ["cat"])
+
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            pytest.param("]", id="complete"),
+            pytest.param(', {"meta": {}', id="cut-off"),
+        ],
+    )
+    def test_skips_item_whose_label_is_a_list(self, ending: str) -> None:
+        """A list label drops its own item and keeps the named sibling."""
+        listed = '{"bbox_2d": [1, 2, 3, 4], "label": ["dog"]}'
+
+        boxes, _, names = from_qwen_3_vl(
+            f"[{QWEN_CAT_JSON}, {listed}{ending}", resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_array_equal(boxes, [[100, 200, 300, 400]])
+        np.testing.assert_array_equal(names, ["cat"])
+
+    def test_keeps_list_labels_of_one_length(self) -> None:
+        """Labels that are all lists of one length keep their boxes, as before."""
+        items = [{"bbox_2d": [1, 2, 3, 4], "label": [name]} for name in ("dog", "cat")]
+
+        boxes, _, names = from_qwen_3_vl(json.dumps(items), resolution_wh=(1000, 1000))
+
+        assert len(boxes) == 2
+        np.testing.assert_array_equal(names, [["dog"], ["cat"]])
+
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            pytest.param("]", id="complete"),
+            pytest.param(', {"meta": {}', id="cut-off"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("labels", "kept"),
+        [
+            pytest.param([["dog", "fox"], ["cat"]], [0], id="longer-first"),
+            pytest.param([["cat"], ["dog", "fox"]], [0], id="shorter-first"),
+            pytest.param([["a", "b"], ["c"], ["d", "e"]], [0, 2], id="shape-returns"),
+            pytest.param([[["cat"]], ["dog"]], [0], id="nested-first"),
+        ],
+    )
+    def test_keeps_list_labels_shaped_like_the_first(
+        self, labels: list[Any], kept: list[int], ending: str
+    ) -> None:
+        """List labels of different shapes keep those that match the first one."""
+        items = [
+            {"bbox_2d": [index, 2, 30, 40], "label": label}
+            for index, label in enumerate(labels)
+        ]
+
+        boxes, _, names = from_qwen_3_vl(
+            json.dumps(items)[:-1] + ending, resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_array_equal(boxes[:, 0], kept)
+        np.testing.assert_array_equal(names, [labels[index] for index in kept])
+
+    def test_skips_label_nested_to_the_numpy_limit(self) -> None:
+        """A label that leaves no room for the detection axis keeps its sibling."""
+        # NumPy raised its limit from 32 to 64 axes in 2.0.
+        limit = 64 if np.lib.NumpyVersion(np.__version__) >= "2.0.0" else 32
+        deep: Any = "cat"
+        for _ in range(limit):
+            deep = [deep]
+        items = [
+            {"bbox_2d": [1, 2, 3, 4], "label": deep},
+            {"bbox_2d": [5, 6, 7, 8], "label": ["dog"]},
+        ]
+
+        boxes, _, names = from_qwen_3_vl(json.dumps(items), resolution_wh=(1000, 1000))
+
+        np.testing.assert_array_equal(boxes, [[5, 6, 7, 8]])
+        np.testing.assert_array_equal(names, [["dog"]])
+
+    def test_skips_ragged_label_with_matching_outer_length(self) -> None:
+        """A nested list cannot make an otherwise valid label row unstackable."""
+        items = [
+            {"bbox_2d": [1, 2, 3, 4], "label": ["dog", "fox"]},
+            {"bbox_2d": [5, 6, 7, 8], "label": ["cat", ["wolf"]]},
+        ]
+
+        boxes, _, names = from_qwen_3_vl(json.dumps(items), resolution_wh=(1000, 1000))
+
+        np.testing.assert_array_equal(boxes, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(names, [["dog", "fox"]])
+
+    @pytest.mark.parametrize(
+        ("label", "names", "ids", "boxes"),
+        [
+            pytest.param(["cat"], ["cat"], [0], [[1, 2, 3, 4]], id="one-name"),
+            pytest.param(["cat", "dog"], [], [], [], id="multiple-names"),
+        ],
+    )
+    def test_filters_only_single_class_labels(
+        self, label: list[str], names: list[str], ids: list[int], boxes: list[list[int]]
+    ) -> None:
+        """Class filtering can assign one class ID only to an unambiguous label."""
+        response = json.dumps([{"bbox_2d": [1, 2, 3, 4], "label": label}])
+
+        xyxy, class_ids, class_names = from_qwen_3_vl(
+            response, resolution_wh=(1000, 1000), classes=["cat"]
+        )
+
+        np.testing.assert_array_equal(xyxy, np.array(boxes).reshape(-1, 4))
+        np.testing.assert_array_equal(class_ids, ids)
+        assert class_names.dtype.kind == "U"
+        np.testing.assert_array_equal(class_names, np.array(names, dtype=str))
+
+    @pytest.mark.parametrize(
+        "sibling_label",
+        ["dog", pytest.param(["dog", "fox"], id="multiple-names")],
+    )
+    def test_class_filter_keeps_single_name_beside_incompatible_label(
+        self, sibling_label: str | list[str]
+    ) -> None:
+        """A sibling label of a different shape cannot hide a valid class match."""
+        items = [
+            {"bbox_2d": [1, 2, 3, 4], "label": ["cat"]},
+            {"bbox_2d": [5, 6, 7, 8], "label": sibling_label},
+        ]
+
+        boxes, ids, names = from_qwen_3_vl(
+            json.dumps(items), resolution_wh=(1000, 1000), classes=["cat"]
+        )
+
+        np.testing.assert_array_equal(boxes, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(ids, [0])
         np.testing.assert_array_equal(names, ["cat"])
 
     def test_returns_empty_when_no_box_is_valid(self) -> None:

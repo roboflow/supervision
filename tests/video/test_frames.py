@@ -74,14 +74,34 @@ class TestVideoGeneratorSetupCleanup:
         assert not capture.isOpened()
         capture.release.assert_called_once_with()
 
+    @pytest.fixture
+    def setup_video_path(
+        self,
+        operation: str,
+        dummy_video_path: str,
+        tmp_path: Path,
+        request: pytest.FixtureRequest,
+    ) -> str:
+        """Return a video on which setup runs the capture operation under test.
+
+        Only the timestamp seek calls `set`, and it needs an earlier keyframe.
+        """
+        if operation != "set":
+            return dummy_video_path
+        request.getfixturevalue("timestamp_seek")
+        return _write_timed_video(
+            tmp_path / "video.mp4", range(0, 1600, 40), keyframe_interval=5
+        )
+
     @pytest.mark.parametrize("prefetch", [0, 2])
-    @pytest.mark.parametrize("operation", ["isOpened", "get", "set", "grab"])
+    @pytest.mark.parametrize(
+        "operation",
+        ["isOpened", "get", pytest.param("set", marks=_requires_libx264), "grab"],
+    )
     @pytest.mark.parametrize("release_fails", [False, True])
-    @pytest.mark.usefixtures("timestamp_seek")
-    @_requires_libx264
     def test_preserves_setup_error_and_releases_capture(
         self,
-        tmp_path: Path,
+        setup_video_path: str,
         caplog: pytest.LogCaptureFixture,
         monkeypatch: pytest.MonkeyPatch,
         open_capture: Callable[[str], Mock],
@@ -90,10 +110,7 @@ class TestVideoGeneratorSetupCleanup:
         release_fails: bool,
     ) -> None:
         """Backend setup errors close the real capture and survive release errors."""
-        video_path = _write_timed_video(
-            tmp_path / "video.mp4", range(0, 1600, 40), keyframe_interval=5
-        )
-        capture = open_capture(video_path)
+        capture = open_capture(setup_video_path)
         setup_error = OSError("backend setup failed")
         cleanup_error = OSError("backend release failed")
         getattr(capture, operation).side_effect = setup_error
@@ -103,7 +120,7 @@ class TestVideoGeneratorSetupCleanup:
             "supervision.video.frames.logger.handlers", [caplog.handler]
         )
         frames = get_video_frames_generator(
-            video_path,
+            setup_video_path,
             start=30,
             iterative_seek=operation == "grab",
             prefetch=prefetch,
@@ -913,6 +930,48 @@ assert "av" not in sys.modules, "seeking imported PyAV"
 
         assert _frame_indices(frames) == list(range(start, 60))
 
+    @pytest.mark.usefixtures("timestamp_seek")
+    def test_keeps_start_shown_almost_with_previous_frame(self, tmp_path: Path) -> None:
+        """A seek that already reached `start` does not take it for the frame before.
+
+        OpenCV counts from the last keyframe of a burst, frame 36, which is further on
+        than the keyframe that the seek asked for.
+        """
+        times = [index * 400_000 for index in range(60)]
+        times[31:37] = [times[30] + 10_000 * step for step in range(1, 7)]
+        times[53] = times[52] + 4
+        video_path = _write_timed_video(
+            tmp_path / "burst.mp4",
+            times,
+            ticks_per_second=10_000_000,
+            max_b_frames=0,
+            keyframe_interval=4,
+        )
+
+        frames = get_video_frames_generator(video_path, start=53)
+
+        assert _frame_indices(frames) == list(range(53, 60))
+
+    @pytest.mark.skipif(
+        cv2.BACKEND_NAME != "opencv", reason="The PyAV fallback counts frames"
+    )
+    @pytest.mark.usefixtures("timestamp_seek")
+    @pytest.mark.parametrize("start", [59, 60])
+    def test_seeks_near_end_in_one_capture(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start: int
+    ) -> None:
+        """A start at the end decodes from a keyframe before it, in one capture."""
+        video_path = _write_timed_video(tmp_path / "constant.mp4", _CONSTANT_RATE_MS)
+        capture = Mock(wraps=cv2.VideoCapture(video_path))
+        open_capture = Mock(return_value=capture)
+        monkeypatch.setattr(cv2, "VideoCapture", open_capture)
+
+        frames = get_video_frames_generator(video_path, start=start)
+
+        assert _frame_indices(frames) == list(range(start, 60))
+        assert open_capture.call_count == 1
+        assert capture.grab.call_count + capture.read.call_count < 30
+
     @pytest.mark.parametrize("start", [45, 76, 119, 150])
     @pytest.mark.parametrize("restart_ms", [0, 1020])
     def test_joined_mpeg_ts_repeats_timestamps(
@@ -1049,9 +1108,11 @@ assert "av" not in sys.modules, "seeking imported PyAV"
         "frame_times",
         [
             pytest.param(None, id="no-timestamps"),
-            pytest.param([40.0 * n for n in range(1, 46)], id="first-frame-differs"),
-            pytest.param([20.0 * n for n in range(45)], id="two-packets-per-frame"),
-            pytest.param([*range(0, 1760, 40), 1770.0], id="no-frame-at-target"),
+            pytest.param([40.0 * n for n in range(1, 47)], id="first-frame-differs"),
+            pytest.param([20.0 * n for n in range(46)], id="two-packets-per-frame"),
+            pytest.param(
+                [*range(0, 1760, 40), 1770.0, 1800.0], id="no-frame-at-target"
+            ),
         ],
     )
     @pytest.mark.skipif(
@@ -1068,7 +1129,7 @@ assert "av" not in sys.modules, "seeking imported PyAV"
         video_path = _write_timed_video(tmp_path / "constant.mp4", _CONSTANT_RATE_MS)
         monkeypatch.setattr(
             "supervision.video.frames._leading_frame_times",
-            lambda path, count: frame_times and (frame_times, [0]),
+            lambda path, count, min_count: frame_times and (frame_times, [0]),
         )
         captures: list[cv2.VideoCapture] = []
         open_capture = cv2.VideoCapture
@@ -1099,7 +1160,7 @@ assert "av" not in sys.modules, "seeking imported PyAV"
         one."""
         video_path = _write_timed_video(tmp_path / "constant.mp4", _CONSTANT_RATE_MS)
 
-        def remove_file(path: str, count: int) -> None:
+        def remove_file(path: str, count: int, min_count: int) -> None:
             """Delete the video and report no timestamps."""
             Path(path).unlink()
 
