@@ -31,6 +31,15 @@ from supervision.detection.shapes.polygons import (
 )
 
 _QUARTER_TURN_EXIF_ORIENTATIONS = frozenset({5, 6, 7, 8})
+_DATASET_METADATA_FILE_NAMES = frozenset(
+    {
+        "classes.txt",
+        "data.yaml",
+        "_annotations.coco.json",
+        "_annotations.createml.json",
+    }
+)
+_MAX_NAMED_SKIPPED_FILES = 10
 
 
 def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
@@ -73,8 +82,9 @@ def _select_image_paths(
     """Split the files of an image folder into images and skipped files.
 
     A file with a listed extension is taken as an image without reading it. Any
-    other file is an image if it can be decoded. Hidden files are ignored, as is
-    a label file whose stem matches an image of the folder.
+    other file is an image if it can be decoded. Hidden files and known dataset
+    metadata files are ignored, as is a label file whose stem matches an image
+    of the folder.
 
     Args:
         files: The files of one folder.
@@ -89,7 +99,7 @@ def _select_image_paths(
     skipped_paths: list[str] = []
     label_files: list[Path] = []
     for path in files:
-        if path.name.startswith("."):
+        if path.name.startswith(".") or path.name in _DATASET_METADATA_FILE_NAMES:
             continue
         suffix = path.suffix.lower()
         if suffix in extensions:
@@ -111,9 +121,13 @@ def _select_image_paths(
 def _warn_skipped_files(skipped_paths: list[str]) -> None:
     """Warn once about all the files that a loader could not load as images."""
     if skipped_paths:
+        names = ", ".join(skipped_paths[:_MAX_NAMED_SKIPPED_FILES])
+        unnamed_count = len(skipped_paths) - _MAX_NAMED_SKIPPED_FILES
+        if unnamed_count > 0:
+            names += f", and {unnamed_count} more"
         warnings.warn(
             f"Skipped {len(skipped_paths)} file(s) that could not be loaded as "
-            f"images: {', '.join(skipped_paths)}",
+            f"images: {names}",
             UserWarning,
             stacklevel=3,
         )

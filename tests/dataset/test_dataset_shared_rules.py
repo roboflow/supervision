@@ -395,6 +395,44 @@ class TestLoadUnlistedImageFiles:
         assert "broken.heic" in str(records[0].message)
 
     @pytest.mark.parametrize("loader", _LOADERS)
+    def test_dataset_metadata_files_are_silently_ignored(
+        self, tmp_path: Path, loader: str
+    ) -> None:
+        """Metadata files of the dataset formats are not reported as skipped."""
+        folder = _image_folder(tmp_path, loader)
+        _save_image(folder / "a.jpg")
+        for name in (
+            "classes.txt",
+            "data.yaml",
+            "_annotations.coco.json",
+            "_annotations.createml.json",
+            "notes.txt",
+        ):
+            (folder / name).write_text("hello", encoding="utf-8")
+
+        with pytest.warns(UserWarning, match=r"Skipped 1 file.*notes\.txt"):
+            dataset = _load(tmp_path, loader)
+
+        assert _names(dataset) == ["a.jpg"]
+
+    @pytest.mark.parametrize("loader", _LOADERS)
+    def test_skipped_file_warning_names_the_first_ten(
+        self, tmp_path: Path, loader: str
+    ) -> None:
+        """A long list of skipped files is cut after ten names and counted."""
+        folder = _image_folder(tmp_path, loader)
+        _save_image(folder / "a.jpg")
+        for index in range(13):
+            (folder / f"stray{index:02}.dat").write_bytes(b"not an image")
+
+        with pytest.warns(UserWarning, match=r"Skipped 13 file.*and 3 more") as records:
+            _load(tmp_path, loader)
+
+        message = str(records[0].message)
+        assert "stray09.dat" in message
+        assert "stray10.dat" not in message
+
+    @pytest.mark.parametrize("loader", _LOADERS)
     def test_hidden_files_are_silently_ignored(
         self, tmp_path: Path, loader: str
     ) -> None:
