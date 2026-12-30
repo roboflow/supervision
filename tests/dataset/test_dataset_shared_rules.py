@@ -2,16 +2,22 @@
 
 import json
 import re
+import warnings
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import TypeVar
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from supervision.dataset.core import DetectionDataset, KeyPointsDataset
+from supervision.dataset.core import (
+    ClassificationDataset,
+    DetectionDataset,
+    KeyPointsDataset,
+)
 from supervision.dataset.formats.createml import (
     detections_to_createml_annotations,
     load_createml_annotations,
@@ -288,3 +294,213 @@ def test_dataset_merge_rejects_repeated_image_path(
         merge(datasets)
 
     assert exc.type is ValueError
+
+
+_LOADERS = ("yolo", "voc", "pose", "classification")
+_FOLDER_LOADERS = ("yolo", "voc", "pose")
+_LABEL_SUFFIX = {"yolo": ".txt", "voc": ".xml", "pose": ".txt"}
+
+
+def _save_image(path: Path, image_format: str = "JPEG") -> None:
+    """Save a small image whose content need not match its extension."""
+    Image.new("RGB", (20, 20), "red").save(path, format=image_format)
+
+
+def _write_label(directory: Path, loader: str, stem: str, filename: str = "") -> None:
+    """Write a one-object label in the format the loader reads."""
+    if loader == "voc":
+        tag = f"<filename>{filename}</filename>" if filename else ""
+        text = (
+            f"<annotation>{tag}<object><name>cat</name><bndbox><xmin>2</xmin>"
+            "<ymin>2</ymin><xmax>10</xmax><ymax>10</ymax></bndbox></object>"
+            "</annotation>"
+        )
+    elif loader == "pose":
+        text = "0 0.5 0.5 0.5 0.5 0.5 0.5 2"
+    else:
+        text = "0 0.5 0.5 0.5 0.5"
+    (directory / f"{stem}{_LABEL_SUFFIX[loader]}").write_text(text, encoding="utf-8")
+
+
+def _image_folder(root: Path, loader: str) -> Path:
+    """Create the folder the loader reads images from."""
+    folder = root / ("cat" if loader == "classification" else "images")
+    folder.mkdir()
+    return folder
+
+
+def _load(
+    root: Path, loader: str
+) -> ClassificationDataset | DetectionDataset | KeyPointsDataset:
+    """Load a dataset whose images and labels share one folder."""
+    images = str(root / "images")
+    if loader == "classification":
+        return ClassificationDataset.from_folder_structure(str(root))
+    if loader == "voc":
+        return DetectionDataset.from_pascal_voc(images, images)
+
+    data_yaml = root / "data.yaml"
+    keypoints = "kpt_shape: [1, 3]\n" if loader == "pose" else ""
+    data_yaml.write_text(f"names: [cat]\nnc: 1\n{keypoints}", encoding="utf-8")
+    cls = KeyPointsDataset if loader == "pose" else DetectionDataset
+    return cls.from_yolo(images, images, str(data_yaml))
+
+
+def _names(
+    dataset: ClassificationDataset | DetectionDataset | KeyPointsDataset,
+) -> list[str]:
+    """Return the file names of the loaded images."""
+    return [Path(path).name for path in dataset.image_paths]
+
+
+class TestLoadUnlistedImageFiles:
+    """Files outside a loader's extension list load when they can be opened."""
+
+    @pytest.mark.parametrize("loader", _LOADERS)
+    def test_openable_files_load(self, tmp_path: Path, loader: str) -> None:
+        """A GIF and a JFIF load beside a JPEG, with their annotations."""
+        folder = _image_folder(tmp_path, loader)
+        for name, image_format in [("a.jpg", "JPEG"), ("b.gif", "GIF")]:
+            _save_image(folder / name, image_format)
+        _save_image(folder / "c.jfif")
+        if loader != "classification":
+            for stem in "abc":
+                _write_label(folder, loader, stem)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            dataset = _load(tmp_path, loader)
+
+        assert _names(dataset) == ["a.jpg", "b.gif", "c.jfif"]
+        assert all(len(annotation) == 1 for annotation in dataset.annotations.values())
+
+    @pytest.mark.parametrize("loader", _LOADERS)
+    def test_unopenable_files_give_one_warning(
+        self, tmp_path: Path, loader: str
+    ) -> None:
+        """Every skipped file is named in a single warning."""
+        folder = _image_folder(tmp_path, loader)
+        _save_image(folder / "a.jpg")
+        (folder / "notes.txt").write_text("hello", encoding="utf-8")
+        (folder / "broken.heic").write_bytes(b"not an image")
+
+        with pytest.warns(UserWarning, match="could not be loaded") as records:
+            dataset = _load(tmp_path, loader)
+
+        assert _names(dataset) == ["a.jpg"]
+        assert len(records) == 1
+        assert "notes.txt" in str(records[0].message)
+        assert "broken.heic" in str(records[0].message)
+
+    @pytest.mark.parametrize("loader", _LOADERS)
+    def test_hidden_files_are_silently_ignored(
+        self, tmp_path: Path, loader: str
+    ) -> None:
+        """Hidden files neither load nor warn, whatever their extension."""
+        folder = _image_folder(tmp_path, loader)
+        _save_image(folder / "a.jpg")
+        _save_image(folder / ".hidden.jpg")
+        (folder / ".DS_Store").write_bytes(b"\0")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            dataset = _load(tmp_path, loader)
+
+        assert _names(dataset) == ["a.jpg"]
+
+    @pytest.mark.parametrize("loader", _LOADERS)
+    def test_listed_files_get_no_extra_read(self, tmp_path: Path, loader: str) -> None:
+        """A listed extension is trusted without reading the image."""
+        _save_image(_image_folder(tmp_path, loader) / "a.jpg")
+
+        with patch("supervision.dataset.utils._can_open_image") as can_open:
+            _load(tmp_path, loader)
+
+        can_open.assert_not_called()
+
+    @pytest.mark.parametrize("loader", _FOLDER_LOADERS)
+    def test_label_of_a_photo_is_silently_skipped(
+        self, tmp_path: Path, loader: str
+    ) -> None:
+        """`cat.xml` or `cat.txt` next to `cat.jpg` gives no warning."""
+        folder = _image_folder(tmp_path, loader)
+        _save_image(folder / "cat.jpg")
+        _write_label(folder, loader, "cat")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            dataset = _load(tmp_path, loader)
+
+        assert _names(dataset) == ["cat.jpg"]
+
+    @pytest.mark.parametrize("loader", _FOLDER_LOADERS)
+    def test_label_without_a_photo_warns(self, tmp_path: Path, loader: str) -> None:
+        """A label file matching no photo is named in the warning."""
+        folder = _image_folder(tmp_path, loader)
+        _save_image(folder / "cat.jpg")
+        _write_label(folder, loader, "dog")
+
+        with pytest.warns(UserWarning, match=rf"dog\{_LABEL_SUFFIX[loader]}"):
+            _load(tmp_path, loader)
+
+
+class TestLoadSharedPascalVocXml:
+    """One VOC XML shared by several photos gives its boxes to one of them."""
+
+    @pytest.mark.parametrize(
+        ("photos", "named", "owner"),
+        [
+            pytest.param(("a.jpg", "a.gif"), "a.gif", "a.gif", id="names-unlisted"),
+            pytest.param(("a.jpg", "a.png"), "a.png", "a.png", id="names-listed"),
+            pytest.param(("a.gif", "a.jfif"), "a.jfif", "a.jfif", id="unlisted-pair"),
+        ],
+    )
+    def test_filename_picks_the_photo(
+        self, tmp_path: Path, photos: tuple[str, str], named: str, owner: str
+    ) -> None:
+        """The `<filename>` line decides which photo gets the labels."""
+        folder = _image_folder(tmp_path, "voc")
+        for photo in photos:
+            _save_image(folder / photo)
+        _write_label(folder, "voc", "a", filename=named)
+
+        dataset = _load(tmp_path, "voc")
+
+        boxes = {Path(p).name: len(d) for p, d in dataset.annotations.items()}
+        assert boxes == {photo: int(photo == owner) for photo in photos}
+
+    @pytest.mark.parametrize("named", ["", "IMG_204.jpg"])
+    def test_listed_photo_keeps_labels_with_a_warning(
+        self, tmp_path: Path, named: str
+    ) -> None:
+        """Without a deciding `<filename>`, the only listed photo wins."""
+        folder = _image_folder(tmp_path, "voc")
+        _save_image(folder / "a.jpg")
+        _save_image(folder / "a.gif", "GIF")
+        _write_label(folder, "voc", "a", filename=named)
+
+        with pytest.warns(UserWarning, match=r"a\.xml.*a\.jpg"):
+            dataset = _load(tmp_path, "voc")
+
+        boxes = {Path(p).name: len(d) for p, d in dataset.annotations.items()}
+        assert boxes == {"a.gif": 0, "a.jpg": 1}
+
+    @pytest.mark.parametrize(
+        "photos",
+        [
+            pytest.param(("a.gif", "a.jfif"), id="none-listed"),
+            pytest.param(("a.jpg", "a.png"), id="several-listed"),
+        ],
+    )
+    def test_undecided_photos_raise(
+        self, tmp_path: Path, photos: tuple[str, str]
+    ) -> None:
+        """The error names the XML, the photos and the fix."""
+        folder = _image_folder(tmp_path, "voc")
+        for photo in photos:
+            _save_image(folder / photo)
+        _write_label(folder, "voc", "a")
+        first, second = (re.escape(photo) for photo in photos)
+
+        with pytest.raises(ValueError, match=rf"a\.xml.*{first}.*{second}.*<filename>"):
+            _load(tmp_path, "voc")

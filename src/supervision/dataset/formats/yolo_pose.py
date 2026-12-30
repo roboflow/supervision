@@ -28,7 +28,9 @@ from supervision.dataset.formats.yolo import (
 )
 from supervision.dataset.utils import (
     _image_file_resolution_wh,
+    _select_image_paths,
     _validate_flip_idx,
+    _warn_skipped_files,
     check_no_basename_collisions,
 )
 from supervision.detection.shapes._typing import _DetectionDataType
@@ -341,12 +343,12 @@ def load_yolo_pose_annotations(
     class_ids = _extract_class_ids_from_data(data=data)
     # Filesystems list files in different orders; sorting keeps the dataset order,
     # and so seeded splits, the same on every machine.
-    image_paths = sorted(
-        str(path)
-        for path in list_files_with_extensions(
-            directory=images_directory_path, extensions=_YOLO_IMAGE_EXTENSIONS
-        )
+    image_paths, skipped_paths = _select_image_paths(
+        files=list_files_with_extensions(directory=images_directory_path),
+        extensions=_YOLO_IMAGE_EXTENSIONS,
+        label_suffix=".txt",
     )
+    _warn_skipped_files(skipped_paths)
 
     annotations: dict[str, KeyPoints] = {}
     label_images: dict[tuple[int, int], list[tuple[str, str]]] = {}

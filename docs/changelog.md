@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: The YOLO, YOLO pose, Pascal VOC and folder-structure classification loaders now load any file that opens as an image, such as `.gif` or `.jfif`, instead of silently dropping it. Files that cannot be opened are skipped with one warning naming them, and the YOLO and Pascal VOC loaders now ignore hidden files. When several images share one Pascal VOC XML file, its `<filename>` picks the image, then a single listed extension; otherwise loading raises `ValueError`, so a folder that loaded before, such as `a.gif`, `a.jfif` and `a.xml`, can now fail.
+
 - **Annotators**: `OrientedBoxAnnotator` again draws contours with a corner count other than four, and corners with more rows than detections. Passing either is deprecated in `0.34.4` and will raise `ValueError` in `0.37.0`. Use one row of four corners per detection. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
 
 - **Detections**: Qwen 2.5/3 parsing keeps complete detections before a truncated list item or scalar and accepts lone detection objects before a partial closing fence. Ragged list labels are skipped, preserving siblings whose labels share a shape. Class filters match only unambiguous single names. ([#3549](https://github.com/roboflow/supervision/pull/3549))

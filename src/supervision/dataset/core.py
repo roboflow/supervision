@@ -62,7 +62,9 @@ from supervision.dataset.formats.yolo_pose import (
 )
 from supervision.dataset.utils import (
     _check_image_destinations,
+    _select_image_paths,
     _validate_flip_idx,
+    _warn_skipped_files,
     build_class_index_mapping,
     check_no_basename_collisions,
     map_detections_class_id,
@@ -2790,8 +2792,11 @@ class ClassificationDataset(BaseDataset):
 
         Args:
             root_directory_path: The path to the dataset directory. Hidden
-                entries, root-level files, nested directories, and files whose
-                suffix is not a supported image extension are ignored.
+                entries, root-level files and nested directories are ignored.
+                A file whose suffix is not ``.bmp``, ``.jpeg``, ``.jpg``,
+                ``.png``, ``.tif``, ``.tiff`` or ``.webp`` is read to check that
+                it is an image; files that cannot be opened are skipped with one
+                warning that names them.
             show_progress: If True, display a progress bar during loading.
 
         Returns:
@@ -2826,6 +2831,7 @@ class ClassificationDataset(BaseDataset):
 
         image_paths = []
         annotations = {}
+        skipped_paths: list[str] = []
 
         for class_id, class_name in enumerate(
             tqdm(
@@ -2837,17 +2843,18 @@ class ClassificationDataset(BaseDataset):
         ):
             class_directory = root_directory / class_name
 
-            for image_path in sorted(
-                class_directory.iterdir(), key=lambda path: path.name
-            ):
-                if image_path.name.startswith(".") or not image_path.is_file():
-                    continue
-                if image_path.suffix.lower() not in _IMAGE_FILE_EXTENSIONS:
-                    continue
-                image_paths.append(str(image_path))
-                annotations[str(image_path)] = Classifications(
+            class_image_paths, class_skipped_paths = _select_image_paths(
+                files=(path for path in class_directory.iterdir() if path.is_file()),
+                extensions=_IMAGE_FILE_EXTENSIONS,
+            )
+            skipped_paths.extend(class_skipped_paths)
+            for image_path in class_image_paths:
+                image_paths.append(image_path)
+                annotations[image_path] = Classifications(
                     class_id=np.array([class_id]),
                 )
+
+        _warn_skipped_files(skipped_paths)
 
         return cls(
             classes=classes,

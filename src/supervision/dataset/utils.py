@@ -7,7 +7,8 @@ import copy
 import os
 import random
 import shutil
-from collections.abc import Callable, Iterable
+import warnings
+from collections.abc import Callable, Collection, Iterable
 from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -15,7 +16,7 @@ from unicodedata import normalize
 
 import numpy as np
 import numpy.typing as npt
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from scipy.spatial import cKDTree
 from tqdm.auto import tqdm
 
@@ -39,12 +40,83 @@ def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
     Loading applies the EXIF orientation tag, and orientations 5 to 8 turn the image a
     quarter turn, so for those the header's width and height are swapped.
     """
-    with Image.open(image_path) as image:
-        width, height = image.size
-        orientation = image.getexif().get(_EXIF_ORIENTATION_TAG)
+    try:
+        with Image.open(image_path) as image:
+            width, height = image.size
+            orientation = image.getexif().get(_EXIF_ORIENTATION_TAG)
+    except UnidentifiedImageError:
+        # OpenCV decodes some formats that Pillow cannot identify.
+        decoded = cv2.imread(image_path)
+        if decoded is None:
+            raise
+        return decoded.shape[1], decoded.shape[0]
     if orientation in _QUARTER_TURN_EXIF_ORIENTATIONS:
         return height, width
     return width, height
+
+
+def _can_open_image(image_path: Path) -> bool:
+    """Return whether the dataset image reader can decode a file."""
+    try:
+        return cv2.imread(str(image_path)) is not None
+    except Exception:
+        # OpenCV raises instead of returning None for some files, such as huge images.
+        return False
+
+
+def _select_image_paths(
+    files: Iterable[Path],
+    extensions: Collection[str],
+    label_suffix: str | None = None,
+    stem_key: Callable[[str], str] = str,
+) -> tuple[list[str], list[str]]:
+    """Split the files of an image folder into images and skipped files.
+
+    A file with a listed extension is taken as an image without reading it. Any
+    other file is an image if it can be decoded. Hidden files are ignored, as is
+    a label file whose stem matches an image of the folder.
+
+    Args:
+        files: The files of one folder.
+        extensions: Lowercase image extensions, each with its leading dot.
+        label_suffix: Extension of the label files that may share the folder.
+        stem_key: Maps a file stem to the key that pairs labels with images.
+
+    Returns:
+        The sorted image paths and the sorted paths of the skipped files.
+    """
+    image_paths: list[str] = []
+    skipped_paths: list[str] = []
+    label_files: list[Path] = []
+    for path in files:
+        if path.name.startswith("."):
+            continue
+        suffix = path.suffix.lower()
+        if suffix in extensions:
+            image_paths.append(str(path))
+        elif suffix == label_suffix:
+            label_files.append(path)
+        elif _can_open_image(path):
+            image_paths.append(str(path))
+        else:
+            skipped_paths.append(str(path))
+
+    image_stems = {stem_key(Path(image_path).stem) for image_path in image_paths}
+    skipped_paths.extend(
+        str(path) for path in label_files if stem_key(path.stem) not in image_stems
+    )
+    return sorted(image_paths), sorted(skipped_paths)
+
+
+def _warn_skipped_files(skipped_paths: list[str]) -> None:
+    """Warn once about all the files that a loader could not load as images."""
+    if skipped_paths:
+        warnings.warn(
+            f"Skipped {len(skipped_paths)} file(s) that could not be loaded as "
+            f"images: {', '.join(skipped_paths)}",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _validate_flip_idx(flip_idx: object, keypoint_count: int) -> list[int]:
