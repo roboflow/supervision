@@ -137,18 +137,7 @@ class Color:
 
     def __post_init__(self) -> None:
         """Validate that direct Color construction uses byte-sized channels."""
-        # Reject a color when any channel is outside the byte range.
-        if not (
-            # All four channels, alpha included, must fit in one byte (0-255).
-            0 <= self.r <= 255
-            and 0 <= self.g <= 255
-            and 0 <= self.b <= 255
-            and 0 <= self.a <= 255
-        ):
-            raise ValueError(
-                "Color values must be in range 0-255, "
-                f"got ({self.r}, {self.g}, {self.b}, {self.a})"
-            )
+        _validate_color_channels((self.r, self.g, self.b, self.a), "Color")
 
     @classmethod
     def from_hex(cls, color_hex: str) -> Color:

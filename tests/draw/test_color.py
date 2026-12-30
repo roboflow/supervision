@@ -545,3 +545,35 @@ class TestColorInputValidation:
         """Duration, complex, string, and NaN channels raise `ValueError`."""
         with pytest.raises(ValueError, match=match):
             factory(bad_tuple)
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            pytest.param(
+                {"r": np.timedelta64(1, "s"), "g": 0, "b": 0},
+                "Color channels cannot be durations",
+                id="duration",
+            ),
+            pytest.param(
+                {"r": "10", "g": 0, "b": 0},
+                "Color values must be real numbers",
+                id="string",
+            ),
+            pytest.param(
+                {"r": 1 + 0j, "g": 0, "b": 0},
+                "Color values must be real numbers",
+                id="complex",
+            ),
+            pytest.param(
+                {"r": Decimal("NaN"), "g": 0, "b": 0},
+                "Color values must be real numbers",
+                id="decimal-nan",
+            ),
+        ],
+    )
+    def test_direct_color_rejects_invalid_channels(
+        self, kwargs: dict[str, Any], match: str
+    ) -> None:
+        """Direct Color construction enforces the same channel checks as factories."""
+        with pytest.raises(ValueError, match=match):
+            Color(**kwargs)
