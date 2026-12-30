@@ -259,6 +259,16 @@ class TestFloatingBoxSizeCategory:
             ObjectSizeCategory.SMALL,
             id="geometry-without-area-metadata",
         ),
+        # A masked area counts as absent.
+        pytest.param(
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                data={AREA_DATA_FIELD: np.ma.array([1e12], mask=[True])},
+            ),
+            MetricTarget.BOXES,
+            ObjectSizeCategory.SMALL,
+            id="geometry-with-masked-area-metadata",
+        ),
     ],
 )
 def test_detection_size_category_follows_area_source(
@@ -270,6 +280,39 @@ def test_detection_size_category_follows_area_source(
     result = get_detection_size_category(detections, metric_target)
 
     np.testing.assert_array_equal(result, [expected_category.value])
+
+
+@pytest.mark.parametrize("hidden_area", [50.0, 1e12, np.nan])
+@pytest.mark.parametrize(
+    ("metric_target", "geometry_area"),
+    [
+        pytest.param(MetricTarget.BOXES, 100.0, id="boxes"),
+        pytest.param(MetricTarget.MASKS, 6.0, id="masks"),
+        pytest.param(MetricTarget.ORIENTED_BOUNDING_BOXES, 40.0, id="oriented-boxes"),
+    ],
+)
+def test_masked_area_is_taken_from_metric_target(
+    metric_target: MetricTarget, geometry_area: float, hidden_area: float
+) -> None:
+    """Only a masked area is measured, whatever value it hides."""
+    mask = np.zeros((3, 20, 20), dtype=bool)
+    mask[:, :2, :3] = True
+    detections = Detections(
+        xyxy=np.tile([0.0, 0.0, 10.0, 10.0], (3, 1)),
+        mask=mask,
+        data={
+            AREA_DATA_FIELD: np.ma.array(
+                [2500.0, hidden_area, np.nan], mask=[False, True, False]
+            ),
+            ORIENTED_BOX_COORDINATES: np.tile(
+                [[0, 0], [10, 0], [10, 4], [0, 4]], (3, 1, 1)
+            ),
+        },
+    )
+
+    areas = get_detection_areas(detections, metric_target)
+
+    np.testing.assert_array_equal(areas, [2500.0, geometry_area, np.nan])
 
 
 @pytest.mark.parametrize(

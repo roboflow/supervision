@@ -310,7 +310,7 @@ def _decode_rle_mask(
     Args:
         counts: Compressed or uncompressed COCO RLE counts.
         mask_wh: Width and height of the RLE grid in pixels.
-        image_wh: Width and height of the output image in pixels.
+        image_wh: Width and height of the output image in pixels, both positive.
 
     Returns:
         Boolean mask of shape ``(image_wh[1], image_wh[0])``.
@@ -333,8 +333,7 @@ def _decode_rle_mask(
     mask_wh = (operator.index(mask_wh[0]), operator.index(mask_wh[1]))
     grid_area = mask_wh[0] * mask_wh[1]
     image_area = int(image_wh[0]) * int(image_wh[1])
-    # An empty image size is left to the resize below, which rejects it.
-    if 0 < image_area < grid_area:
+    if image_area < grid_area:
         run_lengths = _rle_run_lengths(counts, mask_wh)
         if grid_area > _DENSE_DECODE_PIXELS_PER_RUN * len(run_lengths):
             return _sample_rle_mask(run_lengths, mask_wh, image_wh)
@@ -374,6 +373,9 @@ def _resolve_rle_mask(
         a size-matched grid to the post-loop batch call. Returns
         ``(None, None)`` on decode failure, fractional counts included, so the
         caller can skip the mask.
+
+    Raises:
+        ValueError: If a dense mask has to be resized to an image without pixels.
     """
     try:
         h, w = rle_data["size"]
@@ -387,12 +389,14 @@ def _resolve_rle_mask(
                 [rle_data], image_shape=(image_height, image_width), resize=True
             )
             return compact, None
-        mask = _decode_rle_mask(
-            counts=rle_data["counts"],
-            mask_wh=(w, h),
-            image_wh=(image_width, image_height),
-        )
-        return mask, None
+        # An empty grid goes to the decoder as well, which rejects it before decoding.
+        if min(image_height, image_width) > 0 or min(h, w) <= 0:
+            mask = _decode_rle_mask(
+                counts=rle_data["counts"],
+                mask_wh=(w, h),
+                image_wh=(image_width, image_height),
+            )
+            return mask, None
     except (ValueError, AssertionError, KeyError, TypeError, OverflowError) as exc:
         logger.warning(
             "Failed to decode RLE mask payload; falling back to box-only "
@@ -400,6 +404,11 @@ def _resolve_rle_mask(
             exc,
         )
         return None, None
+    # Raised here because the handler above would turn it into a box-only detection.
+    raise ValueError(
+        "An RLE mask needs a positive image size, got width "
+        f"{image_width} and height {image_height}."
+    )
 
 
 def _polygon_vertices(prediction: dict[str, Any]) -> npt.NDArray[np.float64] | None:
@@ -698,6 +707,8 @@ def process_roboflow_result(
     Raises:
         ValueError: If a polygon prediction has a vertex that is not a finite
             number.
+        ValueError: If an RLE mask has to be decoded into a dense mask of an image
+            without pixels.
 
     Examples:
         ```pycon

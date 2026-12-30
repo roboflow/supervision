@@ -6,12 +6,14 @@ from contextlib import AbstractContextManager
 from contextlib import nullcontext as does_not_raise
 from functools import partial
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
+from supervision.detection.inference import vlm
 from supervision.detection.inference.vlm import (
     VLM,
     from_qwen_2_5_vl,
@@ -622,6 +624,27 @@ class TestQwenCutOffReplies:
         ]
 
         assert incomplete_cuts == []
+
+    @pytest.mark.parametrize(
+        "pattern",
+        [
+            pytest.param("[1,x ", id="broken-lists"),
+            pytest.param('[{"a":1},x ', id="broken-lists-of-objects"),
+            pytest.param('[{"a":', id="nested-cut-off-lists"),
+        ],
+    )
+    def test_scans_repeated_unfinished_lists_a_few_times(self, pattern: str) -> None:
+        """The text scanned for a cut does not grow with the number of open lists."""
+        reply = pattern * 500
+
+        with patch.object(
+            vlm, "_open_json_brackets", wraps=vlm._open_json_brackets
+        ) as scan:
+            labels = self._labels(reply)
+
+        scanned = sum(len(call.args[0]) for call in scan.call_args_list)
+        assert labels == []
+        assert scanned <= 4 * len(reply)
 
     @pytest.mark.parametrize(
         "unfinished",

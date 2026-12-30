@@ -195,7 +195,7 @@ def _midpoint(start: float, end: float) -> float:
 
     A wrong midpoint is replaced by the exact one, in the type of the wrong one or as
     `float64` when that type cannot hold it. The midpoint of an array is returned as
-    NumPy computes it.
+    NumPy computes it under the caller's error settings.
 
     Example:
         ```pycon
@@ -205,6 +205,10 @@ def _midpoint(start: float, end: float) -> float:
 
         ```
     """
+    # Arrays keep the caller's NumPy error settings. NumPy turns zero-dimensional
+    # arrays into scalars, so check the operands.
+    if isinstance(start, np.ndarray) or isinstance(end, np.ndarray):
+        return (start + end) / 2
     is_integer = _is_integer_scalar(start) and _is_integer_scalar(end)
     try:
         with np.errstate(over="ignore"):
@@ -217,9 +221,6 @@ def _midpoint(start: float, end: float) -> float:
     if is_integer:
         exact = (int(start) + int(end)) / 2
         return midpoint if midpoint == exact else np.float64(exact)
-    # NumPy turns zero-dimensional arrays into scalars, so check the operands.
-    if isinstance(start, np.ndarray) or isinstance(end, np.ndarray):
-        return midpoint
     if isinstance(midpoint, (float, np.floating)) and not np.isfinite(midpoint):
         with np.errstate(all="ignore"):
             # Halving before adding keeps the sum of two large coordinates finite.
@@ -233,7 +234,9 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
 
     A wrong integer result is replaced by the exact one, in the type of the wrong one
     when it fits, otherwise as `int64`, or as a Python integer beyond that range.
-    With an array operand the result is returned as NumPy computes it.
+    With an array operand the result is returned as NumPy computes it. That overflow,
+    and one of a scalar that no wider type can hold, follows the caller's NumPy error
+    settings.
 
     Args:
         value: One field of a rectangle.
@@ -251,6 +254,9 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
 
         ```
     """
+    # NumPy turns zero-dimensional arrays into scalars, so check the operands.
+    if isinstance(value, np.ndarray) or isinstance(padding, np.ndarray):
+        return value - padding if sides < 0 else value + sides * padding
     is_integer = _is_integer_scalar(value) and _is_integer_scalar(padding)
     try:
         with np.errstate(over="ignore"):
@@ -269,9 +275,6 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
         if padded == (float(exact) if is_float else exact):
             return padded
         return _box_exact_integer(exact, padded, wider=(np.int64,))
-    # NumPy turns zero-dimensional arrays into scalars, so check the operands.
-    if isinstance(value, np.ndarray) or isinstance(padding, np.ndarray):
-        return padded
     if _is_integer_scalar(scaled) and int(scaled) != abs(sides) * int(padding):
         # The doubled padding wrapped. Adding its exact value once rounds only once,
         # and adding each side in NumPy arithmetic gives the promoted type.
@@ -279,10 +282,28 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
             promoted = type(value + padding + padding)
             padded = promoted(_unbox_coordinate(value) + sides * int(padding))
     if isinstance(padded, (float, np.floating)) and not np.isfinite(padded):
-        with np.errstate(all="ignore"):
+        # The first sum already reported an invalid operand. An overflow here is final.
+        with np.errstate(invalid="ignore"):
             wide = _unbox_coordinate(value) + sides * _unbox_coordinate(padding)
         return _recover_overflow(padded, wide)
     return padded
+
+
+def _rect_extent(near: float, far: float) -> float:
+    """Subtract integer rectangle corners exactly, preserving their type when it fits.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> int(_rect_extent(np.int8(-100), np.int8(100)))
+        200
+
+        ```
+    """
+    if _is_integer_scalar(near) and _is_integer_scalar(far):
+        # Moving the far corner back by the near one is what padding does to an origin.
+        return _add_padding(far, near, sides=-1)
+    return far - near
 
 
 def _rect_far_edge(origin: float, extent: float) -> float:
@@ -514,9 +535,28 @@ class Rect:
 
     @classmethod
     def from_xyxy(cls, xyxy: tuple[float, float, float, float]) -> Rect:
-        """Create a rectangle from `(x_min, y_min, x_max, y_max)` coordinates."""
+        """Create a rectangle from `(x_min, y_min, x_max, y_max)` coordinates.
+
+        An integer width or height that the type of `x_max - x_min` cannot hold is an
+        `int64`, or a Python integer beyond that range.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> from supervision.geometry.core import Rect
+            >>> corners = np.array([-100, 0, 100, 10], dtype=np.int8)
+            >>> Rect.from_xyxy(corners).as_xyxy_int_tuple()
+            (-100, 0, 100, 10)
+
+            ```
+        """
         x1, y1, x2, y2 = xyxy
-        return cls(x=x1, y=y1, width=x2 - x1, height=y2 - y1)
+        return cls(
+            x=x1,
+            y=y1,
+            width=_rect_extent(x1, x2),
+            height=_rect_extent(y1, y2),
+        )
 
     @property
     def top_left(self) -> Point:

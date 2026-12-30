@@ -866,6 +866,25 @@ def test_rle_size_mismatch_resizes_dense_mask() -> None:
     assert masks[0].sum() > 0
 
 
+@pytest.mark.parametrize(("img_w", "img_h"), [(0, 50), (50, 0), (-3, 50)])
+def test_rle_mask_with_empty_image_size_raises_before_decoding(
+    img_w: int, img_h: int
+) -> None:
+    """A large RLE grid is not decoded for an image without pixels."""
+    side = 12_000
+    rle = {"size": [side, side], "counts": [10, side**2 - 10]}
+    roboflow_result = _result(_pred(rle_mask=rle), img_w=img_w, img_h=img_h)
+
+    def process_rejected_result() -> None:
+        """Check that the image size, not the grid, is reported."""
+        with pytest.raises(ValueError, match=f"width {img_w} and height {img_h}"):
+            process_roboflow_result(roboflow_result)
+
+    _, peak_bytes = peak_traced_bytes(process_rejected_result)
+
+    assert peak_bytes < 1_000_000
+
+
 def _sample_rle_counts(
     counts: str, mask_wh: tuple[int, int], image_wh: tuple[int, int]
 ) -> np.ndarray:
