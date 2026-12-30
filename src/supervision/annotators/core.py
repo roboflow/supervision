@@ -5287,8 +5287,9 @@ class ComparisonAnnotator:
     Useful for comparing results from two different models, or the difference between a
     ground truth and a prediction.
 
-    If present, uses the oriented bounding box data. Otherwise, if present, uses a mask.
-    Otherwise, uses the bounding box data.
+    If present, uses the oriented bounding box data, with corners of shape `(N, 4, 2)`
+    or `(N, 8)`. Otherwise, if present, uses a mask. Otherwise, uses the bounding box
+    data.
     """
 
     # Not a BaseAnnotator subclass — duck-typing callers can still check requires_mask
