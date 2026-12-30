@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `MeanAveragePrecision` now uses the target's box, mask or oriented box for entries masked in a NumPy masked array in `data["area"]`. In `0.34.3`, a hidden value could put a target in the wrong size category, exclude it from evaluation or raise `ValueError` if it was nonnumeric.
+
 - **Video and utilities**: `sv.Rect.from_xyxy` preserves exact extents and reconstructed far corners for integer coordinates, including mixed signed and unsigned 64-bit inputs. `np.int8` corners -100 and 100 give a width of 200 instead of -56. Extents that require widening use `int64` or a Python integer. ([#3559](https://github.com/roboflow/supervision/pull/3559))
 
 - **Detections**: `sv.Detections.from_inference` validates RLE counts without allocating a dense mask when an ordinary detection needs dense resize to an image with a nonpositive dimension. A valid payload raises `ValueError` in that case. Malformed counts still produce a box-only detection, as does a rejected compact resize. ([#3559](https://github.com/roboflow/supervision/pull/3559))

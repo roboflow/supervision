@@ -1509,6 +1509,11 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
     models. It is the average of the precision-recall curves at different IoU
     thresholds.
 
+    For size-specific scores, a target's ``data["area"]`` takes precedence.
+    If the field is absent or the entry is masked in a NumPy masked array,
+    the metric measures the target's box, mask or oriented box, depending on
+    ``metric_target``.
+
     Examples:
         ```pycon
         >>> import numpy as np
@@ -1729,6 +1734,17 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
 
             content = self._detections_content(image_targets)
             compact_areas = content.area if isinstance(content, CompactMask) else None
+            stored_areas = None
+            missing = None
+            if image_targets.data is not None and AREA_DATA_FIELD in image_targets.data:
+                area_data = image_targets.data[AREA_DATA_FIELD]
+                if isinstance(area_data, np.ma.MaskedArray):
+                    # Discard hidden values before casting, even if they are nonnumeric.
+                    missing = np.ma.getmaskarray(area_data)
+                    area_data = area_data.filled(0)
+                # float32 can round a stored area onto the shared 32² or 96² boundary.
+                stored_areas = np.asarray(area_data, dtype=np.float64)
+
             # Native Python scalars avoid overflowing narrow NumPy dtypes when
             # subtracting corners or multiplying the resulting box extents.
             for target_idx, xyxy in enumerate(image_targets.xyxy.tolist()):
@@ -1744,29 +1760,16 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                     else:
                         category_id = int(cls_id)
 
-                # Use area from data if available, otherwise calculate from the
-                # metric target content (bbox, mask or oriented box)
-                area = None
-                # Take the stored area of each target when `data` carries one.
-                if (
-                    # The key lookup needs a mapping, so `None` is ruled out first.
-                    image_targets.data is not None
-                    and AREA_DATA_FIELD in image_targets.data
-                ):
-                    # float64, as in pycocotools: float32 rounds areas near 32² or
-                    # 96² onto the limit, which puts the target in two buckets.
-                    area_data: npt.NDArray[np.float64] = np.asarray(
-                        image_targets.data[AREA_DATA_FIELD], dtype=np.float64
+                # A masked area follows the same geometry fallback as a missing one.
+                masked = missing is not None and missing[target_idx]
+                if stored_areas is not None and not masked:
+                    area = float(stored_areas[target_idx])
+                elif compact_areas is not None:
+                    area = float(compact_areas[target_idx])
+                else:
+                    area = self._content_area(
+                        xywh, cast(npt.NDArray[Any] | None, content), target_idx
                     )
-                    area = float(area_data[target_idx])
-
-                if area is None:
-                    if compact_areas is not None:
-                        area = float(compact_areas[target_idx])
-                    else:
-                        area = self._content_area(
-                            xywh, cast(npt.NDArray[Any] | None, content), target_idx
-                        )
 
                 iscrowd = 0
                 # Take the crowd flag of each target when `data` carries one.

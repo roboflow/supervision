@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from supervision.config import AREA_DATA_FIELD
+from supervision.config import AREA_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes._typing import _DetectionDataType
 from supervision.detection.shapes.compact_mask import CompactMask
@@ -12,6 +12,78 @@ from supervision.metrics.mean_average_precision import MeanAveragePrecision
 
 class TestMeanAveragePrecisionArea:
     """Test area calculation in MeanAveragePrecision."""
+
+    @pytest.mark.parametrize(
+        "hidden_area",
+        [
+            pytest.param(-1.0, id="outside-evaluation-range"),
+            pytest.param(10_000.0, id="large-area"),
+            pytest.param("unknown", id="nonnumeric"),
+        ],
+    )
+    def test_masked_area_keeps_small_target_in_evaluation(
+        self, hidden_area: float | str
+    ) -> None:
+        """A hidden area cannot exclude a small target or move it to a large bucket."""
+        boxes = np.array([[0, 0, 10, 10]])
+        targets = Detections(
+            xyxy=boxes,
+            class_id=np.array([0]),
+            data={AREA_DATA_FIELD: np.ma.array([hidden_area], mask=True)},
+        )
+        predictions = Detections(
+            xyxy=boxes, class_id=np.array([0]), confidence=np.array([0.9])
+        )
+
+        result = MeanAveragePrecision().update(predictions, targets).compute()
+
+        assert result.map50_95 == pytest.approx(1.0)
+        assert result.small_objects is not None
+        assert result.large_objects is not None
+        assert result.small_objects.map50_95 == pytest.approx(1.0)
+        assert result.large_objects.map50_95 == -1.0
+
+    @pytest.mark.parametrize(
+        ("metric_target", "compact", "expected_area"),
+        [
+            pytest.param(MetricTarget.BOXES, False, 100.0, id="box"),
+            pytest.param(MetricTarget.MASKS, False, 15.0, id="dense-mask"),
+            pytest.param(MetricTarget.MASKS, True, 15.0, id="compact-mask"),
+            pytest.param(
+                MetricTarget.ORIENTED_BOUNDING_BOXES, False, 40.0, id="oriented-box"
+            ),
+        ],
+    )
+    def test_only_masked_area_uses_target_geometry(
+        self, metric_target: MetricTarget, compact: bool, expected_area: float
+    ) -> None:
+        """Measure only the missing row and preserve the other annotation's area."""
+        areas = np.ma.array([80.5, 10_000.0], mask=[False, True])
+        masks = np.zeros((2, 10, 10), dtype=bool)
+        masks[0, :2, :3] = True
+        masks[1, :3, :5] = True
+        corners = np.array(
+            [
+                [[0, 0], [8, 0], [8, 2], [0, 2]],
+                [[0, 0], [10, 0], [10, 4], [0, 4]],
+            ]
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 9, 10], [0, 0, 10, 10]]),
+            mask=masks,
+            data={
+                AREA_DATA_FIELD: areas,
+                ORIENTED_BOX_COORDINATES: corners,
+            },
+        )
+        if compact:
+            targets = targets.to_compact_masks()
+
+        prepared = MeanAveragePrecision(metric_target)._prepare_targets([targets])
+
+        assert [ann["area"] for ann in prepared["annotations"]] == [80.5, expected_area]
+        np.testing.assert_array_equal(areas.data, [80.5, 10_000.0])
+        np.testing.assert_array_equal(areas.mask, [False, True])
 
     @pytest.mark.parametrize(
         ("xyxy", "expected_areas", "expected_size_maps"),
