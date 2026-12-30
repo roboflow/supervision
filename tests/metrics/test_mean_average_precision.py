@@ -1559,12 +1559,32 @@ class TestMaskIouWithJaccard:
 class TestMeanAveragePrecisionIgnoreFlag:
     """Tests for explicit target ignore flags in COCO-style evaluation."""
 
-    def test_user_ignore_flag_excludes_target_from_scoring(self) -> None:
-        """Targets marked ignored by the user must not count as normal GT."""
+    def test_prepare_targets_keeps_crowd_and_ignore_columns_separate(self) -> None:
+        """Each annotation keeps both flags from its own row."""
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [20, 0, 30, 10]]),
+            data={
+                ISCROWD_DATA_FIELD: np.array([[0], [1]]),
+                "ignore": np.array([[1], [0]]),
+            },
+        )
+
+        annotations = MeanAveragePrecision()._prepare_targets([targets])["annotations"]
+
+        assert [(a["iscrowd"], a["ignore"]) for a in annotations] == [(0, 1), (1, 0)]
+
+    @pytest.mark.parametrize("flag", ["ignore", ISCROWD_DATA_FIELD])
+    @pytest.mark.parametrize(
+        "shape", [pytest.param((1,), id="flat"), pytest.param((1, 1), id="column")]
+    )
+    def test_flagged_target_is_excluded_from_scoring(
+        self, flag: str, shape: tuple[int, ...]
+    ) -> None:
+        """A single flagged target leaves no ground truth to score."""
         targets = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
             class_id=np.array([0]),
-            data={"ignore": np.array([1], dtype=np.int64)},
+            data={flag: np.ones(shape, dtype=np.int64)},
         )
         predictions = Detections(
             xyxy=np.array([[0, 0, 10, 10]], dtype=np.float64),
@@ -1576,6 +1596,29 @@ class TestMeanAveragePrecisionIgnoreFlag:
         result = metric.update([predictions], [targets]).compute()
 
         assert result.map50 == pytest.approx(-1.0, abs=1e-6)
+
+    @pytest.mark.parametrize(
+        ("flag", "expected_ap"),
+        [("ignore", 0.5), (ISCROWD_DATA_FIELD, 1.0)],
+    )
+    def test_only_crowd_regions_absorb_repeated_matches_with_column_flags(
+        self, flag: str, expected_ap: float
+    ) -> None:
+        """Only a crowd absorbs both predictions before the true positive."""
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [20, 0, 30, 10]]),
+            class_id=np.array([0, 0]),
+            data={flag: np.array([[True], [False]])},
+        )
+        predictions = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [0, 0, 10, 10], [20, 0, 30, 10]]),
+            class_id=np.array([0, 0, 0]),
+            confidence=np.array([0.9, 0.8, 0.7]),
+        )
+
+        result = MeanAveragePrecision().update(predictions, targets).compute()
+
+        assert result.map50_95 == pytest.approx(expected_ap)
 
     def test_normal_gt_matched_correctly_alongside_crowd_gt(self) -> None:
         """Normal GT is matched and scored when a crowd GT is also present."""

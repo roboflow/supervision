@@ -563,6 +563,36 @@ EPS = np.spacing(1)
 _MASK_IOU_GT_BUFFER_BYTES = 1024 * 5 * 1024 * 1024
 
 
+def _target_flags(targets: Detections, key: str) -> npt.NDArray[np.int64] | None:
+    """Read a per-target flag from a vector or a single column.
+
+    Args:
+        targets: Ground-truth detections for one image.
+        key: Name of the crowd or ignore field.
+
+    Returns:
+        The integer flags, or `None` when the field is absent.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.core import Detections
+        >>> targets = Detections(
+        ...     xyxy=np.zeros((2, 4)), data={"ignore": np.array([[0], [1]])}
+        ... )
+        >>> _target_flags(targets, "ignore").tolist()
+        [0, 1]
+
+        ```
+    """
+    if targets.data is None or key not in targets.data:
+        return None
+    flags = np.asarray(targets.data[key], dtype=np.int64)
+    if flags.ndim == 2 and flags.shape[1] == 1:
+        return flags[:, 0]
+    return flags
+
+
 def _agnostic_class_ids(length: int) -> npt.NDArray[np.int_]:
     """Build the class IDs that class-agnostic evaluation gives every detection.
 
@@ -1732,10 +1762,11 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
             if self._image_indices is not None:
                 image_id = self._image_indices[image_id]
 
-            # Ensure xyxy is not None
-            if image_targets.xyxy is None:
+            if image_targets.xyxy is None or len(image_targets) == 0:
                 continue
 
+            crowd_flags = _target_flags(image_targets, ISCROWD_DATA_FIELD)
+            ignore_flags = _target_flags(image_targets, "ignore")
             content = self._detections_content(image_targets)
             compact_areas = content.area if isinstance(content, CompactMask) else None
             # Native Python scalars avoid overflowing narrow NumPy dtypes when
@@ -1777,24 +1808,8 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                             xywh, cast(npt.NDArray[Any] | None, content), target_idx
                         )
 
-                iscrowd = 0
-                # Take the crowd flag of each target when `data` carries one.
-                if (
-                    # The key lookup needs a mapping, so `None` is ruled out first.
-                    image_targets.data is not None
-                    and ISCROWD_DATA_FIELD in image_targets.data
-                ):
-                    iscrowd_data: npt.NDArray[np.int64] = np.asarray(
-                        image_targets.data[ISCROWD_DATA_FIELD], dtype=np.int64
-                    )
-                    iscrowd = int(iscrowd_data[target_idx])
-
-                ignore = 0
-                if image_targets.data is not None and "ignore" in image_targets.data:
-                    ignore_data: npt.NDArray[np.int64] = np.asarray(
-                        image_targets.data["ignore"], dtype=np.int64
-                    )
-                    ignore = int(ignore_data[target_idx])
+                iscrowd = 0 if crowd_flags is None else int(crowd_flags[target_idx])
+                ignore = 0 if ignore_flags is None else int(ignore_flags[target_idx])
 
                 dict_annotation: _TypeCocoDict = {
                     "area": area,
