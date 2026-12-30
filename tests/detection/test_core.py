@@ -1285,6 +1285,32 @@ class TestDetectionsToCompactMasks:
         np.testing.assert_array_equal(result.mask.to_dense(), mask)
         np.testing.assert_array_equal(result.xyxy, detections.xyxy)
 
+    def test_editing_result_keeps_source(self) -> None:
+        """Edits of the compact copy do not reach the source detections."""
+        detections = Detections(
+            xyxy=np.array([[1, 1, 4, 3]], dtype=np.float64),
+            mask=np.ones((1, 4, 5), dtype=bool),
+            confidence=np.array([0.5]),
+            class_id=np.array([1]),
+            tracker_id=np.array([7]),
+            data={"weight": np.array([2.0])},
+        )
+        expected = deepcopy(detections)
+
+        result = detections.to_compact_masks()
+        for values in (
+            result.xyxy,
+            result.confidence,
+            result.class_id,
+            result.tracker_id,
+            result.data["weight"],
+        ):
+            assert isinstance(values, np.ndarray)
+            values[...] = 0
+        result["area"] = result.area
+
+        assert detections == expected
+
     def test_compact_mask_returns_same_instance(self) -> None:
         """CompactMask input is already compact and returns the same instance."""
         mask = np.zeros((1, 4, 5), dtype=bool)
