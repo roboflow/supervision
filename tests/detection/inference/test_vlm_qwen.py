@@ -6,12 +6,14 @@ from contextlib import AbstractContextManager
 from contextlib import nullcontext as does_not_raise
 from functools import partial
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
+from supervision.detection.inference import vlm
 from supervision.detection.inference.vlm import (
     VLM,
     from_qwen_2_5_vl,
@@ -624,6 +626,30 @@ class TestQwenCutOffReplies:
         assert incomplete_cuts == []
 
     @pytest.mark.parametrize(
+        ("pattern", "minimum_scans"),
+        [
+            pytest.param("[1,x ", 0, id="broken-lists"),
+            pytest.param('[{"a":1},x ', 0, id="broken-lists-of-objects"),
+            pytest.param('[{"a":', 1, id="nested-cut-off-lists"),
+        ],
+    )
+    def test_scans_repeated_unfinished_lists_a_few_times(
+        self, pattern: str, minimum_scans: int
+    ) -> None:
+        """Bound recovery work and check that nested input exercises the scan."""
+        reply = pattern * 120
+
+        with patch.object(
+            vlm, "_open_json_brackets", wraps=vlm._open_json_brackets
+        ) as scan:
+            labels = self._labels(reply)
+
+        scanned = sum(len(call.args[0]) for call in scan.call_args_list)
+        assert labels == []
+        assert scan.call_count >= minimum_scans
+        assert scanned <= 4 * len(reply)
+
+    @pytest.mark.parametrize(
         "unfinished",
         [
             pytest.param('"unfinished }', id="brace-in-cut-string"),
@@ -704,6 +730,55 @@ class TestQwenMalformedBoxes:
 
         assert len(boxes) == 2
         np.testing.assert_array_equal(names, [["dog"], ["cat"]])
+
+    @pytest.mark.parametrize(
+        "ending",
+        [
+            pytest.param("]", id="complete"),
+            pytest.param(', {"meta": {}', id="cut-off"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("labels", "kept"),
+        [
+            pytest.param([["dog", "fox"], ["cat"]], [0], id="longer-first"),
+            pytest.param([["cat"], ["dog", "fox"]], [0], id="shorter-first"),
+            pytest.param([["a", "b"], ["c"], ["d", "e"]], [0, 2], id="shape-returns"),
+            pytest.param([[["cat"]], ["dog"]], [0], id="nested-first"),
+        ],
+    )
+    def test_keeps_list_labels_shaped_like_the_first(
+        self, labels: list[Any], kept: list[int], ending: str
+    ) -> None:
+        """List labels of different shapes keep those that match the first one."""
+        items = [
+            {"bbox_2d": [index, 2, 30, 40], "label": label}
+            for index, label in enumerate(labels)
+        ]
+
+        boxes, _, names = from_qwen_3_vl(
+            json.dumps(items)[:-1] + ending, resolution_wh=(1000, 1000)
+        )
+
+        np.testing.assert_array_equal(boxes[:, 0], kept)
+        np.testing.assert_array_equal(names, [labels[index] for index in kept])
+
+    def test_skips_label_nested_to_the_numpy_limit(self) -> None:
+        """A label that leaves no room for the detection axis keeps its sibling."""
+        # NumPy raised its limit from 32 to 64 axes in 2.0.
+        limit = 64 if np.lib.NumpyVersion(np.__version__) >= "2.0.0" else 32
+        deep: Any = "cat"
+        for _ in range(limit):
+            deep = [deep]
+        items = [
+            {"bbox_2d": [1, 2, 3, 4], "label": deep},
+            {"bbox_2d": [5, 6, 7, 8], "label": ["dog"]},
+        ]
+
+        boxes, _, names = from_qwen_3_vl(json.dumps(items), resolution_wh=(1000, 1000))
+
+        np.testing.assert_array_equal(boxes, [[5, 6, 7, 8]])
+        np.testing.assert_array_equal(names, [["dog"]])
 
     def test_skips_ragged_label_with_matching_outer_length(self) -> None:
         """A nested list cannot make an otherwise valid label row unstackable."""
