@@ -165,6 +165,14 @@ class _FixedAnchorDetections(sv.Detections):
         return np.tile([32, 32], (len(self), 1))
 
 
+def _make_instance_anchored_detections(**fields: Any) -> sv.Detections:
+    """Build plain detections whose anchor method is replaced on the instance."""
+    detections = sv.Detections(**fields)
+    anchors = np.tile([32, 32], (len(detections), 1))
+    vars(detections)["get_anchors_coordinates"] = lambda anchor: anchors
+    return detections
+
+
 class TestCornerOrderingCompatibility:
     """Check that corner ordering preserves behavior of supported inputs."""
 
@@ -230,10 +238,19 @@ class TestCornerOrderingCompatibility:
         np.testing.assert_array_equal(xyxy.data, data)
         np.testing.assert_array_equal(xyxy.mask, mask)
 
-    def test_reversed_box_preserves_custom_dot_anchor(self) -> None:
-        """Draw the subclass's custom anchor for reversed boxes."""
+    @pytest.mark.parametrize(
+        "make_detections",
+        [
+            pytest.param(_FixedAnchorDetections, id="subclass"),
+            pytest.param(_make_instance_anchored_detections, id="instance"),
+        ],
+    )
+    def test_reversed_box_preserves_custom_dot_anchor(
+        self, make_detections: Callable[..., sv.Detections]
+    ) -> None:
+        """Draw the caller's custom anchor for reversed boxes."""
         box = [[30, 40, 20, 20]]
-        detections = _FixedAnchorDetections(xyxy=np.array(box), class_id=np.array([0]))
+        detections = make_detections(xyxy=np.array(box), class_id=np.array([0]))
         image = np.zeros((64, 64, 3), dtype=np.uint8)
         annotator = sv.DotAnnotator(color=sv.Color.RED, position=sv.Position.TOP_LEFT)
         expected = annotator.annotate(image.copy(), _make_detections([32, 32, 40, 40]))
@@ -242,3 +259,34 @@ class TestCornerOrderingCompatibility:
 
         np.testing.assert_array_equal(result, expected)
         np.testing.assert_array_equal(detections.xyxy, box)
+
+    @pytest.mark.parametrize(
+        "make_detections",
+        [
+            pytest.param(_FixedAnchorDetections, id="subclass"),
+            pytest.param(_make_instance_anchored_detections, id="instance"),
+        ],
+    )
+    def test_reversed_box_preserves_custom_crop_anchor(
+        self, make_detections: Callable[..., sv.Detections]
+    ) -> None:
+        """Place the crop of a reversed box where the custom anchor puts it.
+
+        The custom anchor, (32, 32), is the lower right corner of the enlarged crop.
+        """
+        image = np.random.default_rng(0).integers(0, 255, (64, 64, 3), np.uint8)
+        ordered_box = make_detections(
+            xyxy=np.array([[4, 4, 14, 14]]), class_id=np.array([0])
+        )
+        reversed_box = make_detections(
+            xyxy=np.array([[14, 14, 4, 4]]), class_id=np.array([0])
+        )
+        annotator = sv.CropAnnotator(position=sv.Position.TOP_LEFT)
+        expected = annotator.annotate(image.copy(), ordered_box)
+        enlarged_crop = sv.scale_image(image[4:14, 4:14], scale_factor=2)
+
+        result = annotator.annotate(image.copy(), reversed_box)
+
+        np.testing.assert_array_equal(result, expected)
+        # The border covers the outermost pixels of the crop.
+        np.testing.assert_array_equal(result[15:30, 15:30], enlarged_crop[3:18, 3:18])

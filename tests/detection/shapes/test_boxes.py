@@ -38,6 +38,11 @@ _ALL_ANCHORS = [
     Position.BOTTOM_RIGHT,
 ]
 
+_requires_precise_longdouble = pytest.mark.skipif(
+    np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+    reason="longdouble has no extra precision beyond float64",
+)
+
 
 def _rotate(corners: np.ndarray, angle_deg: float, about: np.ndarray) -> np.ndarray:
     """Rotate points counterclockwise by ``angle_deg`` around ``about``."""
@@ -783,6 +788,51 @@ def test_oriented_box_anchors_trapezoid_all_permutations(
 
 
 @pytest.mark.parametrize(
+    "dtype",
+    [
+        "int64",
+        "uint64",
+        pytest.param("longdouble", marks=_requires_precise_longdouble),
+        pytest.param(
+            np.dtype(np.longdouble).newbyteorder("S"),
+            id="byte-swapped-longdouble",
+            marks=_requires_precise_longdouble,
+        ),
+    ],
+)
+@pytest.mark.parametrize("shift", [0, 1, 2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("anchor", "expected"),
+    [
+        pytest.param(Position.TOP_LEFT, [2**53, 0], id="top-left"),
+        pytest.param(Position.TOP_CENTER, [2**53, 0], id="top-center"),
+        pytest.param(Position.CENTER_LEFT, [2**53, 5], id="center-left"),
+        pytest.param(Position.CENTER_RIGHT, [2**53, 5], id="center-right"),
+        pytest.param(Position.BOTTOM_CENTER, [2**53, 10], id="bottom-center"),
+        pytest.param(Position.BOTTOM_RIGHT, [2**53, 10], id="bottom-right"),
+    ],
+)
+def test_oriented_box_anchors_separate_adjacent_large_coordinates(
+    dtype: npt.DTypeLike,
+    shift: int,
+    reverse: bool,
+    anchor: Position,
+    expected: list[int],
+) -> None:
+    """A one-pixel-wide box keeps its sides where float64 merges its x coordinates."""
+    base = np.array(
+        [[2**53, 0], [2**53 + 1, 0], [2**53 + 1, 10], [2**53, 10]], dtype=dtype
+    )
+    quad = np.roll(base[::-1] if reverse else base, shift, axis=0)[np.newaxis]
+
+    actual = oriented_box_anchors(quad, anchor)
+
+    assert actual.dtype == np.float64
+    np.testing.assert_array_equal(actual, [expected])
+
+
+@pytest.mark.parametrize(
     "anchor", [pytest.param(anchor, id=anchor.value.lower()) for anchor in _ALL_ANCHORS]
 )
 def test_oriented_box_anchors_unequal_bases_invariance(anchor: Position) -> None:
@@ -801,6 +851,7 @@ def test_oriented_box_anchors_unequal_bases_invariance(anchor: Position) -> None
     np.testing.assert_array_equal(actual, np.broadcast_to(actual[0], actual.shape))
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.longdouble])
 @pytest.mark.parametrize(
     ("corners", "expected"),
     [
@@ -826,10 +877,12 @@ def test_oriented_box_anchors_unequal_bases_invariance(anchor: Position) -> None
     ],
 )
 def test_oriented_box_top_center_is_invariant_at_axis_ties(
-    corners: list[list[float]], expected: list[float]
+    corners: list[list[float]],
+    expected: list[float],
+    dtype: type[np.floating],
 ) -> None:
     """Select the same physical edge across all eight valid corner orders."""
-    base = np.asarray(corners, dtype=np.float64)
+    base = np.asarray(corners, dtype=dtype)
     batch = np.stack(
         [
             np.roll(base[::-1] if rev else base, shift, axis=0)
@@ -840,7 +893,8 @@ def test_oriented_box_top_center_is_invariant_at_axis_ties(
 
     actual = oriented_box_anchors(batch, Position.TOP_CENTER)
 
-    np.testing.assert_array_equal(actual, np.broadcast_to(expected, actual.shape))
+    assert actual.shape == (8, 2)
+    np.testing.assert_array_equal(actual, np.broadcast_to(expected, (8, 2)))
 
 
 def test_oriented_box_axes_avoid_intermediate_overflow() -> None:
@@ -883,6 +937,24 @@ def test_oriented_box_anchors_preserve_subnormal_midpoints(
         ),
         pytest.param(
             [[0, 0], [2, 0], [2, 5e-324], [0, 25e-324]], [1, 10e-324], id="subnormal"
+        ),
+        pytest.param(
+            [[-(2**56), 0], [2**55, 0], [2**54 + 4, 2], [2**54, 2]],
+            [1, 1],
+            id="rounded-pair-sums-cancel",
+        ),
+        pytest.param(
+            [
+                [2.0**1023, 0],
+                [1.5 * 2.0**1023, 0],
+                [1.5 * 2.0**1023, 2],
+                [2.0**1023, 2],
+            ],
+            [1.25 * 2.0**1023, 1],
+            id="overflowing-sum",
+        ),
+        pytest.param(
+            [[0, 0], [np.inf, 0], [np.inf, 2], [0, 2]], [np.inf, 1], id="infinite-edge"
         ),
     ],
 )
