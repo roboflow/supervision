@@ -15,6 +15,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
+- **Detections**: `Detections.from_tensorflow` now uses `num_detections` when available to exclude padding from the returned detections.
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 - **Annotators**: `OrientedBoxAnnotator` again draws contours with a corner count other than four, and corners with more rows than detections. Passing either is deprecated in `0.34.4` and will raise `ValueError` in `0.37.0`. Use one row of four corners per detection. ([#3549](https://github.com/roboflow/supervision/pull/3549), [#3554](https://github.com/roboflow/supervision/pull/3554))
