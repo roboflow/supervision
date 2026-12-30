@@ -68,7 +68,8 @@ def _video_timing(video_path: str) -> tuple[float, int] | None:
             for frame in container.decode(video=0):
                 count += 1
                 # Without a time base, PyAV gives NaN as the time or divides by zero.
-                if frame.time_base is not None and frame.time is not None:
+                # PyAV reports an unset time base as None, or as zero from 19.1.
+                if frame.time_base and frame.time is not None:
                     timestamp_count += 1
                     if first_time is None:
                         first_time = frame.time
