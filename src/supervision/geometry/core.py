@@ -265,6 +265,20 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
             padded = value - scaled if sides < 0 else value + scaled
     except OverflowError:
         if not is_integer:
+            # A doubled Python integer can be too large to coerce even when
+            # applying each side separately leaves a finite floating-point extent.
+            if (
+                # Only a twice-applied integer has a narrower one-side term.
+                sides == 2
+                and isinstance(padding, int)
+                # The mixed scalar operation is where NumPy coerces the doubled term.
+                and isinstance(value, (float, np.floating))
+            ):
+                with np.errstate(over="ignore"):
+                    recovered = (value + padding) + padding
+                # Preserve the original conversion failure if recovery cannot fit.
+                if np.isfinite(recovered):
+                    return recovered
             raise
         # NumPy 2 rejects a Python integer outside the range of the other type.
         padded = 0 * value + 0 * padding
@@ -282,9 +296,24 @@ def _add_padding(value: float, padding: float, sides: int) -> float:
             promoted = type(value + padding + padding)
             padded = promoted(_unbox_coordinate(value) + sides * int(padding))
     if isinstance(padded, (float, np.floating)) and not np.isfinite(padded):
-        # The first sum already reported an invalid operand. An overflow here is final.
+        wide_value = _unbox_coordinate(value)
+        wide_padding = _unbox_coordinate(padding)
+        # The first sum already reported an invalid operand.
         with np.errstate(invalid="ignore"):
-            wide = _unbox_coordinate(value) + sides * _unbox_coordinate(padding)
+            # A doubled floating-point term can overflow before it cancels the value.
+            if (
+                # Only a twice-applied floating-point term can use this retry.
+                sides == 2
+                and isinstance(scaled, (float, np.floating))
+                # Finite terms retain the original arithmetic and rounding.
+                and not np.isfinite(scaled)
+            ):
+                with np.errstate(over="ignore"):
+                    recovered = (wide_value + wide_padding) + wide_padding
+                # A non-finite intermediate still needs the regular overflow policy.
+                if np.isfinite(recovered):
+                    return _recover_overflow(padded, recovered)
+            wide = wide_value + sides * wide_padding
         return _recover_overflow(padded, wide)
     return padded
 
@@ -303,10 +332,13 @@ def _rect_extent(near: float, far: float) -> float:
     if _is_integer_scalar(near) and _is_integer_scalar(far):
         # Moving the far corner back by the near one is what padding does to an origin.
         extent = _add_padding(far, near, sides=-1)
-        # Mixed `int64` and `uint64` corners subtract as floats, which cannot wrap.
-        # Their rounded difference is the one that leads back to the far corner.
         if not isinstance(extent, np.floating):
             return extent
+        exact = int(far) - int(near)
+        # Keep float promotion only when both the extent and the reconstructed edge fit.
+        if float(extent) == exact and float(near + extent) == int(far):
+            return extent
+        return _box_exact_integer(exact, np.int64(0), wider=())
     return far - near
 
 
@@ -541,8 +573,9 @@ class Rect:
     def from_xyxy(cls, xyxy: tuple[float, float, float, float]) -> Rect:
         """Create a rectangle from `(x_min, y_min, x_max, y_max)` coordinates.
 
-        An integer width or height that the type of `x_max - x_min` cannot hold is an
-        `int64`, or a Python integer beyond that range.
+        An integer width or height that requires a wider type is an `int64` or
+        a Python integer. Mixed integer corners retain a promoted float only when
+        it preserves both the exact extent and the far corner.
 
         Example:
             ```pycon

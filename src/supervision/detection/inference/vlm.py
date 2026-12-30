@@ -424,9 +424,10 @@ _JSON_ENDINGS = [
 def _find_decodable_detection_array(text: str) -> int | None:
     """Return the index of the leftmost ``[`` whose JSON list holds a detection.
 
-    A list that the end of the text cuts off counts with its complete items. All lists
-    that one cut leaves open are read in a single scan, so nested ones are not scanned
-    again.
+    A list that the end of the text cuts off counts with its complete items. A single
+    recovery scan handles the lists left open at the same cut. A successfully decoded
+    list without direct detections is skipped along with the arrays nested in it.
+    The caller can search for nested detection keys if this scan finds no match.
 
     Args:
         text: Raw model response, possibly with prose and Markdown fences.

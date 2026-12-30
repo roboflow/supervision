@@ -375,7 +375,8 @@ def _resolve_rle_mask(
         caller can skip the mask.
 
     Raises:
-        ValueError: If a dense mask has to be resized to an image without pixels.
+        ValueError: If a valid dense RLE mask has to be resized to an image with
+            a nonpositive dimension.
     """
     try:
         h, w = rle_data["size"]
@@ -397,6 +398,16 @@ def _resolve_rle_mask(
                 image_wh=(image_width, image_height),
             )
             return mask, None
+        # Malformed counts still produce box-only detections. Check the runs without
+        # calling the dense decoder, because there is no valid output image to fill.
+        encoded = rle_data["counts"]
+        if not isinstance(encoded, (str, bytes)):
+            # Infer mixed sequence dtypes before validating, just like dense decoding.
+            encoded = np.asarray(encoded)
+        counts = _coco_rle_counts_to_array(encoded)
+        grid_area = operator.index(w) * operator.index(h)
+        if int(np.sum(counts, dtype=np.int64)) != grid_area:
+            raise ValueError("COCO RLE counts do not cover the expected grid.")
     except (ValueError, AssertionError, KeyError, TypeError, OverflowError) as exc:
         logger.warning(
             "Failed to decode RLE mask payload; falling back to box-only "

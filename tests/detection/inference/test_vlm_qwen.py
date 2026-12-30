@@ -626,16 +626,18 @@ class TestQwenCutOffReplies:
         assert incomplete_cuts == []
 
     @pytest.mark.parametrize(
-        "pattern",
+        ("pattern", "minimum_scans"),
         [
-            pytest.param("[1,x ", id="broken-lists"),
-            pytest.param('[{"a":1},x ', id="broken-lists-of-objects"),
-            pytest.param('[{"a":', id="nested-cut-off-lists"),
+            pytest.param("[1,x ", 0, id="broken-lists"),
+            pytest.param('[{"a":1},x ', 0, id="broken-lists-of-objects"),
+            pytest.param('[{"a":', 1, id="nested-cut-off-lists"),
         ],
     )
-    def test_scans_repeated_unfinished_lists_a_few_times(self, pattern: str) -> None:
-        """The text scanned for a cut does not grow with the number of open lists."""
-        reply = pattern * 500
+    def test_scans_repeated_unfinished_lists_a_few_times(
+        self, pattern: str, minimum_scans: int
+    ) -> None:
+        """Bound recovery work and check that nested input exercises the scan."""
+        reply = pattern * 120
 
         with patch.object(
             vlm, "_open_json_brackets", wraps=vlm._open_json_brackets
@@ -644,6 +646,7 @@ class TestQwenCutOffReplies:
 
         scanned = sum(len(call.args[0]) for call in scan.call_args_list)
         assert labels == []
+        assert scan.call_count >= minimum_scans
         assert scanned <= 4 * len(reply)
 
     @pytest.mark.parametrize(

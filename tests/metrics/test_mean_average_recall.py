@@ -212,8 +212,9 @@ class TestMeanAverageRecallTargetSelection:
             pytest.param(MetricTarget.MASKS, id="masks"),
         ],
     )
+    @pytest.mark.parametrize("masked_area", [False, True])
     def test_size_bucket_recall_accepts_previously_validated_legacy_mask(
-        self, metric_target: MetricTarget
+        self, metric_target: MetricTarget, masked_area: bool
     ) -> None:
         """A previously accepted non-bool mask retains its values without warnings."""
         boxes = np.array([[0, 0, 2, 1]], dtype=np.float32)
@@ -223,11 +224,15 @@ class TestMeanAverageRecallTargetSelection:
             confidence=np.array([0.9]),
             class_id=np.array([0]),
         )
+        area_data: dict[str, np.ndarray | list[Any]] = {}
+        if masked_area:
+            area_data = {AREA_DATA_FIELD: np.ma.array([1.0], mask=[True])}
         with pytest.warns(SupervisionWarnings, match="mask of type uint8"):
             targets = Detections(
                 xyxy=boxes,
                 mask=np.array([[[2, 0]]], dtype=np.uint8),
                 class_id=np.array([0]),
+                data=area_data,
             )
         metric = MeanAverageRecall(metric_target=metric_target)
 

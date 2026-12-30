@@ -149,6 +149,22 @@ class TestFloatingBoxSizeCategory:
 
         np.testing.assert_array_equal(result, [ObjectSizeCategory.MEDIUM.value])
 
+    @pytest.mark.skipif(
+        np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+        reason="longdouble has no additional precision",
+    )
+    def test_masked_area_uses_wide_box_extent(self) -> None:
+        """Subtract wide box corners before rounding their area to float64."""
+        origin = np.longdouble(2**53)
+        detections = Detections(
+            xyxy=np.array([[origin, 0, origin + 1, 1024]], dtype=np.longdouble),
+            data={AREA_DATA_FIELD: np.ma.array([0.0], mask=[True])},
+        )
+
+        result = get_detection_areas(detections)
+
+        np.testing.assert_array_equal(result, [1024.0])
+
     @pytest.mark.parametrize(
         ("xyxy", "expected"),
         [
@@ -296,16 +312,22 @@ def test_masked_area_is_taken_from_metric_target(
 ) -> None:
     """Only a masked area is measured, whatever value it hides."""
     mask = np.zeros((3, 20, 20), dtype=bool)
-    mask[:, :2, :3] = True
+    mask[0, :4, :4] = True
+    mask[1, :2, :3] = True
+    mask[2, :6, :5] = True
     detections = Detections(
-        xyxy=np.tile([0.0, 0.0, 10.0, 10.0], (3, 1)),
+        xyxy=np.array([[0, 0, 8, 8], [0, 0, 10, 10], [0, 0, 12, 12]]),
         mask=mask,
         data={
             AREA_DATA_FIELD: np.ma.array(
                 [2500.0, hidden_area, np.nan], mask=[False, True, False]
             ),
-            ORIENTED_BOX_COORDINATES: np.tile(
-                [[0, 0], [10, 0], [10, 4], [0, 4]], (3, 1, 1)
+            ORIENTED_BOX_COORDINATES: np.array(
+                [
+                    [[0, 0], [8, 0], [8, 3], [0, 3]],
+                    [[0, 0], [10, 0], [10, 4], [0, 4]],
+                    [[0, 0], [12, 0], [12, 5], [0, 5]],
+                ]
             ),
         },
     )
@@ -315,7 +337,20 @@ def test_masked_area_is_taken_from_metric_target(
     np.testing.assert_array_equal(areas, [2500.0, geometry_area, np.nan])
 
 
-def test_only_masked_areas_are_measured() -> None:
+@pytest.mark.parametrize(
+    ("measure", "expected"),
+    [
+        pytest.param(get_detection_areas, [2500.0, 100.0], id="area"),
+        pytest.param(
+            get_detection_size_category,
+            [ObjectSizeCategory.MEDIUM.value, ObjectSizeCategory.SMALL.value],
+            id="category",
+        ),
+    ],
+)
+def test_only_masked_areas_are_measured(
+    measure: Callable[[Detections], np.ndarray], expected: list[float]
+) -> None:
     """A box whose own area is given is not measured, so it cannot overflow."""
     detections = Detections(
         xyxy=np.array([[0, 0, 1e200, 1e200], [0, 0, 10, 10]]),
@@ -323,13 +358,36 @@ def test_only_masked_areas_are_measured() -> None:
     )
 
     with np.errstate(over="raise"):
-        areas = get_detection_areas(detections)
-        categories = get_detection_size_category(detections)
+        result = measure(detections)
 
-    np.testing.assert_array_equal(areas, [2500.0, 100.0])
-    np.testing.assert_array_equal(
-        categories, [ObjectSizeCategory.MEDIUM.value, ObjectSizeCategory.SMALL.value]
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    ("measure", "expected"),
+    [
+        pytest.param(get_detection_areas, [100.0, 4.0], id="area"),
+        pytest.param(
+            get_detection_size_category,
+            [ObjectSizeCategory.SMALL.value] * 2,
+            id="category",
+        ),
+    ],
+)
+def test_masked_area_measures_mask_without_validating_unrelated_box(
+    measure: Callable[[Detections, MetricTarget], np.ndarray], expected: list[float]
+) -> None:
+    """A valid mask supplies the area even if its unrelated box is masked."""
+    boxes = np.ma.array([[0, 0, 2, 2], [0, 0, 2, 2]], mask=[[False] * 4, [True] * 4])
+    detections = Detections(
+        xyxy=boxes,
+        mask=np.ones((2, 2, 2), dtype=bool),
+        data={AREA_DATA_FIELD: np.ma.array([100.0, 1.0], mask=[False, True])},
     )
+
+    result = measure(detections, MetricTarget.MASKS)
+
+    np.testing.assert_array_equal(result, expected)
 
 
 @pytest.mark.parametrize(

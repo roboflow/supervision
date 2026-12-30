@@ -949,7 +949,9 @@ class Detections:
 
         Raises:
             ValueError: If PNG pixel data in a semantic result's segmentation or
-                confidence map cannot be decoded.
+                confidence map cannot be decoded, or if an ordinary detection with
+                a valid RLE mask needs dense resize to an image with a nonpositive
+                width or height.
 
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks

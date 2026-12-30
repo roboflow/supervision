@@ -6,7 +6,14 @@ from typing import Any
 import numpy as np
 import pytest
 
-from supervision.geometry.core import Point, Position, Rect, Vector, _unbox_coordinate
+from supervision.geometry.core import (
+    Point,
+    Position,
+    Rect,
+    Vector,
+    _add_padding,
+    _unbox_coordinate,
+)
 
 
 def test_position_list_returns_enum_values_in_definition_order() -> None:
@@ -731,13 +738,45 @@ def test_rect_from_xyxy_does_not_wrap_integers(
     assert rect.as_xyxy_int_tuple() == corners
 
 
-def test_rect_from_mixed_integer_corners_keeps_far_corner() -> None:
-    """Corners that NumPy subtracts as floats still lead back to the far corner."""
-    near, far = np.int64(2**53 + 1), np.uint64(2**53 + 2)
+@pytest.mark.parametrize(
+    ("near", "far"),
+    [
+        pytest.param(2**53 + 1, 2**53 + 2, id="rounded-near"),
+        pytest.param(2**53 + 2, 2**53 + 3, id="rounded-far"),
+        pytest.param(0, 2**53 + 1, id="nonrepresentable-extent"),
+        pytest.param(-(2**63), 2**64 - 1, id="extent-beyond-int64"),
+    ],
+)
+def test_rect_from_mixed_integer_corners_keeps_far_corner(near: int, far: int) -> None:
+    """Mixed integer corners preserve the exact extent and reconstructed far edge."""
+    corners = (np.int64(near), 0, np.uint64(far), 1)
 
-    rect = Rect.from_xyxy((near, 0, far, 1))
+    rect = Rect.from_xyxy(corners)
 
-    assert rect.as_xyxy_int_tuple()[2] == 2**53 + 2
+    assert rect.width == far - near
+    assert rect.as_xyxy_int_tuple() == (near, 0, far, 1)
+
+
+def test_padding_recovers_representable_scalar_extent() -> None:
+    """Opposite-sign padding can cancel before a doubled term would overflow."""
+    extent = np.float64(1e308)
+
+    with np.errstate(over="raise"):
+        result = _add_padding(extent, -extent, sides=2)
+
+    assert result == -extent
+    assert type(result) is np.float64
+
+
+def test_rect_pad_recovers_finite_extent_from_large_integer_padding() -> None:
+    """An integer padding term can fit on each side even when its double cannot."""
+    extent = np.float64(1e308)
+    rect = Rect(0, 0, extent, extent)
+
+    with np.errstate(over="raise"):
+        result = rect.pad(-(10**308))
+
+    assert (result.width, result.height) == (-extent, -extent)
 
 
 def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:

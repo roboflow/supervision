@@ -3,12 +3,14 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from supervision import _cv2 as cv2
 from supervision.config import CLASS_NAME_DATA_FIELD
+from supervision.detection.inference import adapters
 from supervision.detection.inference.adapters import (
     _decode_rle_mask,
     _rle_run_lengths,
@@ -875,14 +877,40 @@ def test_rle_mask_with_empty_image_size_raises_before_decoding(
     rle = {"size": [side, side], "counts": [10, side**2 - 10]}
     roboflow_result = _result(_pred(rle_mask=rle), img_w=img_w, img_h=img_h)
 
-    def process_rejected_result() -> None:
-        """Check that the image size, not the grid, is reported."""
-        with pytest.raises(ValueError, match=f"width {img_w} and height {img_h}"):
-            process_roboflow_result(roboflow_result)
+    with (
+        patch.object(adapters, "_decode_rle_mask", autospec=True) as decode,
+        patch.object(adapters, "rle_to_mask", autospec=True) as full_decode,
+        pytest.raises(ValueError, match=f"width {img_w} and height {img_h}"),
+    ):
+        process_roboflow_result(roboflow_result)
 
-    _, peak_bytes = peak_traced_bytes(process_rejected_result)
+    decode.assert_not_called()
+    full_decode.assert_not_called()
 
-    assert peak_bytes < 1_000_000
+
+@pytest.mark.parametrize(
+    ("counts", "compact_masks"),
+    [
+        pytest.param([0.5, 3.5], False, id="fractional-dense-counts"),
+        pytest.param([1, 2], False, id="short-dense-counts"),
+        pytest.param([0.0, "4"], False, id="mixed-malformed-dense-counts"),
+        pytest.param([0, 4], True, id="valid-compact-counts"),
+    ],
+)
+def test_rle_invalid_image_size_preserves_box_before_dense_resize(
+    counts: list[float | str], compact_masks: bool
+) -> None:
+    """Malformed dense RLE and rejected compact resize retain the box."""
+    result = _result(
+        _pred(rle_mask={"size": [2, 2], "counts": counts}), img_w=0, img_h=4
+    )
+
+    boxes, _, _, masks, _, _ = process_roboflow_result(
+        result, compact_masks=compact_masks
+    )
+
+    assert boxes.shape == (1, 4)
+    assert masks is None
 
 
 def _sample_rle_counts(
