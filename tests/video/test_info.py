@@ -169,6 +169,21 @@ class TestVideoInfoFrameRate:
 
         assert timing == (None if expected is None else pytest.approx(expected))
 
+    def test_video_timing_treats_zero_time_base_as_unset(self) -> None:
+        """PyAV 19.1 reports an unset time base as zero, which gives no timing."""
+        frames = [
+            MagicMock(time_base=Fraction(0, 1), time=float("nan"), duration=40)
+            for _ in range(3)
+        ]
+        container = MagicMock()
+        container.__enter__.return_value = container
+        container.decode.return_value = iter(frames)
+
+        with patch("av.open", return_value=container):
+            timing = _video_timing("zero-time-base.webm")
+
+        assert timing is None
+
     @pytest.mark.parametrize(
         ("frame_count", "gap_after", "slow_after", "fps"),
         [
