@@ -4448,10 +4448,25 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 <ul>
 <li>
-<p><strong>Annotators</strong>: <code>OrientedBoxAnnotator</code> again draws contours with a corner count other than four, and corners with more rows than detections. Passing either is deprecated in <code>0.34.4</code> and will raise <code>ValueError</code> in <code>0.37.0</code>. Use one row of four corners per detection. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>)</p>
+<p><strong>Video and utilities</strong>: <code>sv.Rect.from_xyxy</code> preserves exact extents and reconstructed far corners for integer coordinates, including mixed signed and unsigned 64-bit inputs. <code>np.int8</code> corners -100 and 100 give a width of 200 instead of -56. Extents that require widening use <code>int64</code> or a Python integer. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
+</li>
+<li>
+<p><strong>Detections</strong>: <code>sv.Detections.from_inference</code> validates RLE counts without allocating a dense mask when an ordinary detection needs dense resize to an image with a nonpositive dimension. A valid payload raises <code>ValueError</code> in that case. Malformed counts still produce a box-only detection, as does a rejected compact resize. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
+</li>
+<li>
+<p><strong>Datasets and metrics</strong>: A target whose <code>data["area"]</code> entry is masked is sized by its box, mask or oriented box, so the hidden value no longer changes size categories or <code>MeanAverageRecall</code>. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
+</li>
+<li>
+<p><strong>Annotators</strong>: <code>OrientedBoxAnnotator</code> again draws contours with a corner count other than four, corners with more rows than detections, and grids of corners such as <code>(N, 2, 2, 2)</code>. Passing any of these is deprecated in <code>0.34.4</code> and will raise <code>ValueError</code> in <code>0.37.0</code>. Use one row of four corners per detection. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>, <a href="https://github.com/roboflow/supervision/pull/3554">#3554</a>, <a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
 </li>
 <li>
 <p><strong>Detections</strong>: Qwen 2.5/3 parsing keeps complete detections before a truncated list item or scalar and accepts lone detection objects before a partial closing fence. Ragged list labels are skipped, preserving siblings whose labels share a shape. Class filters match only unambiguous single names. (<a href="https://github.com/roboflow/supervision/pull/3549">#3549</a>)</p>
+</li>
+<li>
+<p><strong>Detections</strong>: Qwen 2.5/3 parsing shares cut-off list recovery work across lists left open at the same position, reducing repeated recovery scans on nested replies. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
+</li>
+<li>
+<p><strong>Video and utilities</strong>: <code>Rect.pad</code> and <code>Vector.center</code> honor the caller’s NumPy error settings for array operands. Scalar padding recovers representable results when doubling the padding would overflow. (<a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
 </li>
 <li>
 <p><strong>Detections</strong>: A Gemini 2.0, 2.5 or 3.5 reply that is a single detection object is read only when its label is a string. A list label there raised <code>TypeError</code> or <code>ValueError</code>. When a Qwen 2.5/3 reply holds only list labels, detections whose label has the shape of the first one are kept, where labels of different lengths dropped them all. (<a href="https://github.com/roboflow/supervision/pull/3557">#3557</a>)</p>
@@ -4478,7 +4493,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <p><strong>Detections</strong>: <code>Detections.from_mmdetection</code> now widens bfloat16 boxes and confidence scores to float32 and preserves floating-point dtypes that PyTorch can already convert to NumPy. (<a href="https://github.com/roboflow/supervision/pull/3469">#3469</a>)</p>
 </li>
 <li>
-<p><strong>Video and utilities</strong>: Fixed <code>_video_timing</code> raising <code>TypeError</code> when a decoded frame omits <code>duration</code> or <code>time_base</code>, falling back to the frame-interval estimate instead. (<a href="https://github.com/roboflow/supervision/pull/3458">#3458</a>)</p>
+<p><strong>Video and utilities</strong>: Fixed <code>_video_timing</code> raising <code>TypeError</code> when a decoded frame omits <code>duration</code> or <code>time_base</code>. A missing final duration uses the frame interval. If a missing time base makes decoded timing unusable while correcting an implausible reported frame rate, <code>VideoInfo.from_video_path</code> uses the sampled rate and rescales a positive reported frame count. (<a href="https://github.com/roboflow/supervision/pull/3458">#3458</a>, <a href="https://github.com/roboflow/supervision/pull/3559">#3559</a>)</p>
 </li>
 <li>
 <p><strong>Annotators</strong>: <code>sv.OrientedBoxAnnotator</code> and <code>sv.ComparisonAnnotator</code> now draw oriented boxes with either flat <code>(N, 8)</code> or nested <code>(N, 4, 2)</code> corner arrays. (<a href="https://github.com/roboflow/supervision/pull/3457">#3457</a>)</p>
@@ -4685,7 +4700,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
     <span class="md-icon" title="Last update">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21 13.1c-.1 0-.3.1-.4.2l-1 1 2.1 2.1 1-1c.2-.2.2-.6 0-.8l-1.3-1.3c-.1-.1-.2-.2-.4-.2m-1.9 1.8-6.1 6V23h2.1l6.1-6.1zM12.5 7v5.2l4 2.4-1 1L11 13V7zM11 21.9c-5.1-.5-9-4.8-9-9.9C2 6.5 6.5 2 12 2c5.3 0 9.6 4.1 10 9.3-.3-.1-.6-.2-1-.2s-.7.1-1 .2C19.6 7.2 16.2 4 12 4c-4.4 0-8 3.6-8 8 0 4.1 3.1 7.5 7.1 7.9l-.1.2z"/></svg>
     </span>
-    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 29, 2026 22:16:52 UTC">December 29, 2026</span>
+    <span class="git-revision-date-localized-plugin git-revision-date-localized-plugin-date" title="December 30, 2026 12:09:22 UTC">December 30, 2026</span>
   </span>
 
     
@@ -4737,7 +4752,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
       
         
           <a href="https://github.com/roboflow/supervision/blob/develop/docs/changelog.md" class="md-author md-author--more">
-            +26
+            +25
           </a>
         
       
