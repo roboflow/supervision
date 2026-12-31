@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: The RF-DETR scripts in `examples/time_in_zone` pass RGB frames to the model instead of BGR. ([#3499](https://github.com/roboflow/supervision/pull/3499))
+
 ## Releases
 
 Each release links to its GitHub release page.

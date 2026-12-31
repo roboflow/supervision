@@ -176,7 +176,8 @@ def main(
     model = load_model(checkpoint=model_size, device=device, resolution=resolution)
 
     def inference_callback(frames: list[VideoFrame]) -> list[sv.Detections]:
-        dets = model.predict(frames[0].image, threshold=confidence_threshold)
+        frame_rgb = cv2.cvtColor(frames[0].image, cv2.COLOR_BGR2RGB)
+        dets = model.predict(frame_rgb, threshold=confidence_threshold)
         return [dets.with_nms(threshold=iou_threshold)]
 
     sink = CustomSink(
