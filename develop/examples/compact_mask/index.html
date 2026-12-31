@@ -410,6 +410,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
                 <li><a href="https://inference.roboflow.com">Inference</a></li>
                 <li><a href="https://supervision.roboflow.com">Supervision</a></li>
                 <li><a href="https://trackers.roboflow.com">Trackers</a></li>
+                <li><a href="https://rfdetr.roboflow.com">RF-DETR</a></li>
                 <li><a href="https://maestro.roboflow.com">Maestro</a></li>
                 <li><a href="https://docs.roboflow.com">Roboflow</a></li>
             </ul>
@@ -4678,14 +4679,14 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="compactmask-memory-efficient-mask-storage">CompactMask — Memory-Efficient Mask Storage<a class="headerlink" href="#compactmask-memory-efficient-mask-storage" title="Permanent link">&para;</a></h1>
-<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/compact_mask">View source on GitHub</a> <code>c8f18c06243e546de2df092fb53b2d05620bccc7</code></p>
+<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/e69d216baf851376737a9d07c71ab37942a226c0/examples/compact_mask">View source on GitHub</a> <code>e69d216baf851376737a9d07c71ab37942a226c0</code></p>
 <p><strong>Files</strong></p>
 <ul>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/compact_mask/bench_inference_api.py"><code>bench_inference_api.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/compact_mask/benchmark.py"><code>benchmark.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/compact_mask/benchmark_nmm.py"><code>benchmark_nmm.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/compact_mask/requirements.txt"><code>requirements.txt</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/compact_mask/yolo_loading.ipynb"><code>yolo_loading.ipynb</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/compact_mask/bench_inference_api.py"><code>bench_inference_api.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/compact_mask/benchmark.py"><code>benchmark.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/compact_mask/benchmark_nmm.py"><code>benchmark_nmm.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/compact_mask/requirements.txt"><code>requirements.txt</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/compact_mask/yolo_loading.ipynb"><code>yolo_loading.ipynb</code></a></li>
 </ul>
 <p>This example benchmarks <code>CompactMask</code>, a new mask representation introduced in <code>supervision</code> that replaces dense <code>(N, H, W)</code> boolean arrays with a crop-scoped Run-Length Encoding (RLE). The benchmark demonstrates full API compatibility, massive memory savings, and order-of-magnitude annotation speedups — with no change to your existing <code>Detections</code> code.</p>
 <hr />

@@ -410,6 +410,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
                 <li><a href="https://inference.roboflow.com">Inference</a></li>
                 <li><a href="https://supervision.roboflow.com">Supervision</a></li>
                 <li><a href="https://trackers.roboflow.com">Trackers</a></li>
+                <li><a href="https://rfdetr.roboflow.com">RF-DETR</a></li>
                 <li><a href="https://maestro.roboflow.com">Maestro</a></li>
                 <li><a href="https://docs.roboflow.com">Roboflow</a></li>
             </ul>
@@ -4390,13 +4391,13 @@ APIs described here may change or may never ship in a release, so use the <a hre
 
 
 <h1 id="tracking">Tracking<a class="headerlink" href="#tracking" title="Permanent link">&para;</a></h1>
-<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/tracking">View source on GitHub</a> <code>c8f18c06243e546de2df092fb53b2d05620bccc7</code></p>
+<p><a class="md-button" href="https://github.com/roboflow/supervision/tree/e69d216baf851376737a9d07c71ab37942a226c0/examples/tracking">View source on GitHub</a> <code>e69d216baf851376737a9d07c71ab37942a226c0</code></p>
 <p><strong>Files</strong></p>
 <ul>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/tracking/inference_example.py"><code>inference_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/tracking/requirements.txt"><code>requirements.txt</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/tracking/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
-<li><a href="https://github.com/roboflow/supervision/blob/c8f18c06243e546de2df092fb53b2d05620bccc7/examples/tracking/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/tracking/inference_example.py"><code>inference_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/tracking/requirements.txt"><code>requirements.txt</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/tracking/rfdetr_example.py"><code>rfdetr_example.py</code></a></li>
+<li><a href="https://github.com/roboflow/supervision/blob/e69d216baf851376737a9d07c71ab37942a226c0/examples/tracking/ultralytics_example.py"><code>ultralytics_example.py</code></a></li>
 </ul>
 <h2 id="hello">👋 hello<a class="headerlink" href="#hello" title="Permanent link">&para;</a></h2>
 <p>This script provides functionality for processing videos using an object-detection model and Supervision for tracking and annotation. <a href="https://github.com/roboflow/rf-detr">RF-DETR</a> is the recommended model — its <code>predict</code> method returns a <code>Detections</code> object directly, no conversion step needed. YOLOv8 (via Ultralytics) and Roboflow Inference are also supported as alternatives.</p>
@@ -4405,7 +4406,7 @@ APIs described here may change or may never ship in a release, so use the <a hre
 <li>
 <p>clone repository and navigate to example directory</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>init<span class="w"> </span>supervision
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>fetch<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/roboflow/supervision.git<span class="w"> </span>c8f18c06243e546de2df092fb53b2d05620bccc7
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>fetch<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>https://github.com/roboflow/supervision.git<span class="w"> </span>e69d216baf851376737a9d07c71ab37942a226c0
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>git<span class="w"> </span>-C<span class="w"> </span>supervision<span class="w"> </span>checkout<span class="w"> </span>FETCH_HEAD
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nb">cd</span><span class="w"> </span>supervision/examples/tracking
 </span></code></pre></div>
