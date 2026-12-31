@@ -104,7 +104,7 @@ def main(
             points = detections.get_anchors_coordinates(
                 anchor=sv.Position.BOTTOM_CENTER
             )
-            points = view_transformer.transform_points(points=points).astype(int)
+            points = view_transformer.transform_points(points=points)
 
             for tracker_id, [_, y] in zip(detections.tracker_id, points, strict=True):
                 coordinates[tracker_id].append((frame_index, y))
@@ -122,7 +122,7 @@ def main(
                     continue
                 distance = abs(history[-1][1] - history[0][1])
                 speed = calculate_speed(distance, elapsed_frames, video_info.fps)
-                labels.append(f"#{tracker_id} {int(speed)} km/h")
+                labels.append(f"#{tracker_id} {speed:.0f} km/h")
 
             annotated_frame = frame.copy()
             annotated_frame = trace_annotator.annotate(

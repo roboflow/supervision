@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: The speed estimation examples (`examples/speed_estimation/`) no longer round vehicle positions down to whole metres before measuring the distance. A vehicle at a steady 20 km/h was shown at 15 to 22 km/h. The speed is now also rounded to the nearest km/h instead of down. ([#3527](https://github.com/roboflow/supervision/pull/3527))
+
 ## Releases
 
 Each release links to its GitHub release page.
