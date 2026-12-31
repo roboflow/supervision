@@ -1622,3 +1622,22 @@ def test_object_to_pascal_voc_preserves_float16_large_coordinates() -> None:
         parse_polygon_points(poly),
         np.array([[2051, 2055], [2053, 2055], [2053, 2057]]),
     )
+
+
+@pytest.mark.parametrize("class_id_value", [False, True])
+def test_detections_to_pascal_voc_rejects_bool_class_id(
+    class_id_value: bool,
+) -> None:
+    """Boolean class IDs must be rejected instead of indexing classes 0 or 1."""
+    detections = Detections(
+        xyxy=np.array([[10, 10, 20, 20]], dtype=np.float32),
+        class_id=np.array([class_id_value], dtype=object),
+    )
+
+    with pytest.raises(ValueError, match="must be an integer"):
+        detections_to_pascal_voc(
+            detections=detections,
+            classes=["zero", "one"],
+            filename="image.jpg",
+            image_shape=(100, 100, 3),
+        )
