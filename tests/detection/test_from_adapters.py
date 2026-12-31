@@ -321,6 +321,58 @@ def test_from_yolo_nas_handles_empty_and_non_empty(
         np.testing.assert_array_equal(det.class_id, labels.astype(int))
 
 
+@pytest.mark.parametrize("count", [0, 1, 2])
+@pytest.mark.parametrize("dtype", [np.float32, np.int32])
+def test_from_tensorflow_keeps_only_valid_rows(count: int, dtype: type) -> None:
+    """The model reports a valid prefix, not a confidence threshold."""
+    boxes = np.array([[0.25, 0.5, 0.75, 1.0], [0, 0, 0.5, 0.25]], dtype=np.float32)
+    scores = np.array([0.0, 0.8], dtype=np.float32)
+    classes = np.array([5, 2], dtype=np.float32)
+    results = {
+        "detection_boxes": [_FakeTensor(boxes)],
+        "detection_scores": [_FakeTensor(scores)],
+        "detection_classes": [_FakeTensor(classes)],
+        "num_detections": np.array([count], dtype=dtype),
+    }
+
+    det = Detections.from_tensorflow(results, resolution_wh=(100, 40))
+
+    assert len(det) == count
+    expected = np.array([[50, 10, 100, 30], [0, 0, 25, 20]])
+    np.testing.assert_array_equal(det.xyxy, expected[:count])
+    np.testing.assert_array_equal(det.confidence, scores[:count])
+    np.testing.assert_array_equal(det.class_id, classes[:count])
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        pytest.param([-1], id="negative"),
+        pytest.param([1.5], id="fractional"),
+        pytest.param([2], id="too-many-boxes"),
+        pytest.param([np.nan], id="nan"),
+        pytest.param([np.inf], id="infinite"),
+        pytest.param([True], id="boolean"),
+        pytest.param(["1"], id="string"),
+        pytest.param([], id="empty"),
+        pytest.param(1, id="scalar"),
+        pytest.param([[1]], id="matrix"),
+        pytest.param([1, 0], id="extra-count-after-one"),
+        pytest.param([0, 1], id="extra-count-after-zero"),
+    ],
+)
+def test_from_tensorflow_rejects_invalid_count(counts: object) -> None:
+    """A malformed count must not silently truncate the model output."""
+    results = {
+        "detection_boxes": [_FakeTensor(np.zeros((1, 4)))],
+        "detection_scores": [_FakeTensor(np.ones(1))],
+        "detection_classes": [_FakeTensor(np.ones(1))],
+        "num_detections": np.array(counts),
+    }
+    with pytest.raises(ValueError, match="num_detections"):
+        Detections.from_tensorflow(results, resolution_wh=(100, 40))
+
+
 def test_from_tensorflow_scales_axes_on_non_square_image() -> None:
     """Non-square image exposes swapped scaling: y uses height, x uses width."""
     results = {

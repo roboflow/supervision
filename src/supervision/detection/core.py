@@ -560,13 +560,19 @@ class Detections:
                 ``"detection_boxes"`` (shape ``[1, N, 4]``, normalized
                 ``[ymin, xmin, ymax, xmax]``), ``"detection_scores"``
                 (shape ``[1, N]``), and ``"detection_classes"``
-                (shape ``[1, N]``).
+                (shape ``[1, N]``). If present, ``num_detections`` (shape
+                ``[1]``) specifies how many leading rows are valid. Without
+                it, all rows are kept, regardless of confidence.
             resolution_wh: The input image resolution as `(width, height)`.
                 Bounding boxes from Tensorflow are normalized and are scaled
                 to absolute coordinates using this resolution.
 
         Returns:
             A new Detections object.
+
+        Raises:
+            ValueError: If ``num_detections`` has a shape other than ``[1]``
+                or does not contain an integer count from 0 to N.
 
         Note:
             TensorFlow Hub object-detection models return bounding boxes
@@ -597,15 +603,25 @@ class Detections:
         # y coordinates (cols 0, 2) scale by height and x (cols 1, 3) by width.
         # `.numpy()` may share memory with the source tensor, so copy before the
         # in-place scaling to avoid mutating the caller's result / double-scaling.
-        boxes = tensorflow_results["detection_boxes"][0].numpy().copy()
+        boxes = tensorflow_results["detection_boxes"][0].numpy()
+        scores = tensorflow_results["detection_scores"][0].numpy()
+        classes = tensorflow_results["detection_classes"][0].numpy()
+        if "num_detections" in tensorflow_results:
+            counts = np.asarray(tensorflow_results["num_detections"])
+            if counts.shape != (1,) or counts.dtype.kind not in "iuf":
+                raise ValueError("Expected numeric num_detections with shape (1,).")
+            # SSD exports the count as a float, even though it counts rows.
+            count = counts[0].item()
+            if not 0 <= count <= len(boxes) or int(count) != count:
+                raise ValueError("num_detections must be an integer from 0 to N.")
+            n = int(count)
+            boxes, scores, classes = boxes[:n], scores[:n], classes[:n]
+
+        boxes = boxes.copy()
         boxes[:, [0, 2]] *= resolution_wh[1]
         boxes[:, [1, 3]] *= resolution_wh[0]
         boxes = boxes[:, [1, 0, 3, 2]]
-        return cls(
-            xyxy=boxes,
-            confidence=tensorflow_results["detection_scores"][0].numpy(),
-            class_id=tensorflow_results["detection_classes"][0].numpy().astype(int),
-        )
+        return cls(xyxy=boxes, confidence=scores, class_id=classes.astype(int))
 
     @classmethod
     def from_deepsparse(cls, deepsparse_results: Any) -> Detections:
