@@ -1606,10 +1606,10 @@ def _strip_gemini_json_fence(result: str) -> str:
 def _recover_gemini_json_objects(text: str) -> list[Any]:
     """Salvage individual JSON objects from a malformed Gemini JSON array.
 
-    Scans for balanced `{...}` spans and parses each independently, keeping the
-    ones that decode into a `dict` and skipping the rest. This recovers the valid
-    entries from an array that a single `json.loads` would reject wholesale, such
-    as one whose objects contain a mid-array syntax error or a missing key.
+    At brace depth 0, decodes complete `{...}` objects with
+    `json.JSONDecoder.raw_decode`, preserving braces inside JSON string values.
+    Malformed or truncated objects are stepped through by brace depth so nested
+    objects are not promoted and later valid entries can still be recovered.
 
     Args:
         text: The (fence-stripped) response text that failed `json.loads`.
@@ -1617,25 +1617,38 @@ def _recover_gemini_json_objects(text: str) -> list[Any]:
     Returns:
         The list of successfully parsed objects, which may be empty.
     """
+    decoder = json.JSONDecoder()
     objects: list[Any] = []
     depth = 0
-    start = None
-    for index, char in enumerate(text):
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == '"' and depth == 0:
+            # Skip complete standalone JSON string entries (followed by a delimiter)
+            # so unmatched braces inside them cannot skew depth tracking.
+            try:
+                _, end = decoder.raw_decode(text, index)
+            except ValueError:
+                end = -1
+            if end != -1 and text[end:].lstrip()[:1] in ("", ",", "]"):
+                index = end
+                continue
         if char == "{":
             if depth == 0:
-                start = index
+                try:
+                    parsed, end = decoder.raw_decode(text, index)
+                except (ValueError, RecursionError):
+                    depth = 1
+                    index += 1
+                    continue
+                if isinstance(parsed, dict):
+                    objects.append(parsed)
+                index = end
+                continue
             depth += 1
         elif char == "}" and depth > 0:
             depth -= 1
-            if depth == 0 and start is not None:
-                try:
-                    parsed = json.loads(text[start : index + 1])
-                except json.JSONDecodeError:
-                    parsed = None
-                # Keep the span only when it decoded as a JSON object.
-                if isinstance(parsed, dict):
-                    objects.append(parsed)
-                start = None
+        index += 1
     return objects
 
 

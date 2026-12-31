@@ -1267,3 +1267,86 @@ class TestGeminiMalformedBoxes:
         assert not detections.mask[0].any()
         assert detections.mask[1, 70, 70]
         assert not [w for w in recwarn if issubclass(w.category, Warning)]
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        pytest.param("if (x) {", id="open-brace"),
+        pytest.param("end}", id="close-brace"),
+        pytest.param('say "hi}" \\\\', id="escaped-quote-and-brace"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("vlm", "prefix"),
+    [
+        pytest.param(VLM.GOOGLE_GEMINI_2_5, "[", id="gemini-2.5"),
+        pytest.param(VLM.GOOGLE_GEMINI_3_6, '{"boxes": [', id="gemini-3.6"),
+    ],
+)
+def test_gemini_truncated_recovery_ignores_braces_in_strings(
+    vlm: VLM, prefix: str, label: str
+) -> None:
+    """Braces inside JSON string labels must not break truncated Gemini recovery."""
+    first = json.dumps({"box_2d": [100, 100, 200, 200], "label": label})
+    second = json.dumps({"box_2d": [300, 300, 400, 400], "label": "dog"})
+    result = f'{prefix}{first}, {second}, {{"box_2d": [500'
+
+    detections = Detections.from_vlm(vlm=vlm, result=result, resolution_wh=(1000, 1000))
+
+    assert len(detections) == 2
+    np.testing.assert_array_equal(
+        detections.data[CLASS_NAME_DATA_FIELD], [label, "dog"]
+    )
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        pytest.param(
+            '[{"label":"broken}, {"box_2d":[100,200,300,400],"label":"dog"}]',
+            id="unterminated-string-entry",
+        ),
+        pytest.param(
+            '["broken, {"box_2d":[100,200,300,400],"label":"dog"}]',
+            id="unterminated-standalone-string",
+        ),
+        pytest.param(
+            '["{\\"x\\":1}", {"box_2d":[100,200,300,400],"label":"dog"},',
+            id="string-array-entry-with-braces",
+        ),
+        pytest.param(
+            '["{", {"box_2d":[100,200,300,400],"label":"dog"}, {"box_2d":[500',
+            id="string-array-entry-with-unmatched-brace",
+        ),
+        pytest.param(
+            '[{"label":"}",}, {"box_2d":[100,200,300,400],"label":"dog"}]',
+            id="malformed-object-with-quoted-brace",
+        ),
+        pytest.param(
+            '{"box_2d":[100,200,300,400],"label":"dog"}\n{"box_2d":[' + "9" * 5000,
+            id="oversized-integer-in-truncated-tail",
+        ),
+    ],
+)
+def test_gemini_recovery_resynchronizes_after_malformed_or_string_entries(
+    result: str,
+) -> None:
+    """Malformed entries must not prevent recovering valid sibling detections."""
+    detections = Detections.from_vlm(
+        vlm=VLM.GOOGLE_GEMINI_2_5, result=result, resolution_wh=(1000, 1000)
+    )
+
+    assert len(detections) == 1
+    np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["dog"])
+
+
+def test_gemini_recovery_does_not_promote_nested_objects() -> None:
+    """Nested dicts inside a truncated outer object must not become detections."""
+    truncated_nested = '[{"metadata":{"box_2d":[100,200,300,400],"label":"ghost"}'
+
+    detections = Detections.from_vlm(
+        vlm=VLM.GOOGLE_GEMINI_2_5, result=truncated_nested, resolution_wh=(1000, 1000)
+    )
+
+    assert len(detections) == 0
