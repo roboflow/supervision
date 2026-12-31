@@ -270,7 +270,10 @@ class TestCornerOrderingCompatibility:
     def test_reversed_box_preserves_custom_crop_anchor(
         self, make_detections: Callable[..., sv.Detections]
     ) -> None:
-        """Place the crop of a reversed box where the custom anchor puts it."""
+        """Place the crop of a reversed box where the custom anchor puts it.
+
+        The custom anchor, (32, 32), is the lower right corner of the enlarged crop.
+        """
         image = np.random.default_rng(0).integers(0, 255, (64, 64, 3), np.uint8)
         ordered_box = make_detections(
             xyxy=np.array([[4, 4, 14, 14]]), class_id=np.array([0])
@@ -280,7 +283,10 @@ class TestCornerOrderingCompatibility:
         )
         annotator = sv.CropAnnotator(position=sv.Position.TOP_LEFT)
         expected = annotator.annotate(image.copy(), ordered_box)
+        enlarged_crop = sv.scale_image(image[4:14, 4:14], scale_factor=2)
 
         result = annotator.annotate(image.copy(), reversed_box)
 
         np.testing.assert_array_equal(result, expected)
+        # The border covers the outermost pixels of the crop.
+        np.testing.assert_array_equal(result[15:30, 15:30], enlarged_crop[3:18, 3:18])

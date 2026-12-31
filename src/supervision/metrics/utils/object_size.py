@@ -311,11 +311,14 @@ def _bbox_areas(xyxy: npt.NDArray[np.number]) -> npt.NDArray[np.float64]:
         width = np.asarray(coordinates[:, 2] - coordinates[:, 0], dtype=np.float64)
         height = np.asarray(coordinates[:, 3] - coordinates[:, 1], dtype=np.float64)
     else:
-        # Promote before subtracting and multiplying: float16 areas overflow
-        # (256 * 256 is already past its maximum of 65504).
-        coordinates_f64 = np.asarray(xyxy, dtype=np.float64)
-        width = coordinates_f64[:, 2] - coordinates_f64[:, 0]
-        height = coordinates_f64[:, 3] - coordinates_f64[:, 1]
+        # Float16 products can overflow and narrowing longdouble can erase small
+        # extents at large offsets. Subtract and multiply in at least float64.
+        float_dtype = np.dtype(np.float64)
+        if xyxy.dtype.kind == "f":
+            float_dtype = np.promote_types(xyxy.dtype, float_dtype)
+        coordinates_float = np.asarray(xyxy, dtype=float_dtype)
+        width = coordinates_float[:, 2] - coordinates_float[:, 0]
+        height = coordinates_float[:, 3] - coordinates_float[:, 1]
     return np.asarray(width * height, dtype=np.float64)
 
 
@@ -351,6 +354,93 @@ def _obb_areas(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.float64]:
     return np.asarray(twice_areas, dtype=np.float64) / 2.0
 
 
+def _read_area_metadata(
+    detections: Detections,
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]] | None:
+    """Read explicit areas and mark the masked ones, which count as missing.
+
+    Args:
+        detections: The detections object.
+
+    Returns:
+        Areas shaped ``(N,)``, zero where they are masked, and a boolean array that is
+        true for the masked rows. ``None`` when there is no area metadata.
+
+    Raises:
+        TypeError: If an area value cannot be converted to a number.
+        ValueError: If area metadata is not numeric, one-dimensional, or aligned.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.config import AREA_DATA_FIELD
+        >>> from supervision.detection.core import Detections
+        >>> areas = np.ma.array([100.0, 1e12], mask=[False, True])
+        >>> xyxy = np.array([[0, 0, 10, 10], [0, 0, 20, 20]])
+        >>> detections = Detections(xyxy=xyxy, data={AREA_DATA_FIELD: areas})
+        >>> areas, is_missing = _read_area_metadata(detections)
+        >>> areas.tolist(), is_missing.tolist()
+        ([100.0, 0.0], [False, True])
+
+        ```
+    """
+    area_data = detections.data.get(AREA_DATA_FIELD)
+    if area_data is None:
+        return None
+    is_missing = np.zeros(len(detections), dtype=bool)
+    if isinstance(area_data, np.ma.MaskedArray):
+        is_missing = np.ma.getmaskarray(area_data)
+        area_data = area_data.filled(0)
+    areas = np.asarray(area_data, dtype=np.float64)
+    if len(areas.shape) != 1 or len(areas) != len(detections):
+        raise ValueError(
+            "Detection area metadata must be shaped (N,) and aligned with detections"
+        )
+    return areas, is_missing
+
+
+def _geometry_areas(
+    detections: Detections,
+    metric_target: MetricTarget,
+    rows: npt.NDArray[np.bool_] | None = None,
+) -> npt.NDArray[np.float64]:
+    """Measure selected rows of the geometry required by the metric target.
+
+    Args:
+        detections: Detections providing the geometry.
+        metric_target: Choose boxes, masks or oriented boxes.
+        rows: Select specific rows, or use all rows when omitted.
+
+    Returns:
+        The selected areas in pixels squared.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.core import Detections
+        >>> from supervision.metrics.core import MetricTarget
+        >>> boxes = Detections(xyxy=np.array([[0, 0, 10, 4]]))
+        >>> _geometry_areas(boxes, MetricTarget.BOXES).tolist()
+        [40.0]
+
+        ```
+    """
+    if metric_target == MetricTarget.BOXES:
+        boxes = detections.xyxy if rows is None else detections.xyxy[rows]
+        return _bbox_areas(boxes)
+    if metric_target == MetricTarget.MASKS:
+        mask = detections.mask
+        if mask is None:
+            raise ValueError("Detections mask is not available")
+        return _mask_areas(mask if rows is None else mask[rows])
+    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+        if detections.data.get(ORIENTED_BOX_COORDINATES) is None:
+            raise ValueError("Detections oriented bounding boxes are not available")
+        corners = _oriented_box_corners(detections)
+        return _obb_areas(corners if rows is None else corners[rows])
+    raise ValueError("Invalid metric type")
+
+
 def get_detection_areas(
     detections: Detections, metric_target: MetricTarget = MetricTarget.BOXES
 ) -> npt.NDArray[np.float64]:
@@ -358,9 +448,9 @@ def get_detection_areas(
 
     Explicit area metadata takes precedence for every metric target. Geometry,
     mask, or oriented-box content remains the fallback when area metadata is
-    absent. The returned areas match those that
+    absent, and for each row whose area is masked. Areas are returned as float64.
     :func:`~supervision.metrics.utils.object_size.get_detection_size_category`
-    would classify.
+    can compare a wider box area to its thresholds before rounding.
 
     Args:
         detections: The detections object.
@@ -375,27 +465,56 @@ def get_detection_areas(
         ValueError: If area metadata is malformed.
         ValueError: If the content required by ``metric_target`` is missing.
     """
-    area_data = detections.data.get(AREA_DATA_FIELD)
-    if area_data is not None:
-        areas = np.asarray(area_data, dtype=np.float64)
-        if len(areas.shape) != 1 or len(areas) != len(detections):
-            raise ValueError(
-                "Detection area metadata must be shaped (N,) and aligned "
-                "with detections"
-            )
-        return areas
+    stored = _read_area_metadata(detections)
+    if stored is None:
+        return _geometry_areas(detections, metric_target)
+    areas, is_missing = stored
+    if is_missing.any():
+        # Slice the requested geometry without revalidating unrelated detection fields.
+        areas[is_missing] = _geometry_areas(detections, metric_target, rows=is_missing)
+    return areas
 
+
+def _geometry_size_category(
+    detections: Detections,
+    metric_target: MetricTarget,
+    rows: npt.NDArray[np.bool_] | None = None,
+) -> npt.NDArray[np.int_]:
+    """Categorize selected rows of the geometry required by the metric target.
+
+    Args:
+        detections: Detections providing the geometry.
+        metric_target: Choose boxes, masks or oriented boxes.
+        rows: Select specific rows, or use all rows when omitted.
+
+    Returns:
+        The selected object-size category values.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.core import Detections
+        >>> from supervision.metrics.core import MetricTarget
+        >>> boxes = Detections(xyxy=np.array([[0, 0, 32, 32]]))
+        >>> _geometry_size_category(boxes, MetricTarget.BOXES).tolist()
+        [2]
+
+        ```
+    """
     if metric_target == MetricTarget.BOXES:
-        return _bbox_areas(detections.xyxy)
+        boxes = detections.xyxy if rows is None else detections.xyxy[rows]
+        return get_bbox_size_category(boxes)
     if metric_target == MetricTarget.MASKS:
         mask = detections.mask
         if mask is None:
             raise ValueError("Detections mask is not available")
-        return _mask_areas(mask)
+        return get_mask_size_category(mask if rows is None else mask[rows])
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
         if detections.data.get(ORIENTED_BOX_COORDINATES) is None:
             raise ValueError("Detections oriented bounding boxes are not available")
-        return _obb_areas(_oriented_box_corners(detections))
+        # Keep the stored dtype so integer coordinates take the exact path.
+        corners = _oriented_box_corners(detections)
+        return get_obb_size_category(corners if rows is None else corners[rows])
     raise ValueError("Invalid metric type")
 
 
@@ -406,7 +525,7 @@ def get_detection_size_category(
 
     Explicit area metadata takes precedence for every metric target, matching
     COCO-style evaluation. Geometry, mask, or oriented-box content remains the
-    fallback when area metadata is absent.
+    fallback when area metadata is absent, and for each row whose area is masked.
 
     Args:
         detections: The detections object.
@@ -436,26 +555,13 @@ def get_detection_size_category(
 
         ```
     """
-    area_data = detections.data.get(AREA_DATA_FIELD)
-    if area_data is not None:
-        areas = np.asarray(area_data, dtype=np.float64)
-        if len(areas.shape) != 1 or len(areas) != len(detections):
-            raise ValueError(
-                "Detection area metadata must be shaped (N,) and aligned "
-                "with detections"
-            )
-        return get_area_size_category(areas)
-
-    if metric_target == MetricTarget.BOXES:
-        return get_bbox_size_category(detections.xyxy)
-    if metric_target == MetricTarget.MASKS:
-        mask = detections.mask
-        if mask is None:
-            raise ValueError("Detections mask is not available")
-        return get_mask_size_category(mask)
-    if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        if detections.data.get(ORIENTED_BOX_COORDINATES) is None:
-            raise ValueError("Detections oriented bounding boxes are not available")
-        # Keep the stored dtype so integer coordinates take the exact path.
-        return get_obb_size_category(_oriented_box_corners(detections))
-    raise ValueError("Invalid metric type")
+    stored = _read_area_metadata(detections)
+    if stored is None:
+        return _geometry_size_category(detections, metric_target)
+    areas, is_missing = stored
+    categories = get_area_size_category(areas)
+    if is_missing.any():
+        categories[is_missing] = _geometry_size_category(
+            detections, metric_target, rows=is_missing
+        )
+    return categories

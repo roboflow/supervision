@@ -4,6 +4,7 @@ import json
 import sys
 from base64 import b64encode
 from io import BytesIO
+from typing import Any
 
 import numpy as np
 import pytest
@@ -409,6 +410,47 @@ class TestVlmSingleObject:
         assert len(single) == 1
         assert single == listed
         np.testing.assert_array_equal(single.class_id, [1])
+
+    @pytest.mark.parametrize(
+        "vlm",
+        [VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5, VLM.GOOGLE_GEMINI_3_5],
+    )
+    @pytest.mark.parametrize(
+        "template",
+        [
+            pytest.param("{}", id="bare"),
+            pytest.param("```json\n{}\n```", id="fenced"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "classes",
+        [
+            pytest.param(None, id="all-classes"),
+            pytest.param(["cat", "dog"], id="class-filter"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "label",
+        [
+            pytest.param(["cat"], id="one-name-list"),
+            pytest.param(["cat", "dog"], id="two-name-list"),
+            pytest.param({"name": "cat"}, id="mapping"),
+            pytest.param(None, id="null"),
+            pytest.param(float("nan"), id="nan"),
+            pytest.param(2**64, id="oversized-integer"),
+        ],
+    )
+    def test_gemini_skips_label_that_is_not_a_string(
+        self, vlm: VLM, template: str, classes: list[str] | None, label: Any
+    ) -> None:
+        """A lone Gemini object without a string label gives an empty result."""
+        response = template.format(json.dumps({"box_2d": [1, 2, 3, 4], "label": label}))
+
+        detections = Detections.from_vlm(
+            vlm, response, resolution_wh=(1000, 1000), classes=classes
+        )
+
+        assert len(detections) == 0
 
     @pytest.mark.parametrize(
         "vlm", [VLM.QWEN_3_VL, VLM.GOOGLE_GEMINI_2_0, VLM.GOOGLE_GEMINI_2_5]
