@@ -219,6 +219,7 @@ class TestApproximatePolygon:
     @pytest.mark.parametrize(
         ("dtype", "origin"),
         [
+            pytest.param(np.int64, -(2**60), id="int64-negative-origin"),
             pytest.param(np.int64, 1_000_000_000, id="int64-large-origin"),
             pytest.param(np.float64, 1_000_000_000.0, id="float64-large-origin"),
         ],
@@ -246,6 +247,34 @@ class TestApproximatePolygon:
         assert result.dtype == dtype
         assert 3 <= len(result) <= 4
         assert np.all(result >= origin)
+        assert np.all(np.ptp(result, axis=0) > 0)
+
+    @pytest.mark.parametrize(
+        ("dtype", "left", "right"),
+        [
+            pytest.param(np.int8, -126, 126, id="int8"),
+            pytest.param(np.int16, -32766, 32766, id="int16"),
+            pytest.param(np.int32, -(2**30), 2**30, id="int32-exact-offset"),
+            pytest.param(np.int32, -(2**31), 2**31 - 1, id="int32-full-range"),
+        ],
+    )
+    def test_approximate_polygon_spans_signed_range(
+        self, dtype: type, left: int, right: int
+    ) -> None:
+        """Local offsets can exceed the dtype even when all vertices fit."""
+        polygon: npt.NDArray[np.number] = np.array(
+            [[left, -10], [0, -10], [right, -10], [right, 20], [left, 20]],
+            dtype=dtype,
+        )
+
+        result = approximate_polygon(polygon, percentage=0.2)
+
+        assert result.dtype == dtype
+        assert len(result) == 4
+        start = np.flatnonzero(np.all(result == polygon[0], axis=1))[0]
+        np.testing.assert_array_equal(
+            np.roll(result, -start, axis=0), polygon[[0, 2, 3, 4]]
+        )
 
 
 @pytest.mark.parametrize(

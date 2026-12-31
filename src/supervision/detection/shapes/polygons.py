@@ -152,6 +152,16 @@ def approximate_polygon(
     original_dtype = polygon.dtype
     cv_polygon, origin = _to_local_cv2_polygon(polygon)
 
+    # Beyond 2**24, float32 can round a local int32 offset up to 2**32.
+    # approxPolyDP selects input vertices, so recover those coordinates directly.
+    vertices = None
+    if (
+        original_dtype.kind == "i"
+        and original_dtype.itemsize == 4
+        and cv_polygon.max() >= 2**24
+    ):
+        vertices = {tuple(local): point for local, point in zip(cv_polygon, polygon)}
+
     epsilon: float = 0
     approximated_points = polygon
     while len(approximated_points) > target_points:
@@ -163,7 +173,15 @@ def approximate_polygon(
         # last result with at least three points.
         if len(candidate) < 3:
             break
-        if np.issubdtype(original_dtype, np.integer):
+        if vertices is not None:
+            approximated_points = np.asarray(
+                [vertices[tuple(point)] for point in candidate], dtype=original_dtype
+            )
+        elif original_dtype.kind == "i" and original_dtype.itemsize <= 4:
+            approximated_points = (candidate.astype(np.int64) + origin).astype(
+                original_dtype
+            )
+        elif np.issubdtype(original_dtype, np.integer):
             approximated_points = np.asarray(
                 candidate.astype(original_dtype).astype(object) + origin.astype(object),
                 dtype=original_dtype,

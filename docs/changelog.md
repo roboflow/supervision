@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.approximate_polygon` now restores `int8`, `int16` and `int32` vertices without overflowing when a local offset exceeds the input dtype's maximum. ([#3547](https://github.com/roboflow/supervision/pull/3547))
+
 ## Releases
 
 Each release links to its GitHub release page.
