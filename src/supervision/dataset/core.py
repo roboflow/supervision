@@ -2657,6 +2657,8 @@ class ClassificationDataset(BaseDataset):
             show_progress: If True, display a progress bar during saving.
 
         Raises:
+            ValueError: If the selected class ID is negative, before any
+                directories or images are written.
             ValueError: If two class-relative output paths match after Unicode
                 normalization and case folding, a destination is a dangling
                 link, or two destinations have the same resolved path or file
@@ -2704,6 +2706,13 @@ class ClassificationDataset(BaseDataset):
                 if annotation.confidence is None
                 else annotation.get_top_k(1)[0][0]
             )
+            if class_id < 0:
+                count = len(class_directories)
+                valid_range = f"[0, {count - 1}]" if count else "empty"
+                raise ValueError(
+                    f"Classification for image {image_path!r} contains "
+                    f"class_id {class_id}, outside the valid range {valid_range}."
+                )
             name = Path(image_path).name
             relative_path = os.path.join(self.classes[class_id], name)
             output_paths[image_path] = relative_path

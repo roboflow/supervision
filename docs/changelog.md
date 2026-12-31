@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `ClassificationDataset.as_folder_structure` now raises `ValueError` before writing any files or directories if the selected class ID is negative. In `0.34.3` and `0.34.4`, ID `-1` silently assigned an image to the last class, so this fix skips deprecation. ([#3542](https://github.com/roboflow/supervision/pull/3542))
+
 ## Releases
 
 Each release links to its GitHub release page.
