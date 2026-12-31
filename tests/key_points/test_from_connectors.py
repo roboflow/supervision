@@ -1074,6 +1074,18 @@ class TestFromMediapipeHandedness:
             "non-negative integer",
             id="bool-class-id",
         ),
+        pytest.param(
+            [
+                {
+                    "x": 10,
+                    "y": 10,
+                    "confidence": 0.9,
+                    "class_id": np.timedelta64(1, "ns"),
+                }
+            ],
+            "non-negative integer",
+            id="timedelta-class-id",
+        ),
     ],
 )
 def test_from_inference_rejects_invalid_keypoint_class_id(

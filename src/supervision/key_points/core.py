@@ -675,7 +675,9 @@ class KeyPoints:
             seen_slots: set[int] = set()
             clean_slots: list[int] = []
             for slot in object_slots:
-                if isinstance(slot, bool) or not isinstance(slot, (int, np.integer)):
+                if isinstance(slot, (bool, np.bool_, np.timedelta64)) or not isinstance(
+                    slot, (int, np.integer)
+                ):
                     raise ValueError(
                         "Key point class_id must be a non-negative integer."
                     )

@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Masks and key points**: `sv.KeyPoints.from_inference` now rejects negative, duplicate, boolean, and non-integer key point `class_id` values with `ValueError` instead of silently wrapping negative indices or overwriting earlier joints in the same prediction.
+- **Masks and key points**: `sv.KeyPoints.from_inference` now rejects negative, duplicate, boolean, and non-integer key point `class_id` values with `ValueError` instead of silently wrapping negative indices or overwriting earlier joints in the same prediction. ([#3575](https://github.com/roboflow/supervision/pull/3575))
 
 ## Releases
 
