@@ -6,8 +6,11 @@ import errno
 import subprocess
 import sys
 from collections.abc import Iterator
+from fractions import Fraction
 from itertools import islice
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import av
@@ -17,8 +20,13 @@ from scipy import ndimage
 
 from supervision import _cv2, get_video_frames_generator, process_video
 from supervision._cv2._video import (
+    _copy_video_packets,
+    _frame_timings,
     _mux_audio,
+    _mux_retimed_video_packets,
+    _open_read_container,
     _opencv_encoder_options,
+    _packet_ranks,
     _VideoCapture,
     _VideoWriter,
 )
@@ -798,3 +806,822 @@ def test_mux_audio_excludes_audio_starting_at_output_end(tmp_path: Path) -> None
     with av.open(str(target_path)) as output:
         assert len(output.streams.audio) == 1
         assert not any(packet.pts is not None for packet in output.demux(audio=0))
+
+
+def _write_vfr_flash_beep_video(
+    path: Path,
+    frame_times_ms: list[int],
+    flash_times_s: tuple[float, ...],
+    *,
+    video_codec: str = "mpeg4",
+    audio_codec: str = "aac",
+    audio_rate: int = 16_000,
+    audio_duration_s: float | None = None,
+) -> None:
+    """Write a variable-rate video with bright flashes and matching audio tones."""
+    duration_s = audio_duration_s or ((frame_times_ms[-1] / 1000.0) + 0.5)
+    with av.open(str(path), mode="w") as container:
+        video_stream = container.add_stream(video_codec, rate=30)
+        video_stream.codec_context.width = 32
+        video_stream.codec_context.height = 32
+        video_stream.codec_context.pix_fmt = "yuv420p"
+        video_stream.time_base = Fraction(1, 1000)
+        audio_stream = container.add_stream(audio_codec, rate=audio_rate, layout="mono")
+
+        for time_ms in frame_times_ms:
+            time_s = time_ms / 1000.0
+            active = any(start <= time_s < start + 0.2 for start in flash_times_s)
+            image = np.full((32, 32, 3), 255 if active else 0, dtype=np.uint8)
+            video_frame = av.VideoFrame.from_ndarray(image, format="bgr24")
+            video_frame.pts = time_ms
+            video_frame.time_base = Fraction(1, 1000)
+            for packet in video_stream.encode(video_frame):
+                container.mux(packet)
+        for packet in video_stream.encode():
+            container.mux(packet)
+
+        total_samples = int(duration_s * audio_rate)
+        for start_sample in range(0, total_samples, 1024):
+            sample_count = min(1024, total_samples - start_sample)
+            times = np.arange(start_sample, start_sample + sample_count) / audio_rate
+            active_mask = np.zeros(sample_count, dtype=bool)
+            for start in flash_times_s:
+                active_mask |= (times >= start) & (times < start + 0.2)
+            tone = 0.5 * np.sin(2.0 * np.pi * 880.0 * times) * active_mask
+            if audio_codec == "pcm_s16le":
+                audio_frame = av.AudioFrame.from_ndarray(
+                    (tone * 32767).astype(np.int16)[None],
+                    format="s16",
+                    layout="mono",
+                )
+            else:
+                audio_frame = av.AudioFrame.from_ndarray(
+                    tone.astype(np.float32)[None], format="fltp", layout="mono"
+                )
+            audio_frame.sample_rate = audio_rate
+            audio_frame.pts = start_sample
+            audio_frame.time_base = Fraction(1, audio_rate)
+            for packet in audio_stream.encode(audio_frame):
+                container.mux(packet)
+        for packet in audio_stream.encode():
+            container.mux(packet)
+
+
+def _event_onset_times(path: Path, kind: str) -> list[float]:
+    """Return onset times in seconds of visual flashes or audio tones."""
+    onsets: list[float] = []
+    was_active = False
+    with av.open(str(path), mode="r") as container:
+        for frame in container.decode(**{kind: 0}):
+            if kind == "video":
+                is_active = float(frame.to_ndarray(format="gray").mean()) > 128.0
+            else:
+                is_active = float(np.abs(frame.to_ndarray()).max()) > 0.1
+            if is_active and not was_active and frame.time is not None:
+                onsets.append(float(frame.time))
+            was_active = is_active
+    return onsets
+
+
+class TestMuxAudioVariableFrameRate:
+    """Verify VFR timestamp preservation and fallbacks during audio remuxing."""
+
+    @pytest.mark.parametrize(
+        ("suffix", "video_codec", "audio_codec"),
+        [
+            pytest.param(".mp4", "mpeg4", "aac", id="mp4"),
+            pytest.param(".mkv", "mpeg4", "pcm_s16le", id="mkv"),
+        ],
+    )
+    def test_preserves_flash_and_beep_sync(
+        self, tmp_path: Path, suffix: str, video_codec: str, audio_codec: str
+    ) -> None:
+        """Keep visual flashes and audio beeps aligned after VFR process_video."""
+        source_path = tmp_path / f"vfr_source{suffix}"
+        target_path = tmp_path / f"vfr_target{suffix}"
+        flash_times = (2.0, 9.0)
+        # 30 fps outside 3..7 s and 1 fps inside 3..7 s to mimic a paused recording.
+        frame_times_ms = [
+            round(i * 1000 / 30)
+            for i in range(12 * 30)
+            if not (3.0 <= i / 30 < 7.0 and i % 30)
+        ]
+        _write_vfr_flash_beep_video(
+            source_path,
+            frame_times_ms=frame_times_ms,
+            flash_times_s=flash_times,
+            video_codec=video_codec,
+            audio_codec=audio_codec,
+            audio_rate=44_100,
+        )
+
+        process_video(
+            source_path=str(source_path),
+            target_path=str(target_path),
+            callback=lambda frame, _: frame,
+            preserve_audio=True,
+        )
+
+        assert _event_onset_times(target_path, "video") == pytest.approx(
+            list(flash_times), abs=0.05
+        )
+        assert _event_onset_times(target_path, "audio") == pytest.approx(
+            list(flash_times), abs=0.05
+        )
+
+    @pytest.mark.parametrize(
+        ("video_codec", "max_frames", "cutoff_s", "expected_video_times"),
+        [
+            pytest.param("mpeg4", 4, 2.0, [0.0, 0.5, 1.0, 1.5], id="mpeg4-4-frames"),
+            pytest.param(
+                "mpeg4",
+                7,
+                2.1,
+                [0.0, 0.5, 1.0, 1.5, 2.0, 2.033, 2.067],
+                id="mpeg4-7-frames",
+            ),
+            pytest.param(
+                "libx264", 4, 2.0, [0.0, 0.5, 1.0, 1.5], id="libx264-4-frames"
+            ),
+            pytest.param(
+                "libx264",
+                7,
+                2.1,
+                [0.0, 0.5, 1.0, 1.5, 2.0, 2.033, 2.067],
+                id="libx264-7-frames",
+            ),
+        ],
+    )
+    def test_truncates_audio_at_variable_rate_max_frames_cutoff(
+        self,
+        tmp_path: Path,
+        video_codec: str,
+        max_frames: int,
+        cutoff_s: float,
+        expected_video_times: list[float],
+    ) -> None:
+        """Cut trailing audio at the next display timestamp even with B-frames."""
+        source_path = tmp_path / "slow_then_fast.mp4"
+        target_path = tmp_path / "trimmed.mp4"
+        # First 4 frames span 0..2 s (0.5 s each), followed by 60 fast 30 fps frames.
+        frame_times_ms = [0, 500, 1000, 1500] + [
+            2000 + round(i * 1000 / 30) for i in range(60)
+        ]
+        _write_vfr_flash_beep_video(
+            source_path,
+            frame_times_ms=frame_times_ms,
+            flash_times_s=(1.2, 1.75, 2.3),
+            video_codec=video_codec,
+            audio_rate=44_100,
+            audio_duration_s=3.5,
+        )
+
+        process_video(
+            source_path=str(source_path),
+            target_path=str(target_path),
+            callback=lambda frame, _: frame,
+            max_frames=max_frames,
+            preserve_audio=True,
+        )
+
+        with av.open(str(target_path), mode="r") as output:
+            video_times = [
+                float(frame.time)
+                for frame in output.decode(video=0)
+                if frame.time is not None
+            ]
+        with av.open(str(target_path), mode="r") as output:
+            audio_stream = output.streams.audio[0]
+            audio_starts = [
+                float(packet.pts * audio_stream.time_base)
+                for packet in output.demux(audio_stream)
+                if packet.pts is not None
+            ]
+        assert video_times == pytest.approx(expected_video_times, abs=0.01)
+        assert audio_starts
+        assert max(audio_starts) < cutoff_s
+        assert _event_onset_times(target_path, "audio") == pytest.approx(
+            [1.2, 1.75], abs=0.05
+        )
+
+    def test_falls_back_to_constant_rate_on_fixed_rate_avi_container(
+        self, tmp_path: Path
+    ) -> None:
+        """Keep constant-rate video packets when the container disallows VFR."""
+        source_path = tmp_path / "vfr_source.mkv"
+        target_path = tmp_path / "fixed_rate.avi"
+        _write_vfr_flash_beep_video(
+            source_path,
+            frame_times_ms=[0, 100, 1500, 1600],
+            flash_times_s=(0.1,),
+            audio_codec="pcm_s16le",
+            audio_rate=8_000,
+            audio_duration_s=1.0,
+        )
+        writer = _VideoWriter(
+            str(target_path), _cv2.VideoWriter_fourcc(*"MJPG"), 2.0, (32, 32)
+        )
+        for index in range(4):
+            writer.write(np.full((32, 32, 3), index * 50, dtype=np.uint8))
+        writer.release()
+
+        _mux_audio(str(source_path), str(target_path))
+
+        with av.open(str(target_path), mode="r") as output:
+            assert output.streams.video[0].frames == 4
+            assert len(output.streams.audio) == 1
+            video_times = [
+                float(frame.time)
+                for frame in output.decode(video=0)
+                if frame.time is not None
+            ]
+        assert video_times == pytest.approx([0.0, 0.5, 1.0, 1.5], abs=0.01)
+
+    def test_leaves_video_unchanged_when_source_lacks_audio(
+        self, tmp_path: Path
+    ) -> None:
+        """Leave target video untouched when the source carries no audio stream."""
+        source_path = tmp_path / "silent_source.mp4"
+        target_path = tmp_path / "target.mp4"
+        _write_video(source_path, [10, 20, 30], fps=5)
+        _write_video(target_path, [40, 50, 60], fps=5)
+
+        _mux_audio(str(source_path), str(target_path))
+
+        with av.open(str(target_path), mode="r") as output:
+            assert output.streams.video[0].frames == 3
+            assert len(output.streams.audio) == 0
+
+    def test_remuxes_constant_rate_when_source_handle_is_unseekable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Fall back to path remuxing when the source handle cannot seek."""
+        source_path = tmp_path / "vfr_source.mp4"
+        target_path = tmp_path / "target.mp4"
+        _write_vfr_flash_beep_video(
+            source_path,
+            frame_times_ms=[0, 100, 1500, 1600],
+            flash_times_s=(0.1,),
+            audio_rate=44_100,
+            audio_duration_s=1.0,
+        )
+        _write_video(target_path, [0, 50, 100, 150], fps=2)
+        real_open = open
+
+        class _UnseekableReader:
+            """File proxy reporting a non-seekable binary stream."""
+
+            def __init__(self, inner: Any) -> None:
+                """Wrap the opened binary file handle."""
+                self._inner = inner
+
+            def seekable(self) -> bool:
+                """Report the handle as unseekable."""
+                return False
+
+            def __getattr__(self, name: str) -> Any:
+                """Delegate remaining attributes to the wrapped file."""
+                return getattr(self._inner, name)
+
+        def fake_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+            handle = real_open(file, mode, *args, **kwargs)
+            if (
+                isinstance(file, (str, Path))
+                and Path(file) == source_path
+                and mode == "rb"
+            ):
+                return _UnseekableReader(handle)
+            return handle
+
+        monkeypatch.setattr("builtins.open", fake_open)
+
+        _mux_audio(str(source_path), str(target_path))
+
+        with av.open(str(target_path), mode="r") as output:
+            assert output.streams.video[0].frames == 4
+            assert len(output.streams.audio) == 1
+
+    def test_remuxes_constant_rate_when_source_open_raises_oserror(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Fall back to path remuxing when Python open raises OSError on source."""
+        source_path = tmp_path / "vfr_source.mp4"
+        target_path = tmp_path / "target.mp4"
+        _write_vfr_flash_beep_video(
+            source_path,
+            frame_times_ms=[0, 100, 1500, 1600],
+            flash_times_s=(0.1,),
+            audio_rate=44_100,
+            audio_duration_s=1.0,
+        )
+        _write_video(target_path, [0, 50, 100, 150], fps=2)
+        real_open = open
+
+        def fake_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+            if (
+                isinstance(file, (str, Path))
+                and Path(file) == source_path
+                and mode == "rb"
+            ):
+                raise OSError("not a seekable local path")
+            return real_open(file, mode, *args, **kwargs)
+
+        monkeypatch.setattr("builtins.open", fake_open)
+
+        _mux_audio(str(source_path), str(target_path))
+
+        with av.open(str(target_path), mode="r") as output:
+            assert output.streams.video[0].frames == 4
+            assert len(output.streams.audio) == 1
+
+    def test_remuxes_audio_only_source_without_source_video_stream(
+        self, tmp_path: Path
+    ) -> None:
+        """Derive audio offset from audio PTS when source carries no video stream."""
+        source_path = tmp_path / "audio_only.mp4"
+        target_path = tmp_path / "target.mp4"
+        _write_video(target_path, [0, 50, 100, 150], fps=2)
+        sample_rate = 44_100
+        with av.open(str(source_path), mode="w") as container:
+            audio = container.add_stream("aac", rate=sample_rate)
+            total_samples = sample_rate
+            pcm = np.zeros(total_samples, dtype=np.float32)
+            for offset in range(0, total_samples, 1024):
+                chunk = pcm[offset : offset + 1024]
+                frame = av.AudioFrame.from_ndarray(
+                    chunk[np.newaxis, :], format="fltp", layout="mono"
+                )
+                frame.sample_rate = sample_rate
+                frame.pts = offset
+                for packet in audio.encode(frame):
+                    container.mux(packet)
+            for packet in audio.encode():
+                container.mux(packet)
+
+        _mux_audio(str(source_path), str(target_path))
+
+        with av.open(str(target_path), mode="r") as output:
+            assert output.streams.video[0].frames == 4
+            assert len(output.streams.audio) == 1
+
+
+class _FakePacket(bytes):
+    """Minimal demuxed packet stub carrying PyAV metadata and byte payload."""
+
+    size: int
+    is_discard: bool
+    dts: int | None
+    pts: int | None
+    is_keyframe: bool
+    duration: int | None
+
+    def __new__(
+        cls,
+        pts: int | None,
+        dts: int | None = None,
+        duration: int | None = 500,
+        *,
+        is_keyframe: bool = False,
+        is_discard: bool = False,
+        payload: bytes = b"\x10",
+    ) -> _FakePacket:
+        """Allocate a bytes-backed packet stub with timing attributes."""
+        packet = super().__new__(cls, payload)
+        packet.size = len(payload)
+        packet.is_discard = is_discard
+        packet.dts = pts if dts is None else dts
+        packet.pts = pts
+        packet.is_keyframe = is_keyframe
+        packet.duration = duration
+        return packet
+
+
+class _FakeTimingContainer:
+    """Lightweight context manager mimicking PyAV container streams and demux."""
+
+    def __init__(
+        self,
+        codec_name: str,
+        packets: list[_FakePacket],
+        *,
+        has_video: bool = True,
+        time_base: Fraction | None = Fraction(1, 1000),
+    ) -> None:
+        """Store fake stream metadata and packets for `_frame_timings` tests."""
+        stream = SimpleNamespace(
+            time_base=time_base,
+            codec_context=SimpleNamespace(name=codec_name),
+        )
+        self.streams = SimpleNamespace(video=[stream] if has_video else [])
+        self._packets = packets
+
+    def demux(self, _stream: object) -> Iterator[_FakePacket]:
+        """Yield synthetic video packets."""
+        return iter(self._packets)
+
+    def __enter__(self) -> _FakeTimingContainer:
+        """Return self for context management."""
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Leave any exception un-suppressed."""
+
+
+class TestVideoTimingHelpers:
+    """Unit tests covering low-level VFR packet ranking and remux helpers."""
+
+    def test_copy_video_packets_reads_via_open_read_container(
+        self, tmp_path: Path
+    ) -> None:
+        """Copy video packets with `_open_read_container` and return duration."""
+        source_path = tmp_path / "source.mp4"
+        target_path = tmp_path / "copied.mp4"
+        _write_video(source_path, [0, 40, 80], fps=5)
+
+        with (
+            _open_read_container(str(source_path)) as vc,
+            av.open(str(target_path), mode="w") as oc,
+        ):
+            target_video = vc.streams.video[0]
+            output_video = oc.add_stream_from_template(target_video)
+            duration = _copy_video_packets(vc, target_video, output_video, oc)
+
+        assert duration == pytest.approx(0.6)
+        with av.open(str(target_path), mode="r") as output:
+            assert output.streams.video[0].frames == 3
+
+    def test_copy_video_packets_restores_template_time_base_on_avi(
+        self, tmp_path: Path
+    ) -> None:
+        """Keep `target_video.time_base` on AVI even if template defaults to 1/600."""
+        source_path = tmp_path / "in.avi"
+        target_path = tmp_path / "out.avi"
+        writer = _VideoWriter(
+            str(source_path), _cv2.VideoWriter_fourcc(*"MJPG"), 2.0, (32, 32)
+        )
+        for index in range(4):
+            writer.write(np.full((32, 32, 3), index * 50, dtype=np.uint8))
+        writer.release()
+
+        with (
+            av.open(str(source_path), mode="r") as vc,
+            av.open(str(target_path), mode="w") as oc,
+        ):
+            target_video = vc.streams.video[0]
+            output_video = oc.add_stream_from_template(target_video)
+            # Simulate PyAV 15.1 leaving AVI stream time_base at 1/600 before copy.
+            output_video.time_base = Fraction(1, 600)
+            _copy_video_packets(vc, target_video, output_video, oc)
+
+        with av.open(str(target_path), mode="r") as output:
+            assert output.streams.video[0].frames == 4
+            assert output.streams.video[0].time_base == Fraction(1, 2)
+
+    def test_open_read_container_falls_back_without_metadata_errors(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Retry `av.open` without `metadata_errors` if PyAV raises TypeError."""
+        calls: list[dict[str, Any]] = []
+        sentinel = object()
+
+        def fake_open(source: Any, **kwargs: Any) -> Any:
+            calls.append({"source": source, **kwargs})
+            if "metadata_errors" in kwargs:
+                raise TypeError("unexpected keyword argument 'metadata_errors'")
+            return sentinel
+
+        monkeypatch.setattr("av.open", fake_open)
+
+        result = _open_read_container("clip.mp4")
+
+        assert result is sentinel
+        assert calls == [
+            {"source": "clip.mp4", "mode": "r", "metadata_errors": "replace"},
+            {"source": "clip.mp4", "mode": "r"},
+        ]
+
+    @pytest.mark.parametrize(
+        ("has_video", "packets", "open_error"),
+        [
+            pytest.param(False, [], None, id="missing-video"),
+            pytest.param(True, [_FakePacket(None, dts=0)], None, id="missing-pts"),
+            pytest.param(
+                True,
+                [_FakePacket(None, dts=None)],
+                None,
+                id="flush-only-packets",
+            ),
+            pytest.param(True, [], OSError("unreadable"), id="open-error"),
+        ],
+    )
+    def test_packet_ranks_returns_none_for_unusable_streams(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        has_video: bool,
+        packets: list[_FakePacket],
+        open_error: OSError | None,
+    ) -> None:
+        """Return `None` when video stream cannot yield packet display ranks."""
+
+        def fake_open(_source: object) -> _FakeTimingContainer:
+            if open_error is not None:
+                raise open_error
+            return _FakeTimingContainer("mpeg4", packets, has_video=has_video)
+
+        monkeypatch.setattr("supervision._cv2._video._open_read_container", fake_open)
+
+        assert _packet_ranks("ignored.mp4") is None
+
+    def test_frame_timings_derives_trailing_zero_duration_from_previous_pts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Derive trailing frame duration from the previous PTS when duration is 0."""
+        packets = [_FakePacket(0, duration=0), _FakePacket(500, duration=0)]
+        monkeypatch.setattr(
+            "supervision._cv2._video._open_read_container",
+            lambda _source: _FakeTimingContainer("mpeg4", packets),
+        )
+
+        assert _frame_timings("ignored.mp4", count=2) == (
+            [(0, 500), (500, 500)],
+            Fraction(1, 1000),
+            0,
+        )
+
+    def test_frame_timings_prefers_next_display_pts_over_bframe_packet_duration(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Prefer strictly later display PTS span over B-frame decode durations."""
+        packets = [
+            _FakePacket(0, dts=-1000, duration=500),
+            _FakePacket(2000, dts=-500, duration=500),
+            _FakePacket(1000, dts=0, duration=500),
+            _FakePacket(500, dts=500, duration=500),
+            _FakePacket(1500, dts=1000, duration=33),
+            _FakePacket(2033, dts=1500, duration=33),
+        ]
+        monkeypatch.setattr(
+            "supervision._cv2._video._open_read_container",
+            lambda _source: _FakeTimingContainer("libx264", packets),
+        )
+
+        assert _frame_timings("ignored.mp4", count=5) == (
+            [(0, 500), (500, 500), (1000, 500), (1500, 500), (2000, 33)],
+            Fraction(1, 1000),
+            0,
+        )
+
+    def test_mux_retimed_video_packets_preserves_vfr_with_b_frames(
+        self, tmp_path: Path
+    ) -> None:
+        """Preserve VFR timestamps while keeping B-frame decode order valid."""
+        source_path = tmp_path / "bframe_cfr.mp4"
+        target_path = tmp_path / "bframe_vfr.mp4"
+        with av.open(str(source_path), mode="w") as container:
+            stream = container.add_stream("libx264", rate=10)
+            stream.codec_context.width = 64
+            stream.codec_context.height = 64
+            stream.codec_context.pix_fmt = "yuv420p"
+            stream.codec_context.max_b_frames = 2
+            stream.codec_context.gop_size = 12
+            for index in range(5):
+                frame = av.VideoFrame.from_ndarray(
+                    np.full((64, 64, 3), index * 50, dtype=np.uint8), format="bgr24"
+                )
+                for packet in stream.encode(frame):
+                    container.mux(packet)
+            for packet in stream.encode():
+                container.mux(packet)
+
+        ranks = _packet_ranks(str(source_path))
+        assert ranks is not None
+        assert ranks != list(range(len(ranks)))
+        timings = [(0, 100), (100, 1400), (1500, 100), (1600, 1400), (3000, 100)]
+        time_base = Fraction(1, 1000)
+
+        with (
+            av.open(str(source_path), mode="r") as vc,
+            av.open(str(target_path), mode="w") as oc,
+        ):
+            target_video = vc.streams.video[0]
+            output_video = oc.add_stream_from_template(target_video)
+            output_video.time_base = time_base
+            duration = _mux_retimed_video_packets(
+                vc, target_video, output_video, oc, timings, ranks, time_base
+            )
+
+        assert duration == pytest.approx(3.1)
+        with av.open(str(target_path), mode="r") as output:
+            decoded_times = [
+                float(frame.time)
+                for frame in output.decode(video=0)
+                if frame.time is not None
+            ]
+        assert decoded_times == pytest.approx([0.0, 0.1, 1.5, 1.6, 3.0], abs=0.01)
+
+    @pytest.mark.parametrize(
+        "ranks",
+        [
+            pytest.param([0], id="too-few"),
+            pytest.param([0, 1, 2], id="too-many"),
+        ],
+    )
+    def test_mux_retimed_video_packets_raises_on_count_mismatch(
+        self, tmp_path: Path, ranks: list[int]
+    ) -> None:
+        """Raise RuntimeError if demuxed video packet count mismatches `ranks`."""
+        source_path = tmp_path / "two_frames.mp4"
+        target_path = tmp_path / "unused.mp4"
+        _write_video(source_path, [0, 40], fps=5)
+        timings = [(0, 200), (200, 200), (400, 200)]
+
+        with (
+            av.open(str(source_path), mode="r") as vc,
+            av.open(str(target_path), mode="w") as oc,
+        ):
+            target_video = vc.streams.video[0]
+            output_video = oc.add_stream_from_template(target_video)
+            output_video.time_base = Fraction(1, 1000)
+            with pytest.raises(RuntimeError, match="packet count changed"):
+                _mux_retimed_video_packets(
+                    vc,
+                    target_video,
+                    output_video,
+                    oc,
+                    timings,
+                    ranks,
+                    Fraction(1, 1000),
+                )
+
+    @pytest.mark.parametrize(
+        "packets",
+        [
+            pytest.param(
+                [_FakePacket(0), _FakePacket(500), _FakePacket(500)],
+                id="repeated-tail-pts",
+            ),
+            pytest.param(
+                [
+                    _FakePacket(0, duration=0),
+                    _FakePacket(500, duration=0),
+                    _FakePacket(500, duration=0),
+                ],
+                id="repeated-tail-pts-zero-duration",
+            ),
+            pytest.param(
+                [_FakePacket(0), _FakePacket(500), _FakePacket(1000, dts=100)],
+                id="tail-dts-reset",
+            ),
+            pytest.param(
+                [
+                    _FakePacket(0),
+                    _FakePacket(500),
+                    _FakePacket(0, dts=1000, is_keyframe=True),
+                ],
+                id="tail-keyframe-reset",
+            ),
+            pytest.param(
+                [_FakePacket(0), _FakePacket(500), _FakePacket(None, dts=1000)],
+                id="tail-missing-pts",
+            ),
+        ],
+    )
+    def test_frame_timings_ignores_anomalies_past_processed_prefix(
+        self, monkeypatch: pytest.MonkeyPatch, packets: list[_FakePacket]
+    ) -> None:
+        """Accept a valid `count` prefix even when trailing packets have anomalies."""
+        monkeypatch.setattr(
+            "supervision._cv2._video._open_read_container",
+            lambda _source: _FakeTimingContainer("mpeg4", packets),
+        )
+
+        result = _frame_timings("ignored.mp4", count=2)
+
+        assert result == ([(0, 500), (500, 500)], Fraction(1, 1000), 0)
+
+    @pytest.mark.parametrize(
+        ("count", "codec_name", "has_video", "time_base", "packets", "open_error"),
+        [
+            pytest.param(
+                0,
+                "mpeg4",
+                True,
+                Fraction(1, 1000),
+                [_FakePacket(0)],
+                None,
+                id="non-positive-count",
+            ),
+            pytest.param(
+                1,
+                "mpeg4",
+                False,
+                Fraction(1, 1000),
+                [],
+                None,
+                id="missing-video-stream",
+            ),
+            pytest.param(
+                1,
+                "mpeg4",
+                True,
+                None,
+                [_FakePacket(0)],
+                None,
+                id="missing-time-base",
+            ),
+            pytest.param(
+                1,
+                "mpeg4",
+                True,
+                Fraction(1, 1000),
+                [_FakePacket(0, duration=0)],
+                None,
+                id="unresolvable-zero-duration",
+            ),
+            pytest.param(
+                1,
+                "mpeg4",
+                True,
+                Fraction(1, 1000),
+                [],
+                OSError("unreadable"),
+                id="open-error",
+            ),
+            pytest.param(
+                2,
+                "mpeg4",
+                True,
+                Fraction(1, 1000),
+                [_FakePacket(0), _FakePacket(0)],
+                None,
+                id="duplicate-pts",
+            ),
+            pytest.param(
+                2,
+                "mpeg4",
+                True,
+                Fraction(1, 1000),
+                [_FakePacket(0, dts=100), _FakePacket(500, dts=50)],
+                None,
+                id="backwards-dts",
+            ),
+            pytest.param(
+                2,
+                "mpeg4",
+                True,
+                Fraction(1, 1000),
+                [_FakePacket(0), _FakePacket(None, dts=500)],
+                None,
+                id="missing-pts",
+            ),
+            pytest.param(
+                2,
+                "mpeg4",
+                True,
+                Fraction(1, 1000),
+                [_FakePacket(500), _FakePacket(0, dts=600, is_keyframe=True)],
+                None,
+                id="keyframe-pts-regression",
+            ),
+            pytest.param(
+                2,
+                "vp8",
+                True,
+                Fraction(1, 1000),
+                [_FakePacket(0), _FakePacket(500, payload=b"\x00")],
+                None,
+                id="hidden-vp8-frame",
+            ),
+            pytest.param(
+                2,
+                "mpeg4",
+                True,
+                Fraction(1, 1000),
+                [_FakePacket(0, is_discard=True), _FakePacket(500)],
+                None,
+                id="discarded-frame",
+            ),
+        ],
+    )
+    def test_frame_timings_returns_none_for_invalid_prefix(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        count: int,
+        codec_name: str,
+        has_video: bool,
+        time_base: Fraction | None,
+        packets: list[_FakePacket],
+        open_error: OSError | None,
+    ) -> None:
+        """Return `None` when the leading `count` frames violate timing invariants."""
+
+        def fake_open(_source: object) -> _FakeTimingContainer:
+            if open_error is not None:
+                raise open_error
+            return _FakeTimingContainer(
+                codec_name, packets, has_video=has_video, time_base=time_base
+            )
+
+        monkeypatch.setattr("supervision._cv2._video._open_read_container", fake_open)
+
+        assert _frame_timings("ignored.mp4", count=count) is None

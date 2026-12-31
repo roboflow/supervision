@@ -87,11 +87,17 @@ def process_video(
             `target_path` after frame processing. Remuxing is done with PyAV;
             no external `ffmpeg` executable is required. If the mux step
             fails, a warning is logged and the output video is saved without
-            audio — no exception is raised. When the processed video duration is
-            known, audio packets with a presentation timestamp at or after the
-            video's end are dropped. Packets are copied whole, so a packet that
-            starts before the cutoff can extend past it by less than its duration.
-            Default is False.
+            audio — no exception is raised. When the output container supports
+            variable frame rates (such as MP4, MOV, or Matroska) and
+            PyAV can map each encoded output frame to a unique, uninterrupted
+            source presentation timestamp and positive duration, remuxing
+            preserves those relative frame times so variable-frame-rate video
+            stays synchronized with the audio; otherwise the writer's
+            constant-rate timestamps are kept. When the processed video duration
+            is known, audio packets with a presentation timestamp at or after
+            the video's end are dropped. Packets are copied whole, so a packet
+            that starts before the cutoff can extend past it by less than its
+            duration. Default is False.
 
     Returns:
         None

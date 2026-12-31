@@ -9,7 +9,7 @@ import tempfile
 from collections.abc import Callable, Iterator
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import numpy as np
 import numpy.typing as npt
@@ -676,8 +676,415 @@ def _best_effort_cleanup(action: Callable[[], None], description: str) -> None:
         logger.debug("Cleanup step failed (%s): %s", description, exc)
 
 
+def _open_read_container(source: str | BinaryIO) -> Any:
+    """Open a media container for reading, replacing malformed metadata.
+
+    Args:
+        source: Path or readable binary stream of the media file.
+
+    Returns:
+        An open PyAV input container.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> import av
+        >>> import numpy as np
+        >>> from supervision._cv2._video import _open_read_container
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     video_path = Path(tmp) / "clip.mp4"
+        ...     with av.open(str(video_path), mode="w") as out:
+        ...         stream = out.add_stream("mpeg4", rate=10)
+        ...         stream.width, stream.height, stream.pix_fmt = 16, 16, "yuv420p"
+        ...         frame = av.VideoFrame.from_ndarray(
+        ...             np.zeros((16, 16, 3), dtype=np.uint8), format="bgr24"
+        ...         )
+        ...         for packet in stream.encode(frame):
+        ...             out.mux(packet)
+        ...         for packet in stream.encode():
+        ...             out.mux(packet)
+        ...     with _open_read_container(str(video_path)) as reader:
+        ...         len(reader.streams.video)
+        1
+
+        ```
+    """
+    import av
+
+    try:
+        return av.open(source, mode="r", metadata_errors="replace")
+    except TypeError:
+        return av.open(source, mode="r")
+
+
+def _packet_ranks(source: str | BinaryIO) -> list[int] | None:
+    """Return display-order ranks for each encoded video packet in decode order.
+
+    Args:
+        source: Path or readable binary stream of the encoded video.
+
+    Returns:
+        A list mapping each non-flush packet index in demux order to its
+        zero-based display index, or `None` when the file has no video stream,
+        cannot be read, or any non-flush packet lacks size or a presentation
+        timestamp.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> import av
+        >>> import numpy as np
+        >>> from supervision._cv2._video import _packet_ranks
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     video_path = Path(tmp) / "clip.mp4"
+        ...     with av.open(str(video_path), mode="w") as container:
+        ...         stream = container.add_stream("mpeg4", rate=10)
+        ...         stream.width, stream.height, stream.pix_fmt = 16, 16, "yuv420p"
+        ...         frame = av.VideoFrame.from_ndarray(
+        ...             np.zeros((16, 16, 3), dtype=np.uint8), format="bgr24"
+        ...         )
+        ...         for _ in range(3):
+        ...             for packet in stream.encode(frame):
+        ...                 container.mux(packet)
+        ...         for packet in stream.encode():
+        ...             container.mux(packet)
+        ...     _packet_ranks(str(video_path))
+        [0, 1, 2]
+
+        ```
+    """
+    import av
+
+    pts_list: list[int] = []
+    try:
+        with _open_read_container(source) as container:
+            if not container.streams.video:
+                return None
+            stream = container.streams.video[0]
+            for packet in container.demux(stream):
+                if packet.pts is None and packet.dts is None:
+                    continue
+                if packet.size <= 0 or packet.pts is None:
+                    return None
+                pts_list.append(int(packet.pts))
+    except (av.FFmpegError, OSError):
+        return None
+    if not pts_list:
+        return None
+    order = sorted(range(len(pts_list)), key=lambda index: (pts_list[index], index))
+    ranks = [0] * len(pts_list)
+    for display_index, decode_index in enumerate(order):
+        ranks[decode_index] = display_index
+    return ranks
+
+
+def _frame_timings(
+    source: str | BinaryIO, count: int
+) -> tuple[list[tuple[int, int]], Fraction, int] | None:
+    """Return relative PTS and duration for the first `count` frames in display order.
+
+    Args:
+        source: Path or readable binary stream of the source video.
+        count: Number of leading displayed frames to inspect.
+
+    Returns:
+        `(timings, time_base, origin)` where each entry in `timings` is
+        `(relative_pts, duration)` using the span to the next strictly later
+        display timestamp when available (or the packet duration, falling back
+        to the previous display step, at the tail), `time_base` is the source
+        video stream time base, and `origin` is the first displayed frame's raw
+        timestamp; or `None` if the stream cannot be read or lacks `count`
+        leading frames with distinct, uninterrupted timestamps and positive
+        durations.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> from fractions import Fraction
+        >>> from pathlib import Path
+        >>> import av
+        >>> import numpy as np
+        >>> from supervision._cv2._video import _frame_timings
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     video_path = Path(tmp) / "vfr.mp4"
+        ...     with av.open(str(video_path), mode="w") as container:
+        ...         stream = container.add_stream("mpeg4", rate=10)
+        ...         stream.width, stream.height, stream.pix_fmt = 16, 16, "yuv420p"
+        ...         stream.time_base = Fraction(1, 1000)
+        ...         for pts_ms in (0, 200, 1000):
+        ...             frame = av.VideoFrame.from_ndarray(
+        ...                 np.zeros((16, 16, 3), dtype=np.uint8), format="bgr24"
+        ...             )
+        ...             frame.pts = pts_ms
+        ...             frame.time_base = Fraction(1, 1000)
+        ...             for packet in stream.encode(frame):
+        ...                 container.mux(packet)
+        ...         for packet in stream.encode():
+        ...             container.mux(packet)
+        ...     result = _frame_timings(str(video_path), count=3)
+        ...     assert result is not None
+        ...     timings, time_base, _ = result
+        ...     [round(float(pts * time_base), 1) for pts, _ in timings]
+        [0.0, 0.2, 1.0]
+
+        ```
+    """
+    if count <= 0:
+        return None
+    import av
+
+    entries: list[tuple[int, int]] = []
+    previous_dts: int | None = None
+    latest_pts: int | None = None
+    time_base: Fraction | None = None
+    max_entries = count + 1 + _MAX_REORDERED_FRAMES
+    try:
+        with _open_read_container(source) as container:
+            if not container.streams.video:
+                return None
+            stream = container.streams.video[0]
+            if stream.time_base is None:
+                return None
+            time_base = Fraction(stream.time_base)
+            is_vp8 = stream.codec_context.name == "vp8"
+            for packet in container.demux(stream):
+                if packet.size <= 0 or packet.is_discard:
+                    continue
+                if packet.dts is not None:
+                    # Reject DTS regressions inside the processed prefix; tail
+                    # anomalies only affect unprocessed trailing frames.
+                    if previous_dts is not None and packet.dts < previous_dts:
+                        if len(entries) >= count:
+                            break
+                        return None
+                    previous_dts = int(packet.dts)
+                if packet.pts is None:
+                    if len(entries) >= count:
+                        break
+                    return None
+                if is_vp8 and _is_hidden_vp8_packet(packet):
+                    continue
+                if latest_pts is None or packet.pts > latest_pts:
+                    latest_pts = int(packet.pts)
+                elif packet.is_keyframe:
+                    # Stop cleanly if a later recording restarts PTS after the prefix.
+                    if len(entries) >= count:
+                        break
+                    return None
+                entries.append((int(packet.pts), int(packet.duration or 0)))
+                if len(entries) >= max_entries:
+                    break
+    except (av.FFmpegError, OSError):
+        return None
+    if len(entries) < count or time_base is None:
+        return None
+    entries.sort(key=lambda item: item[0])
+    if len({pts for pts, _ in entries[:count]}) != count:
+        return None
+
+    origin = entries[0][0]
+    timings: list[tuple[int, int]] = []
+    for index in range(count):
+        pts, packet_duration = entries[index]
+        # B-frame streams store decode-step durations on packets and Matroska
+        # can omit them, so prefer the span to the next strictly later display
+        # PTS (including the first frame past a cut) before falling back.
+        next_pts = next(
+            (
+                candidate_pts
+                for candidate_pts, _ in entries[index + 1 :]
+                if candidate_pts > pts
+            ),
+            None,
+        )
+        duration = packet_duration if next_pts is None else next_pts - pts
+        if duration <= 0 and index > 0:
+            duration = pts - entries[index - 1][0]
+        if duration <= 0:
+            return None
+        timings.append((pts - origin, duration))
+    return timings, time_base, origin
+
+
+def _copy_video_packets(
+    video_container: Any,
+    target_video: Any,
+    output_video: Any,
+    output_container: Any,
+) -> float | None:
+    """Copy encoded video packets zero-shifted and return computed duration.
+
+    Args:
+        video_container: Open PyAV container reading the processed video.
+        target_video: Video stream inside `video_container`.
+        output_video: Output video stream created in `output_container`.
+        output_container: Open PyAV container writing the muxed output.
+
+    Returns:
+        Duration of the muxed video stream in seconds, or `None` when
+        timestamps are missing.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> import av
+        >>> import numpy as np
+        >>> from supervision._cv2._video import _copy_video_packets
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     src = Path(tmp) / "in.mp4"
+        ...     dst = Path(tmp) / "out.mp4"
+        ...     with av.open(str(src), mode="w") as out:
+        ...         vs = out.add_stream("mpeg4", rate=10)
+        ...         vs.width, vs.height, vs.pix_fmt = 16, 16, "yuv420p"
+        ...         fr = av.VideoFrame.from_ndarray(
+        ...             np.zeros((16, 16, 3), dtype=np.uint8), format="bgr24"
+        ...         )
+        ...         for _ in range(2):
+        ...             for p in vs.encode(fr):
+        ...                 out.mux(p)
+        ...         for p in vs.encode():
+        ...             out.mux(p)
+        ...     with (
+        ...         av.open(str(src), mode="r") as vc,
+        ...         av.open(str(dst), mode="w") as oc,
+        ...     ):
+        ...         tv = vc.streams.video[0]
+        ...         ov = oc.add_stream_from_template(tv)
+        ...         dur = _copy_video_packets(vc, tv, ov, oc)
+        ...     round(dur or 0.0, 1)
+        0.2
+
+        ```
+    """
+    # PyAV 15.1's `add_stream_from_template` leaves `time_base` unset, which
+    # makes fixed-rate containers such as AVI fall back to 1/600 and emit
+    # hundreds of empty drop frames when packets keep the source time base.
+    if target_video.time_base is not None:
+        output_video.time_base = target_video.time_base
+    video_base: int | None = None
+    video_duration: float | None = None
+    for packet in video_container.demux(target_video):
+        first_ts = packet.pts if packet.pts is not None else packet.dts
+        if first_ts is None:
+            continue
+        if video_base is None:
+            video_base = int(first_ts)
+        packet.pts = None if packet.pts is None else packet.pts - video_base
+        packet.dts = None if packet.dts is None else packet.dts - video_base
+        packet.stream = output_video
+        output_container.mux(packet)
+        packet_end = packet.pts
+        if packet_end is not None:
+            packet_end += packet.duration or 0
+            packet_seconds = _timestamp_seconds(packet_end, target_video.time_base)
+            if packet_seconds is not None:
+                video_duration = max(video_duration or 0.0, packet_seconds)
+    return video_duration
+
+
+def _mux_retimed_video_packets(
+    video_container: Any,
+    target_video: Any,
+    output_video: Any,
+    output_container: Any,
+    timings: list[tuple[int, int]],
+    ranks: list[int],
+    source_time_base: Fraction,
+) -> float | None:
+    """Stream encoded video packets with source display timings and decode order.
+
+    Args:
+        video_container: Open PyAV container reading the processed video.
+        target_video: Video stream inside `video_container`.
+        output_video: Output video stream created in `output_container`.
+        output_container: Open PyAV container writing the muxed output.
+        timings: Relative `(pts, duration)` pairs indexed by display rank.
+        ranks: Display-order rank for each packet in demux order.
+        source_time_base: Time base matching `timings`.
+
+    Returns:
+        End timestamp of the final frame in seconds, or `None` when no
+        packet is written.
+
+    Raises:
+        RuntimeError: If the number of non-flush packets demuxed from
+            `target_video` does not match `len(ranks)`.
+
+    Example:
+        ```pycon
+        >>> import tempfile
+        >>> from fractions import Fraction
+        >>> from pathlib import Path
+        >>> import av
+        >>> import numpy as np
+        >>> from supervision._cv2._video import _mux_retimed_video_packets
+        >>> with tempfile.TemporaryDirectory() as tmp:
+        ...     src = Path(tmp) / "in.mp4"
+        ...     dst = Path(tmp) / "out.mp4"
+        ...     with av.open(str(src), mode="w") as out:
+        ...         vs = out.add_stream("mpeg4", rate=10)
+        ...         vs.width, vs.height, vs.pix_fmt = 16, 16, "yuv420p"
+        ...         fr = av.VideoFrame.from_ndarray(
+        ...             np.zeros((16, 16, 3), dtype=np.uint8), format="bgr24"
+        ...         )
+        ...         for _ in range(2):
+        ...             for p in vs.encode(fr):
+        ...                 out.mux(p)
+        ...         for p in vs.encode():
+        ...             out.mux(p)
+        ...     tb = Fraction(1, 1000)
+        ...     with (
+        ...         av.open(str(src), mode="r") as vc,
+        ...         av.open(str(dst), mode="w") as oc,
+        ...     ):
+        ...         tv = vc.streams.video[0]
+        ...         ov = oc.add_stream_from_template(tv)
+        ...         ov.time_base = tb
+        ...         dur = _mux_retimed_video_packets(
+        ...             vc, tv, ov, oc, [(0, 200), (200, 800)], [0, 1], tb
+        ...         )
+        ...     round(dur or 0.0, 1)
+        1.0
+
+        ```
+    """
+    # Keep DTS non-decreasing and <= PTS even when B-frames span a variable pause.
+    decode_delay = max(
+        (max(0, timings[idx][0] - timings[ranks[idx]][0]) for idx in range(len(ranks))),
+        default=0,
+    )
+    video_duration: float | None = None
+    packet_index = 0
+    for packet in video_container.demux(target_video):
+        if packet.pts is None and packet.dts is None:
+            continue
+        if packet_index >= len(ranks):
+            raise RuntimeError(
+                "Target video packet count changed while remuxing audio."
+            )
+        pts, duration = timings[ranks[packet_index]]
+        packet.pts = pts
+        packet.dts = timings[packet_index][0] - decode_delay
+        packet.duration = duration
+        packet.time_base = source_time_base
+        packet.stream = output_video
+        output_container.mux(packet)
+        end_seconds = _timestamp_seconds(pts + duration, source_time_base)
+        if end_seconds is not None:
+            video_duration = max(video_duration or 0.0, end_seconds)
+        packet_index += 1
+    if packet_index != len(ranks):
+        raise RuntimeError("Target video packet count changed while remuxing audio.")
+    return video_duration
+
+
 def _mux_audio(source_path: str, video_path: str) -> None:
     """Remux audio relative to the source video start, preserving its delay."""
+    source_file: BinaryIO | None = None
+    video_file: BinaryIO | None = None
     source_container: Any = None
     video_container: Any = None
     output_container: Any = None
@@ -685,8 +1092,30 @@ def _mux_audio(source_path: str, video_path: str) -> None:
     try:
         import av
 
-        source_container = av.open(source_path, mode="r")
-        video_container = av.open(video_path, mode="r")
+        video_file = open(video_path, "rb")
+        try:
+            source_file = open(source_path, "rb")
+        except OSError:
+            source_file = None
+
+        if source_file is not None and not source_file.seekable():
+            source_file.close()
+            source_file = None
+
+        ranks: list[int] | None = None
+        timing: tuple[list[tuple[int, int]], Fraction, int] | None = None
+        if source_file is not None and video_file.seekable():
+            ranks = _packet_ranks(video_file)
+            video_file.seek(0)
+            if ranks is not None:
+                timing = _frame_timings(source_file, len(ranks))
+                source_file.seek(0)
+
+        source_input: str | BinaryIO = (
+            source_file if source_file is not None else source_path
+        )
+        source_container = av.open(source_input, mode="r")
+        video_container = av.open(video_file, mode="r")
         if not source_container.streams.audio or not video_container.streams.video:
             logger.info("No audio or video stream available; leaving output unchanged")
             return
@@ -702,38 +1131,45 @@ def _mux_audio(source_path: str, video_path: str) -> None:
         output_container = av.open(temporary_path, mode="w")
         output_video = output_container.add_stream_from_template(target_video)
         output_audio = output_container.add_stream_from_template(source_audio)
+        if source_audio.time_base is not None:
+            output_audio.time_base = source_audio.time_base
 
-        # Copy encoded packets to avoid a lossy decode/re-encode cycle for both streams.
-        video_base: int | None = None
-        video_duration: float | None = None
-        for packet in video_container.demux(target_video):
-            if packet.pts is None and packet.dts is None:
-                continue
-            if video_base is None:
-                video_base = packet.pts if packet.pts is not None else packet.dts
-            if video_base is None:
-                continue
-            packet.pts = None if packet.pts is None else packet.pts - video_base
-            packet.dts = None if packet.dts is None else packet.dts - video_base
-            packet.stream = output_video
-            output_container.mux(packet)
-            packet_end = packet.pts
-            if packet_end is not None:
-                packet_end += packet.duration or 0
-                packet_seconds = _timestamp_seconds(packet_end, target_video.time_base)
-                if packet_seconds is not None:
-                    video_duration = max(video_duration or 0.0, packet_seconds)
+        supports_vfr = bool(
+            output_container.format.flags & av.format.Flags.variable_fps.value
+        )
 
-        # The processed video starts at zero. Use the source video origin for audio
-        # too, converting its time base, rather than erasing the audio's delay.
-        audio_base: int | None = None
-        if source_container.streams.video:
-            source_video = source_container.streams.video[0]
-            audio_base = round(
-                (source_video.start_time or 0)
-                * source_video.time_base
-                / source_audio.time_base
+        # Preserve source frame presentation times in VFR containers so variable
+        # cadences stay synced with audio; otherwise keep constant-rate timings.
+        if supports_vfr and ranks is not None and timing is not None:
+            timings, source_time_base, origin_pts = timing
+            output_video.time_base = source_time_base
+            video_duration = _mux_retimed_video_packets(
+                video_container=video_container,
+                target_video=target_video,
+                output_video=output_video,
+                output_container=output_container,
+                timings=timings,
+                ranks=ranks,
+                source_time_base=source_time_base,
             )
+            audio_base: int | None = round(
+                origin_pts * source_time_base / source_audio.time_base
+            )
+        else:
+            video_duration = _copy_video_packets(
+                video_container=video_container,
+                target_video=target_video,
+                output_video=output_video,
+                output_container=output_container,
+            )
+            audio_base = None
+            if source_container.streams.video:
+                source_video = source_container.streams.video[0]
+                audio_base = round(
+                    (source_video.start_time or 0)
+                    * source_video.time_base
+                    / source_audio.time_base
+                )
         for packet in source_container.demux(source_audio):
             if packet.pts is None and packet.dts is None:
                 continue
@@ -761,8 +1197,13 @@ def _mux_audio(source_path: str, video_path: str) -> None:
         output_container = None
         video_container.close()
         video_container = None
+        video_file.close()
+        video_file = None
         source_container.close()
         source_container = None
+        if source_file is not None:
+            source_file.close()
+            source_file = None
         os.replace(temporary_path, video_path)
         temporary_path = None
     except Exception as exc:
@@ -774,8 +1215,12 @@ def _mux_audio(source_path: str, video_path: str) -> None:
             _best_effort_cleanup(output_container.close, "closing output container")
         if video_container is not None:
             _best_effort_cleanup(video_container.close, "closing video container")
+        if video_file is not None:
+            _best_effort_cleanup(video_file.close, "closing video file")
         if source_container is not None:
             _best_effort_cleanup(source_container.close, "closing source container")
+        if source_file is not None:
+            _best_effort_cleanup(source_file.close, "closing source file")
         if temporary_path is not None and os.path.exists(temporary_path):
             leftover_path = temporary_path
             _best_effort_cleanup(
