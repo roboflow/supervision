@@ -236,10 +236,10 @@ def _normalize_obb_corners(xyxyxyxy: npt.NDArray[Any]) -> npt.NDArray[Any]:
 
 
 def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.int_]:
-    """Get the size category of a oriented bounding boxes array.
+    """Get the size category of an oriented bounding boxes array.
 
     Args:
-        xyxyxyxy: The bounding boxes array shaped (N, 4, 2).
+        xyxyxyxy: The bounding boxes array shaped ``(N, 4, 2)`` or flat ``(N, 8)``.
 
     Returns:
         The size category of each bounding box, matching
@@ -247,7 +247,7 @@ def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.in
 
     Raises:
         TypeError: If `xyxyxyxy` has a complex dtype.
-        ValueError: If `xyxyxyxy` is not shaped (N, 4, 2).
+        ValueError: If `xyxyxyxy` is not shaped ``(N, 4, 2)`` or ``(N, 8)``.
 
     Example:
         ```pycon
@@ -259,6 +259,8 @@ def get_obb_size_category(xyxyxyxy: npt.NDArray[np.number]) -> npt.NDArray[np.in
         ...     [[0, 0], [100, 0], [100, 100], [0, 100]] # 10000 (Large)
         ... ])
         >>> get_obb_size_category(obb)
+        array([1, 2, 3])
+        >>> get_obb_size_category(obb.reshape(-1, 8))
         array([1, 2, 3])
 
         ```
