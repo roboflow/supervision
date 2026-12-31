@@ -5,8 +5,10 @@ from __future__ import annotations
 import logging
 import math
 import os
+import shutil
 import tempfile
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -763,6 +765,10 @@ def _mux_audio(source_path: str, video_path: str) -> None:
         video_container = None
         source_container.close()
         source_container = None
+        # A new temporary file is private to its owner, so copy the video's permissions.
+        # Some file systems reject the change, which must not cost the audio.
+        with suppress(OSError):
+            shutil.copymode(video_path, temporary_path)
         os.replace(temporary_path, video_path)
         temporary_path = None
     except Exception as exc:
