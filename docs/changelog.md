@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: On plain 8-bit BGR arrays, `sv.HaloAnnotator` blends only halo pixels when they cover less than half of a strip. It still blends the full strip when halos cover at least half. The output is unchanged for any finite `opacity`. ([#3464](https://github.com/roboflow/supervision/pull/3464))
+
 ## Releases
 
 Each release links to its GitHub release page.
