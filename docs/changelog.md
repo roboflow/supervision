@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: When `data["area"]` is a NumPy masked array, `MeanAveragePrecision` now calculates each masked area from the target's box, mask or oriented box. In `0.34.4`, a hidden value could put a target in the wrong size category, exclude it from evaluation or raise `ValueError` if it was nonnumeric. ([#3573](https://github.com/roboflow/supervision/pull/3573))
+
 ## Releases
 
 Each release links to its GitHub release page.
