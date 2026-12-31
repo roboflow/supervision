@@ -1902,11 +1902,14 @@ class KeyPointsDataset(BaseDataset):
     ``data['xyxy']`` is authoritative for the written box. After editing ``xy``,
     update it, or pop it to have the box derived from the labelled keypoints.
 
-    The visibility flags are aligned with the keypoint axis rather than the
-    skeleton axis. Their key is listed in
-    ``supervision.config.KEYPOINT_ALIGNED_DATA_FIELDS``, so ``KeyPoints`` 2D
-    indexing reorders and narrows them together with ``xy`` and ``visible``;
-    every other ``data`` entry is indexed by skeleton only.
+    Two-dimensional indexing of :class:`~supervision.key_points.core.KeyPoints`
+    selects skeletons and joints.
+    Visibility flags and other fields listed in
+    :data:`~supervision.config.KEYPOINT_ALIGNED_DATA_FIELDS` with their
+    documented shapes follow both axes. For example, reordering joints also
+    reorders RF-DETR's ``keypoint_precision_cholesky`` values. Per-skeleton
+    entries such as ``xyxy`` follow only the skeleton selection. Shared
+    zero-dimensional arrays stay unchanged.
 
     Attributes:
         classes: List containing dataset class names.

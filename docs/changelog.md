@@ -15,6 +15,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
+- **Masks and key points**: Selecting or reordering joints in `KeyPoints` now selects or reorders RF-DETR's `keypoint_precision_cholesky` values too. Converting to and from `Detections` keeps the values with their joints and zeros padding. There is no deprecation period because the old result could silently pair a joint with another joint's uncertainty. ([#3556](https://github.com/roboflow/supervision/pull/3556))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 ## Releases

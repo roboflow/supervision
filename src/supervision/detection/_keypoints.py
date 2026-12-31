@@ -23,6 +23,7 @@ import numpy.typing as npt
 from supervision.config import (
     KEYPOINT_ALIGNED_DATA_FIELDS,
     KEYPOINT_COVARIANCE_DATA_FIELD,
+    KEYPOINT_PRECISION_CHOLESKY_DATA_FIELD,
     KEYPOINTS_CLASS_ID_DATA_FIELD,
     KEYPOINTS_CLASS_NAME_DATA_FIELD,
     KEYPOINTS_CONFIDENCE_DATA_FIELD,
@@ -113,10 +114,13 @@ def _has_joint_axis(
     if key == KEYPOINTS_CLASS_NAME_DATA_FIELD:
         return np.asarray(value, dtype=object).shape == shape
     try:
-        return np.asarray(value).shape[:2] == shape
+        value_shape = np.asarray(value).shape
     except ValueError:
         # Ragged lists have no rectangular joint grid.
         return False
+    if key == KEYPOINT_PRECISION_CHOLESKY_DATA_FIELD:
+        return value_shape == (*shape, 3)
+    return value_shape[:2] == shape
 
 
 def _joint_aligned_keys(data: _DetectionDataType, shape: tuple[int, int]) -> list[str]:
@@ -306,7 +310,7 @@ def _pack_keypoints(
         data: Per-object and joint-aligned entries of the key points.
 
     Returns:
-        Joint-aligned visibility and covariance move with the coordinates. Per-object
+        Joint-aligned visibility and uncertainty move with the coordinates. Per-object
         entries are copied unchanged. The five `keypoints_*` keys are rebuilt, with
         slot numbers replacing empty text or byte names on present joints.
 

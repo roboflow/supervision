@@ -353,7 +353,9 @@ class KeyPoints:
             box, `iscrowd` and `area` its COCO annotation values. The keys in
             `supervision.config.KEYPOINT_ALIGNED_DATA_FIELDS`, such as
             `keypoints_class_name`, follow key point selection when the value has
-            the `(n, m)` joint grid of `xy`; other shapes are indexed per object.
+            the `(n, m)` joint grid of `xy`. RF-DETR's `keypoint_precision_cholesky`
+            follows joint selection only for shape `(n, m, 3)`. Other per-object
+            shapes follow object selection only.
     """  # noqa: E501 // docs
 
     xy: npt.NDArray[np.floating[Any]]
@@ -504,8 +506,9 @@ class KeyPoints:
         ``xyxy`` goes to ``data["xyxy"]`` and ``confidence`` to
         ``detection_confidence``. ``mask``, ``tracker_id`` and ``metadata`` have
         no place in :class:`~supervision.key_points.core.KeyPoints` and are dropped.
-        Joint-aligned ``keypoint_visibility`` and ``covariance`` move with the
-        coordinates in both directions. Per-object entries are copied unchanged.
+        Joint-aligned ``keypoint_visibility``, ``covariance`` and
+        ``keypoint_precision_cholesky`` move with the coordinates in both
+        directions. Per-object entries are copied unchanged.
         Padding cells lose their coordinates, scores, names and other aligned
         values. Detections without objects and without a
         ``keypoints_xy`` entry become empty key points, and their other ``data``

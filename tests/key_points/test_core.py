@@ -1560,9 +1560,12 @@ class TestKeyPointsConstructor:
         assert mismatched == []
 
 
-class TestCovarianceSelection:
+class TestUncertaintySelection:
     """Keep each joint's uncertainty attached to its selected coordinates."""
 
+    @pytest.mark.parametrize(
+        "field", [KEYPOINT_COVARIANCE_DATA_FIELD, "keypoint_precision_cholesky"]
+    )
     @pytest.mark.parametrize(
         ("keypoint_count", "index", "rows"),
         [
@@ -1576,21 +1579,18 @@ class TestCovarianceSelection:
             ),
         ],
     )
-    def test_preserves_per_object_covariance(
-        self, keypoint_count: int, index: Any, rows: list[int]
+    def test_preserves_per_object_matrices(
+        self, field: str, keypoint_count: int, index: Any, rows: list[int]
     ) -> None:
-        """Per-object covariance remains independent of joint selection."""
-        covariance = np.arange(8, dtype=np.float32).reshape(2, 2, 2)
+        """A matrix per object stays intact even for two-joint skeletons."""
+        matrices = np.arange(8, dtype=np.float32).reshape(2, 2, 2)
         key_points = KeyPoints(
-            xy=np.zeros((2, keypoint_count, 2)),
-            data={KEYPOINT_COVARIANCE_DATA_FIELD: covariance},
+            xy=np.zeros((2, keypoint_count, 2)), data={field: matrices}
         )
 
         selected = key_points.select(index)
 
-        np.testing.assert_array_equal(
-            selected.data[KEYPOINT_COVARIANCE_DATA_FIELD], covariance[rows]
-        )
+        np.testing.assert_array_equal(selected.data[field], matrices[rows])
 
     def test_preserves_ragged_per_object_covariance_list(self) -> None:
         """Ragged per-object list values remain valid metadata."""
@@ -1615,6 +1615,12 @@ class TestCovarianceSelection:
             ),
             pytest.param((1, 2), [1], [[2]], id="scalar"),
             pytest.param(
+                (slice(None), slice(None, None, -1)),
+                [0, 1],
+                [[2, 1, 0], [2, 1, 0]],
+                id="reverse-view",
+            ),
+            pytest.param(
                 ([1, 0], np.array(1)), [1, 0], [[1], [1]], id="scalar-array-joint"
             ),
             pytest.param((slice(None), []), [0, 1], [[], []], id="empty-joints"),
@@ -1626,15 +1632,22 @@ class TestCovarianceSelection:
             ),
         ],
     )
-    def test_keeps_covariance_aligned(
+    def test_keeps_uncertainty_aligned(
         self, index: Any, rows: list[int], joints: list[list[int]]
     ) -> None:
-        """Joint selection retains matching covariance matrices."""
+        """Covariance and its precision parameters follow the selected joints."""
         xy = np.arange(12, dtype=np.float32).reshape(2, 3, 2)
         covariance = np.arange(24, dtype=np.float32).reshape(2, 3, 2, 2)
+        precision = np.arange(18, dtype=np.float32).reshape(2, 3, 3)
         boxes = np.arange(8, dtype=np.float32).reshape(2, 4)
         key_points = KeyPoints(
-            xy=xy, data={KEYPOINT_COVARIANCE_DATA_FIELD: covariance, "xyxy": boxes}
+            xy=xy,
+            data={
+                KEYPOINT_COVARIANCE_DATA_FIELD: covariance,
+                "keypoint_precision_cholesky": precision,
+                "embedding": precision.copy(),
+                "xyxy": boxes,
+            },
         )
 
         selected = key_points.select(index)
@@ -1646,6 +1659,10 @@ class TestCovarianceSelection:
             selected.data[KEYPOINT_COVARIANCE_DATA_FIELD],
             covariance[row_index, joint_index],
         )
+        actual = selected.data["keypoint_precision_cholesky"]
+        np.testing.assert_array_equal(actual, precision[row_index, joint_index])
+        assert not np.shares_memory(actual, precision)
+        np.testing.assert_array_equal(selected.data["embedding"], precision[rows])
         np.testing.assert_array_equal(selected.data["xyxy"], boxes[rows])
         np.testing.assert_array_equal(
             key_points.data[KEYPOINT_COVARIANCE_DATA_FIELD], covariance
@@ -2157,12 +2174,17 @@ class TestKeyPointsFromDetections:
             KeyPoints.from_detections(detections)
 
     def test_aligned_arrays_follow_their_joints(self) -> None:
-        """Visibility flags and covariance are packed and restored with `xy`."""
+        """Visibility and uncertainty are packed and restored with coordinates."""
         visibility = np.array([[2.0, 0.0, 1.0]], np.float32)
         covariance = np.arange(1, 13, dtype=np.float32).reshape(1, 3, 2, 2)
+        precision = np.arange(1, 10, dtype=np.float32).reshape(1, 3, 3)
         source = KeyPoints(
             xy=np.array([[[10, 20], [0, 0], [30, 40]]], np.float32),
-            data={"keypoint_visibility": visibility, "covariance": covariance},
+            data={
+                "keypoint_visibility": visibility,
+                "covariance": covariance,
+                "keypoint_precision_cholesky": precision,
+            },
         )
 
         detections = Detections.from_key_points(source)
@@ -2178,6 +2200,15 @@ class TestKeyPointsFromDetections:
         expected_covariance = covariance.copy()
         expected_covariance[0, 1] = 0.0
         np.testing.assert_array_equal(result.data["covariance"], expected_covariance)
+        expected_precision = precision.copy()
+        expected_precision[0, 1] = 0.0
+        np.testing.assert_array_equal(
+            detections.data["keypoint_precision_cholesky"],
+            expected_precision[:, [0, 2, 1]],
+        )
+        np.testing.assert_array_equal(
+            result.data["keypoint_precision_cholesky"], expected_precision
+        )
 
     def test_coco_named_prefix_comes_back_with_all_slots(self) -> None:
         """Stored COCO names widen a short skeleton to 17 columns."""

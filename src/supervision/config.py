@@ -24,6 +24,8 @@ XYXY_DATA_FIELD: str = "xyxy"
 KEYPOINT_VISIBILITY_DATA_FIELD: str = "keypoint_visibility"
 #: Key for per-keypoint covariance matrices of shape ``(N, K, 2, 2)``.
 KEYPOINT_COVARIANCE_DATA_FIELD: str = "covariance"
+#: Key for RF-DETR's per-joint precision Cholesky parameters of shape ``(N, K, 3)``.
+KEYPOINT_PRECISION_CHOLESKY_DATA_FIELD: str = "keypoint_precision_cholesky"
 #: Key for ``(N, K, 2)`` key point coordinates in ``Detections.data``. The
 #: ``keypoints_*`` entries are packed: the present joints lead each row, padding
 #: trails and only padding has the class name ``""``. They are written by
@@ -45,15 +47,15 @@ KEYPOINTS_VISIBLE_DATA_FIELD: str = "keypoints_visible"
 #: Each such value has shape ``(N, K, ...)``, one entry per keypoint of each
 #: skeleton, so :meth:`~supervision.key_points.core.KeyPoints.select` indexes it
 #: along both axes and it stays aligned with ``xy`` when keypoints are
-#: reordered or subset. Covariance and class names count only with that grid; a
-#: per-object entry under the same key is indexed by skeleton only. Every other
-#: ``data`` key is indexed by skeleton only; the
-#: width of a value never decides it, since a per-skeleton ``(N, 4)`` box has
-#: the width of a 4-keypoint skeleton.
+#: reordered or subset. Covariance, precision parameters and class names require
+#: their respective shapes above. Other per-skeleton values are indexed by
+#: skeleton only, and shared zero-dimensional arrays stay unchanged. Width
+#: alone is ambiguous: an ``(N, 4)`` box has the width of a 4-keypoint skeleton.
 KEYPOINT_ALIGNED_DATA_FIELDS: frozenset[str] = frozenset(
     {
         KEYPOINT_VISIBILITY_DATA_FIELD,
         KEYPOINT_COVARIANCE_DATA_FIELD,
+        KEYPOINT_PRECISION_CHOLESKY_DATA_FIELD,
         KEYPOINTS_CLASS_NAME_DATA_FIELD,
     }
 )
