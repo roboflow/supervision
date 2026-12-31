@@ -30,6 +30,25 @@ matched_pairs, unmatched_a, unmatched_b = sv.match_detections(
 
 Matching is greedy, highest-IoU-first, and one-to-one; it is not a globally optimal assignment. With `class_agnostic=False` (the default), both inputs must provide `class_id`. Set `class_agnostic=True` to match on geometry only.
 
+## Matching masks and oriented boxes
+
+By default, matching uses axis-aligned boxes (`xyxy`). Two objects can have the same box even when their masks don't overlap. Set `use_shared_geometry=True` to compare masks when both inputs have them. Otherwise, matching uses oriented boxes if both inputs have them and falls back to `xyxy` if they don't.
+
+These two diagonals share a bounding box. Reversing their order in the second input leaves the boxes unchanged, but the masks tell them apart.
+
+```python
+import numpy as np
+import supervision as sv
+
+diagonal = np.eye(4, dtype=bool)
+masks = np.stack([diagonal, np.fliplr(diagonal)])
+objects = sv.Detections(
+    xyxy=sv.mask_to_xyxy(masks), mask=masks, class_id=np.array([0, 0])
+)
+pairs, _, _ = sv.match_detections(objects, objects[::-1], use_shared_geometry=True)
+assert pairs.tolist() == [[0, 1], [1, 0]]
+```
+
 <a id="supervision.detection.utils.matching.match_detections"></a>
 
 <div class="md-typeset">
