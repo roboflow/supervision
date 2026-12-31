@@ -54,6 +54,27 @@ def test_from_yolov5_maps_columns_correctly() -> None:
     np.testing.assert_array_equal(det.class_id, pred[:, 5].astype(int))
 
 
+@pytest.mark.parametrize("pred_dtype", ["bfloat16", "float16", "float32"])
+def test_from_yolov5_mixed_precision_predictions(pred_dtype: str) -> None:
+    """Widen bfloat16 predictions and preserve other floating-point dtypes."""
+    torch = pytest.importorskip("torch")
+    pred = torch.tensor(
+        [[10.0, 20.0, 30.0, 40.0, 0.75, 2.0]],
+        dtype=getattr(torch, pred_dtype),
+    )
+    results = SimpleNamespace(pred=[pred])
+    expected_dtype = np.float32 if pred_dtype == "bfloat16" else pred_dtype
+
+    det = Detections.from_yolov5(results)
+
+    assert det.confidence is not None
+    assert det.xyxy.dtype == expected_dtype
+    assert det.confidence.dtype == expected_dtype
+    np.testing.assert_array_equal(det.xyxy, [[10.0, 20.0, 30.0, 40.0]])
+    np.testing.assert_array_equal(det.confidence, [0.75])
+    np.testing.assert_array_equal(det.class_id, [2])
+
+
 def test_from_ultralytics_boxes_branch_maps_fields_and_class_names() -> None:
     xyxy = np.array([[0, 0, 10, 10], [5, 6, 7, 8]], dtype=np.float32)
     conf = np.array([0.8, 0.2], dtype=np.float32)
@@ -550,6 +571,36 @@ class TestFromTransformers:
 
 class TestFromDetectron2:
     """from_detectron2 maps Detectron2 pred_instances to Detections fields."""
+
+    @pytest.mark.parametrize(
+        ("box_dtype", "score_dtype"),
+        [("float32", "bfloat16"), ("bfloat16", "float32"), ("float16", "float16")],
+    )
+    def test_mixed_precision_boxes_and_scores(
+        self, box_dtype: str, score_dtype: str
+    ) -> None:
+        """Widen bfloat16 fields and preserve the other fields' precision."""
+        torch = pytest.importorskip("torch")
+        instances = _FakeDetectron2Instances(
+            np.array([[1, 2, 3, 4]], dtype=np.float32),
+            np.array([0.75], dtype=np.float32),
+            np.array([5]),
+        )
+        instances.pred_boxes.tensor = torch.tensor(
+            [[1, 2, 3, 4]], dtype=getattr(torch, box_dtype)
+        )
+        instances.scores = torch.tensor([0.75], dtype=getattr(torch, score_dtype))
+        expected_box = np.float32 if box_dtype == "bfloat16" else box_dtype
+        expected_score = np.float32 if score_dtype == "bfloat16" else score_dtype
+
+        det = Detections.from_detectron2({"instances": instances})
+
+        assert det.confidence is not None
+        assert det.xyxy.dtype == expected_box
+        assert det.confidence.dtype == expected_score
+        np.testing.assert_array_equal(det.xyxy, [[1, 2, 3, 4]])
+        np.testing.assert_array_equal(det.confidence, [0.75])
+        np.testing.assert_array_equal(det.class_id, [5])
 
     def test_two_detections_without_masks_maps_fields(self) -> None:
         """N=2, no pred_masks: xyxy, confidence, class_id extracted correctly."""

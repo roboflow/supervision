@@ -382,7 +382,7 @@ class Detections:
             detections = sv.Detections.from_yolov5(result)
             ```
         """
-        yolov5_detections_predictions = yolov5_results.pred[0].cpu().cpu().numpy()
+        yolov5_detections_predictions = _to_numpy(yolov5_results.pred[0])
 
         return cls(
             xyxy=yolov5_detections_predictions[:, :4],
@@ -833,8 +833,8 @@ class Detections:
         """
 
         return cls(
-            xyxy=detectron2_results["instances"].pred_boxes.tensor.cpu().numpy(),
-            confidence=detectron2_results["instances"].scores.cpu().numpy(),
+            xyxy=_to_numpy(detectron2_results["instances"].pred_boxes.tensor),
+            confidence=_to_numpy(detectron2_results["instances"].scores),
             mask=(
                 detectron2_results["instances"].pred_masks.cpu().numpy()
                 if hasattr(detectron2_results["instances"], "pred_masks")
