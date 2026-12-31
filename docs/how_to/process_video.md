@@ -101,6 +101,7 @@ The same idea sets a trap on the way out. Save the strided frames with `VideoSin
 
 - A frame whose shape differs from the `video_info` you gave raises `ValueError`.
 - It overwrites an existing target file.
+- If writing fails, it leaves a partial video at the target. Pass `atomic=True` to replace the target only with a finished video.
 - It writes the `mp4v` codec unless you pass `codec="<FOURCC>"`.
 - It never carries audio.
 
@@ -131,6 +132,7 @@ The output is `VideoInfo(width=64, height=48, fps=10.0, total_frames=20)`. In th
 - The callback receives the frame and its zero-based index and must return a frame of the same shape. Returning `None` raises `TypeError`.
 - The target must be a different file from the source: `process_video` compares the two paths and raises `ValueError` before it opens the writer, so the source is never touched.
 - Processing always starts at frame 0, and `max_frames=5` stops early for a quick check.
+- To keep an earlier output until the new one is finished, audio included, pass `atomic=True`.
 - To copy the source audio, pass `preserve_audio=True` to `sv.process_video`. Neither the frame generator nor `VideoSink` accepts this option.
 
 ### When there is no video to write
@@ -152,6 +154,7 @@ Every limit below has a quick fix you can use today. The fixes were run against 
 | Trap                                                                                                       | Quick fix                                                                                                                                                                             |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VideoSink` overwrites an existing target file                                                             | Write to a fresh path, such as a file inside `tempfile.TemporaryDirectory()`. `process_video` refuses a target that is the source                                                     |
+| A failed run leaves a partial video where the old one was                                                  | Pass `atomic=True` to `VideoSink` or `process_video`. The target is replaced only by a finished video                                                                                 |
 | Striding without lowering the output frame rate changes playback speed                                     | `dataclasses.replace(info, fps=info.fps / 3)` as the sink's `video_info`                                                                                                              |
 | A model that expects RGB gets wrong colors, and the returned frame must stay BGR                           | Feed the model `np.ascontiguousarray(frame[:, :, ::-1])` and return the original BGR frame                                                                                            |
 | `total_frames` is not an exact count, and PyAV may decode the file to guess it                             | `sum(1 for _ in sv.get_video_frames_generator(path))` counts the frames that decode successfully, at the cost of one full decode; OpenCV can end the stream early on a decode failure |
