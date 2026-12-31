@@ -1295,7 +1295,9 @@ def test_gemini_truncated_recovery_ignores_braces_in_strings(
     detections = Detections.from_vlm(vlm=vlm, result=result, resolution_wh=(1000, 1000))
 
     assert len(detections) == 2
-    assert detections.data[CLASS_NAME_DATA_FIELD].tolist() == [label, "dog"]
+    np.testing.assert_array_equal(
+        detections.data[CLASS_NAME_DATA_FIELD], [label, "dog"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -1332,7 +1334,7 @@ def test_gemini_recovery_resynchronizes_after_malformed_or_string_entries(
     )
 
     assert len(detections) == 1
-    assert detections.data[CLASS_NAME_DATA_FIELD].tolist() == ["dog"]
+    np.testing.assert_array_equal(detections.data[CLASS_NAME_DATA_FIELD], ["dog"])
 
 
 def test_gemini_recovery_does_not_promote_nested_objects() -> None:
