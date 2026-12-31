@@ -354,8 +354,8 @@ class KeyPoints:
             `supervision.config.KEYPOINT_ALIGNED_DATA_FIELDS`, such as
             `keypoints_class_name`, follow key point selection when the value has
             the `(n, m)` joint grid of `xy`. RF-DETR's `keypoint_precision_cholesky`
-            follows selection only for shape `(n, m, 3)`. Other shapes are indexed
-            per object.
+            follows joint selection only for shape `(n, m, 3)`. Other per-object
+            shapes follow object selection only.
     """  # noqa: E501 // docs
 
     xy: npt.NDArray[np.floating[Any]]

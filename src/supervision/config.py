@@ -48,9 +48,9 @@ KEYPOINTS_VISIBLE_DATA_FIELD: str = "keypoints_visible"
 #: skeleton, so :meth:`~supervision.key_points.core.KeyPoints.select` indexes it
 #: along both axes and it stays aligned with ``xy`` when keypoints are
 #: reordered or subset. Covariance, precision parameters and class names require
-#: their respective shapes above. Other shapes under those keys and all
-#: unlisted keys are indexed by skeleton only. Width alone is ambiguous: a
-#: per-skeleton ``(N, 4)`` box has the width of a 4-keypoint skeleton.
+#: their respective shapes above. Other per-skeleton values are indexed by
+#: skeleton only, and shared zero-dimensional arrays stay unchanged. Width
+#: alone is ambiguous: an ``(N, 4)`` box has the width of a 4-keypoint skeleton.
 KEYPOINT_ALIGNED_DATA_FIELDS: frozenset[str] = frozenset(
     {
         KEYPOINT_VISIBILITY_DATA_FIELD,
