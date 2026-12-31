@@ -34,6 +34,21 @@ def test_video_info(dummy_video_path: str) -> None:
     assert video_info.resolution_wh == (640, 480)
 
 
+@pytest.mark.parametrize("release_fails", [False, True])
+def test_video_info_releases_capture_on_metadata_error(release_fails: bool) -> None:
+    """Release the capture once without masking the original metadata error."""
+    capture = MagicMock()
+    capture.get.side_effect = OSError("metadata unavailable")
+    if release_fails:
+        capture.release.side_effect = RuntimeError("release failed")
+
+    with patch.object(cv2, "VideoCapture", return_value=capture):
+        with pytest.raises(OSError, match="metadata unavailable"):
+            VideoInfo.from_video_path("broken.mp4")
+
+    capture.release.assert_called_once_with()
+
+
 def test_video_info_float_fps(
     dummy_video_path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
