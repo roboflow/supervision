@@ -7,7 +7,8 @@ import copy
 import os
 import random
 import shutil
-from collections.abc import Callable, Iterable
+import warnings
+from collections.abc import Callable, Collection, Iterable
 from fractions import Fraction
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -15,12 +16,12 @@ from unicodedata import normalize
 
 import numpy as np
 import numpy.typing as npt
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from scipy.spatial import cKDTree
 from tqdm.auto import tqdm
 
 from supervision import _cv2 as cv2
-from supervision._cv2._image import _EXIF_ORIENTATION_TAG
+from supervision._cv2._image import _EXIF_ORIENTATION_TAG, _read_pil_source
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.shapes.converters import mask_to_polygons
@@ -30,21 +31,144 @@ from supervision.detection.shapes.polygons import (
 )
 
 _QUARTER_TURN_EXIF_ORIENTATIONS = frozenset({5, 6, 7, 8})
+_DATASET_METADATA_FILE_NAMES = frozenset(
+    {
+        "classes.txt",
+        "data.yaml",
+        "_annotations.coco.json",
+        "_annotations.createml.json",
+    }
+)
+_MAX_NAMED_SKIPPED_FILES = 10
+
+
+def _read_gif_with_background(image_path: str) -> npt.NDArray[np.uint8] | None:
+    """Read a transparent GIF with the colors `cv2.imread` gives it.
+
+    OpenCV paints transparent pixels with the GIF background color, while Pillow keeps
+    the color of the transparent palette entry. Returns `None` for any other file.
+    """
+    with Image.open(image_path) as image:
+        transparency = image.info.get("transparency")
+        if image.format != "GIF" or transparency is None:
+            return None
+        background = image.info.get("background", 0)
+        if image.mode == "P":
+            color = (image.getpalette() or [])[background * 3 : background * 3 + 3]
+        else:
+            color = [background] * 3
+        rgb = np.array(image.convert("RGB"), dtype=np.uint8)
+        if len(color) == 3:
+            rgb[np.asarray(image) == transparency] = color
+    return np.ascontiguousarray(rgb[..., ::-1])
+
+
+def _read_image(image_path: str) -> npt.NDArray[np.uint8] | None:
+    """Read a dataset image as a BGR array, with OpenCV first and then Pillow.
+
+    Both the check for loadable files and the loading of pixels use this function, so a
+    file that passes the check also loads. Returns `None` if neither can read it.
+    """
+    try:
+        image = cv2.imread(image_path)
+    except Exception:
+        # OpenCV raises instead of returning None for some files, such as huge images.
+        image = None
+    if image is None:
+        try:
+            image = _read_gif_with_background(image_path)
+            if image is None:
+                image = _read_pil_source(image_path, cv2.IMREAD_COLOR)
+        except Exception:
+            return None
+    return cast("npt.NDArray[np.uint8] | None", image)
 
 
 def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
-    """Return the `(width, height)` at which `cv2.imread` loads an image file.
+    """Return the `(width, height)` at which `_read_image` loads an image file.
 
     Only the file header is read, which is much faster than decoding the image (#1554).
     Loading applies the EXIF orientation tag, and orientations 5 to 8 turn the image a
     quarter turn, so for those the header's width and height are swapped.
     """
-    with Image.open(image_path) as image:
-        width, height = image.size
-        orientation = image.getexif().get(_EXIF_ORIENTATION_TAG)
+    try:
+        with Image.open(image_path) as image:
+            width, height = image.size
+            orientation = image.getexif().get(_EXIF_ORIENTATION_TAG)
+    except UnidentifiedImageError:
+        # OpenCV decodes some formats that Pillow cannot identify.
+        decoded = _read_image(image_path)
+        if decoded is None:
+            raise
+        return decoded.shape[1], decoded.shape[0]
     if orientation in _QUARTER_TURN_EXIF_ORIENTATIONS:
         return height, width
     return width, height
+
+
+def _can_open_image(image_path: Path) -> bool:
+    """Return whether the dataset image reader can decode a file."""
+    return _read_image(str(image_path)) is not None
+
+
+def _select_image_paths(
+    files: Iterable[Path],
+    extensions: Collection[str],
+    label_suffix: str | None = None,
+    stem_key: Callable[[str], str] = str,
+) -> tuple[list[str], list[str]]:
+    """Split the files of an image folder into images and skipped files.
+
+    A file with a listed extension is taken as an image without reading it. Any
+    other file is an image if it can be decoded. Hidden files and known dataset
+    metadata files are ignored, as is a label file whose stem matches an image
+    of the folder.
+
+    Args:
+        files: The files of one folder.
+        extensions: Lowercase image extensions, each with its leading dot.
+        label_suffix: Extension of the label files that may share the folder.
+        stem_key: Maps a file stem to the key that pairs labels with images.
+
+    Returns:
+        The sorted image paths and the sorted paths of the skipped files.
+    """
+    image_paths: list[str] = []
+    skipped_paths: list[str] = []
+    label_files: list[Path] = []
+    for path in files:
+        if path.name.startswith(".") or path.name in _DATASET_METADATA_FILE_NAMES:
+            continue
+        suffix = path.suffix.lower()
+        if suffix in extensions:
+            image_paths.append(str(path))
+        elif suffix == label_suffix:
+            label_files.append(path)
+        elif _can_open_image(path):
+            image_paths.append(str(path))
+        else:
+            skipped_paths.append(str(path))
+
+    image_stems = {stem_key(Path(image_path).stem) for image_path in image_paths}
+    skipped_paths.extend(
+        str(path) for path in label_files if stem_key(path.stem) not in image_stems
+    )
+    return sorted(image_paths), sorted(skipped_paths)
+
+
+def _warn_skipped_files(skipped_paths: list[str]) -> None:
+    """Warn once about all the files that a loader could not load as images."""
+    if skipped_paths:
+        names = ", ".join(skipped_paths[:_MAX_NAMED_SKIPPED_FILES])
+        unnamed_count = len(skipped_paths) - _MAX_NAMED_SKIPPED_FILES
+        if unnamed_count > 0:
+            names += f", and {unnamed_count} more"
+        warnings.warn(
+            f"Skipped {len(skipped_paths)} file(s) that could not be loaded as "
+            f"images: {names}",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _validate_flip_idx(flip_idx: object, keypoint_count: int) -> list[int]:
@@ -708,7 +832,8 @@ def check_no_basename_collisions(
             raise ValueError(
                 f"Cannot export dataset: image paths {first_path!r} and "
                 f"{image_path!r} both map to {output_kind} file {first_name!r}. "
-                "Ensure all output paths are unique before exporting."
+                "Ensure all output paths are unique before exporting. "
+                "Rename one of the two files."
             )
         seen[normalized] = (output_name, image_path)
 

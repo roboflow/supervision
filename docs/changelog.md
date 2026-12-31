@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: The YOLO, YOLO pose, Pascal VOC and folder-structure classification loaders now load any file that opens as an image, such as `.gif` or `.jfif`, instead of silently dropping it. Files that cannot be opened are skipped with one warning naming them, and the YOLO and Pascal VOC loaders now ignore hidden files. When several images share one Pascal VOC XML file, its `<filename>` must name one of them, by exact spelling or else ignoring capitals; otherwise loading raises `ValueError`, so a folder that loaded before, such as `a.jpg`, `a.gif` and an `a.xml` without `<filename>`, now fails. Images such as `cat.jpg` and `cat.gif` now both load but would write the same label file, so saving YOLO, YOLO pose or Pascal VOC labels raises `ValueError` before writing anything. Rename one of the two files. ([#3562](https://github.com/roboflow/supervision/pull/3562))
+
 ## Releases
 
 Each release links to its GitHub release page.

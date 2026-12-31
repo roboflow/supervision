@@ -18,6 +18,8 @@ from tqdm.auto import tqdm
 from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.dataset.utils import (
     _image_file_resolution_wh,
+    _select_image_paths,
+    _warn_skipped_files,
     approximate_mask_with_polygons,
     check_no_basename_collisions,
 )
@@ -132,19 +134,18 @@ def _annotations_requiring_class_id(
     return requiring_class_id
 
 
-#: Image file extensions the YOLO detection and pose loaders list from the images
-#: directory; matched case-insensitively by
-#: :func:`~supervision.io.file.list_files_with_extensions`.
+#: Image file extensions the YOLO detection and pose loaders take as images without
+#: reading them; matched case-insensitively.
 _YOLO_IMAGE_EXTENSIONS: tuple[str, ...] = (
-    "bmp",
-    "dng",
-    "jpg",
-    "jpeg",
-    "mpo",
-    "png",
-    "tif",
-    "tiff",
-    "webp",
+    ".bmp",
+    ".dng",
+    ".jpg",
+    ".jpeg",
+    ".mpo",
+    ".png",
+    ".tif",
+    ".tiff",
+    ".webp",
 )
 
 #: YAML tag of a ``<<`` merge key, whose merged entries explicit keys may override.
@@ -1010,6 +1011,13 @@ def load_yolo_annotations(
     device and inode number. A label file whose status cannot be read, or whose
     inode is reported as `0`, does not warn.
 
+    Files with a ``.bmp``, ``.dng``, ``.jpg``, ``.jpeg``, ``.mpo``, ``.png``, ``.tif``,
+    ``.tiff`` or ``.webp`` extension are loaded as images, and so is any other file that
+    can be opened as one. Files that cannot be opened are skipped with one warning
+    naming them; hidden files and the ``.txt`` file of an image are ignored silently.
+    Images with the same stem, such as ``cat.jpg`` and ``cat.gif``, share one label
+    file, so saving their labels raises ``ValueError`` until one is renamed.
+
     Args:
         images_directory_path: The path to the directory containing the images.
         annotations_directory_path: The path to the directory
@@ -1085,13 +1093,12 @@ def load_yolo_annotations(
         )
     # Filesystems list files in different orders; sorting keeps the dataset order,
     # and so seeded splits, the same on every machine.
-    image_paths = sorted(
-        str(path)
-        for path in list_files_with_extensions(
-            directory=images_directory_path,
-            extensions=_YOLO_IMAGE_EXTENSIONS,
-        )
+    image_paths, skipped_paths = _select_image_paths(
+        files=list_files_with_extensions(directory=images_directory_path),
+        extensions=_YOLO_IMAGE_EXTENSIONS,
+        label_suffix=".txt",
     )
+    _warn_skipped_files(skipped_paths)
 
     data = _read_data_yaml(file_path=data_yaml_path)
     classes = _extract_class_names_from_data(data=data, file_path=data_yaml_path)

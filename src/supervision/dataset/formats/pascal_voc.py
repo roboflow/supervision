@@ -1,7 +1,7 @@
 import math
 import os
 from collections import defaultdict
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING
 from unicodedata import normalize
 from xml.etree.ElementTree import Element, SubElement
@@ -15,10 +15,12 @@ from defusedxml.ElementTree import parse, tostring
 from defusedxml.minidom import parseString
 from tqdm.auto import tqdm
 
-from supervision import _cv2 as cv2
 from supervision.dataset.utils import (
     _check_class_index,
     _index_class_names,
+    _read_image,
+    _select_image_paths,
+    _warn_skipped_files,
     approximate_mask_with_polygons,
     check_no_basename_collisions,
 )
@@ -31,6 +33,9 @@ from supervision.detection.shapes.converters import (
 from supervision.io.file import list_files_with_extensions
 
 _PASCAL_VOC_MISSING_CLASS_ID = "Detections must include class_id for Pascal VOC export."
+_PASCAL_VOC_IMAGE_EXTENSIONS: frozenset[str] = frozenset(
+    {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
+)
 
 
 def object_to_pascal_voc(
@@ -256,6 +261,49 @@ def detections_to_pascal_voc(
     return xml_string
 
 
+def _stem_key(stem: str) -> str:
+    """Return the key under which a VOC image stem and XML stem pair up."""
+    # Order combining marks before case folding can turn them into letters.
+    return normalize("NFC", normalize("NFD", stem).casefold())
+
+
+def _pick_annotated_image(image_paths: list[str], xml_path: Path) -> str:
+    """Choose which of the images sharing one XML file receives its labels.
+
+    Args:
+        image_paths: Two or more images that match the XML file.
+        xml_path: The shared annotation file.
+
+    Returns:
+        The one image named by ``<filename>``, by exact spelling first and then
+            ignoring capitals.
+
+    Raises:
+        ValueError: If ``<filename>`` is missing or does not match exactly one image.
+    """
+    root = parse(xml_path).getroot()
+    declared = "" if root is None else (root.findtext("filename") or "").strip()
+    declared_name = PureWindowsPath(declared).name
+    for image_path in image_paths:
+        if Path(image_path).name == declared_name:
+            return image_path
+
+    matches = [
+        image_path
+        for image_path in image_paths
+        if Path(image_path).name.casefold() == declared_name.casefold()
+    ]
+    if len(matches) == 1:
+        return matches[0]
+
+    raise ValueError(
+        f"Ambiguous Pascal VOC annotation: {xml_path!s} is shared by "
+        f"{', '.join(image_paths)}. To fix this, set <filename> in the XML to the "
+        "name of the image it describes, or rename an image and give it its own "
+        "XML file."
+    )
+
+
 def _match_annotations(image_paths: list[str], directory: Path) -> dict[str, Path]:
     """Pair VOC files independently of filesystem case sensitivity.
 
@@ -297,11 +345,9 @@ def _match_annotations(image_paths: list[str], directory: Path) -> dict[str, Pat
     images: dict[str, list[str]] = defaultdict(list)
     labels: dict[str, dict[str, Path]] = defaultdict(dict)
     for image in image_paths:
-        # Order combining marks before case folding can turn them into letters.
-        key = normalize("NFC", normalize("NFD", Path(image).stem).casefold())
-        images[key].append(image)
+        images[_stem_key(Path(image).stem)].append(image)
     for xml in xml_paths:
-        key = normalize("NFC", normalize("NFD", xml.stem).casefold())
+        key = _stem_key(xml.stem)
         if key not in images or xml.suffix.lower() != ".xml":
             continue
         if xml.is_file():
@@ -314,20 +360,27 @@ def _match_annotations(image_paths: list[str], directory: Path) -> dict[str, Pat
         candidates = labels.get(key)
         if not candidates:
             continue
-        if len(group) == len(candidates) == 1:
-            matches[group[0]] = next(iter(candidates.values()))
+        if len(candidates) == 1:
+            xml = next(iter(candidates.values()))
+            image = group[0] if len(group) == 1 else _pick_annotated_image(group, xml)
+            matches[image] = xml
             continue
 
         # When names differ only by case, require distinct exact matches.
         used: set[tuple[int, int] | str] = set()
+        named: dict[str, list[str]] = defaultdict(list)
         for image in group:
-            name = f"{Path(image).stem}.xml"
+            named[f"{Path(image).stem}.xml"].append(image)
+        for name, sharers in named.items():
+            image = sharers[0]
             if name not in candidates:
                 raise ValueError(
                     f"Ambiguous Pascal VOC annotation for {image!r}: "
                     f"expected a unique {name!r}. Use distinct image and XML stems."
                 )
             xml = candidates.pop(name)
+            if len(sharers) > 1:
+                image = _pick_annotated_image(sharers, xml)
             info = xml.stat()
             identity: tuple[int, int] | str = (info.st_dev, info.st_ino)
             # Only a listing confirms distinct spellings. Resolve listed names
@@ -354,7 +407,12 @@ def load_pascal_voc_annotations(
     Args:
         images_directory_path: The path to the directory containing the images.
             Files with a ``.bmp``, ``.jpeg``, ``.jpg``, ``.png``, ``.tif``,
-            ``.tiff`` or ``.webp`` extension are loaded.
+            ``.tiff`` or ``.webp`` extension are loaded. Any other file is loaded
+            if it can be opened as an image. Files that cannot are skipped with one
+            warning that names them; hidden files and the ``.xml`` file of an image
+            are ignored silently. Images that share one XML file need its
+            ``<filename>`` to name one of them, by exact spelling or else ignoring
+            capitals.
         annotations_directory_path: The path to the directory containing the
             PASCAL VOC annotation files. If listing is denied, only the
             original direct lookup by image stem and ``.xml`` is available.
@@ -368,6 +426,8 @@ def load_pascal_voc_annotations(
             Detections instances as values.
 
     Raises:
+        ValueError: If several images share an XML file and its ``<filename>``
+            is missing or does not match exactly one of them.
         ValueError: If a matching XML entry in the directory listing is
             not a regular file or the match is ambiguous. Within a normalized
             stem group, XML symlinks to the same file are ambiguous. Without
@@ -376,12 +436,13 @@ def load_pascal_voc_annotations(
             two exact ``<stem>.xml`` matches in that group.
     """
     # Keep distinct spellings even when Path equality ignores case on Windows.
-    extensions = {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
-    image_paths = sorted(
-        str(path)
-        for path in list_files_with_extensions(directory=images_directory_path)
-        if path.suffix.lower() in extensions
+    image_paths, skipped_paths = _select_image_paths(
+        files=list_files_with_extensions(directory=images_directory_path),
+        extensions=_PASCAL_VOC_IMAGE_EXTENSIONS,
+        label_suffix=".xml",
+        stem_key=_stem_key,
     )
+    _warn_skipped_files(skipped_paths)
 
     matches = _match_annotations(image_paths, Path(annotations_directory_path))
     classes: list[str] = []
@@ -403,7 +464,7 @@ def load_pascal_voc_annotations(
         if root is None:
             raise ValueError(f"Failed to parse XML root from {annotation_path}")
 
-        image = cv2.imread(image_path)
+        image = _read_image(image_path)
         if image is None:
             raise ValueError(f"Could not read image from path: {image_path}")
         resolution_wh = (image.shape[1], image.shape[0])

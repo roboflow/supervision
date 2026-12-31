@@ -62,7 +62,10 @@ from supervision.dataset.formats.yolo_pose import (
 )
 from supervision.dataset.utils import (
     _check_image_destinations,
+    _read_image,
+    _select_image_paths,
     _validate_flip_idx,
+    _warn_skipped_files,
     build_class_index_mapping,
     check_no_basename_collisions,
     map_detections_class_id,
@@ -536,10 +539,10 @@ class DetectionDataset(BaseDataset):
 
     def _get_image(self, image_path: str) -> npt.NDArray[np.uint8]:
         """Assumes that image is in dataset."""
-        image = cv2.imread(image_path)
+        image = _read_image(image_path)
         if image is None:
             raise ValueError(f"Could not read image from path: {image_path}")
-        return cast(npt.NDArray[np.uint8], image)
+        return image
 
     def __len__(self) -> int:
         return len(self.image_paths)
@@ -1067,6 +1070,14 @@ class DetectionDataset(BaseDataset):
         loading warns and still applies the labels to both images. The warning needs
         the device and inode number of the label file, so it is skipped where the
         filesystem reports inode `0` or cannot read the file status.
+
+        Files with a ``.bmp``, ``.dng``, ``.jpg``, ``.jpeg``, ``.mpo``, ``.png``,
+        ``.tif``, ``.tiff`` or ``.webp`` extension are loaded as images, and so is any
+        other file that can be opened as one. Files that cannot be opened are skipped
+        with one warning naming them; hidden files and the ``.txt`` file of an image are
+        ignored silently. Images with the same stem, such as ``cat.jpg`` and
+        ``cat.gif``, share one label file, so saving their labels raises ``ValueError``
+        until one is renamed.
 
         Args:
             images_directory_path: The path to the
@@ -2034,10 +2045,10 @@ class KeyPointsDataset(BaseDataset):
 
     def _get_image(self, image_path: str) -> npt.NDArray[np.uint8]:
         """Read an image of the dataset from disk."""
-        image = cv2.imread(image_path)
+        image = _read_image(image_path)
         if image is None:
             raise ValueError(f"Could not read image from path: {image_path}")
-        return cast(npt.NDArray[np.uint8], image)
+        return image
 
     def __len__(self) -> int:
         """Return the number of images in the dataset."""
@@ -2252,6 +2263,14 @@ class KeyPointsDataset(BaseDataset):
         Images load in sorted path order, so ``image_paths`` and seeded
         :meth:`~supervision.dataset.core.KeyPointsDataset.split` results do not
         depend on the order in which the filesystem lists files.
+
+        Files with a ``.bmp``, ``.dng``, ``.jpg``, ``.jpeg``, ``.mpo``, ``.png``,
+        ``.tif``, ``.tiff`` or ``.webp`` extension are loaded as images, and so is any
+        other file that can be opened as one. Files that cannot be opened are skipped
+        with one warning naming them; hidden files and the ``.txt`` file of an image are
+        ignored silently. Images with the same stem, such as ``cat.jpg`` and
+        ``cat.gif``, share one label file, so saving their labels raises ``ValueError``
+        until one is renamed.
 
         Args:
             images_directory_path: Directory holding the images.
@@ -2498,10 +2517,10 @@ class ClassificationDataset(BaseDataset):
         """Assumes that image is in dataset."""
         if self._images_in_memory:
             return self._images_in_memory[image_path]
-        image = cv2.imread(image_path)
+        image = _read_image(image_path)
         if image is None:
             raise ValueError(f"Could not read image from path: {image_path}")
-        return cast(npt.NDArray[np.uint8], image)
+        return image
 
     def __len__(self) -> int:
         return len(self._images_in_memory) or len(self.image_paths)
@@ -2792,8 +2811,11 @@ class ClassificationDataset(BaseDataset):
 
         Args:
             root_directory_path: The path to the dataset directory. Hidden
-                entries, root-level files, nested directories, and files whose
-                suffix is not a supported image extension are ignored.
+                entries, root-level files and nested directories are ignored.
+                A file whose suffix is not ``.bmp``, ``.jpeg``, ``.jpg``,
+                ``.png``, ``.tif``, ``.tiff`` or ``.webp`` is read to check that
+                it is an image; files that cannot be opened are skipped with one
+                warning that names them.
             show_progress: If True, display a progress bar during loading.
 
         Returns:
@@ -2828,6 +2850,7 @@ class ClassificationDataset(BaseDataset):
 
         image_paths = []
         annotations = {}
+        skipped_paths: list[str] = []
 
         for class_id, class_name in enumerate(
             tqdm(
@@ -2839,17 +2862,18 @@ class ClassificationDataset(BaseDataset):
         ):
             class_directory = root_directory / class_name
 
-            for image_path in sorted(
-                class_directory.iterdir(), key=lambda path: path.name
-            ):
-                if image_path.name.startswith(".") or not image_path.is_file():
-                    continue
-                if image_path.suffix.lower() not in _IMAGE_FILE_EXTENSIONS:
-                    continue
-                image_paths.append(str(image_path))
-                annotations[str(image_path)] = Classifications(
+            class_image_paths, class_skipped_paths = _select_image_paths(
+                files=(path for path in class_directory.iterdir() if path.is_file()),
+                extensions=_IMAGE_FILE_EXTENSIONS,
+            )
+            skipped_paths.extend(class_skipped_paths)
+            for image_path in class_image_paths:
+                image_paths.append(image_path)
+                annotations[image_path] = Classifications(
                     class_id=np.array([class_id]),
                 )
+
+        _warn_skipped_files(skipped_paths)
 
         return cls(
             classes=classes,

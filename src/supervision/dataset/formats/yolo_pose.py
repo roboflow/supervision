@@ -28,7 +28,9 @@ from supervision.dataset.formats.yolo import (
 )
 from supervision.dataset.utils import (
     _image_file_resolution_wh,
+    _select_image_paths,
     _validate_flip_idx,
+    _warn_skipped_files,
     check_no_basename_collisions,
 )
 from supervision.detection.shapes._typing import _DetectionDataType
@@ -303,6 +305,13 @@ def load_yolo_pose_annotations(
     An image without a label file in ``annotations_directory_path`` loads with
     empty key points, as a negative example.
 
+    Files with a ``.bmp``, ``.dng``, ``.jpg``, ``.jpeg``, ``.mpo``, ``.png``, ``.tif``,
+    ``.tiff`` or ``.webp`` extension are loaded as images, and so is any other file that
+    can be opened as one. Files that cannot be opened are skipped with one warning
+    naming them; hidden files and the ``.txt`` file of an image are ignored silently.
+    Images with the same stem, such as ``cat.jpg`` and ``cat.gif``, share one label
+    file, so saving their labels raises ``ValueError`` until one is renamed.
+
     Args:
         images_directory_path: Directory holding the images.
         annotations_directory_path: Directory holding the ``.txt`` label files.
@@ -341,12 +350,12 @@ def load_yolo_pose_annotations(
     class_ids = _extract_class_ids_from_data(data=data)
     # Filesystems list files in different orders; sorting keeps the dataset order,
     # and so seeded splits, the same on every machine.
-    image_paths = sorted(
-        str(path)
-        for path in list_files_with_extensions(
-            directory=images_directory_path, extensions=_YOLO_IMAGE_EXTENSIONS
-        )
+    image_paths, skipped_paths = _select_image_paths(
+        files=list_files_with_extensions(directory=images_directory_path),
+        extensions=_YOLO_IMAGE_EXTENSIONS,
+        label_suffix=".txt",
     )
+    _warn_skipped_files(skipped_paths)
 
     annotations: dict[str, KeyPoints] = {}
     label_images: dict[tuple[int, int], list[tuple[str, str]]] = {}
