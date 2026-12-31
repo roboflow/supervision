@@ -37,8 +37,9 @@ The first surprise is that "the model's answer" is not one format. A VLM returns
 
 A detection object outside a list can be the answer or only an example of the format, so what surrounds it matters:
 
-- **Qwen:** one or more detection objects are read when the reply holds nothing else, apart from code fences. `Format: {...}`, or `One cat:` followed by a fenced object, gives no detections, so ask the model for JSON only. A list of detections is read anywhere in the reply.
+- **Qwen:** one or more detection objects are read when the reply holds nothing else, apart from code fences. `Format: {...}`, or `One cat:` followed by a fenced object, gives no detections, so ask the model for JSON only. A list of detections can stand anywhere in the reply, but only one list is read. The first valid JSON list with a `bbox_2d` key in one of its objects wins, even when none of its boxes is usable, and later lists are ignored. A list nested inside another list is passed over when a later, unnested list qualifies.
 - **Gemini 2.0, 2.5 and 3.5:** a single object follows the same rule when the opening line of its code fence is exactly ```` ```json ````, in lower case, without an indent or other text, and the fence holds nothing else, not even a trailing comma. Otherwise, objects are read even with text around them, but a label with an unpaired `{` or `}` can hide its own object and the ones after it.
+- **All Gemini models:** when a code fence opens with exactly ```` ```json ````, three backticks inside a `label` end the JSON early. That object and the ones after it are lost, in a list too. The ones before it are kept, unless an earlier label has an unpaired `{` or `}`, which can lose its object and later ones. Without a code fence, such a label is read normally.
 
 Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. See the [Detections.from_vlm reference][supervision.detection.core.Detections.from_vlm] for response formats, examples and prompt hints. For Gemini 3.5, use the Gemini 2.5 example with `sv.VLM.GOOGLE_GEMINI_3_5`. The two models share a parser.
 
@@ -109,6 +110,8 @@ _The response was written by hand in the Gemini 2.5 format, as a model might ret
 Then she asks for per-class counts and passes `classes=["person", "water bottle", "bag"]`. The run returns nothing: the model wrote `Person`, `water bottles` and `Bag`.
 
 For labelled results, `detections.data["class_name"]` holds one label per box, aligned with `xyxy`. The key is `CLASS_NAME_DATA_FIELD` in `supervision.config`. On models that accept `classes`, the parser keeps only exact, case-sensitive matches and sets each `class_id` to the label's position in the list.
+
+One exception: without `classes`, a Qwen reply whose labels are all lists of names keeps them as rows and skips lists whose length differs from the first. `class_name` is then two-dimensional, and the `sv.fuzzy_match_index` example below fails on it. Keep one name per box first, for example `detections.data["class_name"] = detections.data["class_name"][:, 0]`. With `classes`, a list with one name counts as that name, and a list with several names is skipped.
 
 Florence-2 and Moondream raise `ValueError` if you pass `classes`. For labelled Florence-2 results, map `detections.data["class_name"]` to your own ids. Moondream, Florence-2 region proposals and Florence-2 segmentation return boxes without labels. Supply your own ids if needed.
 
