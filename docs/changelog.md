@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `Color` now validates in `__post_init__` that `r`, `g`, and `b` are integers (excluding `bool`) in `[0, 255]`, raising `ValueError` on invalid channel values. Changed without a deprecation period because out-of-range or boolean RGB channels silently produced corrupt hex codes and drawing colors. ([#3566](https://github.com/roboflow/supervision/pull/3566))
+
 ## Releases
 
 Each release links to its GitHub release page.
