@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `DepthMap.measure_detections` excludes masked-out pixels of dense segmentation masks from the object median. An entirely masked object now has no measured depth. ([#3572](https://github.com/roboflow/supervision/pull/3572))
+
 ## Releases
 
 Each release links to its GitHub release page.
