@@ -143,6 +143,25 @@ class TestDownloadToFile:
         assert not target.exists()
         response.close.assert_called_once()
 
+    @pytest.mark.parametrize("header_value", ["", "abc", "12, 12", "-5"])
+    def test_streaming_ignores_invalid_content_length_header(
+        self, tmp_path: Path, header_value: str
+    ) -> None:
+        """Malformed or negative Content-Length headers do not abort streaming."""
+        import io
+
+        target = tmp_path / "stream.bin"
+        response = Mock()
+        response.headers = {"Content-Length": header_value}
+        response.raw = io.BytesIO(b"streamed-payload")
+        response.raise_for_status.return_value = None
+
+        with patch("supervision.io.file.requests.get", return_value=response):
+            _download_to_file("https://example.com/stream.bin", target, stream=True)
+
+        assert target.read_bytes() == b"streamed-payload"
+        response.close.assert_called_once()
+
 
 FILE_1_CONTENT = """Line 1
 Line 2

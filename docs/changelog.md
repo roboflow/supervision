@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Video and utilities**: `download_assets` and `download_roboflow_dataset` now ignore missing, non-numeric and negative `Content-Length` headers when driving the progress bar, instead of crashing before the download starts. A valid header is still used for the total, and an unknown total shows the bytes downloaded so far. ([#3565](https://github.com/roboflow/supervision/pull/3565))
+
 ## Releases
 
 Each release links to its GitHub release page.

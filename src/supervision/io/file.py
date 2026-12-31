@@ -80,7 +80,11 @@ def _download_to_file(
                 if stream:
                     from tqdm.auto import tqdm
 
-                    file_size = int(response.headers.get("Content-Length", 0))
+                    raw_size = response.headers.get("Content-Length", "")
+                    try:
+                        file_size = max(0, int(raw_size))
+                    except (TypeError, ValueError):
+                        file_size = 0
                     with tqdm.wrapattr(
                         response.raw, "read", total=file_size, desc="", colour="#a351fb"
                     ) as raw_response:
