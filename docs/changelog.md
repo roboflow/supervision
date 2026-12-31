@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `detections_to_yolo_annotations` now rejects Python `bool` values in `class_id` with `ValueError` instead of silently exporting `False`/`True` as class indices `0`/`1`. Changed without a deprecation period because exporting boolean flags as class indices produced corrupted labels. ([#3570](https://github.com/roboflow/supervision/pull/3570))
+
 ## Releases
 
 Each release links to its GitHub release page.

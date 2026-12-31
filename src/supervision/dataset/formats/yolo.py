@@ -1348,7 +1348,7 @@ def detections_to_yolo_annotations(
 
         if class_id is None:
             raise ValueError(_YOLO_MISSING_CLASS_ID)
-        if not isinstance(class_id, (int, np.integer)):
+        if isinstance(class_id, bool) or not isinstance(class_id, (int, np.integer)):
             raise ValueError(
                 f"Detections class_id must be an integer for YOLO export, "
                 f"got {type(class_id)!r}."
