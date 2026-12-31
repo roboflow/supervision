@@ -1516,3 +1516,119 @@ class TestRepeatedTrackIds:
         assert result.tracker_id is not None
         assert result.tracker_id.tolist() == [1, 2, -1, -1]
         assert_allclose(result.xyxy, frame.xyxy[[0, 1, 3, 4]])
+
+
+class TestOrientedCornerRepresentations:
+    """Oriented corners arrive as `(N, 4, 2)` or flat `(N, 8)`; both must smooth."""
+
+    @staticmethod
+    def _flat_track(x: float, tracker_id: int = 7) -> Detections:
+        """Build one 10x10 tracked box carrying flat `(1, 8)` oriented corners."""
+        return Detections(
+            xyxy=np.array([[x, 0, x + 10, 10]], dtype=np.float32),
+            confidence=np.array([0.5]),
+            tracker_id=np.array([tracker_id]),
+            data={
+                ORIENTED_BOX_COORDINATES: np.array(
+                    [[x, 0, x + 10, 0, x + 10, 10, x, 10]], dtype=np.float32
+                )
+            },
+        )
+
+    def test_flat_corners_are_smoothed_without_error(self) -> None:
+        """Flat corners average like nested ones and stay flat in the output."""
+        smoother = DetectionsSmoother(length=2)
+        smoother.update_with_detections(self._flat_track(0))
+        result = smoother.update_with_detections(self._flat_track(2))
+
+        corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        assert corners.shape == (1, 8)
+        assert_allclose(corners, [[1, 0, 11, 0, 11, 10, 1, 10]])
+        assert_allclose(result.xyxy, [[1, 0, 11, 10]])
+
+    def test_mixed_representations_are_smoothed(self) -> None:
+        """A track switching between nested and flat corners keeps its geometry."""
+        smoother = DetectionsSmoother(length=2)
+        nested = self._flat_track(0)
+        nested.data[ORIENTED_BOX_COORDINATES] = np.asarray(
+            nested.data[ORIENTED_BOX_COORDINATES]
+        ).reshape(1, 4, 2)
+        smoother.update_with_detections(nested)
+        result = smoother.update_with_detections(self._flat_track(2))
+
+        corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        assert corners.shape == (1, 8)
+        assert_allclose(corners, [[1, 0, 11, 0, 11, 10, 1, 10]])
+
+    def test_unconfirmed_flat_corners_merge_without_shape_error(self) -> None:
+        """Confirmed and unconfirmed rows agree on the flat layout when merged."""
+        smoother = DetectionsSmoother(length=2)
+        frame = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [40, 0, 50, 10]], dtype=np.float32),
+            confidence=np.array([0.5, 0.9]),
+            tracker_id=np.array([7, -1]),
+            data={
+                ORIENTED_BOX_COORDINATES: np.array(
+                    [
+                        [0, 0, 10, 0, 10, 10, 0, 10],
+                        [40, 0, 50, 0, 50, 10, 40, 10],
+                    ],
+                    dtype=np.float32,
+                )
+            },
+        )
+
+        result = smoother.update_with_detections(frame)
+
+        corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        assert corners.shape == (2, 8)
+        assert_allclose(corners, np.asarray(frame.data[ORIENTED_BOX_COORDINATES]))
+
+    def test_unconfirmed_fallback_envelope_matches_flat_representation(self) -> None:
+        """Rows that lose their corners get the flat envelope the frame uses."""
+        smoother = DetectionsSmoother(length=2)
+        smoother.update_with_detections(_track(0, 0.5))
+        frame = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [40, 0, 50, 10]], dtype=np.float32),
+            tracker_id=np.array([7, -1]),
+            data={
+                ORIENTED_BOX_COORDINATES: np.array(
+                    [
+                        [0, 0, 10, 0, 10, 10, 0, 10],
+                        [40, 0, 50, 0, 50, 10, 40, 10],
+                    ],
+                    dtype=np.float32,
+                )
+            },
+        )
+
+        result = smoother.update_with_detections(frame)
+
+        corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        assert corners.shape == (2, 8)
+        assert_allclose(corners[0], [0, 0, 10, 0, 10, 10, 0, 10])
+
+    def test_tracks_last_seen_in_different_layouts_merge_without_error(self) -> None:
+        """Cached tracks ending in different layouts merge into one layout."""
+        smoother = DetectionsSmoother(length=2)
+        smoother.update_with_detections(
+            Detections(
+                xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+                tracker_id=np.array([7]),
+                data={
+                    ORIENTED_BOX_COORDINATES: np.array(
+                        [[[0, 0], [10, 0], [10, 10], [0, 10]]], dtype=np.float32
+                    )
+                },
+            )
+        )
+        smoother.update_with_detections(self._flat_track(40, tracker_id=8))
+
+        result = smoother.get_smoothed_detections()
+
+        corners = np.asarray(result.data[ORIENTED_BOX_COORDINATES])
+        assert corners.shape == (2, 4, 2)
+        assert_allclose(
+            corners.reshape(2, 8),
+            [[0, 0, 10, 0, 10, 10, 0, 10], [40, 0, 50, 0, 50, 10, 40, 10]],
+        )

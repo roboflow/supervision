@@ -242,15 +242,16 @@ class DetectionsSmoother:
             if unsmoothed.confidence is None:
                 smoothed.confidence = None
             if ORIENTED_BOX_COORDINATES in unsmoothed.data:
+                frame_corners = np.asarray(unsmoothed.data[ORIENTED_BOX_COORDINATES])
                 # A merged data field needs one row per detection. If history cannot
-                # supply oriented corners, use the smoothed axis-aligned envelope.
+                # supply oriented corners, use the smoothed axis-aligned envelope,
+                # in the representation this frame uses.
                 if ORIENTED_BOX_COORDINATES not in smoothed.data:
-                    smoothed.data[ORIENTED_BOX_COORDINATES] = smoothed.xyxy[
-                        :, [[0, 1], [2, 1], [2, 3], [0, 3]]
-                    ]
-                unsmoothed.data[ORIENTED_BOX_COORDINATES] = np.asarray(
-                    unsmoothed.data[ORIENTED_BOX_COORDINATES]
-                )
+                    corners = smoothed.xyxy[:, [[0, 1], [2, 1], [2, 3], [0, 3]]]
+                    if frame_corners.ndim == 2:
+                        corners = corners.reshape(-1, 8)
+                    smoothed.data[ORIENTED_BOX_COORDINATES] = corners
+                unsmoothed.data[ORIENTED_BOX_COORDINATES] = frame_corners
             # Both parts come from this frame, so their metadata cannot conflict.
             metadata = smoothed.metadata
             smoothed.metadata = {}
@@ -314,14 +315,20 @@ class DetectionsSmoother:
             for d in valid
             if ORIENTED_BOX_COORDINATES in d.data
         ]
-        if len(corner_sets) == len(valid) and len({c.shape for c in corner_sets}) == 1:
-            reference = corner_sets[0]
+        if len(corner_sets) == len(valid):
+            # The library accepts oriented corners as `(N, 4, 2)` or flat `(N, 8)`;
+            # normalize to `(N, 4, 2)` for alignment and averaging, then emit the
+            # representation the track's latest frame used.
+            normalized = [corners.reshape(-1, 4, 2) for corners in corner_sets]
+            reference = normalized[0]
             aligned = [
-                _align_oriented_corners(corners, reference) for corners in corner_sets
+                _align_oriented_corners(corners, reference) for corners in normalized
             ]
             smoothed_corners = np.mean(np.stack(aligned, axis=0), axis=0)
-            data[ORIENTED_BOX_COORDINATES] = smoothed_corners
             xyxy = xyxyxyxy_to_xyxy(smoothed_corners)
+            if corner_sets[-1].ndim == 2:
+                smoothed_corners = smoothed_corners.reshape(-1, 8)
+            data[ORIENTED_BOX_COORDINATES] = smoothed_corners
         else:
             data.pop(ORIENTED_BOX_COORDINATES, None)
 
@@ -349,8 +356,10 @@ class DetectionsSmoother:
         `confidence` is averaged only over frames that carry it; frames with
         `confidence=None` are excluded. When every valid frame carries compatible
         oriented-box corners, those corners are aligned and averaged too, and
-        `xyxy` is derived from their resulting envelope. Mixed or incompatible
-        oriented-box metadata is dropped to keep the returned geometry consistent.
+        `xyxy` is derived from their resulting envelope. Mixed `(N, 4, 2)` and
+        `(N, 8)` representations are accepted; only genuinely incompatible or
+        malformed oriented-box metadata is dropped to keep the returned geometry
+        consistent.
         Every other field, such as `class_id`, `data` and `metadata`, is taken from
         the track's most recent frame.
         Returns `None` when the track is unknown or its entire window is empty.
@@ -458,6 +467,27 @@ class DetectionsSmoother:
                 for key in list(track.data):
                     if key not in common_data_keys:
                         del track.data[key]
+
+            if ORIENTED_BOX_COORDINATES in common_data_keys:
+                # Oriented corners arrive as `(N, 4, 2)` or flat `(N, 8)`, and
+                # each cached track may end in a different representation.
+                # `Detections.merge` vstacks data rows, which fails on mixed
+                # ranks, so normalize all rows to the first track's layout.
+                layouts = {
+                    np.asarray(track.data[ORIENTED_BOX_COORDINATES]).ndim
+                    for track in tracked_detections
+                }
+                if len(layouts) > 1:
+                    target_ndim = np.asarray(
+                        tracked_detections[0].data[ORIENTED_BOX_COORDINATES]
+                    ).ndim
+                    for track in tracked_detections:
+                        corners = np.asarray(track.data[ORIENTED_BOX_COORDINATES])
+                        track.data[ORIENTED_BOX_COORDINATES] = (
+                            corners.reshape(-1, 4, 2)
+                            if target_ndim == 3
+                            else corners.reshape(-1, 8)
+                        )
 
         metadata = tracked_detections[0].metadata if tracked_detections else {}
         # Whether all tracks hold the same objects, which need no comparison to merge.

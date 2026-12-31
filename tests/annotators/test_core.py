@@ -1883,6 +1883,50 @@ class TestAnnotatorRoiAndStripOptimizations:
         assert result.shape == shape
 
 
+class TestFlatOrientedBoxCorners:
+    """Annotators must accept oriented corners in the flat `(N, 8)` layout too."""
+
+    SCENE = np.zeros((100, 100, 3), dtype=np.uint8)
+
+    def test_oriented_box_annotator_accepts_flat_corners(self) -> None:
+        """Flat corners draw the same outline as the nested layout."""
+        detections = Detections(
+            xyxy=np.array([[20, 20, 80, 80]], dtype=np.float32),
+            class_id=np.array([0]),
+            data={
+                ORIENTED_BOX_COORDINATES: np.array(
+                    [[20, 20, 80, 20, 80, 80, 20, 80]], dtype=np.float32
+                )
+            },
+        )
+
+        annotated = OrientedBoxAnnotator().annotate(
+            scene=self.SCENE.copy(), detections=detections
+        )
+
+        assert annotated.sum() > 0
+
+    def test_comparison_annotator_accepts_flat_corners(self) -> None:
+        """Flat corners build the comparison mask without a shape error."""
+        detections = Detections(
+            xyxy=np.array([[20, 20, 80, 80]], dtype=np.float32),
+            class_id=np.array([0]),
+            data={
+                ORIENTED_BOX_COORDINATES: np.array(
+                    [[20, 20, 80, 20, 80, 80, 20, 80]], dtype=np.float32
+                )
+            },
+        )
+
+        annotated = ComparisonAnnotator().annotate(
+            scene=self.SCENE.copy(),
+            detections_1=detections,
+            detections_2=Detections.empty(),
+        )
+
+        assert annotated.sum() > 0
+
+
 class TestOrientedBoxAnnotatorCornerLayouts:
     """`OrientedBoxAnnotator` reads the corners from each supported layout."""
 
