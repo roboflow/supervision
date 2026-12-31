@@ -1048,3 +1048,64 @@ class TestFromMediapipeHandedness:
 
         assert key_points.class_id is None
         assert HANDEDNESS_SCORE_DATA_FIELD not in key_points.data
+
+
+@pytest.mark.parametrize(
+    ("keypoints", "match"),
+    [
+        pytest.param(
+            [
+                {"x": 10, "y": 10, "confidence": 0.9, "class_id": 2},
+                {"x": 99, "y": 99, "confidence": 0.5, "class_id": -1},
+            ],
+            "non-negative",
+            id="negative-class-id",
+        ),
+        pytest.param(
+            [
+                {"x": 10, "y": 10, "confidence": 0.9, "class_id": 1},
+                {"x": 20, "y": 20, "confidence": 0.8, "class_id": 1},
+            ],
+            "must not repeat",
+            id="duplicate-class-id",
+        ),
+        pytest.param(
+            [{"x": 10, "y": 10, "confidence": 0.9, "class_id": True}],
+            "non-negative integer",
+            id="bool-class-id",
+        ),
+        pytest.param(
+            [
+                {
+                    "x": 10,
+                    "y": 10,
+                    "confidence": 0.9,
+                    "class_id": np.timedelta64(1, "ns"),
+                }
+            ],
+            "non-negative integer",
+            id="timedelta-class-id",
+        ),
+    ],
+)
+def test_from_inference_rejects_invalid_keypoint_class_id(
+    keypoints: list[dict[str, Any]], match: str
+) -> None:
+    """Negative, duplicate, and boolean key point class_ids raise ValueError."""
+    result = {
+        "predictions": [
+            {
+                "x": 50,
+                "y": 50,
+                "width": 20,
+                "height": 20,
+                "class": "person",
+                "class_id": 0,
+                "confidence": 0.9,
+                "keypoints": keypoints,
+            }
+        ]
+    }
+
+    with pytest.raises(ValueError, match=match):
+        KeyPoints.from_inference(result)

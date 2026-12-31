@@ -592,12 +592,13 @@ class KeyPoints:
                 prediction has a non-`None` object confidence; if any prediction
                 omits it or sets it to `None`, the field is `None` for the batch and
                 `as_detections()` uses keypoint-confidence means for all predictions.
-                Two-value keypoints have `keypoint_confidence=None`. Omitted key
-                points are zero-filled slots.
+                Omitted key points are zero-filled slots.
 
         Raises:
             ValueError: If `inference_result` is a list.
             ValueError: If `num_keypoints` is not positive.
+            ValueError: If a key point `class_id` is not a non-negative integer or
+                repeats within a prediction.
             ValueError: If `num_keypoints` cannot contain the retained key point
                 indices.
 
@@ -666,6 +667,31 @@ class KeyPoints:
             ]
             for prediction in predictions
         ]
+        # Slots index the joint axis directly: NumPy would wrap a negative index
+        # onto a valid key point, and a repeated class_id would overwrite an earlier
+        # joint in the same prediction.
+        normalized_slots: list[list[int]] = []
+        for object_slots in slots:
+            seen_slots: set[int] = set()
+            clean_slots: list[int] = []
+            for slot in object_slots:
+                if isinstance(slot, (bool, np.bool_, np.timedelta64)) or not isinstance(
+                    slot, (int, np.integer)
+                ):
+                    raise ValueError(
+                        "Key point class_id must be a non-negative integer."
+                    )
+                slot_index = int(slot)
+                if slot_index < 0:
+                    raise ValueError("Key point class_id must be non-negative.")
+                if slot_index in seen_slots:
+                    raise ValueError(
+                        "Key point class_id must not repeat within a prediction."
+                    )
+                seen_slots.add(slot_index)
+                clean_slots.append(slot_index)
+            normalized_slots.append(clean_slots)
+        slots = normalized_slots
         keypoint_count = max(
             (max(object_slots) + 1 for object_slots in slots if object_slots),
             default=0,
