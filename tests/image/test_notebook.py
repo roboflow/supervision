@@ -146,6 +146,43 @@ def _plot_single_item_grid(image: Image.Image) -> None:
         pytest.param(_plot_single_item_grid, id="grid"),
     ],
 )
+def test_plot_rgb_png_preserves_color_key(
+    monkeypatch: pytest.MonkeyPatch,
+    plot: Callable[[Image.Image], None],
+) -> None:
+    """Only the pixel matching the RGB transparency key becomes transparent."""
+    import matplotlib.pyplot as plt
+
+    red = (255, 0, 0)
+    image = Image.new("RGB", (2, 1), red)
+    image.putpixel((1, 0), (0, 0, 255))
+    png = BytesIO()
+    image.save(png, format="PNG", transparency=red)
+    png.seek(0)
+    monkeypatch.setattr(plt, "show", lambda: None)
+
+    with Image.open(png) as source:
+        plot(source)
+
+        assert source.mode == "RGB"
+        assert source.info["transparency"] == red
+        assert source.tobytes() == image.tobytes()
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    plt.close(figure)
+    np.testing.assert_array_equal(
+        drawn.get_array(), [[[255, 0, 0, 0], [0, 0, 255, 255]]]
+    )
+
+
+@pytest.mark.parametrize(
+    "plot",
+    [
+        pytest.param(plot_image, id="single"),
+        pytest.param(_plot_single_item_grid, id="grid"),
+    ],
+)
 @pytest.mark.parametrize(
     "transparency",
     [
