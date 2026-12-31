@@ -1814,6 +1814,49 @@ class TestDetectionsFuse:
         np.testing.assert_allclose(actual_corners, first, atol=1e-12)
         np.testing.assert_array_equal(result.data["name"], ["a"])
 
+    @pytest.mark.parametrize(
+        ("list_value", "array_value", "expected_shape"),
+        [
+            pytest.param(
+                [np.array([[0, 0], [10, 0], [10, 10]])],
+                np.array([[[1, 1], [11, 1], [11, 11], [1, 11]]]),
+                (3, 2),
+                id="mismatched-inner-shape",
+            ),
+            pytest.param(
+                [np.array([1, 2, 3])],
+                np.array([4]),
+                (3,),
+                id="mismatched-ndim",
+            ),
+        ],
+    )
+    def test_fuse_preserves_ragged_list_for_incompatible_list_and_array_data(
+        self,
+        list_value: list[np.ndarray],
+        array_value: np.ndarray,
+        expected_shape: tuple[int, ...],
+    ) -> None:
+        """Shape-incompatible list and ndarray data stay lists instead of crashing."""
+        first = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            confidence=np.array([0.9], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int16),
+            data={"poly": list_value},
+        )
+        second = Detections(
+            xyxy=np.array([[1, 1, 11, 11]], dtype=np.float32),
+            confidence=np.array([0.8], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int16),
+            data={"poly": array_value},
+        )
+
+        result = Detections.fuse(first, second)
+
+        assert isinstance(result.data["poly"], list)
+        assert len(result.data["poly"]) == 1
+        assert result.data["poly"][0].shape == expected_shape
+
     def test_fuse_retains_only_shared_equal_collection_metadata(self) -> None:
         """Unequal or one-sided metadata is dropped without modifying the inputs."""
         a = _pair(metadata={"image": "scene", "model": "a", "extra": 1})
