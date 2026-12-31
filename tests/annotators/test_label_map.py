@@ -138,6 +138,28 @@ class TestLabelMapAnnotator:
         assert not result[0, 1].any()
 
     @pytest.mark.parametrize(
+        "label_map",
+        [
+            pytest.param(np.ma.array([[0, 1], [2, 0]], mask=True), id="all-masked"),
+            pytest.param(
+                np.ma.array([[0, 1 << 30], [2, 0]], mask=True), id="hidden-wide-span"
+            ),
+        ],
+    )
+    def test_draws_nothing_for_fully_masked_label_map(
+        self, label_map: np.ma.MaskedArray
+    ) -> None:
+        """A label map whose entries are all masked leaves the scene unchanged."""
+        scene = np.full((2, 2, 3), 17, dtype=np.uint8)
+        before = scene.copy()
+        annotator = sv.LabelMapAnnotator(color=PALETTE, opacity=1.0)
+
+        result = annotator.annotate(scene, label_map)
+
+        assert result is scene
+        np.testing.assert_array_equal(result, before)
+
+    @pytest.mark.parametrize(
         ("opacity", "expected"),
         [
             pytest.param(
