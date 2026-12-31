@@ -1316,6 +1316,10 @@ def test_gemini_truncated_recovery_ignores_braces_in_strings(
             id="string-array-entry-with-braces",
         ),
         pytest.param(
+            '["{", {"box_2d":[100,200,300,400],"label":"dog"}, {"box_2d":[500',
+            id="string-array-entry-with-unmatched-brace",
+        ),
+        pytest.param(
             '[{"label":"}",}, {"box_2d":[100,200,300,400],"label":"dog"}]',
             id="malformed-object-with-quoted-brace",
         ),

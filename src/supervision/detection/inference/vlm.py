@@ -1623,6 +1623,16 @@ def _recover_gemini_json_objects(text: str) -> list[Any]:
     index = 0
     while index < len(text):
         char = text[index]
+        if char == '"' and depth == 0:
+            # Skip complete standalone JSON string entries (followed by a delimiter)
+            # so unmatched braces inside them cannot skew depth tracking.
+            try:
+                _, end = decoder.raw_decode(text, index)
+            except ValueError:
+                end = -1
+            if end != -1 and text[end:].lstrip()[:1] in ("", ",", "]"):
+                index = end
+                continue
         if char == "{":
             if depth == 0:
                 try:
