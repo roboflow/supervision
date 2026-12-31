@@ -1516,7 +1516,9 @@ class CompactMask:
 
         for mask_idx in range(num_masks):
             # Clip padded masks to the requested canvas before scanning bounds.
-            mask = np.asarray(masks[mask_idx, :img_h, :img_w], dtype=np.bool_)
+            mask = np.asarray(
+                np.ma.filled(masks[mask_idx, :img_h, :img_w], False), dtype=np.bool_
+            )
             bounds = _true_bounds(mask)
             if bounds is None:
                 rles.append(empty_rle.copy())

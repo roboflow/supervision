@@ -3571,7 +3571,8 @@ class Detections:
         The dense :attr:`~supervision.detection.core.Detections.mask` field
         (``NDArray[np.bool_]``) is converted to a
         :class:`~supervision.detection.shapes.compact_mask.CompactMask` without changing
-        mask pixels. When :attr:`~supervision.detection.core.Detections.mask` is
+        mask pixels, except that hidden entries of a NumPy ``MaskedArray`` are treated
+        as background. When :attr:`~supervision.detection.core.Detections.mask` is
         already a
         :class:`~supervision.detection.shapes.compact_mask.CompactMask` or is ``None``,
         the instance is returned unchanged.

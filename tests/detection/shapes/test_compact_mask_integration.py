@@ -58,8 +58,8 @@ class TestConstruction:
         with pytest.raises(ValueError, match="mask must contain"):
             Detections(xyxy=xyxy, mask=cm)
 
-    def test_to_compact_masks_preserves_masked_array_data(self) -> None:
-        """Preserve the underlying boolean pixels accepted by the RLE encoder."""
+    def test_to_compact_masks_hides_masked_array_pixels(self) -> None:
+        """Encode hidden pixels as background, as `Detections.merge` does."""
         pixels = np.array([[[True, False], [False, False]]])
         masks = np.ma.array(pixels, mask=pixels)
         detections = Detections(xyxy=np.array([[0, 0, 1, 1]]), mask=masks)
@@ -67,7 +67,7 @@ class TestConstruction:
         compact = detections.to_compact_masks()
 
         assert isinstance(compact.mask, CompactMask)
-        np.testing.assert_array_equal(compact.mask.to_dense(), pixels)
+        np.testing.assert_array_equal(compact.mask.to_dense(), np.zeros_like(pixels))
 
 
 class TestFiltering:

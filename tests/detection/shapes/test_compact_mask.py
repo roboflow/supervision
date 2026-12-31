@@ -2849,3 +2849,22 @@ class TestFromDenseTight:
         assert cm.offsets.tolist() == [[3, 6]]
         assert cm._crop_shapes.tolist() == [[3, 4]]
         np.testing.assert_array_equal(cm.to_dense(), padded[:, :12, :12])
+
+
+@pytest.mark.parametrize("path", ["from_dense", "to_compact_masks"])
+def test_masked_array_hidden_pixels_stay_background(path: str) -> None:
+    """Hidden pixels of a `MaskedArray` must not turn back into foreground."""
+    masks = np.ma.array(
+        [[[True, True], [True, False]], [[True, True], [True, True]]],
+        mask=[[[False, True], [True, False]], [[True, True], [True, True]]],
+    )
+    xyxy = np.array([[0, 0, 1, 1], [0, 0, 1, 1]])
+
+    if path == "from_dense":
+        compact = CompactMask.from_dense(masks, xyxy, image_shape=(2, 2))
+    else:
+        detections = Detections(xyxy=xyxy, mask=masks).to_compact_masks()
+        assert isinstance(detections.mask, CompactMask)
+        compact = detections.mask
+
+    np.testing.assert_array_equal(compact.to_dense(), masks.filled(False))
