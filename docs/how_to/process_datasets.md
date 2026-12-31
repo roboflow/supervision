@@ -548,20 +548,20 @@ sv.plot_images_grid(
 
 === "YOLO"
 
-    [`sv.DetectionDataset.as_yolo`](https://supervision.roboflow.com/datasets/#supervision.dataset.core.DetectionDataset.as_yolo) exports images and [YOLO](https://roboflow.com/formats/yolov8-pytorch-txt) labels without removing old files. Reusing directories after reshuffling can leave the same image in both training and validation.
+    We can do so using the [`sv.DetectionDataset.as_yolo`](https://supervision.roboflow.com/datasets/#supervision.dataset.core.DetectionDataset.as_yolo) method to save annotations in [YOLO](https://roboflow.com/formats/yolov8-pytorch-txt) format.
 
-    This example saves the [splits above](#split-dataset) in a temporary directory. To keep the files, use a new or empty directory for each run.
+    Use new or empty output directories for each run. `as_yolo()` leaves old files in place, so reshuffling and exporting again can put the same image in both training and validation.
 
     ```python
-    from tempfile import TemporaryDirectory
+    import supervision as sv
 
-    with TemporaryDirectory() as root:
-        for name, subset in [("train", ds_train), ("val", ds_valid), ("test", ds_test)]:
-            subset.as_yolo(
-                images_directory_path=f"{root}/{name}/images",
-                annotations_directory_path=f"{root}/{name}/labels",
-                data_yaml_path=f"{root}/{name}/data.yaml",
-            )
+    ds = sv.DetectionDataset(...)
+
+    ds.as_yolo(
+        images_directory_path="<IMAGE_DIRECTORY_PATH>",
+        annotations_directory_path="<ANNOTATIONS_DIRECTORY_PATH>",
+        data_yaml_path="<DATA_YAML_PATH>",
+    )
     ```
 
 === "Pascal VOC"
