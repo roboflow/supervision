@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: `sv.metrics.MeanAverageRecall` now ranks predictions per image and class before computing overlaps. This can reduce peak memory when many predictions of one class exceed the largest detection limit.
+- **Datasets and metrics**: `sv.metrics.MeanAverageRecall` now ranks predictions per image and class before computing overlaps. This can reduce peak memory when many predictions of one class exceed the largest detection limit. ([#3585](https://github.com/roboflow/supervision/pull/3585))
 
 ## Releases
 
