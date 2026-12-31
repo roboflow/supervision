@@ -6,7 +6,8 @@ Call with a source path, target path and callback. Outputs: A processed video wi
 effort audio remuxing when requested. Failure: Setup errors propagate before processing.
 After worker shutdown, a callback error takes precedence over reader and writer errors,
 which are reported as `RuntimeError` when raised. Failed audio remuxing logs a warning
-and leaves the processed video without audio. Used by: The package-level video API.
+and leaves the processed video without audio. An atomic run leaves an existing target
+unchanged when it fails. Used by: The package-level video API.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ def process_video(
     show_progress: bool = False,
     progress_message: str = "Processing video",
     preserve_audio: bool = False,
+    atomic: bool = False,
 ) -> None:
     """Process video frames asynchronously using a threaded pipeline.
 
@@ -92,6 +94,11 @@ def process_video(
             video's end are dropped. Packets are copied whole, so a packet that
             starts before the cutoff can extend past it by less than its duration.
             Default is False.
+        atomic: If True, write to a partial file in the target's folder and move it to
+            `target_path` once processing and any audio copy are done. If processing
+            fails, the partial file is removed and an existing target stays unchanged.
+            A failed audio copy still replaces it, with a video without audio. See
+            :class:`~supervision.video.sink.VideoSink`. Default is False.
 
     Returns:
         None
@@ -101,7 +108,14 @@ def process_video(
             :meth:`~supervision.video.info.VideoInfo.from_video_path` raises it as
             `Exception(f"Could not open video at {source_path}")` before any thread
             starts.
-        ValueError: If `source_path` and `target_path` refer to the same file.
+        ValueError: If `source_path` and `target_path` refer to the same file, or if
+            `atomic` is True and `target_path` names a numbered image sequence.
+        PermissionError: If `atomic` is True and `target_path` exists but is not a
+            writable file.
+        OSError: If `atomic` is True and the file holds fewer frames than were
+            written, for example because the disk is full.
+        OSError: If `atomic` is True and the finished video cannot be moved to
+            `target_path`. It is kept, and the message names its path.
         RuntimeError: If the reader thread fails to open or decode the source
             video, raised as `RuntimeError(f"Reader thread raised: {exc!r}")`
             from the reader exception. A decoder error recorded by the PyAV
@@ -227,7 +241,14 @@ def process_video(
                 writer_exception = exc
 
     reader_worker = threading.Thread(target=reader_thread, daemon=True)
-    with VideoSink(target_path=target_path, video_info=video_info) as video_sink:
+    with VideoSink(
+        target_path=target_path, video_info=video_info, atomic=atomic
+    ) as video_sink:
+        if atomic and preserve_audio:
+            # Add the audio before the swap, so the target never holds a silent video.
+            video_sink._before_replace = lambda partial_path: _mux_audio(
+                source_path=source_path, video_path=partial_path
+            )
         writer_worker = threading.Thread(
             target=writer_thread,
             args=(video_sink,),
@@ -295,5 +316,5 @@ def process_video(
                     f"Writer thread raised: {writer_exception!r}"
                 ) from writer_exception
 
-    if preserve_audio:
+    if preserve_audio and not atomic:
         _mux_audio(source_path=source_path, video_path=target_path)

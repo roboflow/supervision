@@ -637,7 +637,7 @@ def test_process_video_enqueues_writer_sentinel_and_waits_for_writer(
     class FakeVideoSink:
         """Minimal sink context manager used to verify shutdown ordering."""
 
-        def __init__(self, target_path: str, video_info: object) -> None:
+        def __init__(self, target_path: str, video_info: object, atomic: bool) -> None:
             """Store constructor arguments for completeness."""
             self.target_path = target_path
             self.video_info = video_info
@@ -841,7 +841,7 @@ def test_process_video_does_not_drain_reader_queue_after_callback_failure(
     class FakeVideoSink:
         """Minimal sink context manager used to verify shutdown ordering."""
 
-        def __init__(self, target_path: str, video_info: object) -> None:
+        def __init__(self, target_path: str, video_info: object, atomic: bool) -> None:
             """Store constructor arguments for completeness."""
             self.target_path = target_path
             self.video_info = video_info
@@ -1354,3 +1354,58 @@ def test_process_video_no_audio_by_default(
         callback=lambda frame, idx: frame,
     )
     mock_mux.assert_not_called()
+
+
+class TestProcessVideoAtomic:
+    """An atomic run replaces the target once, with the final video."""
+
+    @pytest.fixture
+    def target(self, tmp_path: Path) -> Path:
+        """Provide an earlier output, alone in its folder."""
+        path = tmp_path / "output" / "target.mp4"
+        path.parent.mkdir()
+        path.write_bytes(b"earlier output")
+        return path
+
+    def test_callback_failure_keeps_target(
+        self, dummy_video_path: str, target: Path
+    ) -> None:
+        """A callback error is raised unchanged and the earlier output survives."""
+
+        def callback(frame: npt.NDArray[np.uint8], index: int) -> npt.NDArray[np.uint8]:
+            """Fail after a few frames are written."""
+            if index == 5:
+                raise ValueError("model crashed")
+            return frame
+
+        with pytest.raises(ValueError, match="model crashed"):
+            process_video(dummy_video_path, str(target), callback, atomic=True)
+
+        assert target.read_bytes() == b"earlier output"
+        assert os.listdir(target.parent) == ["target.mp4"]
+
+    def test_target_changes_only_after_audio_step(
+        self, monkeypatch: pytest.MonkeyPatch, dummy_video_path: str, target: Path
+    ) -> None:
+        """Audio is added before the swap, so no silent video reaches the target."""
+        target_during_audio_step: list[bytes] = []
+
+        def record_target(source_path: str, video_path: str) -> None:
+            """Record the target while audio is added to the partial video."""
+            assert os.path.exists(video_path)
+            target_during_audio_step.append(target.read_bytes())
+
+        monkeypatch.setattr("supervision.video.process._mux_audio", record_target)
+
+        process_video(
+            source_path=dummy_video_path,
+            target_path=str(target),
+            callback=lambda frame, _: frame,
+            max_frames=4,
+            preserve_audio=True,
+            atomic=True,
+        )
+
+        assert target_during_audio_step == [b"earlier output"]
+        assert len(list(get_video_frames_generator(str(target)))) == 4
+        assert os.listdir(target.parent) == ["target.mp4"]
