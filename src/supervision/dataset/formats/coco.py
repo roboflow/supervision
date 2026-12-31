@@ -625,6 +625,7 @@ def detections_to_coco_annotations(
     max_image_area_percentage: float = 1.0,
     approximation_percentage: float = 0.75,
     is_obb: bool = False,
+    resolution_wh: tuple[int, int] | None = None,
 ) -> tuple[list[CocoDict], int]:
     """Convert :class:`~supervision.detection.core.Detections` to COCO ``annotations``
     entries.
@@ -653,7 +654,11 @@ def detections_to_coco_annotations(
             ``detections.data["xyxyxyxy"]`` as a four-point ``segmentation``
             polygon. The area is the rotated one unless ``detections.data`` holds
             a finite ``area``. ``bbox`` stays axis-aligned. Masks, stored
-            segmentations and the polygon options above are ignored.
+            segmentations and the polygon options above are ignored. Rows with
+            ``iscrowd=1`` are written as RLE of the oriented box instead, because
+            COCO does not allow polygons for crowds.
+        resolution_wh: Width and height of the image. Required only when
+            ``is_obb=True`` and a detection has ``iscrowd=1``.
 
     Returns:
         A ``(coco_annotations, next_annotation_id)`` tuple, where
@@ -664,6 +669,8 @@ def detections_to_coco_annotations(
         ValueError: If ``is_obb=True`` and non-empty detections lack
             ``data["xyxyxyxy"]``, its shape is neither ``(N, 4, 2)`` nor
             ``(N, 8)``, or a coordinate is not finite.
+        ValueError: If ``is_obb=True``, a detection has ``iscrowd=1`` and
+            ``resolution_wh`` is ``None``.
 
     Note:
         For ``iscrowd=0`` annotations, ``segmentation`` is a
@@ -744,7 +751,25 @@ def detections_to_coco_annotations(
         segmentation: list[list[float]] | dict[str, list[int]] = []
         if oriented_corners is not None:
             iscrowd = int(np.asarray(data.get("iscrowd", 0)).item())
-            segmentation = [oriented_corners[index].reshape(-1).tolist()]
+            if iscrowd:
+                # COCO readers expect RLE, not polygons, for crowd annotations.
+                if resolution_wh is None:
+                    raise ValueError(
+                        "`resolution_wh` is required to write `iscrowd=1` detections "
+                        "as RLE when `is_obb=True`."
+                    )
+                crowd_mask = polygon_to_mask(
+                    oriented_corners[index], resolution_wh=resolution_wh
+                )
+                segmentation = {
+                    "counts": cast(
+                        list[int],
+                        mask_to_rle(mask=crowd_mask.astype(bool), compressed=False),
+                    ),
+                    "size": list(crowd_mask.shape[:2]),
+                }
+            else:
+                segmentation = [oriented_corners[index].reshape(-1).tolist()]
         elif mask is not None:
             mask_bool = mask
             if "iscrowd" in data:
@@ -1206,7 +1231,7 @@ def save_coco_annotations(
             ``detections.data["xyxyxyxy"]`` as four-point ``segmentation``
             polygons. The area is the rotated one unless ``detections.data`` holds
             a finite ``area``. Masks, stored segmentations and the polygon options
-            above are ignored.
+            above are ignored. Rows with ``iscrowd=1`` are written as RLE.
 
     Returns:
         A ``(next_image_id, next_annotation_id)`` tuple. The returned values
@@ -1298,6 +1323,7 @@ def save_coco_annotations(
             max_image_area_percentage=max_image_area_percentage,
             approximation_percentage=approximation_percentage,
             is_obb=is_obb,
+            resolution_wh=(image_width, image_height),
         )
 
         coco_annotations.extend(coco_annotation)

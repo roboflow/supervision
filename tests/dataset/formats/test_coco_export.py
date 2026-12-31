@@ -27,6 +27,8 @@ from supervision.dataset.formats.coco import (
     detections_to_coco_annotations,
     save_coco_annotations,
 )
+from supervision.detection.shapes.converters import rle_to_mask
+from supervision.io.file import read_json_file
 from tests.dataset.formats.helpers import mock_coco_annotation
 
 
@@ -1633,11 +1635,44 @@ class TestCocoExportOrientedBoxes:
         )
 
         annotations, _ = detections_to_coco_annotations(
-            detections=detections, image_id=1, annotation_id=1, is_obb=True
+            detections=detections,
+            image_id=1,
+            annotation_id=1,
+            is_obb=True,
+            resolution_wh=(100, 100),
         )
 
         assert [row["area"] for row in annotations] == [123, 400]
         assert [row["iscrowd"] for row in annotations] == [0, 1]
+
+    def test_crowd_rows_are_written_as_rle(self, tmp_path: Path) -> None:
+        """COCO needs RLE for crowds, so only non-crowd rows keep the polygon."""
+        dataset = _oriented_dataset(
+            tmp_path, _oriented_detections(**{ISCROWD_DATA_FIELD: np.array([0, 1])})
+        )
+        annotations_path = str(tmp_path / "annotations.json")
+        dataset.as_coco(annotations_path=annotations_path, is_obb=True)
+
+        ship, plane = read_json_file(annotations_path)["annotations"]
+
+        assert ship["segmentation"] == [[50, 10, 90, 50, 50, 90, 10, 50]]
+        assert plane["iscrowd"] == 1
+        assert plane["segmentation"]["size"] == [100, 100]
+        mask = rle_to_mask(plane["segmentation"]["counts"], resolution_wh=(100, 100))
+        # Inside the rotated body, then inside its upright envelope only.
+        assert mask[25, 35]
+        assert not mask[12, 22]
+        # Rasterizing includes boundary pixels, so allow for the outline.
+        np.testing.assert_allclose(mask.sum(), 400, rtol=0.15)
+
+    def test_crowd_rows_without_resolution_raise(self) -> None:
+        """RLE needs the image size, so a direct call must supply it."""
+        detections = _oriented_detections(**{ISCROWD_DATA_FIELD: np.array([0, 1])})
+
+        with pytest.raises(ValueError, match="resolution_wh"):
+            detections_to_coco_annotations(
+                detections=detections, image_id=1, annotation_id=1, is_obb=True
+            )
 
     def test_ignores_mask_with_warning(self) -> None:
         """A mask is replaced by the corners, and the export says so."""

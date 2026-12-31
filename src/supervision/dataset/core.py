@@ -1789,7 +1789,8 @@ class DetectionDataset(BaseDataset):
                 `detections.data["xyxyxyxy"]` as four-point `segmentation`
                 polygons and uses the rotated area, unless `detections.data`
                 holds a finite `area`. `bbox` stays axis-aligned, as COCO requires.
-                Masks and stored segmentations are ignored.
+                Masks and stored segmentations are ignored. Detections with
+                `iscrowd=1` are written as RLE, as COCO requires for crowds.
                 :meth:`~supervision.dataset.core.DetectionDataset.from_coco` reads
                 these polygons as masks, not as oriented boxes.
 
