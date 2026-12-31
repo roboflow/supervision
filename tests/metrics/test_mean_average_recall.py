@@ -3,6 +3,7 @@ from collections.abc import Callable
 from functools import partial
 from threading import Lock
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from supervision.config import (
     ORIENTED_BOX_COORDINATES,
 )
 from supervision.detection.core import Detections
+from supervision.detection.overlap.iou import oriented_box_iou_batch
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.metrics import (
     F1Score,
@@ -27,6 +29,7 @@ from supervision.metrics.utils.object_size import (
     get_detection_areas,
 )
 from supervision.utils.internal import SupervisionWarnings
+from tests.helpers import peak_traced_bytes
 from tests.metrics.coco_reference import evaluate_detections
 
 
@@ -246,6 +249,171 @@ class TestMeanAverageRecallTargetSelection:
 
 class TestMeanAverageRecallConfidenceMatching:
     """Verify COCO confidence-ordered matching across mAR geometries."""
+
+    def test_limit_accepts_masked_array(self) -> None:
+        """The cutoff honors the same masked limit array as matching."""
+        boxes = np.array([[0, 0, 2, 2], [2, 0, 4, 2]])
+        predictions = Detections(
+            xyxy=boxes, class_id=np.zeros(2, dtype=int), confidence=np.array([0.9, 0.8])
+        )
+        target = predictions[1:]
+        assert isinstance(target, Detections)
+        metric = MeanAverageRecall()
+        metric.max_detections = np.ma.array([1], dtype=np.int32)
+
+        result = metric.update(predictions, target).compute()
+
+        np.testing.assert_array_equal(result.recall_scores, [0.0])
+
+    def test_ranked_compact_masks_share_encoded_runs_and_crops(self) -> None:
+        """Select compact predictions in rank order, sharing runs and cached crops."""
+        crop = np.indices((8, 8)).sum(axis=0) % 2 == 0
+        masks = CompactMask.from_crops(
+            [crop, ~crop, crop],
+            offsets=np.zeros((3, 2), dtype=np.int32),
+            image_shape=(8, 8),
+            cache_crops=True,
+        )
+        predictions = Detections(
+            xyxy=masks.bbox_xyxy,
+            mask=masks,
+            class_id=np.zeros(3, dtype=int),
+            confidence=np.array([0.1, 0.5, 0.9]),
+        )
+        target = predictions[0:1]
+        assert isinstance(target, Detections)
+        metric = MeanAverageRecall(MetricTarget.MASKS)
+        metric.max_detections = np.array([2])
+
+        with patch.object(
+            metric, "_compute_iou_matrix", wraps=metric._compute_iou_matrix
+        ) as iou:
+            result = metric.update(predictions, target).compute()
+
+        selected = iou.call_args.args[1]
+        assert isinstance(selected, CompactMask)
+        assert selected._cached_crops is not None
+        assert masks._cached_crops is not None
+        for row, source in enumerate([2, 1]):
+            assert selected._rles[row] is masks._rles[source]
+            assert selected._cached_crops[row] is masks._cached_crops[source]
+        np.testing.assert_array_equal(result.recall_scores, [1.0])
+
+    def test_oriented_cutoff_preserves_mixed_coordinate_precision(self) -> None:
+        """A discarded non-finite row must not switch the overlap precision."""
+        origin = 2**53
+        corners = np.array([[[0, 0], [2, 0], [2, 3], [0, 3]]]) + np.array([origin, 0])
+        target_corners = corners + np.array([1, 0])
+        prediction_corners = np.vstack(
+            [corners, np.full_like(corners, np.nan, dtype=float)]
+        )
+        boxes = np.array([[0, 0, 2, 3]])
+        targets = Detections(
+            xyxy=boxes,
+            class_id=np.array([0]),
+            data={ORIENTED_BOX_COORDINATES: target_corners},
+        )
+        predictions = Detections(
+            xyxy=np.repeat(boxes, 2, axis=0),
+            class_id=np.array([0, 0]),
+            confidence=np.array([0.9, 0.1]),
+            data={ORIENTED_BOX_COORDINATES: prediction_corners},
+        )
+        metric = MeanAverageRecall(MetricTarget.ORIENTED_BOUNDING_BOXES)
+        metric.max_detections = np.array([1])
+
+        result = metric.update(predictions, targets).compute()
+
+        overlap = oriented_box_iou_batch(target_corners, prediction_corners)[0, 0]
+        np.testing.assert_array_equal(
+            result.recall_per_class[0, 0], overlap >= result.iou_thresholds
+        )
+
+    @pytest.mark.parametrize("ranked", [True, False])
+    def test_top_dense_masks_do_not_need_a_second_stack(self, ranked: bool) -> None:
+        """Keep the last eligible match without copying every retained mask at once."""
+        masks = np.zeros((101, 256, 256), dtype=bool)
+        masks[:, :4, :4] = True
+        masks[99] = False
+        masks[99, 4:8, 4:8] = True
+        boxes = np.tile([0, 0, 4, 4], (101, 1))
+        boxes[99] = [4, 4, 8, 8]
+        predictions = Detections(
+            xyxy=boxes,
+            confidence=np.linspace(1, 0, 101),
+            class_id=np.zeros(101, dtype=int),
+            mask=masks,
+        )
+        targets = predictions[99:100]
+        assert isinstance(targets, Detections)
+        inputs = predictions if ranked else predictions[::-1]
+        assert isinstance(inputs, Detections)
+        metric = MeanAverageRecall(MetricTarget.MASKS).update(inputs, targets)
+        compute_iou = metric._compute_iou_matrix
+        sizes: list[int] = []
+
+        def record_rows(
+            target_contents: np.ndarray, prediction_contents: np.ndarray
+        ) -> np.ndarray:
+            """Count rows without holding on to the masks between calls."""
+            sizes.append(len(prediction_contents))
+            return compute_iou(target_contents, prediction_contents)
+
+        with patch.object(metric, "_compute_iou_matrix", record_rows):
+            result, peak = peak_traced_bytes(metric.compute)
+
+        assert sum(sizes) == 100
+        assert peak < masks[:100].nbytes
+        np.testing.assert_array_equal(result.recall_scores, [0.0, 0.0, 1.0])
+
+    @pytest.mark.parametrize(
+        ("metric_target", "compact"),
+        [
+            pytest.param(MetricTarget.BOXES, False, id="boxes"),
+            pytest.param(MetricTarget.ORIENTED_BOUNDING_BOXES, False, id="oriented"),
+            pytest.param(MetricTarget.MASKS, False, id="dense"),
+            pytest.param(MetricTarget.MASKS, True, id="compact"),
+        ],
+    )
+    def test_only_top_predictions_per_class_reach_iou(
+        self, metric_target: MetricTarget, compact: bool
+    ) -> None:
+        """Keep the first tied box and the other class's low score at the cutoff."""
+        boxes = np.array([[0, 0, 2, 2], [4, 0, 6, 2], [2, 0, 4, 2], [6, 0, 8, 2]])
+        corners = boxes[:, [0, 1, 2, 1, 2, 3, 0, 3]].reshape(-1, 4, 2)
+        columns = np.arange(8)
+        rows = (boxes[:, :1] <= columns) & (columns < boxes[:, 2:3])
+        masks = np.repeat(rows[:, None, :], 2, axis=1)
+        predictions = Detections(
+            xyxy=boxes,
+            confidence=np.array([0.8, 0.8, 0.1, 0.9]),
+            class_id=np.array([0, 0, 1, 0]),
+            data={ORIENTED_BOX_COORDINATES: corners},
+            mask=CompactMask.from_dense(masks, boxes, (2, 8)) if compact else masks,
+        )
+        targets = predictions[[0, 2]]
+        assert isinstance(targets, Detections)
+        frame_context = Lock()
+        predictions.metadata["frame_context"] = frame_context
+        metric = MeanAverageRecall(metric_target)
+        metric.max_detections = np.array([2, 1])
+
+        with (
+            patch.object(
+                metric, "_compute_iou_matrix", wraps=metric._compute_iou_matrix
+            ) as iou,
+            patch.object(predictions, "select", wraps=predictions.select) as select,
+        ):
+            result = metric.update(predictions, targets).compute()
+
+        # Selecting whole detections would also gather unrelated masks and data.
+        select.assert_not_called()
+        iou.assert_called_once()
+        selected = iou.call_args.args[1]
+        assert len(selected) == 3
+        assert isinstance(selected, CompactMask) == compact
+        assert predictions.metadata["frame_context"] is frame_context
+        np.testing.assert_array_equal(result.recall_scores, [1.0, 0.5])
 
     @pytest.mark.parametrize(
         "metric_target",

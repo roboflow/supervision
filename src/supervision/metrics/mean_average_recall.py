@@ -9,6 +9,7 @@ from deprecate import deprecated, void
 
 from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import box_iou_batch
+from supervision.detection.overlap.nms import _borrow_compact_masks
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.draw.color import LEGACY_COLOR_PALETTE
 from supervision.metrics._confusion_matrix import (
@@ -392,6 +393,90 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             box_iou=box_iou_batch,
         )
 
+    def _ranked_iou(
+        self,
+        target_contents: npt.NDArray[Any] | CompactMask,
+        prediction_contents: npt.NDArray[Any] | CompactMask,
+        indices: npt.NDArray[np.intp],
+    ) -> npt.NDArray[np.floating[Any]]:
+        """Return IoUs for the retained predictions in the requested order.
+
+        Args:
+            target_contents: Target geometry for one image.
+            prediction_contents: Prediction geometry in input order.
+            indices: Retained row indices in descending confidence order.
+
+        Returns:
+            One row per target and one column per retained prediction.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> from supervision.metrics import MeanAverageRecall
+            >>> boxes = np.array([[0, 0, 2, 2], [2, 0, 4, 2], [0, 0, 4, 2]])
+            >>> metric = MeanAverageRecall()
+            >>> metric._ranked_iou(boxes[:1], boxes, np.array([2, 0])).tolist()
+            [[0.5, 1.0]]
+
+            ```
+        """
+        if len(indices) == prediction_contents.shape[0]:
+            # Reorder IoU columns instead of copying an entire mask stack.
+            iou = self._compute_iou_matrix(target_contents, prediction_contents)
+            return iou[:, indices]
+
+        if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+            # A non-finite corner can change how the overlap kernel aligns
+            # integer and floating coordinates, even for a different pair.
+            floating = prediction_contents.dtype.kind == "f"
+            if floating and not np.isfinite(prediction_contents).all():
+                iou = self._compute_iou_matrix(target_contents, prediction_contents)
+                return iou[:, indices]
+
+        if isinstance(prediction_contents, CompactMask):
+            # IoU only reads these rows. Ordinary indexing copies the encoded
+            # runs and discards cached crops, even for disjoint masks.
+            selected = _borrow_compact_masks(prediction_contents, indices)
+            cached = getattr(prediction_contents, "_cached_crops", None)
+            if cached is not None:
+                selected._cached_crops = [cached[i] for i in indices]
+            return self._compute_iou_matrix(target_contents, selected)
+
+        # Gather geometry, not a subclass's custom selection. Masked arrays
+        # must retain their visibility information when taking a subset.
+        if not isinstance(prediction_contents, np.ma.MaskedArray):
+            prediction_contents = np.asarray(prediction_contents)
+        if self._metric_target != MetricTarget.MASKS:
+            return self._compute_iou_matrix(
+                target_contents, prediction_contents[indices]
+            )
+
+        # An already ranked mask stack can be sliced without copying pixels.
+        if np.array_equal(indices, np.arange(len(indices))):
+            return self._compute_iou_matrix(
+                target_contents, prediction_contents[: len(indices)]
+            )
+
+        # Gathering nearly the whole stack can cost more than packed IoU itself.
+        # Budget one bit per original pixel for each gather, allowing at least
+        # one mask and at least 1 MiB to avoid tiny batches on small images.
+        pixels = int(np.prod(prediction_contents.shape[1:]))
+        row_bytes = max(1, pixels * prediction_contents.dtype.itemsize)
+        budget = max(1024**2, pixels * len(prediction_contents) // 8)
+        batch_size = max(1, budget // row_bytes)
+        if len(indices) <= batch_size:
+            return self._compute_iou_matrix(
+                target_contents, prediction_contents[indices]
+            )
+        batches = np.array_split(indices, range(batch_size, len(indices), batch_size))
+        return np.concatenate(
+            [
+                self._compute_iou_matrix(target_contents, prediction_contents[batch])
+                for batch in batches
+            ],
+            axis=1,
+        )
+
     def _collect_image_stats(
         self,
         predictions: Detections,
@@ -400,11 +485,11 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         iou_thresholds: npt.NDArray[np.floating[Any]],
         stats_by_size: dict[ObjectSizeCategory, list[Any]],
     ) -> None:
-        """Validate one image, compute its IoU once, and collect stats per size bucket.
+        """Rank predictions per class and reuse their IoUs across size buckets.
 
         Processes all requested size buckets per image and releases that image's IoU
-        matrix before advancing. Per-prediction match arrays for all size buckets are
-        retained until aggregation.
+        matrix before advancing. Only matches within the largest detection limit are
+        retained for aggregation.
         """
         # Always validate target/prediction contents before empty-side branches so
         # maskless detections under `MetricTarget.MASKS` still raise on background,
@@ -485,7 +570,22 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
             predictions.confidence, dtype=confidence_dtype
         )
 
-        # Sort predictions and compute pairwise IoU once for all size buckets.
+        # A stable sort keeps tied scores in input order, as COCO's
+        # mergesort does, so equal-score boxes cross the K cutoff alike.
+        sorted_indices = np.argsort(-prediction_confidence, kind="stable")
+        sorted_class_ids = prediction_class_ids[sorted_indices]
+        # COCO applies the detection limit to each (image, class) pair,
+        # so every prediction is ranked among its own class only.
+        class_ranks = self._rank_within_class(sorted_class_ids)
+        # Lower-ranked predictions cannot match in any size bucket.
+        limits = self.max_detections
+        max_limit = int(limits.max()) if limits.size else 0
+        keep = class_ranks < max_limit
+        if not keep.all():
+            sorted_indices = sorted_indices[keep]
+            sorted_class_ids = sorted_class_ids[keep]
+            class_ranks = class_ranks[keep]
+
         # Oriented targets without corners get zero IoU, so every prediction misses.
         if (
             # Only oriented-box targets can exist without geometry.
@@ -497,21 +597,15 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
         ):
             # Oriented targets can have class IDs and areas but no corners. Keep
             # their rows aligned with the target metadata and score them as misses.
-            full_iou: npt.NDArray[np.floating[Any]] = np.zeros(
-                (len(base_targets), len(predictions)), dtype=np.float32
+            sorted_iou: npt.NDArray[np.floating[Any]] = np.zeros(
+                (len(base_targets), len(sorted_indices)), dtype=np.float32
             )
         else:
-            full_iou = self._compute_iou_matrix(
-                base_target_contents, prediction_contents
+            sorted_iou = self._ranked_iou(
+                target_contents=base_target_contents,
+                prediction_contents=prediction_contents,
+                indices=sorted_indices,
             )
-        # A stable sort keeps tied scores in input order, as COCO's
-        # mergesort does, so equal-score boxes cross the K cutoff alike.
-        sorted_indices = np.argsort(-prediction_confidence, kind="stable")
-        sorted_class_ids = prediction_class_ids[sorted_indices]
-        # COCO applies the detection limit to each (image, class) pair,
-        # so every prediction is ranked among its own class only.
-        class_ranks = self._rank_within_class(sorted_class_ids)
-        sorted_iou = full_iou[:, sorted_indices]
         ignored_matches = np.zeros(
             (len(sorted_indices), iou_thresholds.size), dtype=bool
         )
