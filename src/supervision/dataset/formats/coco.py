@@ -10,7 +10,11 @@ import numpy as np
 import numpy.typing as npt
 from tqdm.auto import tqdm
 
-from supervision.config import AREA_DATA_FIELD, COCO_RAW_SEGMENTATION
+from supervision.config import (
+    AREA_DATA_FIELD,
+    COCO_RAW_SEGMENTATION,
+    ORIENTED_BOX_COORDINATES,
+)
 from supervision.dataset.utils import (
     _image_file_resolution_wh,
     _SeamNotFoundError,
@@ -19,6 +23,8 @@ from supervision.dataset.utils import (
     map_detections_class_id,
 )
 from supervision.detection.core import Detections
+from supervision.detection.shapes._footprints import _oriented_box_corners
+from supervision.detection.shapes.boxes import obb_polygon_area
 from supervision.detection.shapes.converters import (
     MIN_POLYGON_POINT_COUNT,
     mask_to_polygons,
@@ -572,6 +578,45 @@ def coco_annotations_to_detections(
     )
 
 
+def _require_oriented_corners(detections: Detections) -> npt.NDArray[np.number]:
+    """Return the ``(N, 4, 2)`` corners that an oriented-box export writes.
+
+    Args:
+        detections: Detections with corners in ``data["xyxyxyxy"]``, shaped
+            ``(N, 4, 2)`` or ``(N, 8)``. Empty detections need no corners.
+
+    Returns:
+        Corners of shape ``(N, 4, 2)``.
+
+    Raises:
+        ValueError: If non-empty detections lack corners, their shape is wrong or
+            a coordinate is not finite.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.coco import _require_oriented_corners
+        >>> _require_oriented_corners(Detections.empty()).shape
+        (0, 4, 2)
+
+        ```
+    """
+    if len(detections) == 0:
+        return np.empty((0, 4, 2), dtype=np.float32)
+    if ORIENTED_BOX_COORDINATES not in detections.data:
+        raise ValueError(
+            f"`is_obb=True` requires `'{ORIENTED_BOX_COORDINATES}'` in "
+            "`detections.data` with shape (N, 4, 2) or (N, 8)."
+        )
+    corners = _oriented_box_corners(detections)
+    # The COCO loader rejects such vertices, and JSON has no NaN or infinity.
+    if not np.isfinite(corners.astype(np.float64)).all():
+        raise ValueError(
+            f"`detections.data['{ORIENTED_BOX_COORDINATES}']` must hold only finite "
+            "coordinates when `is_obb=True`."
+        )
+    return corners
+
+
 def detections_to_coco_annotations(
     detections: Detections,
     image_id: int,
@@ -579,6 +624,8 @@ def detections_to_coco_annotations(
     min_image_area_percentage: float = 0.0,
     max_image_area_percentage: float = 1.0,
     approximation_percentage: float = 0.75,
+    is_obb: bool = False,
+    resolution_wh: tuple[int, int] | None = None,
 ) -> tuple[list[CocoDict], int]:
     """Convert :class:`~supervision.detection.core.Detections` to COCO ``annotations``
     entries.
@@ -603,6 +650,15 @@ def detections_to_coco_annotations(
             polygons. Parts are filtered one by one, so an object written with
             several parts can exceed this limit in total.
         approximation_percentage: Polygon-simplification ratio in ``[0, 1)``.
+        is_obb: If ``True``, writes the oriented corners in
+            ``detections.data["xyxyxyxy"]`` as a four-point ``segmentation``
+            polygon. The area is the rotated one unless ``detections.data`` holds
+            a finite ``area``. ``bbox`` stays axis-aligned. Masks, stored
+            segmentations and the polygon options above are ignored. Rows with
+            ``iscrowd=1`` are written as RLE of the oriented box instead, because
+            COCO does not allow polygons for crowds.
+        resolution_wh: Width and height of the image. Required only when
+            ``is_obb=True`` and a detection has ``iscrowd=1``.
 
     Returns:
         A ``(coco_annotations, next_annotation_id)`` tuple, where
@@ -610,6 +666,11 @@ def detections_to_coco_annotations(
 
     Raises:
         ValueError: If any detection has ``class_id`` equal to ``None``.
+        ValueError: If ``is_obb=True`` and non-empty detections lack
+            ``data["xyxyxyxy"]``, its shape is neither ``(N, 4, 2)`` nor
+            ``(N, 8)``, or a coordinate is not finite.
+        ValueError: If ``is_obb=True``, a detection has ``iscrowd=1`` and
+            ``resolution_wh`` is ``None``.
 
     Note:
         For ``iscrowd=0`` annotations, ``segmentation`` is a
@@ -664,8 +725,20 @@ def detections_to_coco_annotations(
 
         ```
     """
+    oriented_corners = _require_oriented_corners(detections) if is_obb else None
+    oriented_areas = (
+        None if oriented_corners is None else obb_polygon_area(oriented_corners)
+    )
+    if is_obb and detections.mask is not None:
+        warnings.warn(
+            "`detections.mask` is ignored when `is_obb=True`; COCO annotations use "
+            f"the corners in `detections.data['{ORIENTED_BOX_COORDINATES}']`.",
+            UserWarning,
+            stacklevel=2,
+        )
+
     coco_annotations: list[CocoDict] = []
-    for xyxy, mask, _, class_id, _, data in detections:
+    for index, (xyxy, mask, _, class_id, _, data) in enumerate(detections):
         if class_id is None:
             raise ValueError(_COCO_MISSING_CLASS_ID)
         # Python scalars keep narrow-dtype arithmetic from wrapping or overflowing.
@@ -676,7 +749,28 @@ def detections_to_coco_annotations(
         y_min, y_max = min(y1, y2), max(y1, y2)
         box_width, box_height = x_max - x_min, y_max - y_min
         segmentation: list[list[float]] | dict[str, list[int]] = []
-        if mask is not None:
+        if oriented_corners is not None:
+            iscrowd = int(np.asarray(data.get("iscrowd", 0)).item())
+            if iscrowd:
+                # COCO readers expect RLE, not polygons, for crowd annotations.
+                if resolution_wh is None:
+                    raise ValueError(
+                        "`resolution_wh` is required to write `iscrowd=1` detections "
+                        "as RLE when `is_obb=True`."
+                    )
+                crowd_mask = polygon_to_mask(
+                    oriented_corners[index], resolution_wh=resolution_wh
+                )
+                segmentation = {
+                    "counts": cast(
+                        list[int],
+                        mask_to_rle(mask=crowd_mask.astype(bool), compressed=False),
+                    ),
+                    "size": list(crowd_mask.shape[:2]),
+                }
+            else:
+                segmentation = [oriented_corners[index].reshape(-1).tolist()]
+        elif mask is not None:
             mask_bool = mask
             if "iscrowd" in data:
                 iscrowd = int(np.asarray(data["iscrowd"]).item())
@@ -773,6 +867,8 @@ def detections_to_coco_annotations(
 
         if stored_area is not None and np.isfinite(stored_area):
             area = stored_area
+        elif oriented_areas is not None:
+            area = float(oriented_areas[index])
         elif mask is not None:
             mask_area = np.count_nonzero(mask)
             area = float(
@@ -1104,6 +1200,7 @@ def save_coco_annotations(
     starting_image_id: int = 1,
     starting_annotation_id: int = 1,
     show_progress: bool = False,
+    is_obb: bool = False,
 ) -> tuple[int, int]:
     """Save a DetectionDataset to a COCO-format ``annotations.json`` file.
 
@@ -1130,6 +1227,11 @@ def save_coco_annotations(
             file. Defaults to ``1``. Override for the same multi-split reason
             as ``starting_image_id``.
         show_progress: If ``True``, display a progress bar during saving.
+        is_obb: If ``True``, writes the oriented corners in
+            ``detections.data["xyxyxyxy"]`` as four-point ``segmentation``
+            polygons. The area is the rotated one unless ``detections.data`` holds
+            a finite ``area``. Masks, stored segmentations and the polygon options
+            above are ignored. Rows with ``iscrowd=1`` are written as RLE.
 
     Returns:
         A ``(next_image_id, next_annotation_id)`` tuple. The returned values
@@ -1149,6 +1251,8 @@ def save_coco_annotations(
     Raises:
         ValueError: If two image paths share the same basename and would map to
             the same COCO ``file_name``.
+        ValueError: If ``is_obb=True`` and non-empty detections lack usable
+            corners in ``data["xyxyxyxy"]``.
 
     Example:
         ```python
@@ -1218,6 +1322,8 @@ def save_coco_annotations(
             min_image_area_percentage=min_image_area_percentage,
             max_image_area_percentage=max_image_area_percentage,
             approximation_percentage=approximation_percentage,
+            is_obb=is_obb,
+            resolution_wh=(image_width, image_height),
         )
 
         coco_annotations.extend(coco_annotation)

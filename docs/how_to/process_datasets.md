@@ -544,6 +544,15 @@ sv.plot_images_grid(
     )
     ```
 
+    COCO boxes are axis-aligned. For a dataset with oriented boxes, pass `is_obb=True` to also write the four corners in `detections.data["xyxyxyxy"]` as the `segmentation` polygon, with the area of the rotated box unless `detections.data` already holds a finite `area`.
+
+    ```python
+    ds.as_coco(
+        annotations_path="<ANNOTATIONS_PATH>",
+        is_obb=True,
+    )
+    ```
+
 === "YOLO"
 
     We can do so using the [`sv.DetectionDataset.as_yolo`](https://supervision.roboflow.com/datasets/#supervision.dataset.core.DetectionDataset.as_yolo) method to save annotations in [YOLO](https://roboflow.com/formats/yolov8-pytorch-txt) format.

@@ -15,7 +15,11 @@ from PIL import Image
 import supervision.dataset.utils as dataset_utils
 from supervision import DetectionDataset, Detections
 from supervision import _cv2 as cv2
-from supervision.config import AREA_DATA_FIELD, ISCROWD_DATA_FIELD
+from supervision.config import (
+    AREA_DATA_FIELD,
+    ISCROWD_DATA_FIELD,
+    ORIENTED_BOX_COORDINATES,
+)
 from supervision.dataset.formats.coco import (
     classes_to_coco_categories,
     coco_annotations_to_detections,
@@ -23,6 +27,8 @@ from supervision.dataset.formats.coco import (
     detections_to_coco_annotations,
     save_coco_annotations,
 )
+from supervision.detection.shapes.converters import rle_to_mask
+from supervision.io.file import read_json_file
 from tests.dataset.formats.helpers import mock_coco_annotation
 
 
@@ -1542,3 +1548,222 @@ class TestCocoBoxExtent:
         )
 
         assert [float(value) for value in annotations[0]["bbox"]] == [30, 30, 40, 40]
+
+
+def _oriented_detections(**data: npt.NDArray[np.generic]) -> Detections:
+    """Build a diamond and a rotated rectangle whose envelopes exceed their areas."""
+    corners = np.array(
+        [
+            [[50, 10], [90, 50], [50, 90], [10, 50]],
+            [[30, 10], [50, 30], [40, 40], [20, 20]],
+        ],
+        dtype=np.float32,
+    )
+    return Detections(
+        xyxy=np.array([[10, 10, 90, 90], [20, 10, 50, 40]], dtype=np.float32),
+        class_id=np.array([0, 1]),
+        data={ORIENTED_BOX_COORDINATES: corners, **data},
+    )
+
+
+def _oriented_dataset(tmp_path: Path, detections: Detections) -> DetectionDataset:
+    """Build a dataset holding one 100x100 image annotated with `detections`."""
+    image_path = str(tmp_path / "image.png")
+    Image.new("RGB", (100, 100)).save(image_path)
+    return DetectionDataset(["ship", "plane"], [image_path], {image_path: detections})
+
+
+class TestCocoExportOrientedBoxes:
+    """COCO export of oriented boxes with `is_obb=True`."""
+
+    @pytest.mark.parametrize(
+        "layout",
+        [
+            pytest.param((2, 4, 2), id="corner-pairs"),
+            pytest.param((2, 8), id="flat"),
+        ],
+    )
+    def test_writes_corners_and_rotated_area(self, layout: tuple[int, ...]) -> None:
+        """Corners become the polygon and set the area; `bbox` stays upright."""
+        detections = _oriented_detections()
+        corners = np.asarray(detections.data[ORIENTED_BOX_COORDINATES])
+        detections.data[ORIENTED_BOX_COORDINATES] = corners.reshape(layout)
+
+        annotations, _ = detections_to_coco_annotations(
+            detections=detections, image_id=1, annotation_id=1, is_obb=True
+        )
+
+        assert annotations == [
+            mock_coco_annotation(
+                annotation_id=1,
+                image_id=1,
+                category_id=1,
+                bbox=(10, 10, 80, 80),
+                area=3200,
+                segmentation=[[50, 10, 90, 50, 50, 90, 10, 50]],
+            ),
+            mock_coco_annotation(
+                annotation_id=2,
+                image_id=1,
+                category_id=2,
+                bbox=(20, 10, 30, 30),
+                area=400,
+                segmentation=[[30, 10, 50, 30, 40, 40, 20, 20]],
+            ),
+        ]
+
+    def test_default_ignores_corners(self) -> None:
+        """Without `is_obb`, the export keeps the upright box and its area."""
+        annotations, _ = detections_to_coco_annotations(
+            detections=_oriented_detections(), image_id=1, annotation_id=1
+        )
+
+        assert [row["segmentation"] for row in annotations] == [[], []]
+        assert [row["bbox"] for row in annotations] == [
+            [10, 10, 80, 80],
+            [20, 10, 30, 30],
+        ]
+        assert [row["area"] for row in annotations] == [6400, 900]
+
+    def test_keeps_stored_area_and_crowd_flag(self) -> None:
+        """Stored `area` and `iscrowd` values win over the derived ones."""
+        detections = _oriented_detections(
+            **{
+                AREA_DATA_FIELD: np.array([123.0, np.nan]),
+                ISCROWD_DATA_FIELD: np.array([0, 1]),
+            }
+        )
+
+        annotations, _ = detections_to_coco_annotations(
+            detections=detections,
+            image_id=1,
+            annotation_id=1,
+            is_obb=True,
+            resolution_wh=(100, 100),
+        )
+
+        assert [row["area"] for row in annotations] == [123, 400]
+        assert [row["iscrowd"] for row in annotations] == [0, 1]
+
+    def test_crowd_rows_are_written_as_rle(self, tmp_path: Path) -> None:
+        """COCO needs RLE for crowds, so only non-crowd rows keep the polygon."""
+        dataset = _oriented_dataset(
+            tmp_path, _oriented_detections(**{ISCROWD_DATA_FIELD: np.array([0, 1])})
+        )
+        annotations_path = str(tmp_path / "annotations.json")
+        dataset.as_coco(annotations_path=annotations_path, is_obb=True)
+
+        ship, plane = read_json_file(annotations_path)["annotations"]
+
+        assert ship["segmentation"] == [[50, 10, 90, 50, 50, 90, 10, 50]]
+        assert plane["iscrowd"] == 1
+        assert plane["segmentation"]["size"] == [100, 100]
+        mask = rle_to_mask(plane["segmentation"]["counts"], resolution_wh=(100, 100))
+        # Inside the rotated body, then inside its upright envelope only.
+        assert mask[25, 35]
+        assert not mask[12, 22]
+        # Rasterizing includes boundary pixels, so allow for the outline.
+        np.testing.assert_allclose(mask.sum(), 400, rtol=0.15)
+
+    def test_crowd_rows_without_resolution_raise(self) -> None:
+        """RLE needs the image size, so a direct call must supply it."""
+        detections = _oriented_detections(**{ISCROWD_DATA_FIELD: np.array([0, 1])})
+
+        with pytest.raises(ValueError, match="resolution_wh"):
+            detections_to_coco_annotations(
+                detections=detections, image_id=1, annotation_id=1, is_obb=True
+            )
+
+    def test_ignores_mask_with_warning(self) -> None:
+        """A mask is replaced by the corners, and the export says so."""
+        detections = _oriented_detections()
+        detections.mask = np.ones((2, 100, 100), dtype=bool)
+
+        with pytest.warns(UserWarning, match=r"mask.*is ignored"):
+            annotations, _ = detections_to_coco_annotations(
+                detections=detections, image_id=1, annotation_id=1, is_obb=True
+            )
+
+        assert [row["segmentation"] for row in annotations] == [
+            [[50, 10, 90, 50, 50, 90, 10, 50]],
+            [[30, 10, 50, 30, 40, 40, 20, 20]],
+        ]
+        assert [row["area"] for row in annotations] == [3200, 400]
+
+    def test_empty_detections_need_no_corners(self) -> None:
+        """An image without objects exports no rows instead of raising."""
+        annotations, next_id = detections_to_coco_annotations(
+            detections=Detections.empty(), image_id=1, annotation_id=5, is_obb=True
+        )
+
+        assert annotations == []
+        assert next_id == 5
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            pytest.param({}, id="missing"),
+            pytest.param(
+                {ORIENTED_BOX_COORDINATES: np.zeros((1, 3, 2))}, id="three-corners"
+            ),
+            pytest.param(
+                {ORIENTED_BOX_COORDINATES: np.full((1, 4, 2), np.nan)}, id="nan"
+            ),
+            pytest.param(
+                {ORIENTED_BOX_COORDINATES: np.full((1, 4, 2), np.inf)}, id="infinite"
+            ),
+        ],
+    )
+    def test_invalid_corners_raise_before_writing(
+        self, tmp_path: Path, data: dict[str, npt.NDArray[np.generic] | list[Any]]
+    ) -> None:
+        """Unusable corners raise before any image or annotation is written."""
+        detections = Detections(
+            xyxy=np.array([[0, 0, 5, 5]]), class_id=np.array([0]), data=data
+        )
+        dataset = _oriented_dataset(tmp_path, detections)
+        export = tmp_path / "export"
+
+        with pytest.raises(ValueError, match=ORIENTED_BOX_COORDINATES):
+            dataset.as_coco(
+                images_directory_path=str(export / "images"),
+                annotations_path=str(export / "annotations.json"),
+                is_obb=True,
+            )
+
+        assert not export.exists()
+
+    @pytest.mark.parametrize(
+        ("option", "value"),
+        [
+            ("min_image_area_percentage", 0.1),
+            ("max_image_area_percentage", 0.9),
+            ("approximation_percentage", 0.5),
+        ],
+    )
+    def test_polygon_options_warn(
+        self, tmp_path: Path, option: str, value: float
+    ) -> None:
+        """Mask polygon options do nothing for corners, so the export warns."""
+        dataset = _oriented_dataset(tmp_path, _oriented_detections())
+        options: dict[str, Any] = {option: value}
+
+        with pytest.warns(UserWarning, match="have no effect"):
+            dataset.as_coco(**options, is_obb=True)
+
+    def test_reloaded_mask_covers_rotated_body(self, tmp_path: Path) -> None:
+        """A COCO reader rebuilds the rotated body, not its upright envelope."""
+        dataset = _oriented_dataset(tmp_path, _oriented_detections())
+        annotations_path = str(tmp_path / "annotations.json")
+        dataset.as_coco(annotations_path=annotations_path, is_obb=True)
+
+        reloaded = DetectionDataset.from_coco(
+            images_directory_path=str(tmp_path),
+            annotations_path=annotations_path,
+            force_masks=True,
+            mask_rasterizer="supervision",
+        )
+
+        areas = next(iter(reloaded.annotations.values())).area.tolist()
+        # Rasterizing includes boundary pixels, so allow for the outline.
+        np.testing.assert_allclose(areas, [3200, 400], rtol=0.15)
