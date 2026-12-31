@@ -159,11 +159,11 @@ Each annotation is a `sv.Classifications` with one class id and no confidence. F
 
 The `split()` function divides images at random, so two parts can hold different shares of each class. `as_folder_structure()` writes each part back as one folder per class.
 
+The temporary directory is removed on exit. To keep the files, use a new or empty directory for each run.
+
 ```python
 ds_train, ds_test = ds.split(split_ratio=0.8, random_state=42)
 
-# A temporary directory keeps this example runnable and is deleted on exit;
-# replace it with a real directory such as `"datasets/classification"` to keep the files.
 with TemporaryDirectory() as split_directory:
     ds_train.as_folder_structure(root_directory_path=f"{split_directory}/train")
     ds_test.as_folder_structure(root_directory_path=f"{split_directory}/test")
@@ -175,6 +175,8 @@ with TemporaryDirectory() as split_directory:
 
 - A folder is created for every class, including classes to which no image was assigned.
 - The function raises `ValueError` unless every class name is a single nonempty path component on both POSIX and Windows other than `.` or `..`.
+
+Use a new or empty output directory. Reusing one after a prediction changes can leave both `cat/pet.png` and `dog/pet.png`. `from_folder_structure()` counts them as two images.
 
 This example uses `model` from the **Ultralytics** tab.
 
@@ -190,12 +192,12 @@ for image_path in image_paths:
     result = model(str(image_path))[0]
     predictions[str(image_path)] = sv.Classifications.from_ultralytics(result)
 
-ds = sv.ClassificationDataset(
+predicted_ds = sv.ClassificationDataset(
     classes=list(model.names.values()),
     images=list(predictions),
     annotations=predictions,
 )
-ds.as_folder_structure(root_directory_path="<SORTED_DIR_PATH>")
+predicted_ds.as_folder_structure(root_directory_path="<SORTED_DIR_PATH>")
 ```
 
 ## Related

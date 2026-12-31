@@ -289,11 +289,13 @@ ds = sv.DetectionDataset(
 
 assert len(ds) == 1000
 
-ds_train, ds = ds.split(split_ratio=0.8, shuffle=True)
-ds_valid, ds_test = ds.split(split_ratio=0.5, shuffle=True)
+ds_train, remaining = ds.split(split_ratio=0.8, shuffle=True)
+ds_valid, ds_test = remaining.split(split_ratio=0.5, shuffle=True)
 
 assert (len(ds_train), len(ds_valid), len(ds_test)) == (800, 100, 100)
 ```
+
+After reshuffling, [export the new splits to an empty directory](#save-dataset).
 
 ## Merge Dataset
 
@@ -547,6 +549,8 @@ sv.plot_images_grid(
 === "YOLO"
 
     We can do so using the [`sv.DetectionDataset.as_yolo`](https://supervision.roboflow.com/datasets/#supervision.dataset.core.DetectionDataset.as_yolo) method to save annotations in [YOLO](https://roboflow.com/formats/yolov8-pytorch-txt) format.
+
+    Use new or empty output directories for each run. `as_yolo()` leaves old files in place, so reshuffling and exporting again can put the same image in both training and validation.
 
     ```python
     import supervision as sv
