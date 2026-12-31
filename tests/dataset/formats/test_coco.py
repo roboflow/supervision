@@ -307,25 +307,54 @@ def test_group_coco_annotations_by_image_id(
         assert result == expected_result
 
 
-def test_coco_annotations_to_detections_defaults_missing_area_and_iscrowd() -> None:
-    """COCO annotations missing optional area/iscrowd fields still load."""
+@pytest.mark.parametrize(
+    ("bbox", "expected_area"),
+    [
+        pytest.param([1, 2, 3, 4], 12.0, id="plain-list"),
+        pytest.param(np.array([0, 0, 100, 100], dtype=np.uint8), 10000.0, id="uint8"),
+        pytest.param(np.array([0, 0, 200, 200], dtype=np.int16), 40000.0, id="int16"),
+        pytest.param(
+            np.array([0, 0, 300, 300], dtype=np.float16), 90000.0, id="float16"
+        ),
+        pytest.param(
+            np.array([0, 0, 2**53 + 1, 3], dtype=np.int64),
+            float((2**53 + 1) * 3),
+            id="int64-round-after-multiplication",
+        ),
+        pytest.param(
+            np.array(
+                [0, 0, np.longdouble(32) - 2.0**-49, np.longdouble(32) - 2.0**-49]
+            ),
+            np.nextafter(1024.0, 0.0),
+            id="longdouble-below-small-object-threshold",
+            marks=pytest.mark.skipif(
+                np.finfo(np.longdouble).nmant <= np.finfo(np.float64).nmant,
+                reason="longdouble must have more precision than float64",
+            ),
+        ),
+    ],
+)
+def test_coco_annotations_to_detections_defaults_missing_area_and_iscrowd(
+    bbox: list[int] | np.ndarray, expected_area: float
+) -> None:
+    """With masks disabled, box area avoids overflow and premature rounding."""
     annotation = {
         "id": 1,
         "image_id": 1,
         "category_id": 1,
-        "bbox": [1, 2, 3, 4],
+        "bbox": bbox,
         "segmentation": [],
     }
 
     detections = coco_annotations_to_detections(
         image_annotations=[annotation],
-        resolution_wh=(10, 10),
+        resolution_wh=(512, 512),
         with_masks=False,
         use_iscrowd=True,
     )
 
     assert np.asarray(detections.data["iscrowd"]).tolist() == [0]
-    assert np.asarray(detections.data["area"]).tolist() == [12.0]
+    assert np.asarray(detections.data["area"]).tolist() == [expected_area]
 
 
 def test_load_coco_annotations_can_skip_iscrowd_metadata(tmp_path: Path) -> None:

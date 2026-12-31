@@ -552,7 +552,14 @@ def coco_annotations_to_detections(
             elif mask is not None and _with_seg_mask(image_annotation):
                 area.append(float(np.count_nonzero(mask[index])))
             else:
-                area.append(image_annotation["bbox"][2] * image_annotation["bbox"][3])
+                # Unbox narrow scalars before multiplication, preserving exact
+                # integers and any extra precision of longdouble.
+                width, height = image_annotation["bbox"][2:4]
+                if isinstance(width, (np.generic, np.ndarray)):
+                    width = width.item()
+                if isinstance(height, (np.generic, np.ndarray)):
+                    height = height.item()
+                area.append(width * height)
         data = dict(
             iscrowd=np.asarray(iscrowd, dtype=int), area=np.asarray(area, dtype=float)
         )

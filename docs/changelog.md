@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `coco_annotations_to_detections` now computes missing box areas without overflowing narrow NumPy coordinates. In `0.34.3`, a 100 × 100 box stored as `uint8` gave metrics an area of 16 instead of 10,000. ([#3558](https://github.com/roboflow/supervision/pull/3558))
+
 ## Releases
 
 Each release links to its GitHub release page.
