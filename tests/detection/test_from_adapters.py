@@ -1253,6 +1253,58 @@ def test_from_inference_sdk_dict_path_empty_preserves_class_name_dtype() -> None
 
 
 @pytest.mark.parametrize(
+    "make_detections",
+    [
+        pytest.param(
+            lambda: Detections.from_ultralytics(
+                _FakeUltralyticsResults(
+                    boxes=_FakeUltralyticsBoxes(
+                        xyxy=np.empty((0, 4)), conf=np.empty(0), cls=np.empty(0)
+                    ),
+                    names={0: "cat"},
+                )
+            ),
+            id="ultralytics-boxes",
+        ),
+        pytest.param(
+            lambda: Detections.from_ultralytics(
+                SimpleNamespace(
+                    obb=SimpleNamespace(
+                        xyxy=_FakeTensor(np.empty((0, 4))),
+                        xyxyxyxy=_FakeTensor(np.empty((0, 4, 2))),
+                        conf=_FakeTensor(np.empty(0)),
+                        cls=_FakeTensor(np.empty(0)),
+                        id=None,
+                    ),
+                    names={0: "cat"},
+                )
+            ),
+            id="ultralytics-obb",
+        ),
+        pytest.param(
+            lambda: Detections.from_transformers(
+                {
+                    "boxes": _FakeDetachTensor(np.empty((0, 4))),
+                    "labels": _FakeDetachTensor(np.empty(0, dtype=np.int64)),
+                    "scores": _FakeDetachTensor(np.empty(0)),
+                },
+                id2label={0: "cat"},
+            ),
+            id="transformers",
+        ),
+    ],
+)
+def test_empty_frame_keeps_string_class_name(
+    make_detections: Callable[[], Detections],
+) -> None:
+    """A frame without detections keeps a string-kind class_name array."""
+    class_name = make_detections()[CLASS_NAME_DATA_FIELD]
+
+    assert isinstance(class_name, np.ndarray)
+    assert class_name.dtype.kind == "U"
+
+
+@pytest.mark.parametrize(
     "make_size",
     [pytest.param(list, id="list"), pytest.param(iter, id="single-pass-iterator")],
 )

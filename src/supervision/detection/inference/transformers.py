@@ -316,7 +316,9 @@ def append_class_names_to_data(
         data = {}
 
     if id2label is not None:
-        class_names = np.array([id2label[class_id] for class_id in class_ids])
+        class_names = np.array(
+            [id2label[class_id] for class_id in class_ids], dtype=str
+        )
         data[CLASS_NAME_DATA_FIELD] = class_names
 
     return data
