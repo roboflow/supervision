@@ -296,6 +296,12 @@ class MeanAverageRecall(Metric["MeanAverageRecallResult"]):
     `targets.data["ignore"]` are COCO ignore regions: they are not counted as
     missed objects.
 
+    The overall scores count only targets with an area in `[0, 1e5**2]` square
+    pixels, the range of COCO evaluation. A target with a `NaN` area is left out
+    too. The area is read from `targets.data["area"]`. Without that field, and
+    for entries masked in a NumPy masked array, it is the area of the box, mask
+    or oriented box, depending on the metric target.
+
     Examples:
         ```pycon
         >>> import numpy as np
