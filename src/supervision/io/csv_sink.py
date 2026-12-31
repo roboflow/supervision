@@ -11,7 +11,11 @@ from typing import Any, Protocol
 import numpy as np
 
 from supervision.detection.core import Detections
-from supervision.io.json_sink import _extra_field_names, _slice_value
+from supervision.io.json_sink import (
+    _datetime_to_python,
+    _extra_field_names,
+    _slice_value,
+)
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
@@ -31,6 +35,92 @@ class WriterProtocol(Protocol):
     def writerow(self, row: Iterable[Any]) -> Any: ...
 
 
+def _prints_every_timestamp(dates: np.ndarray) -> bool:
+    """Tell whether `str` of a `datetime64` array shows each timestamp correctly.
+
+    Args:
+        dates: A `datetime64` array, possibly masked.
+
+    Returns:
+        `False` when NumPy shortens the array, applies a custom timestamp
+        formatter, or wraps an unmasked count during date conversion.
+
+    Example:
+        ```pycon
+        >>> _prints_every_timestamp(np.arange(3).astype("M8[D]"))
+        True
+        >>> _prints_every_timestamp(np.arange(2000).astype("M8[D]"))
+        False
+
+        ```
+    """
+    longest_axis = max(dates.shape)
+    options = np.get_printoptions()
+    formatters = options["formatter"] or {}
+    if "all" in formatters or "datetime" in formatters:
+        return False
+    is_shortened = dates.size > options["threshold"]
+    if is_shortened and longest_axis > 2 * options["edgeitems"]:
+        return False
+    # NumPy silently drops the middle of an axis when it prints a masked array.
+    longest_masked_axis = 1500 if dates.ndim == 1 else 100
+    has_mask = np.ma.getmask(dates) is not np.ma.nomask
+    # Masked arrays display via an object array, so its formatter can replace dates.
+    if has_mask and "object" in formatters:
+        return False
+    if has_mask and longest_axis > longest_masked_axis:
+        return False
+
+    unit, step = np.datetime_data(dates.dtype)
+    # NumPy prints weeks as days, and cannot print a zero step at all.
+    scale = step * 7 if unit == "W" else step
+    if scale == 0:
+        return False
+    largest = np.iinfo(np.int64).max
+    lowest = -largest
+    if unit == "Y":
+        # NumPy adds the year of the epoch.
+        largest -= 1970
+    elif unit in ("W", "D"):
+        # NumPy counts days from the year 2000, which is 10957 days later.
+        lowest += 10957
+    values = np.asarray(dates)
+    is_shown = ~(np.isnat(values) | np.ma.getmaskarray(dates))
+    counts = values[is_shown].astype(np.int64)
+    # Round both limits towards zero, so that a count within them never wraps.
+    fits = (counts >= -(-lowest // scale)) & (counts <= largest // scale)
+    return bool(np.all(fits))
+
+
+def _without_masked_counts(dates: np.ndarray) -> np.ndarray:
+    """Clear the hidden values of a masked `datetime64` array, which `str` converts too.
+
+    NumPy 2.6 raises `OverflowError` when a hidden count does not fit the printed unit.
+
+    Args:
+        dates: A `datetime64` array, possibly masked.
+
+    Returns:
+        A copy with the same text and `NaT` under the mask, or `dates` itself when
+        nothing is masked.
+
+    Example:
+        ```pycon
+        >>> days = np.ma.array(np.arange(2).astype("M8[D]"), mask=[False, True])
+        >>> print(_without_masked_counts(days))
+        [datetime.date(1970, 1, 1) --]
+        >>> print(_without_masked_counts(days).data)
+        ['1970-01-01'        'NaT']
+
+        ```
+    """
+    if not np.ma.is_masked(dates):
+        return dates
+    cleared: np.ndarray = dates.copy()
+    np.asarray(cleared)[np.ma.getmaskarray(dates)] = "NaT"
+    return cleared
+
+
 class CSVSink:
     """A utility class for saving detection data to a CSV file. This class is designed
     to efficiently serialize detection objects into a CSV format, allowing for the
@@ -47,15 +137,25 @@ class CSVSink:
         is broadcast to all rows. A NumPy array that remains in a cell (for
         example an embedding or the corners of an oriented box) is written as a
         JSON list, as :class:`~supervision.io.json_sink.JSONSink` does,
-        so it can be read back with
-        ``json.loads``. An array JSON cannot represent, such as one of complex
-        numbers or a circular object array, is written as NumPy's text form
-        instead.
+        so it can be read back with ``json.loads``. If array serialization raises
+        ``TypeError`` or ``ValueError``, the sink writes NumPy's text form instead.
+        This can happen with complex numbers, circular object arrays, or
+        structured and object arrays containing dates.
 
         Built-in columns (`x_min`, `y_min`, `x_max`, `y_max`, `class_id`,
         `confidence`, and `tracker_id`) are reserved. Rename additional fields
         that use these names. For other names, `custom_data` takes precedence
         over `detections.data` when both define the same field.
+
+        A ``datetime64`` array cell holds NumPy's text form, such as
+        ``['2020-01-01' '2020-01-02']``. When that text would leave out or misstate
+        values, the cell is a JSON list instead. By default, NumPy leaves out values
+        of an array with more than 1000 timestamps and an axis longer than six. The
+        list also replaces the text when no entry is a Python date or datetime. In
+        the list, Python dates and datetimes are ISO 8601 strings, nanosecond and
+        finer units and dates outside that range are integer counts, and missing
+        (``NaT``) and masked entries are ``null``. Scalar timestamps and
+        zero-dimensional arrays keep their plain text form.
 
     Args:
         file_name: The name of the CSV file where the detections will be stored.
@@ -155,25 +255,34 @@ class CSVSink:
 
         ``csv.writer`` calls ``str()``, which abbreviates arrays of more than 1000
         elements with ``...`` and uses a space-separated, multi-line layout.
-        Arrays with at least one dimension are written as ``json.dumps`` of
-        ``tolist()``, the list layout
+        Arrays with at least one dimension use ``tolist()`` or, for ``datetime64``,
+        the shared timestamp conversion. The resulting JSON lists match the layout
         :class:`~supervision.io.json_sink.JSONSink` uses, except that
         non-finite values stay ``NaN``, ``Infinity`` or ``-Infinity`` where
         :class:`~supervision.io.json_sink.JSONSink` writes ``null``.
-        Other values pass through unchanged, as do arrays JSON cannot represent
-        (e.g. object arrays).
+        Other values pass through unchanged, as do arrays whose serialization
+        raises ``TypeError`` or ``ValueError``, and ``datetime64`` arrays that
+        ``str()`` shows in full. Of those, a masked array is returned as a copy
+        without its hidden values, which has the same text.
 
         Args:
             value: Value of one cell in a detection row.
 
         Returns:
-            A JSON string for an ``np.ndarray`` with ``ndim > 0`` that JSON can
-            represent, otherwise
-            ``value`` unchanged.
+            A JSON string for an ``np.ndarray`` with ``ndim > 0`` when serialization
+            succeeds. Otherwise, ``value`` or its copy for the pass-through cases
+            above.
         """
         if isinstance(value, np.ndarray) and value.ndim > 0:
             try:
-                return json.dumps(value.tolist())
+                if value.dtype.kind != "M":
+                    return json.dumps(value.tolist())
+                text = json.dumps(_datetime_to_python(value))
+                # Dates are the only quoted entries, and an array without them has
+                # always been written as a list of integer counts and nulls.
+                if '"' in text and _prints_every_timestamp(value):
+                    return _without_masked_counts(value)
+                return text
             except (TypeError, ValueError):
                 return value
         return value

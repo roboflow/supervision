@@ -23,17 +23,23 @@ The first surprise is that "the model's answer" is not one format. A VLM returns
 
 `vlm` takes a member of [sv.VLM][supervision.detection.inference.vlm.VLM] or its lowercase string value, so `sv.VLM.PALIGEMMA` and `"paligemma"` are the same. `sv.VLM.from_value` accepts either, and `sv.VLM.list()` returns every value. Each model has one response type and its own arguments. `from_vlm` raises `ValueError` for an unknown model, a response of the wrong type, a missing required argument or an argument the model does not take.
 
-| Model                          | `sv.VLM` member                                               | Response                      | Required arguments          | Optional  |
-| ------------------------------ | ------------------------------------------------------------- | ----------------------------- | --------------------------- | --------- |
-| Google Gemini 2.0, 2.5 and 3.5 | `GOOGLE_GEMINI_2_0`, `GOOGLE_GEMINI_2_5`, `GOOGLE_GEMINI_3_5` | `str` with a JSON list        | `resolution_wh`             | `classes` |
-| Google Gemini 3.6 and 3.7      | `GOOGLE_GEMINI_3_6`, `GOOGLE_GEMINI_3_7`                      | `str` with a JSON object      | `resolution_wh`             | `classes` |
-| Qwen2.5-VL                     | `QWEN_2_5_VL`                                                 | `str` with a JSON list        | `resolution_wh`, `input_wh` | `classes` |
-| Qwen3-VL                       | `QWEN_3_VL`                                                   | `str` with a JSON list        | `resolution_wh`             | `classes` |
-| PaliGemma, PaliGemma 2         | `PALIGEMMA`                                                   | `str` of `<loc>` tokens       | `resolution_wh`             | `classes` |
-| Florence-2                     | `FLORENCE_2`                                                  | `dict` keyed by the task      | `resolution_wh`             |           |
-| DeepSeek-VL2                   | `DEEPSEEK_VL_2`                                               | `str` with `<\|det\|>` tokens | `resolution_wh`             | `classes` |
-| Kosmos-2                       | `KOSMOS_2`                                                    | `(caption, entities)` `tuple` | `resolution_wh`             | `classes` |
-| Moondream                      | `MOONDREAM`                                                   | `dict` with `objects`         | `resolution_wh`             |           |
+| Model                          | `sv.VLM` member                                               | Response                                                             | Required arguments          | Optional  |
+| ------------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------- | --------- |
+| Google Gemini 2.0, 2.5 and 3.5 | `GOOGLE_GEMINI_2_0`, `GOOGLE_GEMINI_2_5`, `GOOGLE_GEMINI_3_5` | `str` with a JSON list or a single object                            | `resolution_wh`             | `classes` |
+| Google Gemini 3.6 and 3.7      | `GOOGLE_GEMINI_3_6`, `GOOGLE_GEMINI_3_7`                      | `str` with a JSON object                                             | `resolution_wh`             | `classes` |
+| Qwen2.5-VL                     | `QWEN_2_5_VL`                                                 | `str` with a JSON list, bare or inside an object, or a single object | `resolution_wh`, `input_wh` | `classes` |
+| Qwen3-VL                       | `QWEN_3_VL`                                                   | `str` with a JSON list, bare or inside an object, or a single object | `resolution_wh`             | `classes` |
+| PaliGemma, PaliGemma 2         | `PALIGEMMA`                                                   | `str` of `<loc>` tokens                                              | `resolution_wh`             | `classes` |
+| Florence-2                     | `FLORENCE_2`                                                  | `dict` keyed by the task                                             | `resolution_wh`             |           |
+| DeepSeek-VL2                   | `DEEPSEEK_VL_2`                                               | `str` with `<\|det\|>` tokens                                        | `resolution_wh`             | `classes` |
+| Kosmos-2                       | `KOSMOS_2`                                                    | `(caption, entities)` `tuple`                                        | `resolution_wh`             | `classes` |
+| Moondream                      | `MOONDREAM`                                                   | `dict` with `objects`                                                | `resolution_wh`             |           |
+
+A detection object outside a list can be the answer or only an example of the format, so what surrounds it matters:
+
+- **Qwen:** one or more detection objects are read when the reply holds nothing else, apart from code fences. `Format: {...}`, or `One cat:` followed by a fenced object, gives no detections, so ask the model for JSON only. A list of detections can stand anywhere in the reply, but only one list is read. The first valid JSON list with a `bbox_2d` key in one of its objects wins, even when none of its boxes is usable, and later lists are ignored. A list nested inside another list is passed over when a later, unnested list qualifies.
+- **Gemini 2.0, 2.5 and 3.5:** a single object follows the same rule when the opening line of its code fence is exactly ```` ```json ````, in lower case, without an indent or other text, and the fence holds nothing else, not even a trailing comma. Otherwise, objects are read even with text around them, but a label with an unpaired `{` or `}` can hide its own object and the ones after it.
+- **All Gemini models:** when a code fence opens with exactly ```` ```json ````, three backticks inside a `label` end the JSON early. That object and the ones after it are lost, in a list too. The ones before it are kept, unless an earlier label has an unpaired `{` or `}`, which can lose its object and later ones. Without a code fence, such a label is read normally.
 
 Gemini 2.5 and the 3.x models can also return segmentation masks, which land in `detections.mask`. See the [Detections.from_vlm reference][supervision.detection.core.Detections.from_vlm] for response formats, examples and prompt hints. For Gemini 3.5, use the Gemini 2.5 example with `sv.VLM.GOOGLE_GEMINI_3_5`. The two models share a parser.
 
@@ -104,6 +110,8 @@ _The response was written by hand in the Gemini 2.5 format, as a model might ret
 Then she asks for per-class counts and passes `classes=["person", "water bottle", "bag"]`. The run returns nothing: the model wrote `Person`, `water bottles` and `Bag`.
 
 For labelled results, `detections.data["class_name"]` holds one label per box, aligned with `xyxy`. The key is `CLASS_NAME_DATA_FIELD` in `supervision.config`. On models that accept `classes`, the parser keeps only exact, case-sensitive matches and sets each `class_id` to the label's position in the list.
+
+One exception: without `classes`, a Qwen reply whose labels are all lists of names keeps them as rows and skips lists whose length differs from the first. `class_name` is then two-dimensional, and the `sv.fuzzy_match_index` example below fails on it. Keep one name per box first, for example `detections.data["class_name"] = detections.data["class_name"][:, 0]`. With `classes`, a list with one name counts as that name, and a list with several names is skipped.
 
 Florence-2 and Moondream raise `ValueError` if you pass `classes`. For labelled Florence-2 results, map `detections.data["class_name"]` to your own ids. Moondream, Florence-2 region proposals and Florence-2 segmentation return boxes without labels. Supply your own ids if needed.
 
