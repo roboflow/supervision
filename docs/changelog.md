@@ -15,6 +15,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
+- **Detections**: `Detections.from_inference` keeps the four ordered corners of native Workflows quadrilaterals after a perspective transform, including responses that also contain rectangular oriented boxes. ([#3561](https://github.com/roboflow/supervision/pull/3561))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 ## Releases

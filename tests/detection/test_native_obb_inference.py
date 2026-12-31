@@ -330,6 +330,91 @@ class TestNativeOBBInference:
         np.testing.assert_array_equal(result.data[DETECTION_ID_DATA_FIELD], "first")
         assert tile_results[0].metadata[IMAGE_DIMENSIONS_METADATA_FIELD] == [64, 64]
 
+    @pytest.mark.parametrize("second_geometry", ["obb", "quadrilateral", "both"])
+    def test_keeps_workflow_quadrilaterals_in_prediction_order(
+        self, second_geometry: str
+    ) -> None:
+        """A warp keeps the four corners and front, even beside a rectangular box."""
+        response = _response()
+        first, second = response["predictions"]
+        warped = [[9.25, 1], [3, 2], [0, 7.5], [10, 6]]
+        del first["obb"]
+        first.update(geometry_type="quadrilateral", corners=warped)
+        second.update({"class": "stone", "class_id": 8, "heading": False})
+        if second_geometry == "quadrilateral":
+            del second["obb"]
+            other = [[12, 8], [18, 9], [17, 12], [13, 11]]
+            second.update(geometry_type="quadrilateral", corners=other)
+        else:
+            second["obb"] = [15, 10, 6, 4, 0]
+            if second_geometry == "both":
+                second.update(geometry_type="quadrilateral", corners=warped)
+            other = [[12, 8], [18, 8], [18, 12], [12, 12]]
+
+        detections = sv.Detections.from_inference(response)
+
+        corners = detections.data[ORIENTED_BOX_COORDINATES]
+        assert isinstance(corners, np.ndarray)
+        assert corners.dtype == np.float64
+        np.testing.assert_array_equal(corners, [warped, other])
+        np.testing.assert_array_equal(
+            detections.xyxy, [[0, 1, 10, 7.5], [12, 8, 18, 12]]
+        )
+        np.testing.assert_array_equal(
+            detections.data[HEADING_DATA_FIELD], [True, False]
+        )
+        np.testing.assert_array_equal(
+            detections.data[DETECTION_ID_DATA_FIELD], ["first", "second"]
+        )
+        np.testing.assert_array_equal(detections.class_id, [7, 8])
+        assert (
+            detections.metadata[CLASS_HEADING_METADATA_FIELD]
+            == response["class_heading"]
+        )
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            pytest.param({"geometry_type": "polygon"}, id="wrong-tag"),
+            pytest.param({"confidence": "0.9"}, id="legacy-coercion"),
+            pytest.param({"corners": [[0, 0], [4, 0], [4, 3]]}, id="triangle"),
+            pytest.param({"corners": [[0, 0], [4], [4, 3], [0, 3]]}, id="ragged"),
+            pytest.param(
+                {"corners": [[0, 0], [4, 0], [4, 3], [0, "3"]]}, id="numeric-string"
+            ),
+            pytest.param(
+                {"corners": [[0, 0], [4, 0], [4, 3], [0, True]]}, id="boolean"
+            ),
+            pytest.param(
+                {"corners": [[0, 0], [4, 0], [4, 3], [0, np.inf]]}, id="infinite"
+            ),
+            pytest.param({"corners": [[0, 0], [4, 3], [4, 0], [0, 3]]}, id="crossed"),
+            pytest.param({"corners": [[0, 0], [4, 0], [2, 1], [0, 3]]}, id="concave"),
+            pytest.param({"corners": [[0, 0], [4, 0], [4, 0], [0, 3]]}, id="duplicate"),
+        ],
+    )
+    def test_invalid_quadrilateral_keeps_ordinary_fallback(
+        self, native_response_with_boxes: dict[str, Any], overrides: dict[str, Any]
+    ) -> None:
+        """A malformed row leaves both predictions on the ordinary path."""
+        response = native_response_with_boxes
+        row = response["predictions"][1]
+        del row["obb"]
+        row.update(
+            geometry_type="quadrilateral", corners=[[0, 0], [4, 0], [4, 3], [0, 3]]
+        )
+        row.update(overrides)
+
+        detections = sv.Detections.from_inference(response)
+
+        np.testing.assert_array_equal(
+            detections.xyxy, [[40, 35, 60, 45], [26, 18, 34, 22]]
+        )
+        assert ORIENTED_BOX_COORDINATES not in detections.data
+
     @pytest.mark.parametrize("heading", [False, True])
     @pytest.mark.parametrize("angle", [0.0, math.pi / 2, -math.pi / 2, math.pi])
     def test_keeps_ordered_shape_and_front_axis(
