@@ -206,27 +206,54 @@ def _match_unscored_targets(
 
     Non-crowd targets are consumed once per threshold; crowd targets remain available.
     Scored targets have already had priority in the first round.
+
+    Thresholds do not affect each other, so each prediction is matched at all of them
+    before the next one. This assumes a prediction can match few unscored targets, or
+    none, in which case it is skipped. With many candidates per prediction the work
+    grows accordingly. Predictions are taken 64 at a time, which bounds the Python
+    objects; extra array memory is about one byte per target and prediction.
     """
-    unscored = np.flatnonzero(~target_scored)
+    can_match = (
+        ~target_scored[:, None]
+        & (target_class_ids[:, None] == prediction_class_ids[None, :])
+        & (iou >= np.min(iou_thresholds))
+    )
+    open_thresholds = matched_target_indices < 0
+    needs_matching = can_match.any(axis=0) & open_thresholds.any(axis=1)
     prediction_order = np.argsort(-prediction_confidence, kind="stable")
-    for threshold_index, threshold in enumerate(iou_thresholds):
-        available = np.ones(len(unscored), dtype=bool)
-        for prediction_index in prediction_order:
-            if matched_target_indices[prediction_index, threshold_index] >= 0:
-                continue
-            overlaps = iou[unscored, prediction_index]
-            eligible = (
-                available
-                & (target_class_ids[unscored] == prediction_class_ids[prediction_index])
-                & (overlaps >= threshold)
-            )
-            if not np.any(eligible):
-                continue
-            best = int(np.argmax(np.where(eligible, overlaps, -1.0)))
-            target_index = unscored[best]
-            matched_target_indices[prediction_index, threshold_index] = target_index
-            if not target_crowd[target_index]:
-                available[best] = False
+    prediction_order = prediction_order[needs_matching[prediction_order]]
+    thresholds = iou_thresholds.tolist()
+    is_crowd = target_crowd.tolist()
+    used_targets: list[set[int]] = [set() for _ in thresholds]
+    # A block at a time keeps the Python lists small when nearly every pair matches.
+    for block_start in range(0, len(prediction_order), 64):
+        block = prediction_order[block_start : block_start + 64]
+        rows, targets = np.nonzero(can_match[:, block].T)
+        overlaps = iou[targets, block[rows]]
+        # By prediction, then highest overlap first, then target order.
+        best_first = np.lexsort((targets, -overlaps, rows))
+        ranked = list(zip(targets[best_first].tolist(), overlaps[best_first].tolist()))
+        ends = np.cumsum(np.bincount(rows, minlength=len(block))).tolist()
+        start = 0
+        for prediction_index, end in zip(block.tolist(), ends):
+            candidates = ranked[start:end]
+            start = end
+            is_open = open_thresholds[prediction_index].tolist()
+            for threshold_index, threshold in enumerate(thresholds):
+                if not is_open[threshold_index]:
+                    continue
+                used = used_targets[threshold_index]
+                for target_index, overlap in candidates:
+                    if overlap < threshold:
+                        break
+                    if target_index in used:
+                        continue
+                    matched_target_indices[prediction_index, threshold_index] = (
+                        target_index
+                    )
+                    if not is_crowd[target_index]:
+                        used.add(target_index)
+                    break
 
 
 def _iou_matrix_for_target(

@@ -8,6 +8,7 @@ import pytest
 from supervision.config import ISCROWD_DATA_FIELD
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.metrics._confusion_matrix import _match_unscored_targets
 from supervision.metrics.core import AveragingMethod, MetricTarget
 from supervision.metrics.f1_score import F1Score
 from supervision.metrics.precision import Precision
@@ -407,3 +408,45 @@ class TestConfusionMatrixMetricIgnoreRegions:
         result = Precision().update(predictions, targets).compute()
 
         np.testing.assert_allclose(result.precision_scores[:2], [1.0, 0.5])
+
+
+def test_match_unscored_targets_keeps_targets_consumed_across_blocks() -> None:
+    """A target taken by an early prediction stays taken for a much later one."""
+    matched = np.full((130, 1), -1, dtype=np.int32)
+
+    _match_unscored_targets(
+        matched_target_indices=matched,
+        prediction_class_ids=np.zeros(130, dtype=np.int32),
+        prediction_confidence=np.linspace(1.0, 0.5, 130),
+        target_class_ids=np.array([0], dtype=np.int32),
+        iou=np.ones((1, 130)),
+        iou_thresholds=np.array([0.5]),
+        target_scored=np.array([False]),
+        target_crowd=np.array([False]),
+    )
+
+    assert np.flatnonzero(matched[:, 0] == 0).tolist() == [0]
+
+
+def test_match_unscored_targets_shares_crowds_but_consumes_other_targets() -> None:
+    """Predictions compete by confidence for an ignored target and a crowd."""
+    matched = np.full((4, 2), -1, dtype=np.int32)
+    iou = np.array(
+        [
+            [0.6, 0.9, 0.9, 0.0],  # ignored target, matches one prediction
+            [0.6, 0.6, 0.6, 0.6],  # crowd target, matches any number
+        ]
+    )
+
+    _match_unscored_targets(
+        matched_target_indices=matched,
+        prediction_class_ids=np.array([0, 0, 0, 1], dtype=np.int32),
+        prediction_confidence=np.array([0.7, 0.9, 0.8, 0.95]),
+        target_class_ids=np.array([0, 0], dtype=np.int32),
+        iou=iou,
+        iou_thresholds=np.array([0.5, 0.75]),
+        target_scored=np.array([False, False]),
+        target_crowd=np.array([False, True]),
+    )
+
+    assert matched.tolist() == [[1, -1], [0, 0], [1, -1], [-1, -1]]
