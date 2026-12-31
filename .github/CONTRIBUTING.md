@@ -12,7 +12,7 @@ Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md). It describes t
 
 <!-- --8<-- [end:callouts] -->
 
-Contributing with an AI coding assistant? See [AI-assisted contributions](../docs/contributing/ai_assisted.md).
+Contributing with an AI coding assistant? See [AI-assisted contributions](https://github.com/roboflow/supervision/blob/develop/docs/contributing/ai_assisted.md).
 
 <!-- --8<-- [start:features] -->
 
