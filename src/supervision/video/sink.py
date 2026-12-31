@@ -40,6 +40,9 @@ class VideoSink:
         codec: Four-character FOURCC code of the output codec, `"mp4v"` by default.
             If FOURCC conversion raises `TypeError`, the sink logs a warning and
             uses `"mp4v"`.
+        pad_to_even: Add a black column on the right or row at the bottom for
+            each odd dimension. Input frames still match `video_info`. Defaults
+            to False. OpenCV's FFmpeg writer can crop odd dimensions without padding.
 
     Example:
         ```python
@@ -48,18 +51,27 @@ class VideoSink:
         video_info = sv.VideoInfo.from_video_path("<SOURCE_VIDEO_PATH>")
         frames_generator = sv.get_video_frames_generator("<SOURCE_VIDEO_PATH>")
 
-        with sv.VideoSink(target_path="<TARGET_VIDEO_PATH>", video_info=video_info) as sink:
+        with sv.VideoSink(
+            target_path="<TARGET_VIDEO_PATH>", video_info=video_info, pad_to_even=True
+        ) as sink:
             for frame in frames_generator:
                 sink.write_frame(frame=frame)
         ```
-    """  # noqa: E501 // docs
+    """
 
     def __init__(
-        self, target_path: str, video_info: VideoInfo, codec: str = "mp4v"
+        self,
+        target_path: str,
+        video_info: VideoInfo,
+        codec: str = "mp4v",
+        *,
+        pad_to_even: bool = False,
     ) -> None:
         self.target_path = target_path
         self.video_info = video_info
         self.__codec = codec
+        self.__pad_to_even = pad_to_even
+        self.__padding = (0, 0)
         self.__fourcc: int = 0
         self.__writer: cv2.VideoWriter | None = None
         self.__frame_shape: tuple[int, int, int] | None = None
@@ -74,18 +86,32 @@ class VideoSink:
         except TypeError as e:
             logger.warning("%s. Defaulting to mp4v...", str(e))
             self.__fourcc = int(fourcc_fn(*"mp4v"))
+        width, height = self.video_info.resolution_wh
+        right, bottom = (width % 2, height % 2) if self.__pad_to_even else (0, 0)
+        self.__padding = (right, bottom)
         self.__writer = cv2.VideoWriter(
             self.target_path,
             self.__fourcc,
             self.video_info.fps,
-            self.video_info.resolution_wh,
+            (width + right, height + bottom),
         )
         # OpenCV can construct a writer object that is not usable for the target path.
         if not self.__writer.isOpened():
             self.__writer.release()
             self.__writer = None
             raise RuntimeError(f"Could not open video writer for {self.target_path}")
-        width, height = self.video_info.resolution_wh
+        odd_size = width % 2 != 0 or height % 2 != 0
+        if odd_size and not self.__pad_to_even:
+            backend = getattr(self.__writer, "getBackendName", None)
+            if backend is not None and backend() == "FFMPEG":
+                logger.warning(
+                    "OpenCV FFmpeg may crop %dx%d frames to %dx%d. "
+                    "Set pad_to_even=True to preserve the edges.",
+                    width,
+                    height,
+                    width - width % 2,
+                    height - height % 2,
+                )
         self.__frame_shape = (height, width, 3)
         return self
 
@@ -110,6 +136,9 @@ class VideoSink:
             raise ValueError(
                 f"Video frame must have shape {self.__frame_shape}, got {frame.shape}"
             )
+        right, bottom = self.__padding
+        if right or bottom:
+            frame = np.pad(frame, ((0, bottom), (0, right), (0, 0)))
         self.__writer.write(frame)
 
     def __exit__(

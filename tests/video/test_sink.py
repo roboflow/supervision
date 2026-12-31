@@ -118,3 +118,57 @@ class TestVideoSink:
         frames = list(sv.get_video_frames_generator(target))
         assert len(frames) == 5
         assert frames[0].shape == (48, 64, 3)
+
+    @pytest.mark.parametrize(
+        ("width", "height", "expected_shape"),
+        [
+            pytest.param(65, 48, (48, 66, 3), id="odd-width"),
+            pytest.param(64, 49, (50, 64, 3), id="odd-height"),
+            pytest.param(65, 49, (50, 66, 3), id="both-odd"),
+            pytest.param(64, 48, (48, 64, 3), id="both-even"),
+        ],
+    )
+    def test_padding_preserves_edge_markers(
+        self, tmp_path: Path, width: int, height: int, expected_shape: tuple[int, ...]
+    ) -> None:
+        """Padding keeps edge markers at their original positions."""
+        target = str(tmp_path / "edges.avi")
+        info = VideoInfo(width=width, height=height, fps=5)
+        frame = np.zeros((height, width, 3), dtype=np.uint8)
+        frame[-1, :] = 255
+        frame[:, -1] = 255
+
+        with sv.VideoSink(target, info, codec="MJPG", pad_to_even=True) as sink:
+            sink.write_frame(frame)
+        (decoded,) = sv.get_video_frames_generator(target)
+
+        assert decoded.shape == expected_shape
+        assert info.resolution_wh == (width, height)
+        assert decoded[height - 1, :width].mean() > 200
+        assert decoded[:height, width - 1].mean() > 200
+
+    def test_padding_keeps_input_shape_validation(self, tmp_path: Path) -> None:
+        """The padded output size is not a valid input frame shape."""
+        info = VideoInfo(width=65, height=49, fps=5)
+        target = str(tmp_path / "edges.avi")
+
+        with sv.VideoSink(target, info, codec="MJPG", pad_to_even=True) as sink:
+            with pytest.raises(ValueError, match=r"must have shape \(49, 65, 3\)"):
+                sink.write_frame(np.zeros((50, 66, 3), dtype=np.uint8))
+
+    def test_warns_before_ffmpeg_crops_odd_dimensions(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unpadded odd frame size reports the FFmpeg cropping risk once."""
+        writer = Mock()
+        writer.getBackendName.return_value = "FFMPEG"
+        monkeypatch.setattr(cv2, "VideoWriter", Mock(return_value=writer))
+        sink = _make_sink(tmp_path / "edges.avi", height=49)
+        warning = Mock()
+        monkeypatch.setattr("supervision.video.sink.logger.warning", warning)
+
+        with sink:
+            sink.write_frame(np.zeros((49, 64, 3), dtype=np.uint8))
+
+        warning.assert_called_once()
+        assert "pad_to_even" in warning.call_args.args[0]
