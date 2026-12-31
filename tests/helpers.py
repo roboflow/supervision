@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 import tracemalloc
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 from types import ModuleType
@@ -29,6 +29,115 @@ from supervision.detection.core import Detections
 from supervision.key_points.core import KeyPoints
 
 _T = TypeVar("_T")
+
+
+class BrokenIterationList(list[Any]):
+    """Represent coordinates that fail during NumPy conversion."""
+
+    def __iter__(self) -> Iterator[Any]:
+        """Fail even though indexing is available."""
+        raise TypeError("cannot iterate coordinates")
+
+
+class SelfNestingSequence(Sequence[Any]):
+    """Produce fresh children so identity checks alone cannot stop traversal."""
+
+    def __init__(self, depth: int = 0) -> None:
+        """Track depth to fail a runaway scan promptly."""
+        self.depth = depth
+
+    def __len__(self) -> int:
+        """Expose one child per level."""
+        return 1
+
+    def __getitem__(self, index: Any) -> SelfNestingSequence:
+        """Return a fresh sequence until the scan exceeds NumPy's limit."""
+        if index != 0:
+            raise IndexError
+        if self.depth >= 64:
+            raise AssertionError("exceeded NumPy nesting limit")
+        return SelfNestingSequence(self.depth + 1)
+
+
+class EndlessSequence(Sequence[int]):
+    """Model a sequence that never signals the end with IndexError."""
+
+    def __len__(self) -> int:
+        """Advertise one element despite unbounded indexing."""
+        return 1
+
+    def __getitem__(self, index: Any) -> Any:
+        """Stop a runaway test before it exhausts memory."""
+        if index > 4:
+            raise AssertionError("iterated an object array cell")
+        return 1
+
+
+class ClassProxy:
+    """Stand in for coordinates and report their class, as object proxies do."""
+
+    def __init__(self, wrapped: Any) -> None:
+        """Keep the wrapped coordinates."""
+        self._wrapped = wrapped
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        """Report the wrapped class to `isinstance`."""
+        return type(self._wrapped)
+
+    def __len__(self) -> int:
+        """Expose the wrapped length."""
+        return len(self._wrapped)
+
+    def __getitem__(self, index: Any) -> Any:
+        """Read one wrapped item."""
+        return self._wrapped[index]
+
+
+class MaskForwardingProxy:
+    """Proxy that forwards every attribute, mask included, to a masked array."""
+
+    def __init__(self, wrapped: np.ma.MaskedArray) -> None:
+        """Keep the wrapped array."""
+        self._wrapped = wrapped
+
+    def __getattr__(self, name: str) -> Any:
+        """Forward attribute reads."""
+        return getattr(self._wrapped, name)
+
+    def __array__(self, dtype: Any = None, copy: Any = None) -> np.ndarray:
+        """Hand NumPy the data without its mask."""
+        return np.asarray(self._wrapped.data, dtype=dtype)
+
+    def __len__(self) -> int:
+        """Expose the wrapped length."""
+        return len(self._wrapped)
+
+
+class UnreadableClassArray(np.ndarray):
+    """Array subclass whose reported class cannot be read."""
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        """Raise on any class lookup."""
+        raise RuntimeError("class")
+
+
+class UnreadableDtypeArray(np.ndarray):
+    """Array subclass whose dtype cannot be read."""
+
+    @property
+    def dtype(self) -> Any:
+        """Raise on any dtype lookup."""
+        raise RuntimeError("dtype")
+
+
+def object_box_with_cell(value: Any) -> np.ndarray:
+    """Store a single coordinate without letting NumPy unpack it."""
+    box = np.array([1, 2, 5, 6], dtype=object)
+    box[0] = value
+    return box
+
 
 _reference_cv2: ModuleType | None
 try:

@@ -182,6 +182,59 @@ def _pair_without_confidence() -> tuple[Detections, Detections]:
 
 
 class TestMeanAveragePrecision:
+    def test_rejects_too_few_image_indices_across_updates(self) -> None:
+        """Every accumulated image needs its own entry in `image_indices`."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=[7])
+        metric.update(prediction, Detections.empty())
+        metric.update(Detections.empty(), target)
+
+        with pytest.raises(ValueError, match="Not enough image_indices"):
+            metric.compute()
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_repeated_image_indices_still_match_across_images(self) -> None:
+        """Deprecated repeated IDs keep matching boxes of different images."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=[7, 7])
+        metric.update(prediction, Detections.empty())
+        metric.update(Detections.empty(), target)
+
+        result = metric.compute()
+
+        assert result.map50_95 == pytest.approx(1.0)
+
+    @pytest.mark.parametrize(
+        "indices",
+        [
+            pytest.param([-1, 1], id="ordinary-ids"),
+            pytest.param([-1, 2**63 + 1], id="mixed-signed-and-unsigned-range"),
+        ],
+    )
+    def test_keeps_matches_for_distinct_integer_image_indices(
+        self, indices: list[int]
+    ) -> None:
+        """A perfect match on the second image contributes to average precision."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=indices)
+        metric.update([Detections.empty(), prediction], [Detections.empty(), target])
+
+        result = metric.compute()
+
+        assert result.map50_95 == pytest.approx(1.0)
+
+    def test_uses_only_image_indices_for_accumulated_images(self) -> None:
+        """Sparse IDs keep images separate even if an unused ID repeats."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=[7, 42, 7])
+        metric.update([prediction, Detections.empty()], [Detections.empty(), target])
+
+        result = metric.compute()
+
+        assert result.map50_95 == pytest.approx(0.0)
+
     @pytest.mark.parametrize(
         (
             "predictions",

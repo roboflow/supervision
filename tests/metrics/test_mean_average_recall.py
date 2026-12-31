@@ -187,6 +187,24 @@ class TestMeanAverageRecallTargetSelection:
         np.testing.assert_array_equal(np.asarray(targets.mask), masks)
         np.testing.assert_array_equal(targets.data[AREA_DATA_FIELD], areas)
 
+    @pytest.mark.parametrize("hidden_area", [-1.0, 1e12])
+    def test_masked_target_area_does_not_change_recall(
+        self, hidden_area: float
+    ) -> None:
+        """A target whose area is masked counts by its box, whatever the mask hides."""
+        boxes = np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32)
+        predictions = Detections(
+            xyxy=boxes[:1], confidence=np.array([0.9]), class_id=np.array([0])
+        )
+        areas = np.ma.array([100.0, hidden_area], mask=[False, True])
+        targets = Detections(
+            xyxy=boxes, class_id=np.array([0, 0]), data={AREA_DATA_FIELD: areas}
+        )
+
+        result = MeanAverageRecall().update(predictions, targets).compute()
+
+        assert result.mAR_at_100 == 0.5
+
     @pytest.mark.parametrize(
         "metric_target",
         [
@@ -194,8 +212,9 @@ class TestMeanAverageRecallTargetSelection:
             pytest.param(MetricTarget.MASKS, id="masks"),
         ],
     )
+    @pytest.mark.parametrize("masked_area", [False, True])
     def test_size_bucket_recall_accepts_previously_validated_legacy_mask(
-        self, metric_target: MetricTarget
+        self, metric_target: MetricTarget, masked_area: bool
     ) -> None:
         """A previously accepted non-bool mask retains its values without warnings."""
         boxes = np.array([[0, 0, 2, 1]], dtype=np.float32)
@@ -205,11 +224,15 @@ class TestMeanAverageRecallTargetSelection:
             confidence=np.array([0.9]),
             class_id=np.array([0]),
         )
+        area_data: dict[str, np.ndarray | list[Any]] = {}
+        if masked_area:
+            area_data = {AREA_DATA_FIELD: np.ma.array([1.0], mask=[True])}
         with pytest.warns(SupervisionWarnings, match="mask of type uint8"):
             targets = Detections(
                 xyxy=boxes,
                 mask=np.array([[[2, 0]]], dtype=np.uint8),
                 class_id=np.array([0]),
+                data=area_data,
             )
         metric = MeanAverageRecall(metric_target=metric_target)
 
@@ -1398,6 +1421,46 @@ class TestMeanAverageRecallCocoSizeBuckets:
                 Detections.empty(), maskless_targets
             ).compute()
 
+    def test_any_size_excludes_targets_above_coco_max_area(self) -> None:
+        """Check pycocotools parity for one finite oversized target."""
+        predictions = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            confidence=np.array([0.9], dtype=np.float32),
+        )
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [50, 50, 60, 60]], dtype=np.float32),
+            class_id=np.array([0, 0], dtype=np.int32),
+            data={AREA_DATA_FIELD: np.array([100.0, 1e5**2 + 1.0])},
+        )
+
+        coco_result = evaluate_detections(predictions, targets)
+        result = MeanAverageRecall().update(predictions, targets).compute()
+
+        assert result.mAR_at_100 == pytest.approx(float(coco_result.stats[8]))
+        assert result.mAR_at_100 == pytest.approx(1.0)
+        assert result.large_objects is not None
+        assert result.large_objects.mAR_at_100 == pytest.approx(-1.0)
+
+    def test_any_size_returns_minus_one_when_all_targets_exceed_coco_max_area(
+        self,
+    ) -> None:
+        """All oversized targets leave no evaluable objects for overall mAR."""
+        targets = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            data={AREA_DATA_FIELD: np.array([1e5**2 + 1.0])},
+        )
+        predictions = Detections(
+            xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+            class_id=np.array([0], dtype=np.int32),
+            confidence=np.array([0.9], dtype=np.float32),
+        )
+
+        result = MeanAverageRecall().update(predictions, targets).compute()
+
+        assert result.mAR_at_100 == pytest.approx(-1.0)
+
 
 def _make_compact_rect(width: int, shape: tuple[int, int]) -> Detections:
     """Create a single-detection rectangular CompactMask on the given canvas."""
@@ -1422,6 +1485,17 @@ _MASK_METRIC_CASES = [
 ]
 
 
+def _assert_mask_score(
+    result: Any, score_field: str, threshold_index: int, expected: float
+) -> None:
+    """Check the score of the single class 0 at one IoU threshold."""
+    np.testing.assert_array_equal(result.matched_classes, [0])
+    scores = np.asarray(getattr(result, score_field))[..., threshold_index]
+    # An empty class axis would match any expected score.
+    assert scores.size > 0
+    np.testing.assert_allclose(scores, expected)
+
+
 @pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
 @pytest.mark.parametrize(
     ("shape", "width", "threshold_index"),
@@ -1443,9 +1517,7 @@ def test_compact_mask_matches_exact_iou_thresholds(
     pred, gt = _make_compact_rect(width, shape), _make_compact_rect(100, shape)
     result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
 
-    np.testing.assert_allclose(
-        np.asarray(getattr(result, score_field))[..., threshold_index], 1.0
-    )
+    _assert_mask_score(result, score_field, threshold_index, expected=1.0)
 
 
 @pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
@@ -1463,7 +1535,7 @@ def test_small_dense_mask_matches_exact_threshold(
 
     result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
 
-    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 4], 1.0)
+    _assert_mask_score(result, score_field, threshold_index=4, expected=1.0)
 
 
 @pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
@@ -1497,7 +1569,7 @@ def test_large_canvas_compact_mask_does_not_round_up_below_threshold(
     )
     result = metric_class(MetricTarget.MASKS).update(pred, gt).compute()
 
-    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 5], 0.0)
+    _assert_mask_score(result, score_field, threshold_index=5, expected=0.0)
 
 
 @pytest.mark.parametrize(("metric_class", "score_field"), _MASK_METRIC_CASES)
@@ -1517,7 +1589,7 @@ def test_large_mask_metric_preserves_float32_threshold_grid(
     np.testing.assert_array_equal(
         result.iou_thresholds, np.linspace(0.5, 0.95, 10, dtype=np.float32)
     )
-    np.testing.assert_allclose(np.asarray(getattr(result, score_field))[..., 7], 1.0)
+    _assert_mask_score(result, score_field, threshold_index=7, expected=1.0)
 
 
 def test_precision_retains_custom_threshold_above_overlap() -> None:

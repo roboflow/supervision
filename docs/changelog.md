@@ -1,6 +1,6 @@
 ---
 description: Pending changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-26
+date_modified: 2026-12-30
 ---
 
 # Changelog
@@ -17,15 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Datasets and metrics**: Treat hidden entries in NumPy `MaskedArray` masks as background during `MeanAveragePrecision` mask evaluation. ([#3439](https://github.com/roboflow/supervision/pull/3439))
-
-- **Video and utilities**: `--target_video_path` is now optional in the `traffic_analysis` `inference` example too; omit it for live preview when Tkinter and a display are available, or supply an output path to save the annotated video in headless environments. ([#3435](https://github.com/roboflow/supervision/pull/3435))
-
-- **Video and utilities**: Prevent unsigned NumPy scalar wraparound when padding `sv.Rect` near image borders. ([#3440](https://github.com/roboflow/supervision/pull/3440))
-
-- **Datasets and metrics**: Preserve exact IoU threshold matches for large dense and `CompactMask` masks in `Precision`, `Recall`, `F1Score`, and `MeanAverageRecall`. Matching uses the mask overlap precision and the public `iou_thresholds` grid remains `float32`. ([#3441](https://github.com/roboflow/supervision/pull/3441))
-
-- **Datasets and metrics**: `sv.DetectionDataset.as_coco` gains `is_obb`. With `is_obb=True` it writes the oriented corners in `data["xyxyxyxy"]` as `segmentation` polygons, and the rotated area unless `data` holds a finite `area`, instead of dropping the rotation. The default output is unchanged.
+- **Datasets and metrics**: `sv.DetectionDataset.as_coco` gains `is_obb`. With `is_obb=True` it writes the oriented corners in `data["xyxyxyxy"]` as `segmentation` polygons, and the rotated area unless `data` holds a finite `area`, instead of dropping the rotation. The default output is unchanged. ([#3529](https://github.com/roboflow/supervision/pull/3529))
 
 ## Releases
 
@@ -38,6 +30,8 @@ Each release links to its GitHub release page.
         - **Deprecations**: Boolean, complex and date or time values accepted by `sv.crop_image`, `sv.scale_image`, `labelme_shapes_to_detections`, CreateML import and `from_florence_2` now warn and raise `ValueError` from `0.37.0`.
     - <a id="0343-dec-26-2026"></a>[0.34.3](https://github.com/roboflow/supervision/releases/tag/0.34.3) · *Dec 26, 2026* · **Dates in JSON output, alpha-preserving plots and overflow-safe geometry**
         - **Deprecations**: Boolean, non-real and non-finite padding in `sv.pad_boxes` and boolean or NumPy complex `opacity` in `sv.tint_image` now warn and raise `ValueError` from `0.37.0`.
+    - <a id="0344-dec-30-2026"></a>[0.34.4](https://github.com/roboflow/supervision/releases/tag/0.34.4) · *Dec 30, 2026* · **Exact frame seeking, SAM 3 RLE masks and reversed-box drawing**
+        - **Deprecations**: Oriented boxes with a corner count other than four, more rows of nested corners than detections, and grids of corners such as `(N, 2, 2, 2)` in `sv.OrientedBoxAnnotator` now warn and raise `ValueError` from `0.37.0`.
 - <a id="0330-dec-5-2026"></a>[0.33.0](https://github.com/roboflow/supervision/releases/tag/0.33.0) · *Dec 5, 2026* · **Detection fusion and faster Inference parsing**
     - **Breaking changes, removals and deprecations**: Check native oriented-box payloads, overlap-filter values, removed arguments and deprecated APIs before upgrading.
     - <a id="0331-dec-9-2026"></a>[0.33.1](https://github.com/roboflow/supervision/releases/tag/0.33.1) · *Dec 9, 2026* · **Oriented boxes, La scenes and safer video writing**
@@ -106,4 +100,4 @@ Each release links to its GitHub release page.
     - <a id="032-march-23-2023"></a>[0.3.2](https://github.com/roboflow/supervision/releases/tag/0.3.2) · *March 23, 2023*
 - <a id="020-february-2-2023"></a>[0.2.0](https://github.com/roboflow/supervision/releases/tag/0.2.0) · *February 2, 2023*
 - <a id="010-january-19-2023"></a>[0.1.0](https://github.com/roboflow/supervision/releases/tag/0.1.0) · *January 19, 2023*
-    - Say hello to Supervision 👋 ([#3529](https://github.com/roboflow/supervision/pull/3529))
+    - Say hello to Supervision 👋
