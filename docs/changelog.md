@@ -15,6 +15,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
+- **Datasets and metrics**: Use `sv.DetectionDataset.as_coco(..., rle_masks=True)` to preserve mask pixels without inferring crowd status from shape. Existing crowd flags are kept. Default format selection and crowd inference are unchanged. In both modes, RLE encoding now splits runs longer than 2³¹ − 1 pixels to avoid overflow. ([#3392](https://github.com/roboflow/supervision/pull/3392))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 ## Releases

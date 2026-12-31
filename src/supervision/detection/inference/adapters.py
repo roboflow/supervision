@@ -20,11 +20,11 @@ from supervision.detection.shapes.compact_mask import (
     CompactMask,
     _coco_rle_counts_to_array,
     _polygon_to_compact_mask,
-    _rle_counts_int32,
 )
 from supervision.detection.shapes.converters import (
     _INT32_LIMITS,
     _mask_to_rle_counts,
+    _rle_counts_int32,
     _rle_counts_to_image_mask,
     polygon_to_mask,
     rle_to_mask,
