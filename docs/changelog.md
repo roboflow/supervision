@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.Detections.from_ultralytics` and `sv.Detections.from_transformers` keep a string `data["class_name"]` array on a frame without detections. It was a float array, so string filters such as `np.char.lower(detections["class_name"])` raised `TypeError`. ([#3587](https://github.com/roboflow/supervision/pull/3587))
+
 ## Releases
 
 Each release links to its GitHub release page.
