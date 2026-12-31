@@ -574,6 +574,20 @@ class TestJSONSinkLifecycle:
             }
         ]
 
+    def test_append_after_close_rejects_unsavable_rows(self, tmp_path: Path) -> None:
+        """A closed sink must not accept rows it can no longer write."""
+        path = tmp_path / "detections.json"
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]]))
+
+        with sv.JSONSink(str(path)) as sink:
+            sink.append(detections)
+            sink.write_and_close()
+            with pytest.raises(ValueError, match="closed JSONSink"):
+                sink.append(detections)
+
+        assert len(sink.data) == 1
+        assert len(json.loads(path.read_text())) == 1
+
     def test_write_and_close_inside_with_block_keeps_output(
         self, tmp_path: Any
     ) -> None:

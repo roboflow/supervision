@@ -1,6 +1,6 @@
 ---
 description: Pending changes and the full release list of the supervision Python library, with links to every GitHub release and to the per-topic changelog pages.
-date_modified: 2026-12-30
+date_modified: 2026-12-31
 ---
 
 # Changelog
@@ -16,6 +16,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 ## Pending
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
+
+- **Video and utilities**: `JSONSink.append()` now raises `ValueError` after the sink closes. Previously, these rows were buffered but never saved. Delaying the fix would allow further data loss.
 
 ## Releases
 
