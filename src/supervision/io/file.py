@@ -654,7 +654,7 @@ def save_json_file(
         file_path: The file path as a string or Path object.
         indent:
     """
-    with open(str(file_path), "w") as fp:
+    with open(str(file_path), "w", encoding="utf-8") as fp:
         json.dump(data, fp, cls=NumpyJsonEncoder, indent=indent)
 
 
@@ -697,7 +697,7 @@ def save_yaml_file(data: dict[str, Any], file_path: str | Path) -> None:
         data: dict with unique keys and value as pair.
         file_path: The file path as a string or Path object.
     """
-    with open(str(file_path), "w") as outfile:
+    with open(str(file_path), "w", encoding="utf-8") as outfile:
         yaml.dump(
             data,
             outfile,
