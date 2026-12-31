@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `sv.InferenceSlicer` can be deep-copied or pickled if its callback can be, for example to send it to a `multiprocessing` worker. Both always raised `TypeError: cannot pickle '_thread.lock' object`. ([#3579](https://github.com/roboflow/supervision/pull/3579))
+
 ## Releases
 
 Each release links to its GitHub release page.
