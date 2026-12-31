@@ -400,6 +400,12 @@ _JSON_PIECES = re.compile(r'"(?:\\.|[^"\\])*"?|[\[\]{}]|[^"\[\]{}]+')
 #: Skip the four whitespace characters JSON permits between array items.
 _JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
 
+#: Match the rest of a cut-off text from the place where decoding fails: a string, or
+#: what is left of a literal, number or unicode escape, or nothing. Blanks at the
+#: end of a string are matched only after a lone backslash, because the string already
+#: holds them otherwise, and matching them twice would take quadratic time.
+_CUT_TOKEN = re.compile(r'"(?:\\.|[^"\\])*(?:\\[ \t\r\n]*)?|[-+.\w]*[ \t\r\n]*')
+
 #: Endings that, before its closing bracket, complete a JSON value cut anywhere.
 _JSON_ENDINGS = [
     # After a bracket or a value, inside a number, or before a value, colon or key.
@@ -413,6 +419,64 @@ _JSON_ENDINGS = [
         for quote in ('"', '":0')
     ),
 ]
+
+
+def _find_decodable_detection_array(text: str) -> int | None:
+    """Return the index of the leftmost ``[`` whose JSON list holds a detection.
+
+    A list that the end of the text cuts off counts with its complete items. A single
+    recovery scan handles the lists left open at the same cut. A successfully decoded
+    list without direct detections is skipped along with the arrays nested in it.
+    The caller can search for nested detection keys if this scan finds no match.
+
+    Args:
+        text: Raw model response, possibly with prose and Markdown fences.
+
+    Returns:
+        Index into ``text``, or ``None`` when no list holds a detection.
+
+    Example:
+        ```pycon
+        >>> _find_decodable_detection_array('See [1]: [{"bbox_2d": [1, 2, 3, 4]}, {')
+        9
+        >>> _find_decodable_detection_array('[1, 2]') is None
+        True
+
+        ```
+    """
+    decoder = json.JSONDecoder()
+    decoded_until = 0
+    checked_at = -1
+    cut_off_lists: dict[int, list[Any]] = {}
+    for bracket in re.finditer(r"\[", text):
+        start = bracket.start()
+        # Arrays nested in a list already decoded without detections are left
+        # to the key scan of the caller, which keeps deeply nested input linear.
+        if start < decoded_until:
+            continue
+        # A list that an enclosing cut-off list holds open has been read with it.
+        decoded = cut_off_lists.get(start)
+        if decoded is None:
+            try:
+                decoded, decoded_until = decoder.raw_decode(text, start)
+            except json.JSONDecodeError as error:
+                # A cut leaves at most one unfinished token after the error, any other
+                # text means a broken list. All lists open at an error share the answer.
+                if error.pos != checked_at and _CUT_TOKEN.fullmatch(text, error.pos):
+                    # Try the enclosing list before any complete array in its last item.
+                    cut_off_lists.update(_recover_lists_before_cut(text, start))
+                checked_at = error.pos
+                decoded = cut_off_lists.get(start, [])
+            except ValueError:
+                # Malformed JSON, or an integer above Python's digit limit.
+                continue
+            except RecursionError:
+                break
+        # The leftmost `[` decoding to a list with a detection object opens the array.
+        # Items need a `bbox_2d` box; plain number lists or prose do not qualify.
+        if any(isinstance(item, dict) and "bbox_2d" in item for item in decoded):
+            return start
+    return None
 
 
 def _find_qwen_detection_array(text: str) -> int:
@@ -432,31 +496,9 @@ def _find_qwen_detection_array(text: str) -> int:
     Returns:
         Index into ``text`` where decoding of the detection array should start.
     """
-    decoder = json.JSONDecoder()
-    decoded_until = 0
-    for bracket in re.finditer(r"\[", text):
-        # Arrays nested in a list already decoded without detections are left
-        # to the key scan below, which keeps deeply nested input linear.
-        if bracket.start() < decoded_until:
-            continue
-        try:
-            decoded, decoded_until = decoder.raw_decode(text, bracket.start())
-        except json.JSONDecodeError:
-            # Try the enclosing list before any complete array in its unfinished item.
-            decoded = _recover_items_before_cut(text[bracket.start() :])
-        except ValueError:
-            # Malformed JSON, or an integer above Python's digit limit.
-            continue
-        except RecursionError:
-            break
-        # The leftmost `[` decoding to a list with a detection object opens the array.
-        if (
-            # A decoded list, which is what `any` below walks item by item.
-            isinstance(decoded, list)
-            # An item with a `bbox_2d` box; plain number lists or prose do not qualify.
-            and any(isinstance(item, dict) and "bbox_2d" in item for item in decoded)
-        ):
-            return bracket.start()
+    decodable = _find_decodable_detection_array(text)
+    if decodable is not None:
+        return decodable
 
     # Consume quoted strings as tokens so their brackets are not structural. The key
     # belongs to the innermost open object, and its array is the nearest ``[`` opened
@@ -581,8 +623,9 @@ def _drop_unstackable_labels(
 ) -> tuple[list[Any], list[Any]]:
     """Drop list labels that cannot share an array of class names with the others.
 
-    Keep a common shape at the shallowest label depth. Ragged labels and labels
-    nested more deeply than their siblings are skipped.
+    Labels that are not lists win when the response holds any. Otherwise the first
+    list that NumPy can stack sets the shape, and lists of another shape are skipped.
+    A tuple, which a Python-style response can hold, counts as a list.
 
     Args:
         boxes: One box per detection.
@@ -597,6 +640,8 @@ def _drop_unstackable_labels(
         ([1], ['cat'])
         >>> _drop_unstackable_labels([1, 2], [["cat"], ["dog"]])
         ([1, 2], [['cat'], ['dog']])
+        >>> _drop_unstackable_labels([1, 2], [["cat", "pet"], ["dog"]])
+        ([1], [['cat', 'pet']])
 
         ```
     """
@@ -606,25 +651,79 @@ def _drop_unstackable_labels(
             shapes[index] = ()
             continue
         try:
-            shapes[index] = np.asarray(label, dtype=str).shape
+            # Wrap the label, because the detection axis counts towards NumPy's limit.
+            shapes[index] = np.asarray([label], dtype=str).shape[1:]
         except ValueError:
-            # Ragged labels cannot be represented even without their siblings.
+            # Ragged or too deeply nested labels fail even without their siblings.
             continue
     if not shapes:
         return [], []
-    # Prefer scalar or shallower labels when a response mixes nesting depths.
-    depth = min(map(len, shapes.values()))
-    kept = [index for index, shape in shapes.items() if len(shape) == depth]
-    if len({shapes[index] for index in kept}) > 1:
-        return [], []
+    # A single value is the expected form, so list labels never displace one.
+    shape = () if () in shapes.values() else next(iter(shapes.values()))
+    kept = [index for index, candidate in shapes.items() if candidate == shape]
     return [boxes[index] for index in kept], [labels[index] for index in kept]
+
+
+def _recover_lists_before_cut(text: str, start: int) -> dict[int, list[Any]]:
+    """Recover the complete items of every JSON list that the end of the text cuts off.
+
+    Validate that the text from `start` is a JSON prefix, then read items individually.
+    The decoder consumes strings whole and never treats their braces as item boundaries.
+
+    Args:
+        text: Raw model response.
+        start: Index of the outermost cut-off list.
+
+    Returns:
+        Complete items of each cut-off list by the index of its opening bracket. Empty
+        when the text from `start` is not a truncated JSON list.
+
+    Example:
+        ```pycon
+        >>> _recover_lists_before_cut('Boxes: [{"n": 1}, {"tags": ["a", "b', 7)
+        {7: [{'n': 1}], 27: ['a']}
+
+        ```
+    """
+    decoder = json.JSONDecoder()
+    open_brackets = [start + index for index in _open_json_brackets(text[start:])]
+    lists: dict[int, list[Any]] = {}
+    # The items of a list end where the next open bracket starts its unfinished item.
+    for opening, stop in zip(open_brackets, [*open_brackets[1:], len(text)]):
+        if text[opening] != "[":
+            continue
+        items = lists[opening] = []
+        position = _skip_json_whitespace(text, opening + 1)
+        while position < stop:
+            try:
+                item, position = decoder.raw_decode(text, position)
+            except (ValueError, RecursionError):
+                break
+            position = _skip_json_whitespace(text, position)
+            # An item before anything but a comma is a number that the cut shortened.
+            if position < len(text) and text[position] != ",":
+                break
+            items.append(item)
+            position = _skip_json_whitespace(text, position + 1)
+    return lists
+
+
+def _skip_json_whitespace(text: str, position: int) -> int:
+    """Return the index of the first character from `position` that is not a blank.
+
+    Example:
+        ```pycon
+        >>> _skip_json_whitespace("[ 1]", 1)
+        2
+
+        ```
+    """
+    blanks = _JSON_WHITESPACE.match(text, position)
+    return position if blanks is None else blanks.end()
 
 
 def _recover_items_before_cut(text: str) -> list[Any] | None:
     """Recover complete top-level items preceding a cut in a JSON list.
-
-    Validate that the list is a JSON prefix, then read items individually. The
-    decoder consumes strings whole and never treats their braces as item boundaries.
 
     Args:
         text: Text that starts with the list.
@@ -640,29 +739,9 @@ def _recover_items_before_cut(text: str) -> list[Any] | None:
 
         ```
     """
-    if not text.startswith("[") or not _open_json_brackets(text):
+    if not text.startswith("["):
         return None
-    decoder = json.JSONDecoder()
-    items = []
-    position = 1
-    while position < len(text):
-        start = _JSON_WHITESPACE.match(text, position)
-        assert start is not None
-        try:
-            item, position = decoder.raw_decode(text, start.end())
-        except (ValueError, RecursionError):
-            break
-        end = _JSON_WHITESPACE.match(text, position)
-        assert end is not None
-        position = end.end()
-        if position == len(text):
-            items.append(item)
-            break
-        if text[position] != ",":
-            break
-        items.append(item)
-        position += 1
-    return items
+    return _recover_lists_before_cut(text, start=0).get(0)
 
 
 def _decode_lone_objects(text: str, box_key: str) -> list[dict[str, Any]]:
@@ -1615,6 +1694,34 @@ def _parse_gemini_json(result: str, recover: Callable[[str], Any]) -> Any:
         return recover(stripped)
 
 
+def _decode_lone_gemini_objects(text: str) -> list[dict[str, Any]]:
+    """Decode a Gemini response that is nothing but detection objects.
+
+    Objects whose label is not a string are skipped, because the parsers cannot sort
+    or match every other JSON value as a class name.
+
+    Args:
+        text: Raw model response.
+
+    Returns:
+        Objects with a string label in response order, which may be none.
+
+    Example:
+        ```pycon
+        >>> _decode_lone_gemini_objects('{"box_2d": [1, 2, 3, 4], "label": "cat"}')
+        [{'box_2d': [1, 2, 3, 4], 'label': 'cat'}]
+        >>> _decode_lone_gemini_objects('{"box_2d": [1, 2, 3, 4], "label": ["cat"]}')
+        []
+
+        ```
+    """
+    return [
+        item
+        for item in _decode_lone_objects(text, "box_2d")
+        if isinstance(item.get("label"), str)
+    ]
+
+
 def _parse_gemini_boxes(
     items: list[dict[str, Any]],
     resolution_wh: tuple[int, int],
@@ -1749,7 +1856,7 @@ def from_google_gemini_2_0(
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
     # Without a list, the response must be nothing but detection objects.
     if isinstance(data, dict):
-        data = _decode_lone_objects(result, "box_2d")
+        data = _decode_lone_gemini_objects(result)
 
     if not isinstance(data, list):
         return np.empty((0, 4)), np.empty((0,), dtype=int), np.empty((0,), dtype=str)
@@ -1831,7 +1938,7 @@ def from_google_gemini_2_5(
     data = _parse_gemini_json(result, _recover_gemini_json_objects)
     # Without a list, the response must be nothing but detection objects.
     if isinstance(data, dict):
-        data = _decode_lone_objects(result, "box_2d")
+        data = _decode_lone_gemini_objects(result)
 
     empty_result = (
         np.empty((0, 4)),

@@ -92,6 +92,17 @@ def test_video_info_and_frames_follow_display_rotation(tmp_path: Path) -> None:
     assert all(frame.shape == (32, 16, 3) for frame in frames)
 
 
+def _timed_frame(
+    pts: int, duration: int, ticks_per_second: int | None
+) -> av.VideoFrame:
+    """Build a decoded frame, without a time base when `ticks_per_second` is `None`."""
+    frame = av.VideoFrame(8, 8, "yuv420p")
+    frame.pts, frame.duration = pts, duration
+    if ticks_per_second is not None:
+        frame.time_base = Fraction(1, ticks_per_second)
+    return frame
+
+
 class TestVideoInfoFrameRate:
     def test_reports_timestamp_rate_for_browser_recorded_webm(
         self, tmp_path: Path
@@ -118,59 +129,60 @@ class TestVideoInfoFrameRate:
         assert count / fps == pytest.approx(1.132, abs=0.01)
 
     @pytest.mark.parametrize(
-        ("frame_specs", "expected_fps"),
+        ("frame_specs", "expected"),
         [
             pytest.param(
-                [
-                    (0.0, None, Fraction(1, 1000)),
-                    (0.04, None, Fraction(1, 1000)),
-                    (0.08, None, Fraction(1, 1000)),
-                    (0.12, None, Fraction(1, 1000)),
-                ],
-                25.0,
-                id="all-durations-none",
+                [(0, 0, 1000), (40, 0, 1000), (80, 0, 1000), (120, 0, 1000)],
+                (25.0, 4),
+                id="all-durations-unset",
             ),
             pytest.param(
-                [
-                    (0.0, 100, Fraction(1, 1000)),
-                    (0.04, 100, Fraction(1, 1000)),
-                    (0.08, None, Fraction(1, 1000)),
-                ],
-                25.0,
-                id="last-duration-none-resets-previous",
+                [(0, 100, 1000), (40, 100, 1000), (80, 0, 1000)],
+                (25.0, 3),
+                id="last-duration-unset-resets-previous",
             ),
             pytest.param(
-                [
-                    (0.0, 40, None),
-                    (0.04, 40, None),
-                    (0.08, 40, None),
-                ],
-                25.0,
-                id="time-base-none",
+                [(0, 40, None), (40, 40, None), (80, 40, None)],
+                None,
+                id="time-base-unset",
+            ),
+            pytest.param(
+                [(0, 40, 1000), (40, 40, 1000), (80, 40, None)],
+                None,
+                id="last-time-base-unset",
             ),
         ],
     )
-    def test_video_timing_handles_missing_frame_duration(
+    def test_video_timing_handles_missing_frame_metadata(
         self,
-        frame_specs: Sequence[tuple[float, int | None, Fraction | None]],
-        expected_fps: float,
+        frame_specs: Sequence[tuple[int, int, int | None]],
+        expected: tuple[float, int] | None,
     ) -> None:
-        """Fall back to frame interval when frames omit duration or time_base."""
+        """An unset duration uses the frame interval; an unset time base gives none."""
+        frames = [_timed_frame(*spec) for spec in frame_specs]
+        container = MagicMock()
+        container.__enter__.return_value = container
+        container.decode.return_value = iter(frames)
+
+        with patch("av.open", return_value=container):
+            timing = _video_timing("missing-metadata.webm")
+
+        assert timing == (None if expected is None else pytest.approx(expected))
+
+    def test_video_timing_treats_zero_time_base_as_unset(self) -> None:
+        """PyAV 19.1 reports an unset time base as zero, which gives no timing."""
         frames = [
-            MagicMock(spec=av.VideoFrame, time=time, duration=duration, time_base=tb)
-            for time, duration, tb in frame_specs
+            MagicMock(time_base=Fraction(0, 1), time=float("nan"), duration=40)
+            for _ in range(3)
         ]
         container = MagicMock()
         container.__enter__.return_value = container
         container.decode.return_value = iter(frames)
 
         with patch("av.open", return_value=container):
-            timing = _video_timing("missing-duration.webm")
+            timing = _video_timing("zero-time-base.webm")
 
-        assert timing is not None
-        fps, count = timing
-        assert count == len(frame_specs)
-        assert fps == pytest.approx(expected_fps)
+        assert timing is None
 
     @pytest.mark.parametrize(
         ("frame_count", "gap_after", "slow_after", "fps"),
@@ -513,11 +525,26 @@ class TestLeadingFrameTimes:
             [0, 5],
         )
 
-    def test_returns_none_when_frames_run_out(self, tmp_path: Path) -> None:
-        """A file with fewer frames than requested gives no times."""
+    @pytest.mark.parametrize("min_count", [None, 11])
+    def test_returns_none_when_frames_run_out(
+        self, tmp_path: Path, min_count: int | None
+    ) -> None:
+        """A file with fewer frames than accepted gives no times."""
         video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
 
-        assert _leading_frame_times(video_path, count=11) is None
+        assert _leading_frame_times(video_path, count=11, min_count=min_count) is None
+
+    @pytest.mark.parametrize("min_count", [9, 10])
+    def test_accepts_shorter_file_down_to_min_count(
+        self, tmp_path: Path, min_count: int
+    ) -> None:
+        """A file with fewer frames than requested, but enough, gives them all."""
+        video_path = _write_constant_rate_video(tmp_path / "short.mp4", frames=10)
+
+        timing = _leading_frame_times(video_path, count=11, min_count=min_count)
+
+        assert timing is not None
+        assert timing[0] == pytest.approx([40.0 * index for index in range(10)])
 
     @pytest.mark.parametrize("name", ["video.mpg", "video.nut"])
     def test_returns_none_for_untrusted_containers(
