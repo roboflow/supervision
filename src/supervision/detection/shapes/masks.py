@@ -242,13 +242,54 @@ def calculate_masks_centroids(
         return np.zeros((n, 2), dtype=int)
     # Boolean counts can be accumulated as integers. Keep fractional weights
     # when callers supply numeric masks.
-    dtype = np.int64 if masks.dtype == np.bool_ else np.float64
+    is_bool = masks.dtype == np.bool_
+    dtype = np.int64 if is_bool else np.float64
+    # Padding-invariant tolerance scaled to input float precision so signed
+    # decimal cancellation snaps to (0, 0) without suppressing resolvable mass.
+    tol_factor = (
+        min(
+            8.0 * float(np.finfo(cast("np.dtype[np.floating[Any]]", masks.dtype)).eps),
+            1e-3,
+        )
+        if masks.dtype.kind == "f"
+        else 0.0
+    )
     if height * width <= 96 * 96:
         # A single reduction per axis costs less than finding a crop per small mask.
-        counts = np.maximum(count_mask_pixels(masks), 1)
-        xs = masks.sum(axis=1, dtype=dtype) @ (np.arange(width) + 0.5)
-        ys = masks.sum(axis=2, dtype=dtype) @ (np.arange(height) + 0.5)
-        return np.column_stack((xs / counts, ys / counts)).astype(int)
+        col_sums = masks.sum(axis=1, dtype=dtype)
+        row_sums = masks.sum(axis=2, dtype=dtype)
+        xs = col_sums @ (np.arange(width) + 0.5)
+        ys = row_sums @ (np.arange(height) + 0.5)
+        # Boolean masks use the SIMD nonzero count; numeric masks divide by
+        # total weight so 0/255 and soft masks stay in image coordinates.
+        if is_bool:
+            counts = np.maximum(count_mask_pixels(masks), 1)
+            return np.column_stack((xs / counts, ys / counts)).astype(int)
+        totals = col_sums.sum(axis=1, dtype=dtype)
+        finite_totals = np.isfinite(totals)
+        if tol_factor:
+            zero_mask = ~finite_totals
+            if np.any(finite_totals):
+                finite_masks = masks[finite_totals].astype(dtype, copy=False)
+                peaks = np.max(np.abs(finite_masks), axis=(1, 2))
+                nonzero = peaks > 0
+                cancelled = ~nonzero
+                if np.any(nonzero):
+                    nz_peaks = peaks[nonzero]
+                    scaled_mass = np.abs(
+                        finite_masks[nonzero] / nz_peaks[:, None, None]
+                    ).sum(axis=(1, 2), dtype=dtype)
+                    cancelled[nonzero] = (
+                        np.abs(totals[finite_totals][nonzero]) / nz_peaks
+                        <= scaled_mass * tol_factor
+                    )
+                zero_mask[finite_totals] = cancelled
+        else:
+            zero_mask = (~finite_totals) | (totals == 0)
+        safe_totals = np.where(zero_mask, 1.0, totals)
+        centers = np.column_stack((xs / safe_totals, ys / safe_totals))
+        centers[zero_mask | ~np.isfinite(centers).all(axis=1)] = 0.0
+        return centers.astype(int)
 
     centers = np.zeros((n, 2), dtype=np.float64)
     for i, mask in enumerate(masks):
@@ -257,13 +298,32 @@ def calculate_masks_centroids(
             continue
         x, y, right, bottom = bounds
         crop = mask[y:bottom, x:right]
-        total = int(np.count_nonzero(crop))
         # The x moment only needs column totals and the y moment only row totals.
         # Use the original pixel centers so an offset crop keeps frame coordinates.
         columns = crop.sum(axis=0, dtype=dtype)
         rows = crop.sum(axis=1, dtype=dtype)
-        centers[i, 0] = (columns @ (np.arange(len(columns)) + (x + 0.5))) / total
-        centers[i, 1] = (rows @ (np.arange(len(rows)) + (y + 0.5))) / total
+        total: int | float
+        if is_bool:
+            total = int(np.count_nonzero(crop))
+            if total == 0:
+                continue
+        else:
+            total = float(columns.sum(dtype=dtype))
+            if not np.isfinite(total) or total == 0:
+                continue
+            if tol_factor:
+                crop_f = crop.astype(dtype, copy=False)
+                peak = float(np.max(np.abs(crop_f)))
+                if peak == 0:
+                    continue
+                scaled_crop_mass = float(np.abs(crop_f / peak).sum(dtype=dtype))
+                if abs(total) / peak <= scaled_crop_mass * tol_factor:
+                    continue
+        cx = (columns @ (np.arange(len(columns)) + (x + 0.5))) / total
+        cy = (rows @ (np.arange(len(rows)) + (y + 0.5))) / total
+        if np.isfinite(cx) and np.isfinite(cy):
+            centers[i, 0] = cx
+            centers[i, 1] = cy
     return centers.astype(int)
 
 

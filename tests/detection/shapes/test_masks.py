@@ -791,6 +791,76 @@ def test_centroids_preserve_masked_array_data(side: int) -> None:
     np.testing.assert_array_equal(centers, [[16, 14]])
 
 
+@pytest.mark.parametrize("side", [96, 97])
+def test_centroids_weight_numeric_masks_by_total_mass(side: int) -> None:
+    """Numeric masks divide weighted moments by total weight on both paths."""
+    base = np.zeros((1, side, side), dtype=bool)
+    base[0, 2:6, 2:6] = True
+    uint8_mask = base.astype(np.uint8) * 255
+    uniform_float = base.astype(np.float32) * 0.5
+    weighted = np.zeros((1, side, side), dtype=np.float32)
+    weighted[0, 5, 2], weighted[0, 5, 8] = 0.9, 0.1
+    cancelling = np.zeros((1, side, side), dtype=np.float32)
+    cancelling[0, 5, 2], cancelling[0, 5, 8] = 1.0, -1.0
+
+    uint8_center = calculate_masks_centroids(uint8_mask)  # type: ignore[arg-type]
+    uniform_center = calculate_masks_centroids(uniform_float)  # type: ignore[arg-type]
+    weighted_center = calculate_masks_centroids(weighted)  # type: ignore[arg-type]
+    cancelling_center = calculate_masks_centroids(cancelling)  # type: ignore[arg-type]
+
+    np.testing.assert_array_equal(uint8_center, [[4, 4]])
+    np.testing.assert_array_equal(uniform_center, [[4, 4]])
+    np.testing.assert_array_equal(weighted_center, [[3, 5]])
+    np.testing.assert_array_equal(cancelling_center, [[0, 0]])
+
+
+@pytest.mark.parametrize("side", [96, 97])
+@pytest.mark.parametrize("float_dtype", [np.float32, np.float64])
+def test_centroids_handle_decimal_cancellation_and_non_finite_masks(
+    side: int, float_dtype: type[np.float32] | type[np.float64]
+) -> None:
+    """Decimal-cancelling signed floats and non-finite totals return (0, 0)."""
+    dec_cancel = np.zeros((1, side, side), dtype=float_dtype)
+    dec_cancel[0, 5, 2], dec_cancel[0, 5, 5], dec_cancel[0, 5, 8] = 0.1, 0.2, -0.3
+    order_cancel = np.zeros((1, side, side), dtype=np.float64)
+    order_cancel[0, 1, 2], order_cancel[0, 40, 5], order_cancel[0, 80, 8] = (
+        1.0,
+        1e-16,
+        -1.0,
+    )
+    nan_mask = np.zeros((1, side, side), dtype=float_dtype)
+    nan_mask[0, 5, 5] = np.nan
+    overflow_mask = np.zeros((1, side, side), dtype=np.float64)
+    overflow_mask[0, 5, 2], overflow_mask[0, 5, 8] = 1e308, 1e308
+
+    dec_center = calculate_masks_centroids(dec_cancel)  # type: ignore[arg-type]
+    order_center = calculate_masks_centroids(order_cancel)  # type: ignore[arg-type]
+    nan_center = calculate_masks_centroids(nan_mask)  # type: ignore[arg-type]
+    overflow_center = calculate_masks_centroids(overflow_mask)  # type: ignore[arg-type]
+
+    np.testing.assert_array_equal(dec_center, [[0, 0]])
+    np.testing.assert_array_equal(order_center, [[0, 0]])
+    np.testing.assert_array_equal(nan_center, [[0, 0]])
+    np.testing.assert_array_equal(overflow_center, [[0, 0]])
+
+
+@pytest.mark.parametrize("side", [9, 96, 97])
+def test_centroids_preserve_resolvable_signed_and_large_mass(side: int) -> None:
+    """Padding and large cancelling magnitudes keep resolvable nonzero centroids."""
+    near_cancel = np.zeros((1, side, side), dtype=np.float32)
+    a = np.float32(1.0 - 2**-16)
+    near_cancel[0, 5, [2, 4, 6, 8]] = [1.0, -a, -a, 1.0]
+    large_cancel = np.zeros((1, side, side), dtype=np.float64)
+    large_cancel[0, 1:3, 1:3] = [[1e308, -1e308], [-1e308, 1e308]]
+    large_cancel[0, 3, 3] = 1e307
+
+    near_center = calculate_masks_centroids(near_cancel)  # type: ignore[arg-type]
+    large_center = calculate_masks_centroids(large_cancel)  # type: ignore[arg-type]
+
+    np.testing.assert_array_equal(near_center, [[5, 5]])
+    np.testing.assert_array_equal(large_center, [[3, 3]])
+
+
 @pytest.mark.parametrize(
     ("mask", "expected_result", "exception"),
     [

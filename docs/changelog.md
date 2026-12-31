@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Masks and key points**: Fixed `sv.calculate_masks_centroids` dividing weighted numeric-mask moments by the nonzero pixel count instead of the total weight sum on both the small (`<= 96×96`) and large (`> 96×96`) paths, which scaled `uint8` `0/255` and soft float centroids out of place, and guarded cancelling signed float weights and non-finite totals so they return `(0, 0)` without overflowing. Because `0.34.3` returned incorrect coordinates, the fix ships without a deprecation window. ([#3550](https://github.com/roboflow/supervision/pull/3550))
+
 ## Releases
 
 Each release links to its GitHub release page.
