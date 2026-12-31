@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Video and utilities**: `sv.VideoSink` and `sv.process_video` accept `atomic=True`, which replaces an existing target only with a finished video. A failed or interrupted run leaves the old file unchanged. The default is `False`, which writes to the target directly as before.
+- **Video and utilities**: `sv.VideoSink` and `sv.process_video` accept `atomic=True`, which replaces an existing target only with a finished video. A failed or interrupted run leaves the old file unchanged. The default is `False`, which writes to the target directly as before. ([#3581](https://github.com/roboflow/supervision/pull/3581))
 
 ## Releases
 
