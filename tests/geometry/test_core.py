@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from enum import IntEnum
 from fractions import Fraction
 from typing import Any
@@ -5,7 +6,14 @@ from typing import Any
 import numpy as np
 import pytest
 
-from supervision.geometry.core import Point, Position, Rect, Vector, _unbox_coordinate
+from supervision.geometry.core import (
+    Point,
+    Position,
+    Rect,
+    Vector,
+    _add_padding,
+    _unbox_coordinate,
+)
 
 
 def test_position_list_returns_enum_values_in_definition_order() -> None:
@@ -410,6 +418,13 @@ def test_vector_magnitude_numpy_coordinates(dtype: type, offset: int) -> None:
         ),
         pytest.param(
             (3, 5, 300, 300),
+            np.int16,
+            np.int8(100),
+            (-97, -95, 500, 500),
+            id="signed-fields-doubled-padding-above-int8",
+        ),
+        pytest.param(
+            (3, 5, 300, 300),
             np.uint16,
             np.uint8(200),
             (-197, -195, 700, 700),
@@ -460,12 +475,21 @@ def test_rect_pad_does_not_wrap_integers(
         pytest.param(int, np.int8(2), id="python-int-int8"),
         pytest.param(int, np.int32(2), id="python-int-int32"),
         pytest.param(int, np.uint64(2), id="python-int-uint64"),
+        pytest.param(np.int8, np.int8(2), id="int8-int8"),
+        pytest.param(np.int32, np.int8(2), id="int32-int8"),
+        pytest.param(np.int32, np.uint8(2), id="int32-uint8"),
+        pytest.param(np.int64, np.uint64(2), id="int64-uint64"),
+        pytest.param(np.int32, np.float32(2.5), id="int32-float32"),
+        pytest.param(np.float16, np.int8(2), id="float16-int8"),
+        pytest.param(np.float32, np.uint8(2), id="float32-uint8"),
+        pytest.param(np.float32, np.int32(2), id="float32-int32"),
+        pytest.param(np.float32, np.float32(2.5), id="float32-float32"),
+        pytest.param(np.float64, np.float32(2.5), id="float64-float32"),
     ],
 )
-def test_rect_pad_keeps_promoted_type_of_integer_fields(
-    dtype: type, padding: Any
-) -> None:
-    """A padded value that fits keeps the type of NumPy's own arithmetic."""
+def test_rect_pad_keeps_type_of_numpy_arithmetic(dtype: type, padding: Any) -> None:
+    """A padded value that fits is what NumPy's own arithmetic gives."""
+    # NumPy 1 doubles a small NumPy integer as `int64`, so extents are wider there.
     origin, extent = dtype(50), dtype(100)
     expected_origin, expected_extent = origin - padding, extent + 2 * padding
 
@@ -475,6 +499,27 @@ def test_rect_pad_keeps_promoted_type_of_integer_fields(
     assert (padded.width, padded.height) == (expected_extent, expected_extent)
     assert type(padded.x) is type(padded.y) is type(expected_origin)
     assert type(padded.width) is type(padded.height) is type(expected_extent)
+
+
+@pytest.mark.parametrize(
+    ("value", "padding"),
+    [
+        pytest.param(np.uint64(2**63), np.int64(3), id="rounded-float64"),
+        pytest.param(2**60, 1, id="python-int-above-float64-precision"),
+        pytest.param(np.float32(np.inf), np.float32(3), id="infinite-float32"),
+    ],
+)
+def test_rect_pad_keeps_large_values_of_numpy_arithmetic(
+    value: Any, padding: Any
+) -> None:
+    """A sum that is exact, correctly rounded or infinite is not replaced."""
+    expected_origin, expected_extent = value - padding, value + 2 * padding
+
+    padded = Rect(x=value, y=value, width=value, height=value).pad(padding)
+
+    assert (padded.x, padded.height) == (expected_origin, expected_extent)
+    assert type(padded.x) is type(expected_origin)
+    assert type(padded.height) is type(expected_extent)
 
 
 @pytest.mark.parametrize(
@@ -515,12 +560,33 @@ def test_rect_pad_keeps_promoted_type_of_integer_fields(
             (-(2**70) - 2, 2**70 + 4),
             id="python-fields-beyond-int64",
         ),
+        pytest.param(
+            np.int8(-100),
+            np.int8(100),
+            np.int8(100),
+            (np.int64(-200), np.int64(300)),
+            id="signed-fields",
+        ),
+        pytest.param(
+            np.uint8(0),
+            np.uint8(0),
+            np.True_,
+            (np.int64(-1), np.int64(2)),
+            id="boolean-padding",
+        ),
+        pytest.param(
+            np.float16(-60000),
+            np.float16(60000),
+            np.float16(10000),
+            (np.float64(-70000), np.float64(80000)),
+            id="float16-overflow",
+        ),
     ],
 )
-def test_rect_pad_widens_integer_fields_outside_the_promoted_range(
+def test_rect_pad_widens_fields_outside_range_of_numpy_type(
     origin: Any, extent: Any, padding: Any, expected: tuple[Any, Any]
 ) -> None:
-    """A value too large for NumPy's type is an int64, or a Python int beyond it."""
+    """A value too large for its type is an int64, a Python int, or a float64."""
     padded = Rect(x=origin, y=origin, width=extent, height=extent).pad(padding)
 
     actual = (padded.x, padded.y, padded.width, padded.height)
@@ -528,6 +594,189 @@ def test_rect_pad_widens_integer_fields_outside_the_promoted_range(
     expected_fields = (*[expected_origin] * 2, *[expected_extent] * 2)
     assert actual == expected_fields
     assert tuple(map(type, actual)) == tuple(map(type, expected_fields))
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.int8, np.int32, np.float32])
+@pytest.mark.parametrize(
+    "padding",
+    [
+        pytest.param(3, id="python-int"),
+        pytest.param(np.uint8(3), id="uint8"),
+        pytest.param(np.int64(3), id="int64"),
+        pytest.param(np.int8(100), id="int8-doubled-above-its-range"),
+    ],
+)
+def test_rect_pad_of_arrays_follows_numpy_arithmetic(dtype: type, padding: Any) -> None:
+    """Array fields get the values and dtype of the plain expression, also wrapped."""
+    values: Any = np.array([1, 50], dtype=dtype)
+    with np.errstate(over="ignore"):
+        expected_origin, expected_extent = values - padding, values + 2 * padding
+
+        padded = Rect(x=values, y=values, width=values, height=values).pad(padding)
+
+    np.testing.assert_array_equal(padded.x, expected_origin)
+    np.testing.assert_array_equal(padded.height, expected_extent)
+    actual_dtypes = (padded.x.dtype, padded.height.dtype)  # type: ignore[attr-defined]
+    assert actual_dtypes == (expected_origin.dtype, expected_extent.dtype)
+
+
+@pytest.mark.parametrize(
+    ("extent", "expected"),
+    [
+        (np.float16(2048), 2250),
+        (np.float32(16777216), 16777418),
+        (np.float64(0.5), 202.5),
+    ],
+)
+def test_rect_pad_adds_wrapped_double_padding_in_one_step(
+    extent: Any, expected: float
+) -> None:
+    """Padding whose double exceeds its dtype is not rounded once for each side."""
+    padding: Any = np.int8(101)
+
+    padded = Rect(x=extent, y=extent, width=extent, height=extent).pad(padding)
+
+    assert padded.width == padded.height == expected
+    with np.errstate(over="ignore"):
+        assert type(padded.width) is type(extent + 2 * padding)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        pytest.param(np.timedelta64(5, "s"), id="duration"),
+        pytest.param(np.datetime64("2024-01-01T00:00:05"), id="date"),
+    ],
+)
+def test_rect_pad_accepts_durations(field: Any) -> None:
+    """Durations are not integers, so padding with one follows NumPy arithmetic."""
+    padding: Any = np.timedelta64(2, "s")
+
+    padded = Rect(x=field, y=field, width=field, height=field).pad(padding)
+
+    assert padded.x == field - padding
+    assert padded.width == field + 2 * padding
+
+
+@pytest.mark.parametrize(
+    ("field", "padding"),
+    [
+        pytest.param(np.int8(100), np.array(100, np.int8), id="int8"),
+        pytest.param(np.uint8(250), np.array(200, np.uint8), id="uint8"),
+        pytest.param(3.5, np.array(100, np.int8), id="python-float-field"),
+    ],
+)
+def test_rect_pad_with_zero_dimensional_array_follows_numpy(
+    field: Any, padding: Any
+) -> None:
+    """Padding held in an array of no dimensions is not treated as a scalar."""
+    with np.errstate(over="ignore"):
+        expected = (field - padding, field + 2 * padding)
+
+        padded = Rect(x=field, y=field, width=field, height=field).pad(padding)
+
+    assert (padded.x, padded.width) == expected
+    assert (padded.y, padded.height) == expected
+    assert type(padded.width) is type(expected[1])
+
+
+def test_vector_center_of_zero_dimensional_arrays_follows_numpy() -> None:
+    """A midpoint of arrays overflows where NumPy overflows."""
+    coordinate: Any = np.array(60000, dtype=np.float16)
+    point = Point(coordinate, coordinate)
+
+    with np.errstate(over="ignore"):
+        center = Vector(point, point).center
+
+    assert center == Point(np.inf, np.inf)
+
+
+@pytest.mark.parametrize(
+    "compute",
+    [
+        pytest.param(
+            lambda: Vector(*[Point(*np.full((2, 1), 3e38, np.float32))] * 2).center,
+            id="center-of-float32-arrays",
+        ),
+        pytest.param(
+            lambda: Rect(*np.full((4, 1), 3e38, np.float32)).pad(np.float32(1e38)),
+            id="padded-float32-arrays",
+        ),
+        pytest.param(
+            lambda: Rect(*np.full(4, 1.7e308)).pad(np.float64(1e308)),
+            id="padded-float64-scalars",
+        ),
+    ],
+)
+def test_unrecovered_overflow_follows_numpy_error_settings(
+    compute: Callable[[], object],
+) -> None:
+    """Overflow of arrays, and of scalars without a wider type, is still reported."""
+    with np.errstate(over="raise"), pytest.raises(FloatingPointError):
+        compute()
+
+
+@pytest.mark.parametrize(
+    ("corners", "dtype", "expected_width"),
+    [
+        pytest.param((-100, 0, 100, 10), np.int8, np.int64(200), id="int8"),
+        pytest.param((-20000, 0, 20000, 10), np.int16, np.int64(40000), id="int16"),
+        pytest.param((250, 0, 200, 10), np.uint8, np.int64(-50), id="reversed-uint8"),
+        pytest.param(
+            (-(2**63), 0, 2**63 - 1, 10), np.int64, 2**64 - 1, id="beyond-int64"
+        ),
+    ],
+)
+def test_rect_from_xyxy_does_not_wrap_integers(
+    corners: tuple[int, int, int, int], dtype: type, expected_width: Any
+) -> None:
+    """An extent outside the range of the corner type is exact and keeps the corners."""
+    rect = Rect.from_xyxy(tuple(np.array(corners, dtype=dtype)))
+
+    assert (rect.width, type(rect.width)) == (expected_width, type(expected_width))
+    assert (rect.height, type(rect.height)) == (10, dtype)
+    assert rect.as_xyxy_int_tuple() == corners
+
+
+@pytest.mark.parametrize(
+    ("near", "far"),
+    [
+        pytest.param(2**53 + 1, 2**53 + 2, id="rounded-near"),
+        pytest.param(2**53 + 2, 2**53 + 3, id="rounded-far"),
+        pytest.param(0, 2**53 + 1, id="nonrepresentable-extent"),
+        pytest.param(-(2**63), 2**64 - 1, id="extent-beyond-int64"),
+    ],
+)
+def test_rect_from_mixed_integer_corners_keeps_far_corner(near: int, far: int) -> None:
+    """Mixed integer corners preserve the exact extent and reconstructed far edge."""
+    corners = (np.int64(near), 0, np.uint64(far), 1)
+
+    rect = Rect.from_xyxy(corners)
+
+    assert rect.width == far - near
+    assert rect.as_xyxy_int_tuple() == (near, 0, far, 1)
+
+
+def test_padding_recovers_representable_scalar_extent() -> None:
+    """Opposite-sign padding can cancel before a doubled term would overflow."""
+    extent = np.float64(1e308)
+
+    with np.errstate(over="raise"):
+        result = _add_padding(extent, -extent, sides=2)
+
+    assert result == -extent
+    assert type(result) is np.float64
+
+
+def test_rect_pad_recovers_finite_extent_from_large_integer_padding() -> None:
+    """An integer padding term can fit on each side even when its double cannot."""
+    extent = np.float64(1e308)
+    rect = Rect(0, 0, extent, extent)
+
+    with np.errstate(over="raise"):
+        result = rect.pad(-(10**308))
+
+    assert (result.width, result.height) == (-extent, -extent)
 
 
 def test_rect_pad_of_unsigned_corners_gives_padded_corners() -> None:
@@ -721,6 +970,11 @@ def test_vector_center_numpy_coordinates(
         pytest.param(np.float16(3), np.float32(4), id="float16-float32"),
         pytest.param(np.float32(3), np.int64(4), id="float32-int64"),
         pytest.param(np.float16(3), np.uint8(4), id="float16-uint8"),
+        pytest.param(np.float16(3), np.True_, id="float16-boolean"),
+        pytest.param(np.float32(np.inf), np.float32(1), id="infinite-float32"),
+        pytest.param(np.inf, 1.0, id="infinite-python-float"),
+        # The sum is rounded to float32, also where NumPy 1 returns a float64.
+        pytest.param(np.int8(-3), np.float32(2**25), id="int8-rounded-float32"),
     ],
 )
 def test_vector_center_keeps_promoted_type(start: Any, end: Any) -> None:
@@ -743,6 +997,18 @@ def test_vector_center_accepts_enum_coordinate(dtype: type) -> None:
 
     assert type(result.x) is expected_type
     assert result == Point(10.5, 0)
+
+
+@pytest.mark.parametrize("large", [300, 2**70])
+def test_vector_center_accepts_integer_outside_range_of_numpy_operand(
+    large: int,
+) -> None:
+    """A Python integer that NumPy 2 cannot convert to `uint8` still has a midpoint."""
+    vector = Vector(Point(np.uint8(200), 0), Point(large, 0))
+
+    result = vector.center
+
+    assert result == Point((200 + large) / 2, 0)
 
 
 def test_vector_center_widens_when_promoted_type_would_overflow() -> None:
@@ -782,13 +1048,15 @@ def test_vector_center_preserves_large_mixed_coordinates(
     """Compute mixed midpoints with integers outside NumPy's native integer range."""
     large = 2**64
     zero = floating_type(0)
+    # NumPy 1 adds such an integer to a `float64` as Python numbers.
+    expected_type = type((large + zero) / 2)
     vector = Vector(Point(large, zero), Point(zero, -large))
 
     result = vector.center
 
     assert result == Point(floating_type(2**63), floating_type(-(2**63)))
-    assert type(result.x) is floating_type
-    assert type(result.y) is floating_type
+    assert type(result.x) is expected_type
+    assert type(result.y) is expected_type
 
 
 def test_vector_center_propagates_non_finite_coordinates() -> None:
@@ -832,10 +1100,12 @@ def test_vector_center_preserves_longdouble_extreme_range() -> None:
 @pytest.mark.parametrize("other", [5e-324, np.float64(5e-324)])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_vector_center_mixed_longdouble_subnormal(other: float, reverse: bool) -> None:
-    """Promote mixed float/float64 and longdouble operands before halving."""
+    """Keep a subnormal midpoint in the type that NumPy gives the mixed sum."""
     ld = np.longdouble(5e-324)
     a, b = (ld, other) if reverse else (other, ld)
+    # This is `float64` on some platforms where `longdouble` has its precision.
+    expected_type = type((a + b) / 2)
     with np.errstate(over="raise", under="raise"):
         result = Vector(Point(a, -a), Point(b, -b)).center
-    assert isinstance(result.x, np.longdouble)
+    assert type(result.x) is expected_type
     assert result == Point(ld, -ld)

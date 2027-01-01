@@ -146,127 +146,100 @@ def _box_exact_integer(
     return value
 
 
-def _wide_midpoint(start: float, end: float) -> float:
-    """Calculate the midpoint of two coordinates without wraparound or overflow.
-
-    NumPy integers and narrow floating-point scalars (`float16`, `float32`)
-    are unboxed to Python numbers. For mixed integers and floats, the integer
-    is converted to the floating-point type before arithmetic. A NumPy
-    `float64` operand produces a `float64` result unless either operand is
-    `longdouble`, in which case both operands are promoted to `longdouble`.
-    Any other type, such as `Fraction`, keeps its own arithmetic.
+def _is_integer_scalar(value: object) -> bool:
+    """Tell whether a value is an integer scalar, including booleans.
 
     Example:
         ```pycon
         >>> import numpy as np
-        >>> _wide_midpoint(np.uint8(200), np.uint8(200))
+        >>> [_is_integer_scalar(value) for value in (np.uint8(3), np.True_, 3.0)]
+        [True, True, False]
+
+        ```
+    """
+    # NumPy counts durations as signed integers, but they have no integer range.
+    return isinstance(value, (int, np.integer, np.bool_)) and not isinstance(
+        value, np.timedelta64
+    )
+
+
+def _recover_overflow(result: float, wide: float) -> float:
+    """Replace a result that overflowed by the same value from wider arithmetic.
+
+    Args:
+        result: Infinite or NaN result, which decides the type.
+        wide: The value computed without overflow. It is infinite or NaN itself when
+            an operand is.
+
+    Returns:
+        `wide` in the type of `result`, or as `float64` when that type cannot hold it.
+        `result` itself when `wide` is not finite either.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> float(_recover_overflow(np.float16(np.inf), 49152.0))
+        49152.0
+
+        ```
+    """
+    if not np.isfinite(wide):
+        return result
+    with np.errstate(over="ignore"):
+        rounded = type(result)(wide)
+    return rounded if np.isfinite(rounded) else np.float64(wide)
+
+
+def _midpoint(start: float, end: float) -> float:
+    """Calculate `(start + end) / 2`, unless the sum wraps, overflows or raises.
+
+    A wrong midpoint is replaced by the exact one, in the type of the wrong one or as
+    `float64` when that type cannot hold it. The midpoint of an array is returned as
+    NumPy computes it under the caller's error settings.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> float(_midpoint(np.uint8(200), np.uint8(200)))
         200.0
 
         ```
     """
-    start = _unbox_coordinate(start)
-    end = _unbox_coordinate(end)
-    real_types = (int, float, np.floating)
-    if not (isinstance(start, real_types) and isinstance(end, real_types)):
-        # The checks below reject other types, which define their own arithmetic.
+    # Arrays keep the caller's NumPy error settings. NumPy turns zero-dimensional
+    # arrays into scalars, so check the operands.
+    if isinstance(start, np.ndarray) or isinstance(end, np.ndarray):
         return (start + end) / 2
-    if not isinstance(start, (float, np.floating)) and not isinstance(
-        end, (float, np.floating)
-    ):
-        return (start + end) / 2
-    is_longdouble = isinstance(start, np.longdouble) or isinstance(end, np.longdouble)
-    if is_longdouble:
-        start = np.longdouble(start)
-        end = np.longdouble(end)
-    # Give a mixed integer the other operand's precision before NumPy inspects it.
-    elif isinstance(start, int):
-        start = np.float64(start) if isinstance(end, np.float64) else float(start)
-    elif isinstance(end, int):
-        end = np.float64(end) if isinstance(start, np.float64) else float(end)
-    if not (np.isfinite(start) and np.isfinite(end)):
-        return (start + end) / 2
-    # Halving before adding avoids overflow when finite coordinates share a sign.
-    same_sign = (
-        # Both coordinates strictly positive.
-        (start > 0 and end > 0)
-        # Both coordinates strictly negative.
-        or (start < 0 and end < 0)
-    )
-    if same_sign:
-        finfo = np.finfo(np.longdouble) if is_longdouble else np.finfo(np.float64)
-        two_tiny = 2 * finfo.tiny
-        if abs(start) >= two_tiny and abs(end) >= two_tiny:
-            return start / 2 + end / 2
-    return (start + end) / 2
+    is_integer = _is_integer_scalar(start) and _is_integer_scalar(end)
+    try:
+        with np.errstate(over="ignore"):
+            midpoint = (start + end) / 2
+    except OverflowError:
+        if not is_integer:
+            raise
+        # NumPy 2 rejects a Python integer outside the range of the other type.
+        midpoint = np.float64(np.inf)
+    if is_integer:
+        exact = (int(start) + int(end)) / 2
+        return midpoint if midpoint == exact else np.float64(exact)
+    if isinstance(midpoint, (float, np.floating)) and not np.isfinite(midpoint):
+        with np.errstate(all="ignore"):
+            # Halving before adding keeps the sum of two large coordinates finite.
+            halves = _unbox_coordinate(start) / 2 + _unbox_coordinate(end) / 2
+        return _recover_overflow(midpoint, halves)
+    return midpoint
 
 
-def _midpoint(start: float, end: float) -> float:
-    """Calculate a midpoint in the type of NumPy's own `(start + end) / 2`.
+def _add_padding(value: float, padding: float, sides: int) -> float:
+    """Calculate `value + sides * padding`, unless it wraps, overflows or raises.
 
-    The value comes from :func:`~supervision.geometry.core._wide_midpoint`, so it
-    neither wraps nor overflows. NumPy integers give `float64`. `float16` and
-    `float32` pairs keep their type on NumPy 2 and give `float64` on NumPy 1.
-    Coordinates without a NumPy scalar are not converted.
-
-    Example:
-        ```pycon
-        >>> import numpy as np
-        >>> center = _midpoint(np.uint8(200), np.uint8(200))
-        >>> float(center), type(center).__name__
-        (200.0, 'float64')
-
-        ```
-    """
-    midpoint = _wide_midpoint(start, end)
-    is_numpy = isinstance(start, np.generic) or isinstance(end, np.generic)
-    # Only unboxed NumPy scalars give a Python float; other results keep their type.
-    if type(midpoint) is not float or not is_numpy:
-        return midpoint
-    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-        try:
-            # This sum can wrap or overflow, so only its type is used.
-            promoted = type((start + end) / 2)
-        except OverflowError:
-            # NumPy 2 rejects a Python integer outside the range of the other type.
-            promoted = np.float64
-        narrowed = promoted(midpoint)
-    # A narrow type can be too small when the other coordinate is a Python float.
-    if isfinite(midpoint) and not isfinite(narrowed):
-        return cast(float, np.float64(midpoint))
-    return narrowed
-
-
-def _scaled_padding(padding: float, sides: int, coordinate: float) -> float:
-    """Multiply padding by `sides` in a type that `coordinate` can add safely.
-
-    Example:
-        ```pycon
-        >>> import numpy as np
-        >>> _scaled_padding(np.uint8(200), sides=2, coordinate=300)
-        400
-
-        ```
-    """
-    if not isinstance(padding, np.integer):
-        # NumPy 1 widens a narrow float that is multiplied by a Python integer.
-        return padding if sides == 1 else sides * padding
-    if isinstance(coordinate, (float, np.number)):
-        # Scale in the promoted dtype, since the padding's own dtype can wrap.
-        return type(coordinate)(sides) * padding
-    # A Python integer adds to numbers of other types, such as `Fraction`.
-    return sides * int(padding)
-
-
-def _add_padding(coordinate: float, padding: float, sides: int) -> float:
-    """Add `sides` times the padding to one field of a rectangle.
-
-    An unsigned NumPy field with an integer padding, and a Python integer field with
-    a NumPy integer padding, give the exact sum in the type of NumPy's own
-    arithmetic. A sum outside the range of that type becomes `int64`, or a Python
-    integer beyond it.
+    A wrong integer result is replaced by the exact one, in the type of the wrong one
+    when it fits, otherwise as `int64`, or as a Python integer beyond that range.
+    With an array operand the result is returned as NumPy computes it. That overflow,
+    and one of a scalar that no wider type can hold, follows the caller's NumPy error
+    settings.
 
     Args:
-        coordinate: Value of the field.
+        value: One field of a rectangle.
         padding: Padding of one side.
         sides: `-1` for an origin, which moves back, or `2` for an extent.
 
@@ -281,36 +254,92 @@ def _add_padding(coordinate: float, padding: float, sides: int) -> float:
 
         ```
     """
-    # NumPy counts durations as signed integers, but they have no integer range.
-    is_numpy_padding = isinstance(padding, np.integer) and not isinstance(
-        padding, np.timedelta64
-    )
-    # Whether NumPy's integer arithmetic can wrap or reject one of the operands.
-    needs_exact_sum = (
-        # An unsigned field moves below zero or above its maximum.
-        (
-            isinstance(coordinate, np.unsignedinteger)
-            and (is_numpy_padding or isinstance(padding, (int, np.bool_)))
-        )
-        # A Python integer is converted to the type of the padding.
-        or (isinstance(coordinate, int) and is_numpy_padding)
-    )
-    if not needs_exact_sum:
-        scaled = _scaled_padding(padding, abs(sides), coordinate)
-        return coordinate - scaled if sides < 0 else coordinate + scaled
-
+    # NumPy turns zero-dimensional arrays into scalars, so check the operands.
+    if isinstance(value, np.ndarray) or isinstance(padding, np.ndarray):
+        return value - padding if sides < 0 else value + sides * padding
+    is_integer = _is_integer_scalar(value) and _is_integer_scalar(padding)
     try:
-        # This sum can wrap, so only its type is used.
         with np.errstate(over="ignore"):
-            if sides < 0:
-                promoted = coordinate - padding
-            else:
-                promoted = coordinate + sides * padding
+            # Unsigned padding cannot be negated, so an origin subtracts it.
+            scaled = padding if sides < 0 else sides * padding
+            padded = value - scaled if sides < 0 else value + scaled
     except OverflowError:
+        if not is_integer:
+            # A doubled Python integer can be too large to coerce even when
+            # applying each side separately leaves a finite floating-point extent.
+            if (
+                # Only a twice-applied integer has a narrower one-side term.
+                sides == 2
+                and isinstance(padding, int)
+                # The mixed scalar operation is where NumPy coerces the doubled term.
+                and isinstance(value, (float, np.floating))
+            ):
+                with np.errstate(over="ignore"):
+                    recovered = (value + padding) + padding
+                # Preserve the original conversion failure if recovery cannot fit.
+                if np.isfinite(recovered):
+                    return recovered
+            raise
         # NumPy 2 rejects a Python integer outside the range of the other type.
-        promoted = coordinate if isinstance(coordinate, np.generic) else padding
-    exact = int(coordinate) + sides * int(padding)
-    return _box_exact_integer(exact, promoted, wider=(np.int64,))
+        padded = 0 * value + 0 * padding
+    if is_integer:
+        exact = int(value) + sides * int(padding)
+        # Some 64-bit types add up to a float, which is right when correctly rounded.
+        is_float = isinstance(padded, (float, np.floating))
+        if padded == (float(exact) if is_float else exact):
+            return padded
+        return _box_exact_integer(exact, padded, wider=(np.int64,))
+    if _is_integer_scalar(scaled) and int(scaled) != abs(sides) * int(padding):
+        # The doubled padding wrapped. Adding its exact value once rounds only once,
+        # and adding each side in NumPy arithmetic gives the promoted type.
+        with np.errstate(over="ignore"):
+            promoted = type(value + padding + padding)
+            padded = promoted(_unbox_coordinate(value) + sides * int(padding))
+    if isinstance(padded, (float, np.floating)) and not np.isfinite(padded):
+        wide_value = _unbox_coordinate(value)
+        wide_padding = _unbox_coordinate(padding)
+        # The first sum already reported an invalid operand.
+        with np.errstate(invalid="ignore"):
+            # A doubled floating-point term can overflow before it cancels the value.
+            if (
+                # Only a twice-applied floating-point term can use this retry.
+                sides == 2
+                and isinstance(scaled, (float, np.floating))
+                # Finite terms retain the original arithmetic and rounding.
+                and not np.isfinite(scaled)
+            ):
+                with np.errstate(over="ignore"):
+                    recovered = (wide_value + wide_padding) + wide_padding
+                # A non-finite intermediate still needs the regular overflow policy.
+                if np.isfinite(recovered):
+                    return _recover_overflow(padded, recovered)
+            wide = wide_value + sides * wide_padding
+        return _recover_overflow(padded, wide)
+    return padded
+
+
+def _rect_extent(near: float, far: float) -> float:
+    """Subtract integer rectangle corners exactly, preserving their type when it fits.
+
+    Example:
+        ```pycon
+        >>> import numpy as np
+        >>> int(_rect_extent(np.int8(-100), np.int8(100)))
+        200
+
+        ```
+    """
+    if _is_integer_scalar(near) and _is_integer_scalar(far):
+        # Moving the far corner back by the near one is what padding does to an origin.
+        extent = _add_padding(far, near, sides=-1)
+        if not isinstance(extent, np.floating):
+            return extent
+        exact = int(far) - int(near)
+        # Keep float promotion only when both the extent and the reconstructed edge fit.
+        if float(extent) == exact and float(near + extent) == int(far):
+            return extent
+        return _box_exact_integer(exact, np.int64(0), wider=())
+    return far - near
 
 
 def _rect_far_edge(origin: float, extent: float) -> float:
@@ -542,9 +571,29 @@ class Rect:
 
     @classmethod
     def from_xyxy(cls, xyxy: tuple[float, float, float, float]) -> Rect:
-        """Create a rectangle from `(x_min, y_min, x_max, y_max)` coordinates."""
+        """Create a rectangle from `(x_min, y_min, x_max, y_max)` coordinates.
+
+        An integer width or height that requires a wider type is an `int64` or
+        a Python integer. Mixed integer corners retain a promoted float only when
+        it preserves both the exact extent and the far corner.
+
+        Example:
+            ```pycon
+            >>> import numpy as np
+            >>> from supervision.geometry.core import Rect
+            >>> corners = np.array([-100, 0, 100, 10], dtype=np.int8)
+            >>> Rect.from_xyxy(corners).as_xyxy_int_tuple()
+            (-100, 0, 100, 10)
+
+            ```
+        """
         x1, y1, x2, y2 = xyxy
-        return cls(x=x1, y=y1, width=x2 - x1, height=y2 - y1)
+        return cls(
+            x=x1,
+            y=y1,
+            width=_rect_extent(x1, x2),
+            height=_rect_extent(y1, y2),
+        )
 
     @property
     def top_left(self) -> Point:
@@ -563,9 +612,10 @@ class Rect:
     def pad(self, padding: int) -> Rect:
         """Return a rectangle expanded by `padding` pixels on every side.
 
-        With unsigned NumPy fields, or Python integer fields and a NumPy padding, a
-        value has NumPy's result type when that type holds it. Otherwise it is an
-        `int64`, or a Python integer beyond that range, instead of wrapping.
+        Each value has the type of `x - padding` or `width + 2 * padding`. An integer
+        that this type cannot hold is an `int64`, or a Python integer beyond that
+        range, and a floating-point value too large for it is a `float64`. Arrays
+        follow NumPy's own arithmetic.
         """
         return Rect(
             x=_add_padding(self.x, padding, sides=-1),
