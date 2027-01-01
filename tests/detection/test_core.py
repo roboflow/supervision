@@ -1687,7 +1687,7 @@ class TestDetectionsArea:
     @pytest.mark.parametrize(
         "bad_shape",
         [
-            pytest.param((1, 8), id="flat-N8"),
+            pytest.param((1, 6), id="too-few-flat"),
             pytest.param((1, 3, 2), id="triangle"),
         ],
     )

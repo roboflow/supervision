@@ -6,6 +6,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+from supervision.detection.core import Detections
 from supervision.detection.overlap.iou import box_iou_batch
 from supervision.detection.shapes.boxes import (
     _box_midpoint as box_midpoint,
@@ -1282,6 +1283,63 @@ def test_obb_polygon_area_is_exact_at_large_origins(
     result = obb_polygon_area(corners[None])
 
     np.testing.assert_array_equal(result, np.array([expected]))
+
+
+class TestObbPolygonAreaFlatCorners:
+    """Check area results and validation for flat oriented-box corners."""
+
+    def test_accepts_flat_corners(self) -> None:
+        """Return one area per flat row in input order."""
+        corners = np.array(
+            [
+                [10, 10, 30, 10, 30, 30, 10, 30],
+                [0, 5, 5, 10, 10, 5, 5, 0],
+            ],
+            dtype=np.float32,
+        )
+
+        result = obb_polygon_area(corners)
+
+        np.testing.assert_array_equal(result, np.array([400.0, 50.0]))
+
+    def test_accepts_empty_flat_corners(self) -> None:
+        """Return an empty one-dimensional float64 array for zero flat rows."""
+        corners = np.empty((0, 8), dtype=np.float32)
+
+        result = obb_polygon_area(corners)
+
+        assert result.shape == (0,)
+        assert result.dtype == np.float64
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            pytest.param((1, 6), id="wrong-width"),
+            pytest.param((8,), id="missing-batch-axis"),
+        ],
+    )
+    def test_rejects_invalid_corner_shapes(self, shape: tuple[int, ...]) -> None:
+        """Reject a wrong row width or a missing batch axis."""
+        corners = np.zeros(shape, dtype=np.float32)
+
+        with pytest.raises(ValueError, match=r"\(N, 4, 2\) or \(N, 8\)"):
+            obb_polygon_area(corners)
+
+
+def test_detections_area_accepts_flat_oriented_box_corners() -> None:
+    """Detections.area computes OBB area for flat (N, 8) xyxyxyxy arrays."""
+    corners = np.array([[[0, 5], [5, 10], [10, 5], [5, 0]]], dtype=np.float32)
+    flat_detections = Detections(
+        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+        data={"xyxyxyxy": corners.reshape(1, 8)},
+    )
+    nested_detections = Detections(
+        xyxy=np.array([[0, 0, 10, 10]], dtype=np.float32),
+        data={"xyxyxyxy": corners},
+    )
+
+    np.testing.assert_array_equal(flat_detections.area, np.array([50.0]))
+    np.testing.assert_array_equal(flat_detections.area, nested_detections.area)
 
 
 @pytest.mark.parametrize(
