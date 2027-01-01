@@ -4,11 +4,13 @@ from collections.abc import Callable, Iterator
 from io import BytesIO
 from struct import pack
 from typing import NoReturn
+from zlib import compress
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 from PIL import Image, WalImageFile
+from PIL.PngImagePlugin import putchunk
 
 from supervision.image.notebook import (
     _to_matplotlib_image,
@@ -137,6 +139,91 @@ def test_plot_preserves_alpha_channel(
 def _plot_single_item_grid(image: Image.Image) -> None:
     """Plot a Pillow image through the single-cell grid entry point."""
     plot_images_grid([image], grid_size=(1, 1))
+
+
+@pytest.mark.parametrize(
+    "plot",
+    [
+        pytest.param(plot_image, id="single"),
+        pytest.param(_plot_single_item_grid, id="grid"),
+    ],
+)
+def test_plot_rgb_png_preserves_color_key(
+    monkeypatch: pytest.MonkeyPatch,
+    plot: Callable[[Image.Image], None],
+) -> None:
+    """Only the pixel matching the RGB transparency key becomes transparent."""
+    import matplotlib.pyplot as plt
+
+    red = (255, 0, 0)
+    image = Image.new("RGB", (2, 1), red)
+    image.putpixel((1, 0), (0, 0, 255))
+    png = BytesIO()
+    image.save(png, format="PNG", transparency=red)
+    png.seek(0)
+    monkeypatch.setattr(plt, "show", lambda: None)
+
+    with Image.open(png) as source:
+        plot(source)
+
+        assert source.mode == "RGB"
+        assert source.info["transparency"] == red
+        assert source.tobytes() == image.tobytes()
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    plt.close(figure)
+    np.testing.assert_array_equal(
+        drawn.get_array(), [[[255, 0, 0, 0], [0, 0, 255, 255]]]
+    )
+
+
+@pytest.mark.parametrize(
+    "plot",
+    [
+        pytest.param(plot_image, id="single"),
+        pytest.param(_plot_single_item_grid, id="grid"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("key", "pixel"),
+    [
+        pytest.param((65535, 0, 0), (255, 0, 0), id="maximum"),
+        pytest.param((0x1234, 0x5678, 0x9ABC), (18, 86, 154), id="mixed-bytes"),
+    ],
+)
+def test_plot_rgb16_png_preserves_color_key(
+    monkeypatch: pytest.MonkeyPatch,
+    plot: Callable[[Image.Image], None],
+    key: tuple[int, int, int],
+    pixel: tuple[int, int, int],
+) -> None:
+    """Match the 16-bit PNG key to the RGB bytes Pillow actually decodes."""
+    import matplotlib.pyplot as plt
+
+    # Pillow writes RGB PNGs at 8 bits per channel, so encode a 16-bit row here.
+    png = BytesIO()
+    png.write(b"\x89PNG\r\n\x1a\n")
+    putchunk(png, b"IHDR", pack(">IIBBBBB", 2, 1, 16, 2, 0, 0, 0))
+    putchunk(png, b"tRNS", pack(">3H", *key))
+    row = pack(">B6H", 0, *key, 0, 0, 65535)
+    putchunk(png, b"IDAT", compress(row))
+    putchunk(png, b"IEND")
+    png.seek(0)
+    monkeypatch.setattr(plt, "show", lambda: None)
+
+    with Image.open(png) as source:
+        source.load()
+        plot(source)
+
+        assert source.mode == "RGB"
+        assert source.info["transparency"] == key
+        assert source.tobytes() == bytes((*pixel, 0, 0, 255))
+
+    figure = plt.gcf()
+    (drawn,) = figure.axes[0].get_images()
+    plt.close(figure)
+    np.testing.assert_array_equal(drawn.get_array(), [[[*pixel, 0], [0, 0, 255, 255]]])
 
 
 @pytest.mark.parametrize(
