@@ -1,5 +1,8 @@
 """Tests for the `KeyPoints.from_*` model connectors."""
 
+from collections.abc import Callable
+from functools import partial
+from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
@@ -8,7 +11,9 @@ import pytest
 
 from supervision.config import (
     HANDEDNESS_SCORE_DATA_FIELD,
+    XYXY_DATA_FIELD,
 )
+from supervision.detection.core import Detections
 from supervision.key_points.annotators import EdgeAnnotator
 from supervision.key_points.core import KeyPoints
 from supervision.key_points.skeletons import Skeleton
@@ -359,13 +364,14 @@ class _FakeUltralyticsPoseResults:
         keypoints: np.ndarray,
         class_id: list[int],
         box_confidence: list[float] | None = None,
+        xyxy: np.ndarray | None = None,
     ) -> None:
         """Wrap key point data with one box, score and class id per skeleton."""
         count = len(class_id)
         conf = np.ones(count) if box_confidence is None else np.array(box_confidence)
         self.keypoints = _FakeUltralyticsKeypoints(keypoints)
         self.boxes = _FakeUltralyticsBoxes(
-            xyxy=np.zeros((count, 4)),
+            xyxy=np.zeros((count, 4)) if xyxy is None else xyxy,
             conf=conf,
             cls=np.array(class_id, dtype=float),
         )
@@ -716,9 +722,15 @@ class _FakeDetectron2Instances:
     """Detectron2-like `Instances` holding key points, scores and classes."""
 
     def __init__(
-        self, keypoints: np.ndarray, scores: list[float], class_id: list[int]
+        self,
+        keypoints: np.ndarray,
+        scores: list[float],
+        class_id: list[int],
+        xyxy: np.ndarray | None = None,
     ) -> None:
         """Wrap `(N, K, 3)` key points with one score and class id per object."""
+        if xyxy is not None:
+            self.pred_boxes = SimpleNamespace(tensor=_FakeTensor(xyxy))
         self.pred_keypoints = _FakeTensor(keypoints)
         self.scores = _FakeTensor(np.array(scores, dtype=np.float32))
         self.pred_classes = _FakeTensor(np.array(class_id))
@@ -784,6 +796,141 @@ def test_from_yolo_nas_input(
     """Test the from_yolo_nas method with valid input."""
     key_points = KeyPoints.from_yolo_nas(yolo_nas_results)
     assert key_points == expected_key_points
+
+
+_MODEL_BOXES = np.array([[10, 10, 90, 110], [5, 6, 70, 80]], dtype=np.float32)
+_BOXED_POSES = np.array(
+    [
+        [[45.0, 30.0, 0.9], [60.0, 70.0, 0.8]],
+        [[20.0, 25.0, 0.7], [40.0, 50.0, 0.6]],
+    ],
+    dtype=np.float32,
+)
+
+
+def _boxed_inference_result() -> dict[str, Any]:
+    """Build an Inference result that holds `_BOXED_POSES` and `_MODEL_BOXES`."""
+    result = _inference_pose_result(
+        [
+            [
+                _inference_keypoint(index, (float(x), float(y)), float(score))
+                for index, (x, y, score) in enumerate(pose)
+            ]
+            for pose in _BOXED_POSES
+        ]
+    )
+    for prediction, (x1, y1, x2, y2) in zip(
+        result["predictions"], _MODEL_BOXES.tolist()
+    ):
+        prediction.update(
+            x=(x1 + x2) / 2, y=(y1 + y2) / 2, width=x2 - x1, height=y2 - y1
+        )
+    return result
+
+
+def _boxed_inference_poses(**kwargs: bool) -> KeyPoints:
+    """Load `_BOXED_POSES` with `_MODEL_BOXES` through the Inference connector."""
+    return KeyPoints.from_inference(_boxed_inference_result(), **kwargs)
+
+
+def _boxed_ultralytics_poses(**kwargs: bool) -> KeyPoints:
+    """Load `_BOXED_POSES` with `_MODEL_BOXES` through the Ultralytics connector."""
+    return KeyPoints.from_ultralytics(
+        _FakeUltralyticsPoseResults(_BOXED_POSES, class_id=[0, 0], xyxy=_MODEL_BOXES),
+        **kwargs,
+    )
+
+
+def _boxed_detectron2_poses(**kwargs: bool) -> KeyPoints:
+    """Load `_BOXED_POSES` with `_MODEL_BOXES` through the Detectron2 connector."""
+    instances = _FakeDetectron2Instances(
+        _BOXED_POSES, scores=[0.9, 0.8], class_id=[0, 0], xyxy=_MODEL_BOXES
+    )
+    return KeyPoints.from_detectron2({"instances": instances}, **kwargs)
+
+
+def _boxed_yolo_nas_poses(
+    boxes: np.ndarray | _FakeTensor = _MODEL_BOXES, **kwargs: bool
+) -> KeyPoints:
+    """Load `_BOXED_POSES` with `_MODEL_BOXES` through the YOLO-NAS connector."""
+    prediction = _FakeYoloNasKeyPoint(poses=_BOXED_POSES, scores=[0.9, 0.8])
+    prediction.bboxes_xyxy = boxes
+    return KeyPoints.from_yolo_nas(_FakeYoloNasKeyPointResults(prediction), **kwargs)
+
+
+@pytest.mark.parametrize(
+    "load_poses",
+    [
+        pytest.param(_boxed_inference_poses, id="inference"),
+        pytest.param(_boxed_ultralytics_poses, id="ultralytics"),
+        pytest.param(_boxed_detectron2_poses, id="detectron2"),
+        pytest.param(_boxed_yolo_nas_poses, id="yolo-nas"),
+        pytest.param(
+            partial(_boxed_yolo_nas_poses, _FakeTensor(_MODEL_BOXES)),
+            id="yolo-nas-tensor-boxes",
+        ),
+    ],
+)
+class TestModelBoxes:
+    """Connectors keep the box that the model predicted for each pose on request."""
+
+    def test_from_key_points_returns_model_boxes(
+        self, load_poses: Callable[..., KeyPoints]
+    ) -> None:
+        """`Detections.from_key_points` gets the model's boxes, also after filtering."""
+        key_points = load_poses(include_boxes=True)
+
+        np.testing.assert_array_equal(key_points.data[XYXY_DATA_FIELD], _MODEL_BOXES)
+        selected = cast(KeyPoints, key_points[[1]])
+        detections = Detections.from_key_points(selected)
+        np.testing.assert_array_equal(detections.xyxy, _MODEL_BOXES[[1]])
+
+    def test_boxes_are_left_out_by_default(
+        self, load_poses: Callable[..., KeyPoints]
+    ) -> None:
+        """Without the argument, boxes are fitted to the key points as before."""
+        key_points = load_poses()
+
+        assert XYXY_DATA_FIELD not in key_points.data
+        np.testing.assert_array_equal(
+            Detections.from_key_points(key_points).xyxy,
+            [[45, 30, 60, 70], [20, 25, 40, 50]],
+        )
+
+
+class TestMissingModelBoxes:
+    """Results without a box for every pose load without `data["xyxy"]`."""
+
+    def test_from_yolo_nas(self) -> None:
+        """YOLO-NAS reports `bboxes_xyxy=None` when boxes are not predicted."""
+        prediction = _FakeYoloNasKeyPoint(poses=_BOXED_POSES, scores=[0.9, 0.8])
+
+        key_points = KeyPoints.from_yolo_nas(
+            _FakeYoloNasKeyPointResults(prediction), include_boxes=True
+        )
+
+        assert XYXY_DATA_FIELD not in key_points.data
+
+    def test_from_detectron2(self) -> None:
+        """Detectron2 `Instances` may have no `pred_boxes` field."""
+        instances = _FakeDetectron2Instances(
+            _BOXED_POSES, scores=[0.9, 0.8], class_id=[0, 0]
+        )
+
+        key_points = KeyPoints.from_detectron2(
+            {"instances": instances}, include_boxes=True
+        )
+
+        assert XYXY_DATA_FIELD not in key_points.data
+
+    def test_from_inference(self) -> None:
+        """One Inference prediction without a full box leaves out all boxes."""
+        result = _boxed_inference_result()
+        del result["predictions"][1]["width"]
+
+        key_points = KeyPoints.from_inference(result, include_boxes=True)
+
+        assert XYXY_DATA_FIELD not in key_points.data
 
 
 @pytest.mark.parametrize(
