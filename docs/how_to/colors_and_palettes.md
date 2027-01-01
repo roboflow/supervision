@@ -118,7 +118,7 @@ track [[255, 0, 0], [0, 0, 255], [0, 255, 0]]
 For boxes, the lookup has four consequences:
 
 - With `CLASS`, ids beyond the palette size wrap, so a 3-colour palette gives class 3 the colour of class 0.
-- A confirmed tracked object keeps its colour across frames under `TRACK`; a pending track with id `-1` is drawn grey, even when `color` is a single colour.
+- A confirmed tracked object keeps its colour across frames under `TRACK`; a pending track, which has a negative id such as `-1`, is drawn grey, even when `color` is a single colour.
 - With `INDEX` the colour follows row order, which can change from frame to frame.
 - Even with a single colour, `sv.BoxAnnotator` resolves the lookup first. With the default `CLASS` lookup, nonempty detections without `class_id` raise `ValueError`.
 
@@ -142,14 +142,13 @@ The picture shows the cost when a palette is shorter than the ids in view: with 
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                                   | Quick fix                                                                                                                                                                                                                  |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Reversing channels by hand turns orange into blue.                                     | Pass a `sv.Color`. Use `Color.as_bgr()` only when you draw with OpenCV directly.                                                                                                                                           |
-| `#f80` means `#ff8800`, and `sv.is_valid_hex` rejects it.                              | Normalise: `sv.Color.from_hex(text).as_hex()` (`#f80` gives `#ff8800`, which passes the check).                                                                                                                            |
-| A short palette wraps and repeats colours silently.                                    | Colour is `id % length`, so ids that differ by a multiple of the length share one. Use a longer palette, for example `sv.ColorPalette.from_matplotlib("turbo", 40)` (needs Matplotlib); ids 1 and 41 still share a colour. |
-| `INDEX` follows row order, not the object, so colours change between frames.           | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                                                                                                                                                |
-| `sv.BoxAnnotator` still resolves the lookup for a single colour.                       | Without `class_id`, set `color_lookup=sv.ColorLookup.INDEX`.                                                                                                                                                               |
-| Under `TRACK`, boxes with ID `-1` are grey and other negative IDs get palette colours. | Filter with `detections[detections.tracker_id >= 0]` to match the tracks that `sv.TraceAnnotator` keeps.                                                                                                                   |
+| Trap                                                                         | Quick fix                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reversing channels by hand turns orange into blue.                           | Pass a `sv.Color`. Use `Color.as_bgr()` only when you draw with OpenCV directly.                                                                                                                                           |
+| `#f80` means `#ff8800`, and `sv.is_valid_hex` rejects it.                    | Normalise: `sv.Color.from_hex(text).as_hex()` (`#f80` gives `#ff8800`, which passes the check).                                                                                                                            |
+| A short palette wraps and repeats colours silently.                          | Colour is `id % length`, so ids that differ by a multiple of the length share one. Use a longer palette, for example `sv.ColorPalette.from_matplotlib("turbo", 40)` (needs Matplotlib); ids 1 and 41 still share a colour. |
+| `INDEX` follows row order, not the object, so colours change between frames. | Use `color_lookup=sv.ColorLookup.TRACK` once detections carry `tracker_id`.                                                                                                                                                |
+| `sv.BoxAnnotator` still resolves the lookup for a single colour.             | Without `class_id`, set `color_lookup=sv.ColorLookup.INDEX`.                                                                                                                                                               |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
 A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
@@ -157,7 +156,6 @@ A pull request that ships an item deletes its line here and updates the table ro
 Planned for this page:
 
 - Skip the colour lookup when an annotator has a single `color`
-- Treat every negative `tracker_id` as a pending track when picking colours (also listed in `choose_annotators.md`)
 -->
 
 !!! note "We are on it"
