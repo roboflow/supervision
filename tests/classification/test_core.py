@@ -106,6 +106,14 @@ def test_top_k_rejects_negative_count() -> None:
         classifications.get_top_k(-1)
 
 
+def test_top_k_rejects_missing_confidence() -> None:
+    """Raises a clear error when there are no confidence scores to rank."""
+    classifications = Classifications(class_id=np.array([0, 1, 2]))
+
+    with pytest.raises(ValueError, match="confidence is None"):
+        classifications.get_top_k(1)
+
+
 def test_from_clip_empty_output_dtypes() -> None:
     """Empty CLIP logits produce typed empty classification arrays."""
     result = Classifications.from_clip(_MockTensor(np.empty((1, 0), dtype=np.float32)))
