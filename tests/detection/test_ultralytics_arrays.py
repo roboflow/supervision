@@ -167,7 +167,7 @@ class TestUltralyticsArrayResults:
         np.testing.assert_array_equal(actual.confidence, np.full(count, 0.75))
         np.testing.assert_array_equal(actual.class_id, np.zeros(count, dtype=int))
         np.testing.assert_array_equal(
-            actual.data[CLASS_NAME_DATA_FIELD], ["person"] * count
+            actual.data[CLASS_NAME_DATA_FIELD], np.array(["person"] * count, dtype=str)
         )
         if tracked:
             assert actual.tracker_id is not None
