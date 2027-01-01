@@ -887,9 +887,10 @@ def scale_image(image: ImageType, scale_factor: float) -> ImageType:
         with zero imaginary part truncates the real part of the product without
         rounding correction. Other factors retain their `0.34.2` behavior,
         including scalar and array subclasses. A one-element or object array
-        holding a zero-imaginary complex value still scales by its real part.
-        Passing any of these factors is deprecated in `0.34.2` and will raise
-        `ValueError` from `0.37.0`.
+        holding one zero-imaginary NumPy complex value still scales by its real
+        part. Passing any of these factors is deprecated in `0.34.2` and will
+        raise `ValueError` from `0.37.0`. A Python `complex` already raises
+        `ValueError`, also inside an object array.
         Each axis is truncated to at least one pixel. A fractional product that
         is an instance of `float` can be corrected to the next integer when the
         multiplication rounded the product to the binary64 value just below it.
