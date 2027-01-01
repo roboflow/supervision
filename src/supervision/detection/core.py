@@ -433,7 +433,9 @@ class Detections:
 
         if hasattr(ultralytics_results, "obb") and ultralytics_results.obb is not None:
             class_id = _to_numpy(ultralytics_results.obb.cls).astype(int)
-            class_names = np.array([ultralytics_results.names[i] for i in class_id])
+            class_names = np.array(
+                [ultralytics_results.names[i] for i in class_id], dtype=str
+            )
             oriented_box_coordinates = _to_numpy(ultralytics_results.obb.xyxyxyxy)
             return cls(
                 xyxy=_to_numpy(ultralytics_results.obb.xyxy),
@@ -490,7 +492,9 @@ class Detections:
             and ultralytics_results.boxes is not None
         ):
             class_id = _to_numpy(ultralytics_results.boxes.cls).astype(int)
-            class_names = np.array([ultralytics_results.names[i] for i in class_id])
+            class_names = np.array(
+                [ultralytics_results.names[i] for i in class_id], dtype=str
+            )
             return cls(
                 xyxy=_to_numpy(ultralytics_results.boxes.xyxy),
                 confidence=_to_numpy(ultralytics_results.boxes.conf),
