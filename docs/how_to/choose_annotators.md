@@ -112,7 +112,7 @@ CLASS [251, 81, 163] [251, 81, 163]
 TRACK [51, 182, 255] [64, 150, 27]
 ```
 
-A box with `tracker_id` `-1` is drawn grey under `TRACK`, even when `color` is a single colour. Ids beyond the palette size wrap, so two people can share a colour. A lookup whose field is missing raises a `ValueError` that names the field, so a default `CLASS` lookup on detections without `class_id` fails until you set `INDEX` or `TRACK`. For colour construction and palettes, see [Choose Colors and Palettes](colors_and_palettes.md).
+A box with a negative `tracker_id` (a pending track) is drawn grey under `TRACK`, even when `color` is a single colour. Ids beyond the palette size wrap, so two people can share a colour. A lookup whose field is missing raises a `ValueError` that names the field, so a default `CLASS` lookup on detections without `class_id` fails until you set `INDEX` or `TRACK`. For colour construction and palettes, see [Choose Colors and Palettes](colors_and_palettes.md).
 
 ## Last, hide the surroundings instead
 
@@ -124,16 +124,15 @@ For a public report the analyst wants to blur the surroundings while keeping peo
 
 Each trap comes with the shortest fix that works today.
 
-| Trap                                                                                   | Quick fix                                                                                                                             |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| A mask annotator on detections without masks is a silent no-op.                        | Test `detections.mask is None` first, and fall back to `sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)`, which needs only `xyxy`. |
-| An annotator leaves the image unchanged.                                               | Check that `Detections` has the field it reads and is not empty.                                                                      |
-| The default `CLASS` lookup raises `ValueError` on detections without `class_id`.       | Pass `color_lookup=sv.ColorLookup.INDEX`, or `TRACK` after a tracker ran.                                                             |
-| Reusing the original array annotates the already annotated image.                      | Pass `scene.copy()`.                                                                                                                  |
-| A new `sv.TraceAnnotator` per frame never builds a history and draws nothing.          | Create it once before the loop and call `annotate` once per frame.                                                                    |
-| Under `TRACK`, boxes with ID `-1` are grey and other negative IDs get palette colours. | `sv.TraceAnnotator` skips all negative IDs. To match it, use `detections[detections.tracker_id >= 0]`.                                |
-| `sv.BlurAnnotator(use_mask=True)` raises `ValueError` without a size.                  | Give one: `sv.BlurAnnotator(use_mask=True, kernel_size=25)`.                                                                          |
-| Ids beyond the palette size repeat colours, so two people can share one.               | Use a longer palette, see [Choose Colors and Palettes](colors_and_palettes.md).                                                       |
+| Trap                                                                             | Quick fix                                                                                                                             |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A mask annotator on detections without masks is a silent no-op.                  | Test `detections.mask is None` first, and fall back to `sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)`, which needs only `xyxy`. |
+| An annotator leaves the image unchanged.                                         | Check that `Detections` has the field it reads and is not empty.                                                                      |
+| The default `CLASS` lookup raises `ValueError` on detections without `class_id`. | Pass `color_lookup=sv.ColorLookup.INDEX`, or `TRACK` after a tracker ran.                                                             |
+| Reusing the original array annotates the already annotated image.                | Pass `scene.copy()`.                                                                                                                  |
+| A new `sv.TraceAnnotator` per frame never builds a history and draws nothing.    | Create it once before the loop and call `annotate` once per frame.                                                                    |
+| `sv.BlurAnnotator(use_mask=True)` raises `ValueError` without a size.            | Give one: `sv.BlurAnnotator(use_mask=True, kernel_size=25)`.                                                                          |
+| Ids beyond the palette size repeat colours, so two people can share one.         | Use a longer palette, see [Choose Colors and Palettes](colors_and_palettes.md).                                                       |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
 A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
@@ -141,7 +140,6 @@ A pull request that ships an item deletes its line here and updates the table ro
 Planned for this page:
 
 - Warn when a mask annotator gets non-empty detections without `mask`
-- Treat every negative `tracker_id` as a pending track when picking colours (also listed in `colors_and_palettes.md`)
 - Let the default colour lookup fall back to `INDEX` when `class_id` is `None` (also listed in `vlm_output.md`)
 -->
 

@@ -1394,6 +1394,7 @@ class TestTraceAnnotatorEmptyDetections:
         )
 
 
+@pytest.mark.parametrize("tracker_id", [PENDING_TRACK_ID, -2])
 @pytest.mark.parametrize(
     "annotator_factory",
     [
@@ -1406,11 +1407,11 @@ class TestTraceAnnotatorEmptyDetections:
     ],
 )
 def test_pending_track_greys_only_the_main_color(
-    annotator_factory: Callable[..., Any], test_image: np.ndarray
+    annotator_factory: Callable[..., Any], tracker_id: int, test_image: np.ndarray
 ) -> None:
     """A pending track keeps its label text and outline colors on the grey fill."""
     detections = _create_detections(
-        xyxy=[[20, 40, 80, 90]], class_id=[0], tracker_id=[PENDING_TRACK_ID]
+        xyxy=[[20, 40, 80, 90]], class_id=[0], tracker_id=[tracker_id]
     )
     grey_annotator = annotator_factory(
         color=PENDING_TRACK_COLOR, color_lookup=ColorLookup.INDEX
@@ -1423,6 +1424,7 @@ def test_pending_track_greys_only_the_main_color(
     np.testing.assert_array_equal(result, expected)
 
 
+@pytest.mark.parametrize("tracker_id", [PENDING_TRACK_ID, -2])
 @pytest.mark.parametrize(
     ("annotator_factory", "color_argument"),
     [
@@ -1441,11 +1443,14 @@ def test_pending_track_greys_only_the_main_color(
     ],
 )
 def test_pending_track_accepts_empty_secondary_palette(
-    annotator_factory: Callable[..., Any], color_argument: str, test_image: np.ndarray
+    annotator_factory: Callable[..., Any],
+    color_argument: str,
+    tracker_id: int,
+    test_image: np.ndarray,
 ) -> None:
     """An empty secondary palette retains the pending-track grey fallback."""
     detections = _create_detections(
-        xyxy=[[20, 40, 80, 90]], class_id=[0], tracker_id=[PENDING_TRACK_ID]
+        xyxy=[[20, 40, 80, 90]], class_id=[0], tracker_id=[tracker_id]
     )
     expected_annotator = annotator_factory(
         color=PENDING_TRACK_COLOR,

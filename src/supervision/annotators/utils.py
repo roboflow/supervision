@@ -310,7 +310,7 @@ def _resolve_detection_color(
         detection_idx: Index of the current detection.
         color_lookup: Strategy for mapping colors. Also accepts a custom
             ``np.ndarray`` of integer indices.
-        grey_pending_track: Draw a pending track (``tracker_id == -1``) in
+        grey_pending_track: Draw a pending track (``tracker_id < 0``) in
             ``PENDING_TRACK_COLOR`` under ``ColorLookup.TRACK``. Colors drawn on
             top of that fill, such as label text and outlines, pass `False` to
             retain their configured colors. Empty palettes still use grey.
@@ -328,8 +328,8 @@ def _resolve_detection_color(
         # A TRACK strategy; custom arrays are excluded first, as `==` is element-wise.
         isinstance(color_lookup, ColorLookup)
         and color_lookup == ColorLookup.TRACK
-        # The detection's track id is the marker of a track not yet confirmed.
-        and idx == PENDING_TRACK_ID
+        # Any negative track id marks a track not yet confirmed.
+        and idx < 0
         # Grey when this layer asks for it or the palette has no color to retain.
         and (
             # The default; layers drawn over that fill pass False to keep their colors.
