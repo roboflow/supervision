@@ -4,12 +4,13 @@ Purpose: Provide :class:`~supervision.video.sink.VideoSink`.
 Scope: Open a writer for a target path from :class:`~supervision.video.info.VideoInfo`
 and append frames. Usage: Open a sink and call
 :meth:`~supervision.video.sink.VideoSink.write_frame`. Outputs: A video file.
-Failure: An unopened writer raises an error. Used by: The package-level video API
-and :func:`~supervision.video.process.process_video`.
+Failure: An unopened writer or a protected existing target raises an error. Used by:
+The package-level video API and :func:`~supervision.video.process.process_video`.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from types import TracebackType
 from typing import cast
@@ -33,6 +34,7 @@ class VideoSink:
         target_path: The path to the output file where the video will be saved.
         video_info: Information about the video resolution, fps,
             and total frame count.
+        overwrite: Whether opening the sink may replace an existing target file.
 
     Args:
         target_path: Path of the output file.
@@ -40,6 +42,13 @@ class VideoSink:
         codec: Four-character FOURCC code of the output codec, `"mp4v"` by default.
             If FOURCC conversion raises `TypeError`, the sink logs a warning and
             uses `"mp4v"`.
+        overwrite: Whether to replace an existing file at `target_path`. If `False`,
+            opening the sink raises `FileExistsError` and leaves that file unchanged.
+            Defaults to `True`.
+
+    Raises:
+        FileExistsError: On entering the context, if `overwrite` is `False` and
+            `target_path` exists.
 
     Example:
         ```python
@@ -55,10 +64,16 @@ class VideoSink:
     """  # noqa: E501 // docs
 
     def __init__(
-        self, target_path: str, video_info: VideoInfo, codec: str = "mp4v"
+        self,
+        target_path: str,
+        video_info: VideoInfo,
+        codec: str = "mp4v",
+        *,
+        overwrite: bool = True,
     ) -> None:
         self.target_path = target_path
         self.video_info = video_info
+        self.overwrite = overwrite
         self.__codec = codec
         self.__fourcc: int = 0
         self.__writer: cv2.VideoWriter | None = None
@@ -66,6 +81,9 @@ class VideoSink:
 
     def __enter__(self) -> VideoSink:
         """Open the underlying video writer for context-managed frame output."""
+        # Check first: opening the writer already truncates an existing file.
+        if not self.overwrite and os.path.lexists(self.target_path):
+            raise FileExistsError(f"Video already exists: {self.target_path}")
         fourcc_fn = cast(
             Callable[[str, str, str, str], int], getattr(cv2, "VideoWriter_fourcc")
         )

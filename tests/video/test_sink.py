@@ -13,10 +13,14 @@ from supervision import _cv2 as cv2
 from supervision.video.info import VideoInfo
 
 
-def _make_sink(target: Path, height: int = 64, fps: int = 1) -> sv.VideoSink:
+def _make_sink(
+    target: Path, height: int = 64, fps: int = 1, overwrite: bool = True
+) -> sv.VideoSink:
     """Build an unopened MJPG sink for a 64 pixel wide video."""
     info = VideoInfo(width=64, height=height, fps=fps, total_frames=None)
-    return sv.VideoSink(target_path=str(target), video_info=info, codec="MJPG")
+    return sv.VideoSink(
+        target_path=str(target), video_info=info, codec="MJPG", overwrite=overwrite
+    )
 
 
 class TestVideoSink:
@@ -65,12 +69,36 @@ class TestVideoSink:
             with sink:
                 pass
 
-    def test_creates_output_file(self, tmp_path: Path) -> None:
-        """VideoSink creates a non-empty file at target_path."""
+    def test_existing_target_is_kept_without_overwrite(self, tmp_path: Path) -> None:
+        """An existing file raises and keeps its content when overwrite is off."""
+        target = tmp_path / "out.avi"
+        target.write_bytes(b"previous video")
+        sink = _make_sink(target, overwrite=False)
+
+        with pytest.raises(FileExistsError, match="Video already exists"):
+            with sink:
+                pass
+
+        assert target.read_bytes() == b"previous video"
+
+    def test_existing_target_is_replaced_by_default(self, tmp_path: Path) -> None:
+        """A sink built without the overwrite argument replaces an existing file."""
+        target = tmp_path / "out.avi"
+        target.write_bytes(b"previous video")
+        info = VideoInfo(width=64, height=64, fps=1, total_frames=None)
+
+        with sv.VideoSink(str(target), info, "MJPG") as sink:
+            sink.write_frame(frame=np.zeros((64, 64, 3), dtype=np.uint8))
+
+        assert VideoInfo.from_video_path(str(target)).resolution_wh == (64, 64)
+
+    @pytest.mark.parametrize("overwrite", [True, False])
+    def test_creates_output_file(self, tmp_path: Path, overwrite: bool) -> None:
+        """VideoSink creates a non-empty file at a new target_path."""
         target = tmp_path / "out.avi"
         frame = np.zeros((64, 64, 3), dtype=np.uint8)
 
-        with _make_sink(target) as sink:
+        with _make_sink(target, overwrite=overwrite) as sink:
             sink.write_frame(frame=frame)
 
         assert target.exists()

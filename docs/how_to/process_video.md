@@ -35,7 +35,7 @@ The examples below run offline:
 1. The first block is shared setup: imports, a temporary directory and the path `source_path`.
 2. The second writes a tiny synthetic video to that path.
 
-With real footage, keep the setup block, skip the second one and set `source_path` to your own file. Choose sample ranges that fit your clip. `VideoSink` overwrites its target, so always use a fresh output path.
+With real footage, keep the setup block, skip the second one and set `source_path` to your own file. Choose sample ranges that fit your clip. `VideoSink` overwrites its target by default, so use a fresh output path or pass `overwrite=False`.
 
 <!--phmdoctest-share-names-->
 
@@ -100,7 +100,7 @@ The same idea sets a trap on the way out. Save the strided frames with `VideoSin
 `VideoSink` is a context manager: it opens the file on entry and each `write_frame` appends one frame.
 
 - A frame whose shape differs from the `video_info` you gave raises `ValueError`.
-- It overwrites an existing target file.
+- It overwrites an existing target file unless you pass `overwrite=False`.
 - It writes the `mp4v` codec unless you pass `codec="<FOURCC>"`.
 - It never carries audio.
 
@@ -151,7 +151,7 @@ Every limit below has a quick fix you can use today. The fixes were run against 
 
 | Trap                                                                                                       | Quick fix                                                                                                                                                                             |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VideoSink` overwrites an existing target file                                                             | Write to a fresh path, such as a file inside `tempfile.TemporaryDirectory()`. `process_video` refuses a target that is the source                                                     |
+| `VideoSink` overwrites an existing target file by default                                                  | Pass `overwrite=False` to raise `FileExistsError`, or write to a fresh path. `process_video` always refuses a target that is the source                                               |
 | Striding without lowering the output frame rate changes playback speed                                     | `dataclasses.replace(info, fps=info.fps / 3)` as the sink's `video_info`                                                                                                              |
 | A model that expects RGB gets wrong colors, and the returned frame must stay BGR                           | Feed the model `np.ascontiguousarray(frame[:, :, ::-1])` and return the original BGR frame                                                                                            |
 | `total_frames` is not an exact count, and PyAV may decode the file to guess it                             | `sum(1 for _ in sv.get_video_frames_generator(path))` counts the frames that decode successfully, at the cost of one full decode; OpenCV can end the stream early on a decode failure |
@@ -165,7 +165,6 @@ Planned for this page:
 
 - A `stride` argument for `process_video` that also sets the output frame rate
 - An opt-in strict audio mode that raises when the audio copy fails
-- An opt-in do-not-overwrite flag on `VideoSink` and `ImageSink`
 -->
 
 !!! note "We are on it"

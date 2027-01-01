@@ -637,7 +637,9 @@ def test_process_video_enqueues_writer_sentinel_and_waits_for_writer(
     class FakeVideoSink:
         """Minimal sink context manager used to verify shutdown ordering."""
 
-        def __init__(self, target_path: str, video_info: object) -> None:
+        def __init__(
+            self, target_path: str, video_info: object, overwrite: bool
+        ) -> None:
             """Store constructor arguments for completeness."""
             self.target_path = target_path
             self.video_info = video_info
@@ -841,7 +843,9 @@ def test_process_video_does_not_drain_reader_queue_after_callback_failure(
     class FakeVideoSink:
         """Minimal sink context manager used to verify shutdown ordering."""
 
-        def __init__(self, target_path: str, video_info: object) -> None:
+        def __init__(
+            self, target_path: str, video_info: object, overwrite: bool
+        ) -> None:
             """Store constructor arguments for completeness."""
             self.target_path = target_path
             self.video_info = video_info
@@ -1354,3 +1358,23 @@ def test_process_video_no_audio_by_default(
         callback=lambda frame, idx: frame,
     )
     mock_mux.assert_not_called()
+
+
+def test_process_video_keeps_existing_target_without_overwrite(
+    dummy_video_path: str, tmp_path: Path
+) -> None:
+    """An existing target raises before any frame is processed and is unchanged."""
+    target_path = tmp_path / "target.mp4"
+    target_path.write_bytes(b"previous video")
+    callback = MagicMock()
+
+    with pytest.raises(FileExistsError, match="Video already exists"):
+        process_video(
+            source_path=dummy_video_path,
+            target_path=str(target_path),
+            callback=callback,
+            overwrite=False,
+        )
+
+    callback.assert_not_called()
+    assert target_path.read_bytes() == b"previous video"

@@ -41,6 +41,7 @@ def process_video(
     show_progress: bool = False,
     progress_message: str = "Processing video",
     preserve_audio: bool = False,
+    overwrite: bool = True,
 ) -> None:
     """Process video frames asynchronously using a threaded pipeline.
 
@@ -92,6 +93,9 @@ def process_video(
             video's end are dropped. Packets are copied whole, so a packet that
             starts before the cutoff can extend past it by less than its duration.
             Default is False.
+        overwrite: Whether to replace an existing file at `target_path`. If False,
+            an existing file raises `FileExistsError` before any frame is processed
+            and is left unchanged. Default is True.
 
     Returns:
         None
@@ -102,6 +106,7 @@ def process_video(
             `Exception(f"Could not open video at {source_path}")` before any thread
             starts.
         ValueError: If `source_path` and `target_path` refer to the same file.
+        FileExistsError: If `overwrite` is False and `target_path` exists.
         RuntimeError: If the reader thread fails to open or decode the source
             video, raised as `RuntimeError(f"Reader thread raised: {exc!r}")`
             from the reader exception. A decoder error recorded by the PyAV
@@ -227,7 +232,9 @@ def process_video(
                 writer_exception = exc
 
     reader_worker = threading.Thread(target=reader_thread, daemon=True)
-    with VideoSink(target_path=target_path, video_info=video_info) as video_sink:
+    with VideoSink(
+        target_path=target_path, video_info=video_info, overwrite=overwrite
+    ) as video_sink:
         writer_worker = threading.Thread(
             target=writer_thread,
             args=(video_sink,),
