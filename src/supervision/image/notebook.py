@@ -39,11 +39,19 @@ def _prepare_matplotlib_image(
         pillow_image = image.convert("LA") if image.mode == "La" else image
         if pillow_image.mode == "RGB":
             key = pillow_image.info.get("transparency")
+            limit = 65535 if pillow_image.format == "PNG" else 255
+            # Only pass a well-formed RGB key to Pillow.
             if (
+                # RGB transparency needs one sample per channel.
                 isinstance(key, tuple)
                 and len(key) == 3
-                and all(type(value) is int and 0 <= value <= 255 for value in key)
+                # Reject booleans and samples outside the source range.
+                and all(type(value) is int and 0 <= value <= limit for value in key)
             ):
+                # Pillow keeps the full PNG key but decodes only the high bytes.
+                if max(key) > 255:
+                    pillow_image = pillow_image.copy()
+                    pillow_image.info["transparency"] = tuple(v >> 8 for v in key)
                 return np.asarray(pillow_image.convert("RGBA"), dtype=np.uint8), True
         if pillow_image.mode == "P":
             # Pillow's WAL loader attaches palettes when it loads pixels.
