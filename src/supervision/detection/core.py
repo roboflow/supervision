@@ -893,8 +893,8 @@ class Detections:
                     - Size-mismatched COCO-RLE masks are resized directly in
                       RLE space and retained full-frame, without a box crop.
                       When the RLE grid or the image has a side above 32768
-                      pixels, they are decoded and resized densely instead,
-                      then compacted full-frame.
+                      pixels, a dense mask of the image size is built
+                      instead, then compacted full-frame.
 
                     Both settings resize size-mismatched COCO-RLE with
                     nearest-neighbor sampling, so downsampling can drop
@@ -949,7 +949,9 @@ class Detections:
 
         Raises:
             ValueError: If PNG pixel data in a semantic result's segmentation or
-                confidence map cannot be decoded.
+                confidence map cannot be decoded, or if an ordinary detection with
+                a valid RLE mask needs dense resize to an image with a nonpositive
+                width or height.
 
         Warns:
             SupervisionWarnings: If an `oriented-object-detection` response lacks
@@ -1329,7 +1331,14 @@ class Detections:
                             mask_wh=(mask_width, mask_height),
                             image_wh=(width, height),
                         )
-                    except (ValueError, KeyError, TypeError, OverflowError) as error:
+                    # Indexing an array payload by `size` raises `IndexError`.
+                    except (
+                        ValueError,
+                        KeyError,
+                        IndexError,
+                        TypeError,
+                        OverflowError,
+                    ) as error:
                         warnings.warn(
                             "SAM 3 prediction skipped because its RLE mask could not "
                             f"be decoded: {error!r}",
@@ -1576,7 +1585,11 @@ class Detections:
             vlm: The type of VLM (Vision Language Model) to use.
             result: The model output containing the detection data: a string for
                 text-based VLMs, a dict for Florence-2 and Moondream, or the
-                `(caption, entities)` tuple returned by Kosmos-2.
+                `(caption, entities)` tuple returned by Kosmos-2. For Qwen, detection
+                objects outside a list are read only when the string holds nothing
+                else, apart from code fences. For Gemini 2.0, 2.5 and 3.5, this also
+                applies to a single object in a code fence whose opening line is
+                exactly `` ```json `` and that holds nothing else.
             **kwargs: Additional keyword arguments required by the specified VLM.
 
         Returns:
@@ -4082,8 +4095,10 @@ class Detections:
         the winner's mask, and equal confidence gives their union. The fused `xyxy`
         averages the members' boxes using the same effective weights. A singleton
         cluster keeps its seed's mask and `xyxy`, with hidden masked-array pixels
-        treated as background. This extends published WBF,
-        which fuses boxes only. With `overlap_on="box"` clustering uses box overlap
+        treated as background. Mask overlap returns non-empty
+        `np.ma.MaskedArray` masks as a plain `np.ndarray`. This extends published
+        WBF, which fuses boxes only.
+        With `overlap_on="box"` clustering uses box overlap
         and a fused detection carries
         the union of its members' masks, as
         :meth:`~supervision.detection.core.Detections.with_nmm` does.

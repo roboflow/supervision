@@ -2090,6 +2090,18 @@ def test_name_is_public_function(name: str) -> None:
     assert getattr(core, name) is getattr(sv, name)
 
 
+def test_from_sam3_skips_array_payload_of_rle_prediction() -> None:
+    """An RLE prediction that holds an array is skipped and its sibling is kept."""
+    array_payload = {"format": "rle", "masks": np.zeros((2, 2))}
+    valid = {"format": "rle", "masks": {"size": [2, 2], "counts": [2, 2]}}
+    result = {"prompt_results": [{"predictions": [array_payload, valid]}]}
+
+    with pytest.warns(SupervisionWarnings, match="RLE mask could not be decoded"):
+        detections = Detections.from_sam3(result, resolution_wh=(2, 2))
+
+    np.testing.assert_array_equal(detections.mask, [[[False, True]] * 2])
+
+
 class TestDetectionsFromKeyPoints:
     """Tests for the conversion from key points.
 

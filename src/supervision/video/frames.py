@@ -27,6 +27,9 @@ logger = _get_logger(__name__)
 
 # Largest difference, in milliseconds, between two timestamps of the same frame.
 _SAME_FRAME_TOLERANCE_MS = 1e-4
+# Smallest time, in milliseconds, between two frames that a position can tell apart.
+# Recent OpenCV versions round a position to a whole microsecond.
+_MIN_FRAME_GAP_MS = 1e-3
 # OpenCV searches for a keyframe 16 frames before the index it is given, then counts
 # frames from there.
 _FRAMES_BEHIND_KEYFRAME = 17
@@ -105,10 +108,17 @@ def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) 
             success, frame = capture.read()  # frame 100
         ```
     """
-    timing = _leading_frame_times(source_path, start)
+    # The video has no frame `start` when `start` is its frame count.
+    timing = _leading_frame_times(source_path, start + 1, min_count=start)
     if timing is None:
         return False
-    frame_times, keyframes = timing
+    times, keyframes = timing
+    frame_times = times[:start]
+    target = frame_times[-1]
+    # A frame shown almost at the same time as the target would be taken for it.
+    neighbors = [*frame_times[-2:-1], *times[start:]]
+    if any(abs(time - target) < _MIN_FRAME_GAP_MS for time in neighbors):
+        return False
     # The timestamps count packets. Leading packets that cannot be decoded, or two
     # packets per frame, show up as a mismatch in the first frames.
     for frame_time in frame_times[:2]:
@@ -118,7 +128,6 @@ def _seek_opencv_capture(video: cv2.VideoCapture, source_path: str, start: int) 
         if abs(position - frame_time) > _SAME_FRAME_TOLERANCE_MS:
             return False
 
-    target = frame_times[-1]
     frames_per_ms = video.get(cv2.CAP_PROP_FPS) / 1000
     # Without a keyframe to seek to, the capture is already as close as it can get.
     last_usable = start - 1 - _FRAMES_BEHIND_KEYFRAME
@@ -225,8 +234,12 @@ def get_video_frames_generator(
             Without OpenCV, when the container stores no frame count, setting `end`
             decodes the video once to count its frames, even for an empty range.
         iterative_seek: If True, the generator will seek to the
-            `start` frame by grabbing each frame, which is much slower. This is a
-            workaround for videos that don't open at all when you set the `start` value.
+            `start` frame by grabbing each frame, which takes longer the further
+            `start` is. This is a workaround for videos that don't open at all when
+            you set the `start` value. If False, the generator jumps close to `start`
+            where it can. It still goes through every earlier frame, and is no faster,
+            for local files on macOS, without OpenCV, and when the position of `start`
+            cannot be confirmed.
         prefetch: If > 0, decode frames in a background thread and buffer up to
             this many frames in a bounded queue. Useful when the consumer (e.g.
             CPU inference) is the bottleneck and can overlap with decode I/O.

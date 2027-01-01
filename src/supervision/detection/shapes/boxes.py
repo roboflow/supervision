@@ -677,7 +677,11 @@ def _oriented_box_anchors(
 
         ```
     """
-    corners = np.asarray(xyxyxyxy, dtype=np.float64)
+    corners = cast(npt.NDArray[np.number], np.asarray(xyxyxyxy))
+    # Float64 merges neighboring values beyond 2**53, which would hide a side of a
+    # narrow box from the axis comparisons, so types that hold them are kept.
+    if corners.dtype.kind not in "iu" and corners.dtype.type is not np.longdouble:
+        corners = corners.astype(np.float64, copy=False)
     if corners.ndim != 3 or corners.shape[-2:] != (4, 2):
         raise ValueError(f"xyxyxyxy must have shape (N, 4, 2); got {corners.shape}")
     if anchor not in _ANCHOR_OFFSETS:
@@ -686,7 +690,7 @@ def _oriented_box_anchors(
 
     p0, p1, p2, p3 = corners.transpose(1, 0, 2)
     if anchor == Position.CENTER:
-        return _quadrilateral_center(corners)
+        return _quadrilateral_center(corners.astype(np.float64, copy=False))
 
     # The sum and difference of the two edge directions are proportional to
     # the diagonals. Their x signs order the edge projections without rounding
@@ -724,20 +728,20 @@ def _oriented_box_anchors(
     first_u = (u > 0).astype(np.intp)
     first = corners[rows, np.where(v > 0, 3 - first_u, first_u)]
     if abs(sx) + abs(sy) == 2:
-        return first
+        return first.astype(np.float64, copy=False)
 
     # An edge anchor spans its zero-offset axis. Average its endpoints
     # directly so neither coordinate is prematurely rounded at half weight.
     second_u = (u >= 0).astype(np.intp)
     second = corners[rows, np.where(v >= 0, 3 - second_u, second_u)]
-    return cast(npt.NDArray[np.float64], _box_midpoint(first, second))
+    return _box_midpoint(first, second).astype(np.float64, copy=False)
 
 
 def _opposite_edge_direction(
-    start_a: npt.NDArray[np.float64],
-    start_b: npt.NDArray[np.float64],
-    end_a: npt.NDArray[np.float64],
-    end_b: npt.NDArray[np.float64],
+    start_a: npt.NDArray[np.number],
+    start_b: npt.NDArray[np.number],
+    end_a: npt.NDArray[np.number],
+    end_b: npt.NDArray[np.number],
 ) -> npt.NDArray[np.int8]:
     """Compare edge midpoint coordinates, resolving rounded ties exactly.
 
@@ -779,7 +783,8 @@ def _opposite_edge_direction(
         (direction == 0) & different_pairs & np.isfinite(start) & np.isfinite(end)
     )
     if np.any(rounded_tie):
-        exact = np.frompyfunc(Fraction, 1, 1)
+        # `Fraction(np.longdouble)` raises `TypeError` on Python 3.12.
+        exact = np.frompyfunc(lambda value: Fraction(*value.as_integer_ratio()), 1, 1)
         start_sum = exact(start_a[rounded_tie]) + exact(start_b[rounded_tie])
         end_sum = exact(end_a[rounded_tie]) + exact(end_b[rounded_tie])
         direction[rounded_tie] = (start_sum > end_sum).astype(np.int8) - (
@@ -794,8 +799,9 @@ def _quadrilateral_center(
     """Average four vertices in a fixed order without rounding each pair midpoint.
 
     Pairing the coordinate extremes retains the smaller pair when large
-    opposing coordinates cancel. Divide only after summing, unless the sum
-    would overflow.
+    opposing coordinates cancel. The parts rounded off by each addition are
+    added back, so a small center survives when the pair sums cancel as well.
+    Divide only after summing, unless the sum would overflow.
 
     Args:
         corners: Float64 quadrilateral corners of shape `(N, 4, 2)`.
@@ -815,13 +821,50 @@ def _quadrilateral_center(
     ordered = np.sort(corners, axis=1)
     low, inner_low, inner_high, high = ordered.transpose(1, 0, 2)
     with np.errstate(over="ignore", invalid="ignore"):
-        summed = (low + high) + (inner_low + inner_high)
+        outer, outer_error = _add_with_error(low, high)
+        inner, inner_error = _add_with_error(inner_low, inner_high)
+        summed, summed_error = _add_with_error(outer, inner)
+        error = outer_error + inner_error + summed_error
+        # An infinite sum has no rounding error, only a NaN that would replace it.
+        summed = np.where(np.isfinite(error), summed + error, summed)
     center: npt.NDArray[np.float64] = summed / 4
     overflow = ~np.isfinite(center) & np.isfinite(ordered).all(axis=1)
     if np.any(overflow):
         scaled = ordered.transpose(0, 2, 1)[overflow] / 4
         center[overflow] = scaled.sum(axis=1)
     return center
+
+
+def _add_with_error(
+    first: npt.NDArray[np.float64], second: npt.NDArray[np.float64]
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Add two arrays and recover the part that rounding removed from each sum.
+
+    This is Knuth's two-sum: for a finite sum, the returned pair adds up to the
+    exact result, whichever operand is larger.
+
+    Args:
+        first: Float64 addends.
+        second: Float64 addends of the same shape.
+
+    Returns:
+        Tuple of the rounded sums and their rounding errors, which are NaN where
+        a sum is not finite.
+
+    Examples:
+        ```pycon
+        >>> import numpy as np
+        >>> from supervision.detection.shapes.boxes import _add_with_error
+        >>> total, error = _add_with_error(np.array([2.0**53]), np.array([1.0]))
+        >>> total.tolist(), error.tolist()
+        ([9007199254740992.0], [1.0])
+
+        ```
+    """
+    total = first + second
+    second_part = total - first
+    error = (first - (total - second_part)) + (second - second_part)
+    return total, error
 
 
 def _box_midpoint(
