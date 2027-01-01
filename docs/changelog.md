@@ -17,7 +17,7 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
-- **Annotators**: Under `sv.ColorLookup.TRACK`, annotators now draw every detection with a negative `tracker_id` in grey, as a pending track. Previously only `-1` was grey, and other negative IDs took palette colors like confirmed tracks. Custom color lookup arrays are unchanged.
+- **Annotators**: Under `sv.ColorLookup.TRACK`, annotators now draw every detection with a negative `tracker_id` in grey, as a pending track. Previously only `-1` was grey, and other negative IDs took palette colors like confirmed tracks. Custom color lookup arrays are unchanged. ([#3589](https://github.com/roboflow/supervision/pull/3589))
 
 ## Releases
 
