@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Detections**: `PolygonZone` now clamps negative mask dimensions to zero. When the mask has zero width or height, `trigger` returns `False` for each detection instead of raising an index error.
+
 ## Releases
 
 Each release links to its GitHub release page.

@@ -314,6 +314,28 @@ class TestPolygonZoneTrigger:
         )
         assert results[1], "BOTTOM_CENTER (100, 120) should be in zone_right"
 
+    @pytest.mark.parametrize(
+        ("x_max", "y_max"),
+        [
+            pytest.param(-5, 8, id="left"),
+            pytest.param(8, -5, id="above"),
+            pytest.param(-5, -5, id="above-left"),
+            pytest.param(-2, -2, id="zero-size-mask"),
+        ],
+    )
+    def test_offscreen_zone_excludes_all_detections(
+        self, x_max: int, y_max: int
+    ) -> None:
+        """A zone wholly left of or above the frame cannot contain any anchors."""
+        polygon = np.array([[-10, -10], [x_max, -10], [x_max, y_max], [-10, y_max]])
+        zone = sv.PolygonZone(polygon, triggering_anchors=[sv.Position.TOP_LEFT])
+        detections = sv.Detections(xyxy=np.array([[0, 0, 2, 2], [-8, -8, -6, -6]]))
+
+        in_zone = zone.trigger(detections)
+
+        np.testing.assert_array_equal(in_zone, [False, False])
+        assert zone.current_count == 0
+
     def test_out_of_bounds_anchor_excluded(self) -> None:
         """Anchors with negative coordinates are excluded, not wrapped or clamped."""
         zone = sv.PolygonZone(
