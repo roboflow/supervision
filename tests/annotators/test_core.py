@@ -1,5 +1,7 @@
 """Tests for supervision/annotators/core.py."""
 
+import math
+import warnings
 from collections.abc import Callable, Iterator
 from fractions import Fraction
 from functools import partial
@@ -1566,6 +1568,267 @@ class TestTraceAnnotatorPendingTracks:
 
         assert tuple(scene[50, 60]) == palette.by_idx(1).as_bgr()
         np.testing.assert_array_equal(scene[50, 80], test_image[50, 80])
+
+
+class TestTraceAnnotatorUnusableTrackerIds:
+    """Tests for TraceAnnotator ignoring unusable tracker IDs cleanly."""
+
+    @pytest.mark.parametrize(
+        "tracker_id",
+        [
+            pytest.param(np.array([None, 7], dtype=object), id="object-none"),
+            pytest.param(np.array([np.nan, 7.0]), id="float-nan"),
+            pytest.param(np.array([np.nan, 7], dtype=object), id="object-nan"),
+            pytest.param(np.array([np.inf, 7.0]), id="float-pos-inf"),
+            pytest.param(np.array([-np.inf, 7.0]), id="float-neg-inf"),
+            pytest.param(
+                np.ma.masked_array([1, 7], mask=[True, False]),
+                id="masked-array",
+            ),
+            pytest.param(np.array([1e20, 7.0]), id="float-overflow"),
+            pytest.param(
+                np.array([2**63, 7], dtype=np.uint64),
+                id="uint64-overflow",
+            ),
+            pytest.param(np.array([1.2, 7.0]), id="fractional-float"),
+            pytest.param(np.array([True, 7], dtype=object), id="object-bool"),
+            pytest.param(np.array(["2", 7], dtype=object), id="numeric-string"),
+            pytest.param(np.array(["bad", 7], dtype=object), id="non-numeric-string"),
+        ],
+    )
+    def test_ignores_unusable_tracker_ids_without_warnings_or_mutation(
+        self, test_image: np.ndarray, tracker_id: np.ndarray
+    ) -> None:
+        """Unusable IDs are skipped without raising, warning, or mutating inputs."""
+        annotator = TraceAnnotator()
+        original = tracker_id.copy()
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [40, 40, 60, 60]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            tracker_id=tracker_id,
+        )
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            scene = annotator.annotate(scene=test_image.copy(), detections=detections)
+
+        assert caught == []
+        assert scene.shape == test_image.shape
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [7])
+        assert detections.tracker_id is tracker_id
+        if np.ma.isMaskedArray(original):
+            np.testing.assert_array_equal(
+                np.ma.getmaskarray(detections.tracker_id),
+                np.ma.getmaskarray(original),
+            )
+            np.testing.assert_array_equal(
+                np.asarray(detections.tracker_id),
+                np.asarray(original),
+            )
+        elif original.dtype.kind == "O":
+            assert detections.tracker_id.dtype == original.dtype
+            for actual, expected in zip(
+                detections.tracker_id.tolist(), original.tolist()
+            ):
+                if isinstance(actual, float) and isinstance(expected, float):
+                    both_nan = math.isnan(actual) and math.isnan(expected)
+                    assert both_nan or actual == expected
+                else:
+                    assert type(actual) is type(expected)
+                    assert actual == expected
+        else:
+            np.testing.assert_array_equal(detections.tracker_id, original)
+
+    @pytest.mark.parametrize(
+        "bad_tracker_id",
+        [
+            pytest.param(np.array([1.0, np.nan]), id="float-nan"),
+            pytest.param(np.array([1.0, np.inf]), id="float-pos-inf"),
+            pytest.param(
+                np.ma.masked_array([1, 2], mask=[False, True]),
+                id="masked-array",
+            ),
+            pytest.param(np.array([1.0, 1e20]), id="float-overflow"),
+            pytest.param(np.array([1, 2**63], dtype=np.uint64), id="uint64-overflow"),
+        ],
+    )
+    def test_unusable_frame_does_not_corrupt_existing_trace_state(
+        self, test_image: np.ndarray, bad_tracker_id: np.ndarray
+    ) -> None:
+        """A frame mixing valid and unusable IDs keeps history free of INT64_MIN."""
+        annotator = TraceAnnotator(trace_length=2)
+        for x in (10, 20):
+            annotator.annotate(
+                scene=test_image.copy(),
+                detections=_create_detections(
+                    xyxy=[[x, 10, x + 10, 20], [x, 30, x + 10, 40]],
+                    class_id=[0, 0],
+                    tracker_id=[1, 2],
+                ),
+            )
+        mixed = Detections(
+            xyxy=np.array([[30, 10, 40, 20], [30, 30, 40, 40]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            tracker_id=bad_tracker_id,
+        )
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            annotator.annotate(scene=test_image.copy(), detections=mixed)
+
+        assert caught == []
+        assert annotator.trace.current_frame_id == 3
+        np.testing.assert_array_equal(annotator.trace.frame_id, [1, 1, 2])
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [1, 2, 1])
+
+    @pytest.mark.parametrize(
+        ("color_lookup", "expected_color", "custom_lookup"),
+        [
+            pytest.param(ColorLookup.INDEX, Color.GREEN, None, id="index-lookup"),
+            pytest.param(ColorLookup.TRACK, Color.GREEN, None, id="track-lookup"),
+            pytest.param(ColorLookup.CLASS, Color.GREEN, None, id="class-lookup"),
+            pytest.param(
+                ColorLookup.CLASS,
+                Color.BLUE,
+                np.array([0, 2]),
+                id="custom-lookup",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "tracker_id",
+        [
+            pytest.param(np.array([None, 1], dtype=object), id="object-none"),
+            pytest.param(np.array([np.nan, 1.0]), id="float-nan"),
+        ],
+    )
+    def test_color_lookup_stays_aligned_when_unusable_id_precedes_track(
+        self,
+        test_image: np.ndarray,
+        color_lookup: ColorLookup,
+        expected_color: Color,
+        custom_lookup: np.ndarray | None,
+        tracker_id: np.ndarray,
+    ) -> None:
+        """Skipping an unusable ID at index 0 preserves the surviving track's color."""
+        palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
+        annotator = TraceAnnotator(
+            color=palette, color_lookup=color_lookup, thickness=1
+        )
+        annotator.annotate(
+            scene=test_image.copy(),
+            detections=Detections(
+                xyxy=np.array([[0, 0, 10, 10], [40, 40, 60, 60]], dtype=np.float32),
+                class_id=np.array([0, 1]),
+                tracker_id=tracker_id,
+            ),
+            custom_color_lookup=custom_lookup,
+        )
+
+        scene = annotator.annotate(
+            scene=test_image.copy(),
+            detections=Detections(
+                xyxy=np.array([[0, 0, 10, 10], [60, 40, 80, 60]], dtype=np.float32),
+                class_id=np.array([0, 1]),
+                tracker_id=tracker_id,
+            ),
+            custom_color_lookup=custom_lookup,
+        )
+
+        assert tuple(scene[50, 60]) == expected_color.as_bgr()
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [1, 1])
+
+    @pytest.mark.parametrize(
+        "tracker_id",
+        [
+            pytest.param(np.array([1.0, 2.0]), id="all-valid-float"),
+            pytest.param(np.array([1, 2], dtype=object), id="all-valid-object"),
+        ],
+    )
+    def test_track_color_lookup_normalizes_all_valid_non_int_ids(
+        self, test_image: np.ndarray, tracker_id: np.ndarray
+    ) -> None:
+        """All-valid float or object IDs work with TRACK lookup without mutation."""
+        palette = ColorPalette.from_hex(["#ff0000", "#00ff00", "#0000ff"])
+        annotator = TraceAnnotator(
+            color=palette, color_lookup=ColorLookup.TRACK, thickness=1
+        )
+        original = tracker_id.copy()
+        for xyxy in (
+            [[10, 10, 20, 20], [40, 40, 60, 60]],
+            [[30, 10, 40, 20], [60, 40, 80, 60]],
+        ):
+            detections = Detections(
+                xyxy=np.array(xyxy, dtype=np.float32),
+                class_id=np.array([0, 0]),
+                tracker_id=tracker_id,
+            )
+            scene = annotator.annotate(scene=test_image.copy(), detections=detections)
+            assert detections.tracker_id is tracker_id
+            assert detections.tracker_id.dtype == original.dtype
+
+        assert tuple(scene[50, 60]) == Color.BLUE.as_bgr()
+        assert annotator.trace.tracker_id.dtype == np.int64
+        np.testing.assert_array_equal(tracker_id, original)
+
+    @pytest.mark.parametrize(
+        "tracker_id",
+        [
+            pytest.param(np.array([None, np.nan], dtype=object), id="object-none-nan"),
+            pytest.param(np.array(["2", "7"]), id="all-numeric-strings"),
+        ],
+    )
+    def test_all_unusable_frame_advances_frame_counter(
+        self, test_image: np.ndarray, tracker_id: np.ndarray
+    ) -> None:
+        """A frame containing only unusable IDs behaves like an empty frame."""
+        annotator = TraceAnnotator()
+        annotator.annotate(
+            scene=test_image.copy(),
+            detections=_create_detections(
+                xyxy=[[10, 10, 20, 20]], class_id=[0], tracker_id=[1]
+            ),
+        )
+        before_ids = annotator.trace.tracker_id.copy()
+        detections = Detections(
+            xyxy=np.array([[20, 20, 30, 30], [40, 40, 50, 50]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            tracker_id=tracker_id,
+        )
+
+        scene = annotator.annotate(scene=test_image.copy(), detections=detections)
+
+        assert annotator.trace.current_frame_id == 2
+        np.testing.assert_array_equal(annotator.trace.tracker_id, before_ids)
+        np.testing.assert_array_equal(scene, test_image)
+
+    @pytest.mark.parametrize(
+        "tracker_id",
+        [
+            pytest.param(np.array([None, 7], dtype=object), id="object-none"),
+            pytest.param(np.array([np.nan, 7.0]), id="float-nan"),
+        ],
+    )
+    def test_center_of_mass_skips_unusable_ids_with_masks(
+        self, test_image: np.ndarray, tracker_id: np.ndarray
+    ) -> None:
+        """CENTER_OF_MASS anchors stay aligned when unusable IDs are dropped."""
+        annotator = TraceAnnotator(position=Position.CENTER_OF_MASS)
+        mask = np.zeros((2, *test_image.shape[:2]), dtype=bool)
+        mask[0, 10:20, 10:20] = True
+        mask[1, 40:60, 30:70] = True
+        detections = Detections(
+            xyxy=np.array([[10, 10, 20, 20], [30, 40, 70, 60]], dtype=np.float32),
+            mask=mask,
+            class_id=np.array([0, 0]),
+            tracker_id=tracker_id,
+        )
+
+        annotator.annotate(scene=test_image.copy(), detections=detections)
+
+        np.testing.assert_array_equal(annotator.trace.tracker_id, [7])
+        assert annotator.trace.xy.shape == (1, 2)
+        np.testing.assert_allclose(annotator.trace.xy[0], [50.0, 50.0])
 
 
 class TestAnnotatorRoiAndStripOptimizations:

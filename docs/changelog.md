@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Annotators**: `TraceAnnotator.annotate` and `Trace.put` now accept only unmasked integers and finite integral floats within the `int64` range (negative IDs — integers and finite integral floats within the `int64` range — remain accepted by direct `Trace.put` calls and ignored by `TraceAnnotator.annotate`), skipping all other `tracker_id` values (such as `None`, `NaN`, non-finite, fractional, boolean, complex, masked, non-numeric, or out-of-range values) without raising, emitting cast warnings, or corrupting trace history; `Trace.tracker_id` now consistently uses dtype `np.int64` (previously `np.int_`, which is `np.int32` on 32-bit platforms and 64-bit Windows with NumPy 1.x). Fractional floats, booleans, numeric strings, `bytes` numeric strings, `Decimal`/`Fraction` object elements, `complex`, `timedelta64`, and `datetime64` values previously coerced by integer casting are skipped without a deprecation window because prior casting corrupted `Trace.tracker_id` (truncating fractional floats, coercing booleans to `0`/`1`, letting negative numeric strings bypass negative filtering, writing `INT64_MIN` for `NaN`/`inf`/overflow, and dropping masks) and `TraceAnnotator.annotate` crashed on `None`, non-numeric strings, `complex`, `NaN`, `inf`, masked arrays, and temporal scalars.
+
 ## Releases
 
 Each release links to its GitHub release page.

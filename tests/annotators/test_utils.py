@@ -1,4 +1,5 @@
 import re
+import warnings
 from contextlib import AbstractContextManager
 from contextlib import ExitStack as DoesNotRaise
 from importlib import import_module
@@ -702,6 +703,81 @@ class TestTraceEmptyFrames:
 
         with pytest.raises(ValueError, match="without a detection mask"):
             trace.put(detections)
+
+
+class TestTraceUnusableTrackerIds:
+    """Tests for Trace.put handling unusable tracker IDs directly."""
+
+    @pytest.mark.parametrize(
+        "tracker_id",
+        [
+            pytest.param(np.array([None, 7], dtype=object), id="object-none"),
+            pytest.param(np.array([np.nan, 7.0]), id="float-nan"),
+            pytest.param(np.array([np.inf, 7.0]), id="float-pos-inf"),
+            pytest.param(np.array([-np.inf, 7.0]), id="float-neg-inf"),
+            pytest.param(
+                np.ma.masked_array([1, 7], mask=[True, False]),
+                id="masked-array",
+            ),
+            pytest.param(np.array([1e20, 7.0]), id="float-overflow"),
+            pytest.param(
+                np.array([2**63, 7], dtype=np.uint64),
+                id="uint64-overflow",
+            ),
+            pytest.param(np.array([1.2, 7.0]), id="fractional-float"),
+            pytest.param(np.array([True, 7], dtype=object), id="object-bool"),
+            pytest.param(np.array(["2", 7], dtype=object), id="numeric-string"),
+        ],
+    )
+    def test_put_skips_unusable_tracker_ids_without_warnings(
+        self, tracker_id: np.ndarray
+    ) -> None:
+        """Direct Trace.put drops unusable IDs while keeping buffer lengths aligned."""
+        trace = Trace()
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [40, 40, 60, 60]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            tracker_id=tracker_id,
+        )
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            trace.put(detections)
+
+        assert caught == []
+        np.testing.assert_array_equal(trace.tracker_id, [7])
+        np.testing.assert_array_equal(trace.frame_id, [0])
+        np.testing.assert_array_equal(trace.xy, [[50.0, 50.0]])
+
+    def test_put_keeps_negative_integer_tracker_ids(self) -> None:
+        """Direct Trace.put continues to accept negative integer IDs."""
+        trace = Trace()
+        detections = _create_detections(
+            xyxy=[[0, 0, 10, 10], [20, 20, 30, 30]],
+            class_id=[0, 0],
+            tracker_id=[-3, 7],
+        )
+
+        trace.put(detections)
+
+        np.testing.assert_array_equal(trace.tracker_id, [-3, 7])
+        np.testing.assert_array_equal(trace.frame_id, [0, 0])
+
+    def test_put_all_unusable_frame_advances_counter_like_empty(self) -> None:
+        """A frame with only unusable IDs advances current_frame_id without points."""
+        trace = Trace()
+        detections = Detections(
+            xyxy=np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32),
+            class_id=np.array([0, 0]),
+            tracker_id=np.array([None, np.nan], dtype=object),
+        )
+
+        trace.put(detections)
+
+        assert trace.current_frame_id == 1
+        assert len(trace.frame_id) == 0
+        assert len(trace.xy) == 0
+        assert len(trace.tracker_id) == 0
 
 
 @pytest.mark.parametrize(

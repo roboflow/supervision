@@ -1,6 +1,5 @@
 import importlib
 import math
-import numbers
 import re
 from collections.abc import Iterable, Iterator
 from fractions import Fraction
@@ -56,6 +55,7 @@ from supervision.detection.shapes.converters import (
     xyxy_to_polygons,
 )
 from supervision.detection.shapes.masks import _masks_to_roi
+from supervision.detection.zones._track_ids import _integral_keys
 from supervision.draw.color import Color, ColorPalette
 from supervision.draw.primitives import (
     _draw_antialiased,
@@ -3659,21 +3659,6 @@ class BlurAnnotator(BaseAnnotator):
         return scene
 
 
-def _is_negative_id(value: object) -> bool:
-    """Return whether a tracker ID marks an unconfirmed track.
-
-    Args:
-        value: One element of a tracker ID array, possibly `None` or a string.
-
-    Returns:
-        `True` for a real number below zero; booleans, `NaN` and non-numbers are
-        never negative.
-    """
-    if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real):
-        return False
-    return bool(value < 0)
-
-
 class TraceAnnotator(BaseAnnotator):
     """A class for drawing trace paths on an image based on detection coordinates.
 
@@ -3757,9 +3742,16 @@ class TraceAnnotator(BaseAnnotator):
     ) -> ImageType:
         """Draws trace paths on the frame based on the detection coordinates provided.
 
-        Detections with negative tracker IDs are unconfirmed: they are neither
-        stored in the trace nor drawn. If a tracker ID repeats in one frame,
-        its first detection supplies both the anchor and the color.
+        Only unmasked non-negative integers and finite non-negative integral
+        floats within the `int64` range are accepted (validated via
+        :func:`~supervision.detection.zones._track_ids._integral_keys`);
+        negative IDs and all other values (such as `None`, `NaN`, non-finite,
+        fractional, boolean, complex, masked, non-numeric, or out-of-range
+        values) are skipped without raising, emitting cast warnings, or
+        corrupting trace history. A frame containing only skipped detections
+        still advances the trace window like an empty frame. If a tracker ID
+        repeats in one frame, its first detection supplies both the anchor and
+        the color.
 
         Args:
             scene: The image on which the traces will be drawn.
@@ -3869,18 +3861,12 @@ class TraceAnnotator(BaseAnnotator):
                 "The `tracker_id` field is missing in the provided detections."
                 " See more: https://supervision.roboflow.com/latest/how_to/track_objects"
             )
-        if tracker_ids.dtype.kind in "iuf":
-            # Negating `<` keeps NaN on its previous path.
-            is_confirmed = ~(tracker_ids < 0)
-        else:
-            # Object arrays may hold `None` or booleans, which are never negative
-            # IDs; only real numbers below zero are unconfirmed.
-            is_confirmed = np.array(
-                [not _is_negative_id(value) for value in tracker_ids.tolist()],
-                dtype=bool,
-            )
+        keys, is_confirmed = _integral_keys(
+            tracker_ids, len(detections), allow_negative=False
+        )
+        confirmed_keys = keys[is_confirmed]
         # Validate before filtering so an invalid lookup cannot happen to match only
-        # the confirmed tracks. The matching lookup then drops pending-track entries.
+        # the confirmed tracks. The matching lookup then drops skipped-track entries.
         if custom_color_lookup is not None:
             if len(custom_color_lookup) != len(detections):
                 raise ValueError(
@@ -3889,7 +3875,7 @@ class TraceAnnotator(BaseAnnotator):
                 )
             custom_color_lookup = custom_color_lookup[is_confirmed]
         # Filtering compacts the rows, so an index lookup must keep each surviving
-        # track's row in the input, or its color would shift when a pending track
+        # track's row in the input, or its color would shift when a skipped track
         # sits before it.
         active_lookup = (
             self.color_lookup if custom_color_lookup is None else custom_color_lookup
@@ -3902,13 +3888,23 @@ class TraceAnnotator(BaseAnnotator):
         ):
             custom_color_lookup = np.flatnonzero(is_confirmed)
 
+        # Decide whether `detections` can be passed through without copying.
+        reuse_detections = (
+            # Every row passed validation as a non-negative `int64` key.
+            bool(is_confirmed.all())
+            # Masked arrays must be replaced because `asarray` drops the mask.
+            and not np.ma.isMaskedArray(tracker_ids)
+            # Signed integers are safe to pass through for Trace.put to normalize.
+            and tracker_ids.dtype.kind == "i"
+        )
         # Avoid slicing/copying dense masks that TraceAnnotator does not read
         # (only CENTER_OF_MASS anchors inspect `detections.mask`), while preserving
-        # oriented-box coordinates so OBB anchors stay consistent with pending tracks.
-        if is_confirmed.all():
+        # oriented-box coordinates so OBB anchors stay consistent with skipped tracks.
+        if reuse_detections:
             filtered_detections = detections
         elif self.trace.anchor == Position.CENTER_OF_MASS:
             filtered_detections = detections[is_confirmed]  # type: ignore
+            filtered_detections.tracker_id = confirmed_keys
         else:
             confirmed_data: dict[str, npt.NDArray[Any] | list[Any]] = {}
             if ORIENTED_BOX_COORDINATES in detections.data:
@@ -3933,7 +3929,7 @@ class TraceAnnotator(BaseAnnotator):
                     if detections.class_id is not None
                     else None
                 ),
-                tracker_id=tracker_ids[is_confirmed],
+                tracker_id=confirmed_keys,
                 data=confirmed_data,
             )
 
@@ -3953,10 +3949,7 @@ class TraceAnnotator(BaseAnnotator):
 
         drawn_ids: set[int] = set()
         for detection_idx in range(len(filtered_detections)):
-            tracker_id_val = filtered_detections.tracker_id[detection_idx]  # type: ignore
-            if tracker_id_val is None:
-                continue
-            tracker_id = int(tracker_id_val)
+            tracker_id = int(confirmed_keys[detection_idx])
             # Trace.get keeps the first anchor per frame, so use that row's color.
             if tracker_id in drawn_ids:
                 continue

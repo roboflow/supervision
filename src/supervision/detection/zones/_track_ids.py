@@ -1,6 +1,6 @@
 """Validate state keys and select first observations within a frame.
 
-Purpose: Give zones a shared rule for converting detection IDs into state keys.
+Purpose: Give zones and traces a shared rule for converting IDs into state keys.
 Scope: Operate on one frame of IDs using NumPy. Zones manage crossing history.
 Usage: Call :func:`~supervision.detection.zones._track_ids._integral_keys` with
     per-detection IDs. For first-copy selection, pass the resulting keys and the
@@ -10,8 +10,10 @@ Outputs: Integer keys and a usable-ID mask, or first-copy row indices in frame
     order and the exclusion mask. The input IDs are left intact.
 Failure: Unusable IDs have a false usable flag. NumPy comparison and sorting
     errors in first-copy selection propagate to the caller.
-Used by: :class:`~supervision.detection.zones.line_zone.LineZone` and
-    :class:`~supervision.detection.zones.polygon_zone.PolygonZone`.
+Used by: :class:`~supervision.detection.zones.line_zone.LineZone`,
+    :class:`~supervision.detection.zones.polygon_zone.PolygonZone`,
+    :class:`~supervision.annotators.core.TraceAnnotator`, and
+    :class:`~supervision.annotators.utils.Trace`.
 """
 
 from __future__ import annotations
