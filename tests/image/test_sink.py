@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 from PIL import Image
 
@@ -161,18 +163,87 @@ class TestImageSink:
         assert not target.exists()
         assert sink.image_count == 0
 
-    def test_overwrite_true_clears_existing_dir(self, tmp_path: Path) -> None:
-        """Overwrite=True removes pre-existing files before writing."""
+    def test_overwrite_true_preserves_unrelated_files(self, tmp_path: Path) -> None:
+        """Overwrite=True replaces matching images without clearing the directory."""
         target = tmp_path / "target"
         target.mkdir()
         sentinel = target / "old.txt"
         sentinel.write_text("old")
+        existing = target / "image_00000.png"
+        Image.new("RGB", (8, 8), color="white").save(existing)
 
         image = np.zeros((8, 8, 3), dtype=np.uint8)
         with sv.ImageSink(target_dir_path=str(target), overwrite=True) as sink:
             sink.save_image(image=image)
 
-        assert not sentinel.exists(), "overwrite=True must clear pre-existing files"
+        assert sentinel.read_text() == "old"
+        with Image.open(existing) as saved:
+            assert saved.getpixel((0, 0)) == (0, 0, 0)
+
+    @pytest.mark.parametrize(
+        "make_link",
+        [
+            pytest.param(
+                Path.symlink_to,
+                marks=pytest.mark.skipif(
+                    not _can_create_symlink(), reason="Symlink creation unavailable"
+                ),
+                id="symbolic-link",
+            ),
+            pytest.param(Path.hardlink_to, id="hard-link"),
+        ],
+    )
+    def test_overwrite_replaces_link_without_changing_original(
+        self, tmp_path: Path, make_link: Callable[[Path, Path], None]
+    ) -> None:
+        """Overwrite replaces the output entry and preserves the linked file."""
+        original = tmp_path / "keep.png"
+        Image.new("RGB", (8, 8), color="white").save(original)
+        original_bytes = original.read_bytes()
+        output = tmp_path / "image_00000.png"
+        make_link(output, original)
+        image = np.zeros((8, 8, 3), dtype=np.uint8)
+
+        with sv.ImageSink(target_dir_path=str(tmp_path), overwrite=True) as sink:
+            sink.save_image(image=image)
+
+        assert original.read_bytes() == original_bytes
+        assert not output.samefile(original)
+        with Image.open(output) as saved:
+            assert saved.getpixel((0, 0)) == (0, 0, 0)
+
+    @pytest.mark.parametrize("overwrite", [False, True])
+    def test_existing_file_cannot_be_used_as_target_directory(
+        self, tmp_path: Path, overwrite: bool
+    ) -> None:
+        """An existing regular file is rejected before any image is written."""
+        target = tmp_path / "target"
+        target.write_text("existing")
+
+        with pytest.raises(NotADirectoryError, match="not a directory"):
+            with sv.ImageSink(target_dir_path=str(target), overwrite=overwrite):
+                pass
+
+        assert target.read_text() == "existing"
+
+    @pytest.mark.skipif(
+        not _can_create_symlink(), reason="Symlink creation unavailable"
+    )
+    def test_dangling_symlink_cannot_be_used_as_target_directory(
+        self, tmp_path: Path
+    ) -> None:
+        """Context entry rejects a dangling directory link and preserves it."""
+        missing = tmp_path / "missing"
+        target = tmp_path / "target"
+        target.symlink_to(missing, target_is_directory=True)
+
+        with pytest.raises(NotADirectoryError, match="not a directory"):
+            with sv.ImageSink(target_dir_path=str(target), overwrite=True):
+                pass
+
+        assert target.is_symlink()
+        assert target.resolve(strict=False) == missing.resolve(strict=False)
+        assert not missing.exists()
 
 
 def test_image_sink_raises_when_cv2_write_fails(
@@ -186,3 +257,26 @@ def test_image_sink_raises_when_cv2_write_fails(
             sink.save_image(np.zeros((2, 2, 3), dtype=np.uint8))
 
         assert sink.image_count == 0
+
+
+def test_image_sink_preserves_existing_image_when_encoding_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A failed overwrite preserves the existing image and removes temporary output."""
+    existing = tmp_path / "image_00000.png"
+    Image.new("RGB", (8, 8), color="white").save(existing)
+    original = existing.read_bytes()
+
+    def write_partial_image(filename: str, image: npt.NDArray[np.uint8]) -> bool:
+        """Simulate an encoder that writes some bytes before returning failure."""
+        Path(filename).write_bytes(b"partial image")
+        return False
+
+    monkeypatch.setattr(cv2, "imwrite", write_partial_image)
+    with ImageSink(str(tmp_path), overwrite=True) as sink:
+        with pytest.raises(OSError, match="Failed to save image"):
+            sink.save_image(np.zeros((8, 8, 3), dtype=np.uint8))
+
+    assert existing.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [existing]
+    assert sink.image_count == 0

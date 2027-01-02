@@ -11,7 +11,7 @@ package-level image sink API.
 from __future__ import annotations
 
 import os
-import shutil
+from tempfile import TemporaryDirectory
 from types import TracebackType
 
 import numpy as np
@@ -27,6 +27,9 @@ class ImageSink:
     entry and writes each image using
     :meth:`~supervision.image.sink.ImageSink.save_image`, incrementing the image
     name pattern after every save.
+
+    Entering the context raises `NotADirectoryError` if the target path already
+    exists and does not refer to a directory.
     """
 
     def __init__(
@@ -40,8 +43,9 @@ class ImageSink:
         Args:
             target_dir_path: Target directory path where images will be
                 saved.
-            overwrite: Whether to overwrite existing directory.
-                Also permits replacing an existing image file. Defaults to `False`.
+            overwrite: Whether to replace existing image files with the same
+                names. Existing unrelated files and directories are preserved.
+                Defaults to `False`.
             image_name_pattern: File name pattern for saved images.
                 Defaults to `"image_{:05d}.png"`.
 
@@ -68,12 +72,24 @@ class ImageSink:
         self.image_count = 0
 
     def __enter__(self) -> ImageSink:
-        if os.path.exists(self.target_dir_path):
-            if self.overwrite:
-                shutil.rmtree(self.target_dir_path)
-                os.makedirs(self.target_dir_path)
-        else:
-            os.makedirs(self.target_dir_path)
+        """Create or reuse the directory for subsequent image writes.
+
+        Raises:
+            NotADirectoryError: If the target path already exists and does not
+                refer to a directory.
+        """
+        if os.path.lexists(self.target_dir_path) and not os.path.isdir(
+            self.target_dir_path
+        ):
+            raise NotADirectoryError(
+                f"Target path is not a directory: {self.target_dir_path}"
+            )
+        try:
+            os.makedirs(self.target_dir_path, exist_ok=True)
+        except FileExistsError as error:
+            raise NotADirectoryError(
+                f"Target path is not a directory: {self.target_dir_path}"
+            ) from error
 
         return self
 
@@ -97,7 +113,7 @@ class ImageSink:
         Raises:
             ValueError: If the target path contains an embedded null character.
             FileExistsError: If `overwrite` is `False` and the target file exists.
-            OSError: If `cv2.imwrite` cannot write the image to disk.
+            OSError: If the image cannot be written to the output path.
         """
         if image_name is None:
             image_name = self.image_name_pattern.format(self.image_count)
@@ -108,7 +124,19 @@ class ImageSink:
             raise ValueError("Image path contains an embedded null character")
         if not self.overwrite and os.path.lexists(image_path):
             raise FileExistsError(f"Image already exists: {image_path}")
-        if not cv2.imwrite(image_path, image):
+
+        if self.overwrite:
+            # Encode beside the output so replacing a link leaves its referent intact.
+            with TemporaryDirectory(
+                dir=os.path.dirname(image_path) or "."
+            ) as directory:
+                temporary_path = os.path.join(directory, os.path.basename(image_path))
+                written = cv2.imwrite(temporary_path, image)
+                if written:
+                    os.replace(temporary_path, image_path)
+        else:
+            written = cv2.imwrite(image_path, image)
+        if not written:
             raise OSError(f"Failed to save image to path: {image_path}")
         self.image_count += 1
 
