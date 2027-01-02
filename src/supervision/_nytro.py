@@ -1,7 +1,7 @@
 """Optional Nytro-accelerated vision geometry helpers for Supervision.
 
-Zero hard dependency: if ``nytro`` is not installed, all helpers report unavailable and
-callers fall back transparently to NumPy.
+Zero hard dependency: if ``nytro`` is not installed, all helpers report
+unavailable and callers fall back transparently to NumPy.
 """
 
 from __future__ import annotations
@@ -16,15 +16,11 @@ try:
     from nytro.stdlib.vision import (
         nms_xyxy_f32 as _nytro_nms_xyxy_f32,
     )
-    from nytro.stdlib.vision import (
-        polygon_contains_points_f32 as _nytro_polygon_contains_points_f32,
-    )
 
     HAS_NYTRO_VISION = True
 except Exception:  # pragma: no cover - optional acceleration
     _nytro_box_iou_matrix_f32 = None
     _nytro_nms_xyxy_f32 = None
-    _nytro_polygon_contains_points_f32 = None
     HAS_NYTRO_VISION = False
 
 
@@ -34,9 +30,9 @@ def box_iou_f32(
 ) -> npt.NDArray[np.float32] | None:
     """Compute pairwise xyxy IoU matrix ``(N, M)`` float32 using Nytro when eligible.
 
-    Returns ``None`` if Nytro is unavailable, inputs are empty/non-finite, masked arrays
-    are passed, or 64-bit integer coordinates exceed float32/64 exact precision, so
-    callers fall back cleanly to NumPy.
+    Returns ``None`` if Nytro is unavailable, inputs are empty/non-finite,
+    masked arrays are passed, or 64-bit integer coordinates exceed float32/64
+    exact precision, so callers fall back cleanly to NumPy.
     """
     if not HAS_NYTRO_VISION or _nytro_box_iou_matrix_f32 is None:
         return None
