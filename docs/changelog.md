@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: Reading a PNG's size no longer decodes its pixels, which made `sv.DetectionDataset.from_yolo`, `sv.DetectionDataset.as_coco` and `sv.KeyPointsDataset.from_yolo` slow on PNG datasets. A PNG with EXIF or XMP data after its pixels is still decoded. For all others, damaged pixel data no longer raises at this step, as for JPEG. ([#3471](https://github.com/roboflow/supervision/pull/3471))
+
 ## Releases
 
 Each release links to its GitHub release page.

@@ -30,18 +30,73 @@ from supervision.detection.shapes.polygons import (
 )
 
 _QUARTER_TURN_EXIF_ORIENTATIONS = frozenset({5, 6, 7, 8})
+# PNG text chunks with these keywords can hold an orientation for Pillow's `getexif`
+_PNG_EXIF_TEXT_KEYWORDS = (b"exif", b"Raw profile type exif", b"XML:com.adobe.xmp")
+
+
+def _png_has_exif_after_pixels(image_path: str) -> bool:
+    """Tell whether a PNG file has EXIF data after its pixel data.
+
+    Only the chunk headers up to `IEND` and the keywords of text chunks after the pixels
+    are read, unbuffered; all other chunk contents are skipped.
+
+    Args:
+        image_path: Path to a PNG file.
+
+    Returns:
+        Whether an `eXIf` chunk, or a text chunk that Pillow takes an orientation from,
+        follows the first `IDAT` chunk.
+
+    Examples:
+        ```pycon
+        >>> import tempfile
+        >>> from pathlib import Path
+        >>> from PIL import Image
+        >>> from supervision.dataset.utils import _png_has_exif_after_pixels
+        >>> with tempfile.TemporaryDirectory() as directory:
+        ...     image_path = str(Path(directory) / "photo.png")
+        ...     Image.new("RGB", (12, 8)).save(image_path)
+        ...     _png_has_exif_after_pixels(image_path)
+        False
+
+        ```
+    """
+    with open(image_path, "rb", buffering=0) as file:
+        file.seek(8)  # PNG signature
+        after_pixels = False
+        while len(header := file.read(8)) == 8:
+            length, kind = int.from_bytes(header[:4], "big"), header[4:]
+            if kind == b"IEND":
+                break
+            if after_pixels and kind == b"eXIf":
+                return True
+            unread = length + 4  # contents and checksum
+            if after_pixels and kind in (b"tEXt", b"zTXt", b"iTXt"):
+                start = file.read(min(length, 22))  # longest keyword and its NUL
+                if start.split(b"\0", 1)[0] in _PNG_EXIF_TEXT_KEYWORDS:
+                    return True
+                unread -= len(start)
+            after_pixels = after_pixels or kind == b"IDAT"
+            file.seek(unread, os.SEEK_CUR)
+    return False
 
 
 def _image_file_resolution_wh(image_path: str) -> tuple[int, int]:
     """Return the `(width, height)` at which `cv2.imread` loads an image file.
 
-    Only the file header is read, which is much faster than decoding the image (#1554).
-    Loading applies the EXIF orientation tag, and orientations 5 to 8 turn the image a
-    quarter turn, so for those the header's width and height are swapped.
+    The pixels are not decoded, which is much faster than loading the image (#1554),
+    except for a PNG with EXIF data after them. Loading applies the EXIF orientation
+    tag, and orientations 5 to 8 turn the image a quarter turn, so for those the
+    header's width and height are swapped.
     """
     with Image.open(image_path) as image:
         width, height = image.size
-        orientation = image.getexif().get(_EXIF_ORIENTATION_TAG)
+        # Pillow's PNG `getexif` decodes the pixels to reach EXIF data after them.
+        if image.format == "PNG" and not _png_has_exif_after_pixels(image_path):
+            exif = Image.Image.getexif(image)
+        else:
+            exif = image.getexif()
+        orientation = exif.get(_EXIF_ORIENTATION_TAG)
     if orientation in _QUARTER_TURN_EXIF_ORIENTATIONS:
         return height, width
     return width, height
