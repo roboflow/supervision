@@ -823,7 +823,16 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
 
         # Shape: CxTh -> Th
         if self.averaging_method == AveragingMethod.MACRO:
-            scores = np.mean(per_class_scores, axis=0)
+            # A prediction can be ignored at one IoU and count as a false
+            # positive at another. Only rows with a TP, FP or FN count here.
+            active = np.any(confusion_matrix, axis=2)
+            counts = active.sum(axis=0)
+            scores = np.divide(
+                per_class_scores.sum(axis=0),
+                counts,
+                out=np.zeros_like(counts, dtype=np.float64),
+                where=counts > 0,
+            )
         elif self.averaging_method == AveragingMethod.MICRO:
             confusion_matrix_merged = confusion_matrix.sum(0)
             scores = self._score_from_confusion_matrix(confusion_matrix_merged)

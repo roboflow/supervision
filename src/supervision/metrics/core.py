@@ -212,8 +212,9 @@ class AveragingMethod(Enum):
     How do you combine those to get the final number?
 
     Attributes:
-        MACRO: Calculate the metric for each class and average the results. The simplest
-            averaging method, but it does not take class imbalance into account.
+        MACRO: Average class scores with equal weight. For precision, recall and
+            F1, each IoU threshold includes only classes with a scored target
+            or a non-ignored prediction. If none qualify, the score is zero.
         MICRO: Calculate the metric globally by counting the total true positives, false
             positives, and false negatives. Micro averaging is useful when you want to
             give more importance to classes with more samples. It's also more

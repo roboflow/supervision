@@ -15,6 +15,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
+- **Datasets and metrics**: Fix macro precision, recall and F1 when a prediction is ignored at some IoU thresholds but not others. Scores can increase at thresholds where a class had only ignored predictions, including in size buckets. Counting that class as a zero score penalized predictions that should not affect the result. ([#3484](https://github.com/roboflow/supervision/pull/3484))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 ## Releases

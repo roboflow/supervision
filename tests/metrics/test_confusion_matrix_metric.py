@@ -250,6 +250,66 @@ class TestConfusionMatrixMetricIgnoreRegions:
 
         assert result.matched_classes.tolist() == [0]
 
+    @pytest.mark.parametrize(
+        ("metric_class", "scores_field"),
+        [
+            pytest.param(Precision, "precision_scores", id="precision"),
+            pytest.param(Recall, "recall_scores", id="recall"),
+            pytest.param(F1Score, "f1_scores", id="f1"),
+        ],
+    )
+    def test_macro_counts_a_crowd_overlap_only_when_it_is_a_false_positive(
+        self,
+        metric_class: type[Precision | Recall | F1Score],
+        scores_field: str,
+    ) -> None:
+        """A crowd covers 60% of the only prediction for the second class."""
+        targets = Detections(
+            xyxy=np.array([[0, 0, 20, 20], [100, 0, 160, 100]], dtype=np.float64),
+            class_id=np.array([0, 1]),
+            data={ISCROWD_DATA_FIELD: np.array([0, 1])},
+        )
+        predictions = Detections(
+            xyxy=np.array([[0, 0, 20, 20], [100, 0, 200, 100]], dtype=np.float64),
+            class_id=np.array([0, 1]),
+            confidence=np.array([0.9, 0.8]),
+        )
+        metric = metric_class(averaging_method=AveragingMethod.MACRO)
+
+        result = metric.update(predictions, targets).compute()
+
+        assert result.matched_classes.tolist() == [0, 1]
+        np.testing.assert_allclose(getattr(result, scores_field)[[0, 5]], [1.0, 0.5])
+
+    @pytest.mark.parametrize(
+        ("classes", "expected"),
+        [
+            pytest.param([0, 1], [1.0, 0.5], id="one-large-target"),
+            pytest.param([1], [0.0, 0.0], id="no-large-targets"),
+        ],
+    )
+    def test_macro_excludes_ignored_matches_in_large_objects(
+        self, classes: list[int], expected: list[float]
+    ) -> None:
+        """A large prediction matches a medium target only at lower thresholds."""
+        target_boxes = np.array([[0, 0, 100, 100], [100, 0, 160, 100]], dtype=float)
+        pred_boxes = np.array([[0, 0, 100, 100], [100, 0, 200, 100]], dtype=float)
+        targets = Detections(xyxy=target_boxes[classes], class_id=np.array(classes))
+        predictions = Detections(
+            xyxy=pred_boxes[classes],
+            class_id=np.array(classes),
+            confidence=np.array([0.9, 0.8])[classes],
+        )
+        metric = Precision(averaging_method=AveragingMethod.MACRO)
+
+        result = metric.update(predictions, targets).compute()
+
+        assert result.large_objects is not None
+        large = result.large_objects
+        assert large.matched_classes.tolist() == classes
+        np.testing.assert_allclose(large.precision_per_class[-1], 0.0)
+        np.testing.assert_allclose(large.precision_scores[[0, 5]], expected)
+
     @pytest.mark.parametrize("metric_target", [MetricTarget.BOXES, MetricTarget.MASKS])
     @pytest.mark.parametrize(
         ("metric_class", "scores_field", "reference_index"),

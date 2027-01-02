@@ -90,9 +90,11 @@ Per-class rows are the useful part, yet a report wants a single headline. The ch
 
 | Method               | How it combines classes                                       | Choose it when                                         |
 | -------------------- | ------------------------------------------------------------- | ------------------------------------------------------ |
-| `MACRO`              | Plain mean of the class scores, every class counts equally    | A rare class matters as much as a common one           |
+| `MACRO`              | Mean of eligible class scores at each IoU threshold           | A rare class matters as much as a common one           |
 | `MICRO`              | Pool the TP, FP and FN of all classes, then compute one score | Overall counts matter and frequent classes should lead |
 | `WEIGHTED` (default) | Mean of the class scores, weighted by each class's targets    | You want a class-aware score that still tracks volume  |
+
+For macro precision, recall and F1, a class counts at a threshold when it has a scored target or a non-ignored prediction. If no class qualifies, the macro score is zero.
 
 On the toy case the three methods disagree, while the per-class precision shows which class is to blame:
 
