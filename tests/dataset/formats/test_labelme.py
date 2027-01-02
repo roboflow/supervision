@@ -584,6 +584,54 @@ class TestLoadLabelmeAnnotations:
                 force_masks=force_masks,
             )
 
+    def test_reads_missing_image_dims_from_image(self, tmp_path: Path) -> None:
+        """Use the size of the image when a file that needs masks names none."""
+        _write_image(tmp_path / "a.png", width=64, height=48)
+        payload = {
+            "shapes": [_polygon("cat", [[1, 1], [5, 1], [5, 5], [1, 5]])],
+            "imagePath": "a.png",
+        }
+        (tmp_path / "a.json").write_text(json.dumps(payload))
+
+        _, _, annotations = load_labelme_annotations(
+            images_directory_path=str(tmp_path),
+            annotations_directory_path=str(tmp_path),
+        )
+
+        mask = annotations[str(tmp_path / "a.png")].mask
+        assert isinstance(mask, np.ndarray)
+        assert mask.shape == (1, 48, 64)
+
+    @pytest.mark.parametrize(
+        "shape_type",
+        [
+            pytest.param({}, id="missing"),
+            pytest.param({"shape_type": None}, id="null"),
+        ],
+    )
+    def test_shape_without_type_loads_as_polygon(
+        self, tmp_path: Path, shape_type: dict[str, None]
+    ) -> None:
+        """Files from LabelMe before 3.4 name no shape type and hold only polygons."""
+        points = [[10, 10], [30, 10], [30, 30], [10, 30]]
+        _write_labelme(
+            tmp_path / "a.json",
+            "a.jpg",
+            [{"label": "dog", "points": points, **shape_type}],
+        )
+
+        classes, _, annotations = load_labelme_annotations(
+            images_directory_path=str(tmp_path),
+            annotations_directory_path=str(tmp_path),
+        )
+
+        detections = annotations[str(tmp_path / "a.jpg")]
+        assert classes == ["dog"]
+        np.testing.assert_array_equal(detections.class_id, [0])
+        np.testing.assert_array_equal(detections.xyxy, [[10, 10, 30, 30]])
+        assert isinstance(detections.mask, np.ndarray)
+        assert detections.mask[0, 15:25, 15:25].all()
+
     def test_mixed_rectangle_and_polygon(self, tmp_path: Path) -> None:
         """Mixed rectangle and polygon shapes in one file both load with masks."""
         _write_labelme(

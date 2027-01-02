@@ -1343,10 +1343,11 @@ class DetectionDataset(BaseDataset):
         LabelMe stores one JSON file per image, each containing a list of
         ``shapes``. ``rectangle`` shapes are loaded as bounding boxes and
         ``polygon`` shapes as masks (with their bounding boxes); other shape
-        types are skipped. Class names are inferred from the labels present in
-        the files. When an image file contains a ``polygon`` shape, or when
-        ``force_masks=True`` is set, both ``rectangle`` and ``polygon`` shapes
-        produce masks: rectangles via a four-corner polygon fill.
+        types are skipped. A shape without a ``shape_type``, as LabelMe wrote before
+        version 3.4, is loaded as a ``polygon``. Class names are inferred from the
+        labels present in the files. When an image file contains a ``polygon``
+        shape, or when ``force_masks=True`` is set, both ``rectangle`` and
+        ``polygon`` shapes produce masks: rectangles via a four-corner polygon fill.
         Shapes with the same label and non-null ``group_id`` are combined into
         one detection. Shapes without a group ID remain independent.
 
@@ -1357,7 +1358,7 @@ class DetectionDataset(BaseDataset):
                 containing the LabelMe ``.json`` annotation files.
             force_masks: If True, forces masks to be loaded for all
                 annotations, regardless of whether polygon shapes are present.
-                Requires ``imageWidth`` and ``imageHeight`` in every JSON file.
+                An image size missing from a JSON file is read from the image.
 
         Returns:
             A DetectionDataset instance containing
@@ -1369,7 +1370,7 @@ class DetectionDataset(BaseDataset):
             ValueError: If a supported shape is missing its ``label`` or ``points``,
                 or has malformed points or too few vertices.
             ValueError: If a mask is required but ``imageWidth`` /
-                ``imageHeight`` are missing or zero.
+                ``imageHeight`` are missing or zero and the image cannot be read.
 
         Examples:
             ```python
