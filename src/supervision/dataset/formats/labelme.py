@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import struct
 import warnings
 from itertools import chain
 from pathlib import Path, PureWindowsPath
@@ -8,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
+from PIL import Image
 
 from supervision.dataset.utils import (
     _check_class_index,
@@ -385,8 +387,9 @@ def load_labelme_annotations(
         ValueError: If an annotation's ``imagePath`` is missing, empty, or
             resolves to ``..`` or ``.``.
         ValueError: If two annotation files reference the same image basename.
-        ValueError: If a mask is needed for a file missing ``imageWidth`` /
-            ``imageHeight`` and the image size cannot be read from the image.
+        ValueError: If a mask is needed for a file whose ``imageWidth`` or
+            ``imageHeight`` is missing, null or zero, and the image size cannot be
+            read from the image.
 
     Examples:
         ```python
@@ -470,11 +473,19 @@ def load_labelme_annotations(
                 # LabelMe wrote no image size before version 3.6.
                 try:
                     resolution_wh = _image_file_resolution_wh(image_path)
-                except OSError as exc:
+                except (
+                    OSError,
+                    # The image is over Pillow's pixel limit.
+                    Image.DecompressionBombError,
+                    # Pillow raises these for malformed EXIF data.
+                    SyntaxError,
+                    ValueError,
+                    struct.error,
+                ) as exc:
                     raise ValueError(
                         f"LabelMe annotation for {image_name!r} requires "
                         "'imageWidth' and 'imageHeight' to build masks, but they are "
-                        "missing or zero, and the image size cannot be read from "
+                        "missing, null or zero, and the image size cannot be read from "
                         f"{image_path!r}."
                     ) from exc
         annotations[image_path] = labelme_shapes_to_detections(

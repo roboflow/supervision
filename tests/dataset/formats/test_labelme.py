@@ -100,6 +100,15 @@ def _write_labelme(
     path.write_text(json.dumps(payload))
 
 
+def _write_labelme_without_size(path: Path, image_path: str) -> None:
+    """Write a LabelMe file with one polygon and no image size."""
+    payload = {
+        "shapes": [_polygon("cat", [[1, 1], [5, 1], [5, 5], [1, 5]])],
+        "imagePath": image_path,
+    }
+    path.write_text(json.dumps(payload))
+
+
 def _write_image(path: Path, width: int, height: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (width, height)).save(path)
@@ -584,12 +593,23 @@ class TestLoadLabelmeAnnotations:
                 force_masks=force_masks,
             )
 
-    def test_reads_missing_image_dims_from_image(self, tmp_path: Path) -> None:
-        """Use the size of the image when a file that needs masks names none."""
+    @pytest.mark.parametrize(
+        "dimensions",
+        [
+            pytest.param({}, id="missing"),
+            pytest.param({"imageWidth": None, "imageHeight": None}, id="null"),
+            pytest.param({"imageWidth": 0, "imageHeight": 0}, id="zero"),
+        ],
+    )
+    def test_reads_missing_image_dims_from_image(
+        self, tmp_path: Path, dimensions: dict[str, int | None]
+    ) -> None:
+        """Use the size of the image when a file that needs masks gives none."""
         _write_image(tmp_path / "a.png", width=64, height=48)
         payload = {
             "shapes": [_polygon("cat", [[1, 1], [5, 1], [5, 5], [1, 5]])],
             "imagePath": "a.png",
+            **dimensions,
         }
         (tmp_path / "a.json").write_text(json.dumps(payload))
 
@@ -601,6 +621,40 @@ class TestLoadLabelmeAnnotations:
         mask = annotations[str(tmp_path / "a.png")].mask
         assert isinstance(mask, np.ndarray)
         assert mask.shape == (1, 48, 64)
+
+    def test_image_over_pixel_limit_raises_value_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Report an image too large for Pillow as an image size that is missing."""
+        _write_image(tmp_path / "a.png", width=64, height=48)
+        _write_labelme_without_size(tmp_path / "a.json", "a.png")
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+
+        with pytest.raises(ValueError, match="image size cannot be read"):
+            load_labelme_annotations(
+                images_directory_path=str(tmp_path),
+                annotations_directory_path=str(tmp_path),
+            )
+
+    @pytest.mark.parametrize(
+        "exif",
+        [
+            pytest.param(b"not a TIFF header", id="bad-header"),
+            pytest.param(b"II*\x00", id="cut-short"),
+        ],
+    )
+    def test_malformed_exif_raises_value_error(
+        self, tmp_path: Path, exif: bytes
+    ) -> None:
+        """Report an image with unreadable EXIF as an image size that is missing."""
+        Image.new("RGB", (64, 48)).save(tmp_path / "a.png", exif=exif)
+        _write_labelme_without_size(tmp_path / "a.json", "a.png")
+
+        with pytest.raises(ValueError, match="image size cannot be read"):
+            load_labelme_annotations(
+                images_directory_path=str(tmp_path),
+                annotations_directory_path=str(tmp_path),
+            )
 
     @pytest.mark.parametrize(
         "shape_type",

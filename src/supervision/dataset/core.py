@@ -1358,7 +1358,8 @@ class DetectionDataset(BaseDataset):
                 containing the LabelMe ``.json`` annotation files.
             force_masks: If True, forces masks to be loaded for all
                 annotations, regardless of whether polygon shapes are present.
-                An image size missing from a JSON file is read from the image.
+                An image size that is missing, null or zero in a JSON file is read
+                from the image.
 
         Returns:
             A DetectionDataset instance containing
@@ -1369,8 +1370,9 @@ class DetectionDataset(BaseDataset):
                 to ``..``.
             ValueError: If a supported shape is missing its ``label`` or ``points``,
                 or has malformed points or too few vertices.
-            ValueError: If a mask is required but ``imageWidth`` /
-                ``imageHeight`` are missing or zero and the image cannot be read.
+            ValueError: If a mask is required but ``imageWidth`` or
+                ``imageHeight`` is missing, null or zero, and the image size cannot
+                be read from the image.
 
         Examples:
             ```python
