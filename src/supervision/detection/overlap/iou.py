@@ -12,6 +12,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision._cv2._geometry import _intersect_convex_convex
+from supervision._nytro import box_iou_f32 as _nytro_box_iou_f32
 from supervision.detection.shapes._obb_frame import _offsets_from_origin
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.image.ops import _true_bounds
@@ -424,6 +425,13 @@ def box_iou_batch(
 
         ```
     """
+    if (
+        overlap_metric == OverlapMetric.IOU
+        or (isinstance(overlap_metric, str) and overlap_metric.lower() == "iou")
+    ):
+        nytro_out = _nytro_box_iou_f32(boxes_true, boxes_detection)
+        if nytro_out is not None:
+            return nytro_out
     return _box_overlap_float64(boxes_true, boxes_detection, overlap_metric).astype(
         np.float32
     )

@@ -98,7 +98,6 @@ def _connected_components_with_stats(
 ]:
     """Return labels, bounding-box statistics, and centroids for components."""
     del ltype
-    from scipy import ndimage
 
     count, labels = _label(image, connectivity)
     component_count = count + 1
