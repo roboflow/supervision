@@ -63,7 +63,9 @@ Each mask uses 240 four-byte counts for alternating background and foreground ru
 
 **Decode time: format → full (H, W) mask**
 
-Required only when a caller asks for full-frame masks: `CompactMask.to_dense()`, `np.asarray(compact_mask)`, integer indexing such as `compact_mask[i]`, and `mask_iou_batch` when only one of its inputs is a `CompactMask`. `MaskAnnotator` paints each mask's crop, `mask_iou_batch` on two `CompactMask` inputs compares crops, and `Detections.merge` of `CompactMask` inputs concatenates the encoded masks, so none of them decode full frames. Dominant cost at 4K is **allocating and zeroing a 8.29 MB array**, which is identical across all in-memory formats once full materialisation is needed.
+`CompactMask.to_dense()`, `np.asarray(compact_mask)` and integer indexing such as `compact_mask[i]` decode full frames. At 4K, **allocating and zeroing an 8.29 MB array** dominates the cost per frame.
+
+`mask_iou_batch` compares two `CompactMask` inputs using crops. With one compact input and one dense boolean array, it decodes one crop at a time and skips crops whose boxes miss every dense foreground box. For non-empty comparisons with a dense non-boolean array, it still expands the compact stack to preserve numeric weights. `MaskAnnotator` paints each mask's crop, and `Detections.merge` concatenates encoded masks when all inputs are compact.
 
 | Format                | N=10      | N=100      | N=1 000     |
 | --------------------- | --------- | ---------- | ----------- |
