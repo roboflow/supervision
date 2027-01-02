@@ -11,6 +11,7 @@ from deprecate import deprecated, void
 
 from supervision.config import CLASS_NAME_DATA_FIELD
 from supervision.detection.core import Detections
+from supervision.detection.zones._track_ids import _integral_keys
 from supervision.draw.color import Color, ColorPalette
 from supervision.geometry.core import Position
 from supervision.utils.internal import (
@@ -644,7 +645,7 @@ class Trace:
 
         self.frame_id: npt.NDArray[np.int_] = np.array([], dtype=int)
         self.xy: npt.NDArray[np.float32] = np.empty((0, 2), dtype=np.float32)
-        self.tracker_id: npt.NDArray[np.int_] = np.array([], dtype=int)
+        self.tracker_id: npt.NDArray[np.int64] = np.array([], dtype=np.int64)
 
     def put(self, detections: Detections) -> None:
         """Append a frame of detections to the trace history.
@@ -662,25 +663,41 @@ class Trace:
         stayed shorter than the window is still joined to its pre-gap points.
 
         History is normalised on the way in: anchor points are stored as
-        `float32` and tracker ids are cast to NumPy's default integer dtype
-        (`np.int_`), so tracker ids outside that dtype's range are unsupported.
+        `float32` and tracker ids are validated as `int64` keys via
+        :func:`~supervision.detection.zones._track_ids._integral_keys` with
+        negative IDs (integers and finite integral floats within the `int64`
+        range) allowed. Only unmasked integers and finite integral floats
+        within the `int64` range are accepted; all other values (such as
+        `None`, `NaN`, non-finite, fractional, boolean, complex, masked,
+        non-numeric, or out-of-range values) are skipped without raising,
+        emitting cast warnings, or corrupting history. A frame whose tracker
+        ids are all skipped advances the frame counter like an empty frame.
         """
         if len(detections) == 0:
             xy: npt.NDArray[np.float32] = np.empty((0, 2), dtype=np.float32)
-            tracker_id: npt.NDArray[np.int_] = np.array([], dtype=int)
+            tracker_id: npt.NDArray[np.int64] = np.array([], dtype=np.int64)
         else:
             if detections.tracker_id is None:
                 raise ValueError(
                     "Could not put detections into Trace because "
                     "Detections do not have tracker_id."
                 )
-            xy = np.asarray(
-                detections.get_anchors_coordinates(self.anchor), dtype=np.float32
+            keys, usable = _integral_keys(
+                detections.tracker_id, len(detections), allow_negative=True
             )
-            tracker_id = np.asarray(detections.tracker_id, dtype=int)
+            # Extract anchors only when usable rows exist so history is untouched
+            # if anchor lookup raises, while all-unusable frames act as empty.
+            if usable.any():
+                xy = np.asarray(
+                    detections.get_anchors_coordinates(self.anchor), dtype=np.float32
+                )[usable]
+                tracker_id = keys[usable]
+            else:
+                xy = np.empty((0, 2), dtype=np.float32)
+                tracker_id = np.array([], dtype=np.int64)
 
         frame_id: npt.NDArray[np.int_] = np.full(
-            len(detections), self.current_frame_id, dtype=int
+            len(tracker_id), self.current_frame_id, dtype=int
         )
         self.frame_id = np.concatenate([self.frame_id, frame_id])
         self.xy = np.concatenate([self.xy, xy])
@@ -715,7 +732,7 @@ class Trace:
         self.current_frame_id = 0
         self.frame_id = np.array([], dtype=int)
         self.xy = np.empty((0, 2), dtype=np.float32)
-        self.tracker_id = np.array([], dtype=int)
+        self.tracker_id = np.array([], dtype=np.int64)
 
 
 def _strip_hex(hex_color: str) -> str:
