@@ -263,7 +263,9 @@ def process_video(
                         )
                     # The writer encodes frames later. Queue a copy, so a callback that
                     # reuses its output buffer cannot overwrite the waiting frames.
-                    frame_write_queue.put(processed_frame.copy())
+                    frame_write_queue.put(
+                        np.array(processed_frame, order="C", copy=True)
+                    )
                     progress_bar.update(1)
                 except BaseException as exc:
                     exception_in_worker = exc
