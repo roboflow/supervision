@@ -762,10 +762,14 @@ class JSONSink:
                 and tuples are broadcast unchanged.
 
         Raises:
-            ValueError: If additional data uses a built-in detection field name.
-                The batch is rejected before any buffered rows are changed,
-                including when the batch contains no detections.
+            ValueError: If the sink is not open or additional data uses a
+                built-in detection field name. The batch is rejected before any buffered
+                rows are changed, even for an empty batch.
         """
+        if self.file is None:
+            raise ValueError("Cannot append before opening the JSONSink.")
+        if self.file.closed:
+            raise ValueError("Cannot append to a closed JSONSink.")
         snapshots: _SnapshotCache = {}
         parsed_rows = JSONSink._parse_rows(detections, custom_data, snapshots)
         rows = JSONSink._snapshot_sequences(parsed_rows, snapshots, parents={})
