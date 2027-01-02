@@ -7,6 +7,7 @@ import numpy as np
 import numpy.typing as npt
 
 from supervision.config import AREA_DATA_FIELD, ORIENTED_BOX_COORDINATES
+from supervision.detection.shapes._footprints import _oriented_box_corners
 from supervision.detection.shapes.compact_mask import CompactMask
 from supervision.detection.shapes.masks import count_mask_pixels
 from supervision.metrics.core import MetricTarget
@@ -433,10 +434,9 @@ def _geometry_areas(
             raise ValueError("Detections mask is not available")
         return _mask_areas(mask if rows is None else mask[rows])
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        oriented_box_coordinates = detections.data.get(ORIENTED_BOX_COORDINATES)
-        if oriented_box_coordinates is None:
+        if detections.data.get(ORIENTED_BOX_COORDINATES) is None:
             raise ValueError("Detections oriented bounding boxes are not available")
-        corners = cast(npt.NDArray[np.number], np.asarray(oriented_box_coordinates))
+        corners = _oriented_box_corners(detections)
         return _obb_areas(corners if rows is None else corners[rows])
     raise ValueError("Invalid metric type")
 
@@ -510,11 +510,10 @@ def _geometry_size_category(
             raise ValueError("Detections mask is not available")
         return get_mask_size_category(mask if rows is None else mask[rows])
     if metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
-        oriented_box_coordinates = detections.data.get(ORIENTED_BOX_COORDINATES)
-        if oriented_box_coordinates is None:
+        if detections.data.get(ORIENTED_BOX_COORDINATES) is None:
             raise ValueError("Detections oriented bounding boxes are not available")
         # Keep the stored dtype so integer coordinates take the exact path.
-        corners = cast(npt.NDArray[np.number], np.asarray(oriented_box_coordinates))
+        corners = _oriented_box_corners(detections)
         return get_obb_size_category(corners if rows is None else corners[rows])
     raise ValueError("Invalid metric type")
 

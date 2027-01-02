@@ -1261,9 +1261,11 @@ def detections_to_yolo_annotations(
         detections: The detections to serialize. Each detection must have a
             valid integer ``class_id``. When ``is_obb=True``, each non-empty
             detection must also carry ``detections.data['xyxyxyxy']`` with
-            shape ``(N, 4, 2)``.
+            shape ``(N, 4, 2)`` or flat ``(N, 8)``.
         image_shape: The ``(height, width)`` or ``(height, width, channels)``
-            shape of the source image, used to normalize coordinates to ``[0, 1]``.
+            shape of the source image. Coordinates are divided by width and
+            height. In-frame values normalize to ``[0, 1]``. Oriented box
+            corners outside the image can produce values outside that range.
         min_image_area_percentage: Minimum area of each mask contour, relative to
             the mask's height times width. This limit is skipped when the mask
             yields just one valid contour. Ignored when ``is_obb=True``.
@@ -1298,8 +1300,9 @@ def detections_to_yolo_annotations(
     Raises:
         ValueError: If any detection has ``class_id=None``.
         ValueError: If any detection has a non-integer ``class_id``.
-        ValueError: If ``is_obb=True`` and any non-empty detection is missing
-            ``'xyxyxyxy'`` in ``detections.data``.
+        ValueError: If ``is_obb=True`` and a non-empty detection is missing
+            ``'xyxyxyxy'`` in ``detections.data`` or its corners have a shape other
+            than ``(4, 2)`` or ``(8,)``.
 
     Examples:
         ```pycon
@@ -1326,10 +1329,10 @@ def detections_to_yolo_annotations(
     ):
         raise ValueError(
             f"`is_obb=True` requires `'{ORIENTED_BOX_COORDINATES}'` in "
-            "`detections.data` with shape (N, 4, 2). Load OBB datasets via "
+            "`detections.data` with shape (N, 4, 2) or (N, 8). Load OBB datasets via "
             "`DetectionDataset.from_yolo(..., is_obb=True)` or set "
             f"`detections.data['{ORIENTED_BOX_COORDINATES}']` "
-            "(shape (N, 4, 2)) before exporting."
+            "(shape (N, 4, 2) or (N, 8)) before exporting."
         )
 
     if is_obb and detections.mask is not None:
@@ -1357,12 +1360,14 @@ def detections_to_yolo_annotations(
 
         if is_obb:
             corners = np.asarray(data[ORIENTED_BOX_COORDINATES], dtype=np.float32)
+            if corners.shape == (8,):
+                corners = corners.reshape(4, 2)
             if corners.shape != (4, 2):
                 raise ValueError(
-                    f"OBB data for each detection must have shape (4, 2), "
+                    f"OBB data for each detection must have shape (4, 2) or (8,), "
                     f"got {corners.shape}. Ensure "
                     f"`detections.data['{ORIENTED_BOX_COORDINATES}']` has "
-                    "shape (N, 4, 2) before exporting."
+                    "shape (N, 4, 2) or (N, 8) before exporting."
                 )
             next_object = object_to_yolo(
                 xyxy=xyxy,
@@ -1440,7 +1445,7 @@ def save_yolo_annotations(
         is_obb: If ``True``, writes oriented bounding-box annotations using
             the 9-token format ``class_id x1 y1 x2 y2 x3 y3 x4 y4``. Each
             non-empty detection must carry ``detections.data['xyxyxyxy']``
-            with shape ``(N, 4, 2)``.
+            with shape ``(N, 4, 2)`` or flat ``(N, 8)``.
         show_progress: If ``True``, display a tqdm progress bar while
             saving annotations.
         ignore_crowd: When ``True`` (default), detections carrying a non-zero

@@ -2150,7 +2150,16 @@ def test_yolo_polygon_mask_precision_no_coord_drift_round_trip_iou(
     )
 
 
-def test_detections_to_yolo_annotations_obb_emits_nine_tokens() -> None:
+@pytest.mark.parametrize(
+    "corners_shape",
+    [
+        pytest.param((1, 4, 2), id="nested-corners"),
+        pytest.param((1, 8), id="flat-corners"),
+    ],
+)
+def test_detections_to_yolo_annotations_obb_emits_nine_tokens(
+    corners_shape: tuple[int, ...],
+) -> None:
     """`is_obb=True` must serialize the 4 corners from `data['xyxyxyxy']`."""
     corners = np.array(
         [[[50.0, 10.0], [90.0, 50.0], [50.0, 90.0], [10.0, 50.0]]], dtype=np.float32
@@ -2158,7 +2167,7 @@ def test_detections_to_yolo_annotations_obb_emits_nine_tokens() -> None:
     detections = Detections(
         xyxy=np.array([[10.0, 10.0, 90.0, 90.0]], dtype=np.float32),
         class_id=np.array([0], dtype=int),
-        data={ORIENTED_BOX_COORDINATES: corners},
+        data={ORIENTED_BOX_COORDINATES: corners.reshape(corners_shape)},
     )
 
     lines = detections_to_yolo_annotations(

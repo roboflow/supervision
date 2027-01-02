@@ -906,9 +906,11 @@ class _ConfusionMatrixMetric(Metric[_ResultT]):
                 target_rows, prediction_rows, always_crowd
             )
         elif metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
+            # Regular IoU accepts either layout; the crowd polygon kernel
+            # requires a separate x/y axis and uses the original coordinate dtype.
             overlaps = _oriented_box_iou_with_jaccard(
-                np.asarray(target_contents)[target_crowd],
-                np.asarray(prediction_contents),
+                np.asarray(target_contents)[target_crowd].reshape(-1, 4, 2),
+                np.asarray(prediction_contents).reshape(-1, 4, 2),
                 always_crowd,
             )
         else:

@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: YOLO oriented box export, and `Precision`, `Recall`, `F1Score` and `MeanAverageRecall` with oriented boxes, now accept flat `(N, 8)` corners as well as `(N, 4, 2)`. This includes crowd targets in `Precision`, `Recall` and `F1Score`. ([#3483](https://github.com/roboflow/supervision/pull/3483))
+
 ## Releases
 
 Each release links to its GitHub release page.

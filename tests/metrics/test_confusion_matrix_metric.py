@@ -5,9 +5,10 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-from supervision.config import ISCROWD_DATA_FIELD
+from supervision.config import ISCROWD_DATA_FIELD, ORIENTED_BOX_COORDINATES
 from supervision.detection.core import Detections
 from supervision.detection.shapes.compact_mask import CompactMask
+from supervision.detection.shapes.converters import xyxy_to_polygons
 from supervision.metrics.core import AveragingMethod, MetricTarget
 from supervision.metrics.f1_score import F1Score
 from supervision.metrics.precision import Precision
@@ -230,6 +231,59 @@ class TestConfusionMatrixMetricIgnoreRegions:
         result = Precision().update(predictions, targets).compute()
 
         np.testing.assert_allclose(result.precision_scores, 1.0)
+
+    @pytest.mark.parametrize(
+        ("metric_class", "scores_field"),
+        [
+            pytest.param(Precision, "precision_scores", id="precision"),
+            pytest.param(Recall, "recall_scores", id="recall"),
+            pytest.param(F1Score, "f1_scores", id="f1"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("prediction_shape", "target_shape"),
+        [
+            pytest.param((2, 4, 2), (2, 4, 2), id="nested-corners"),
+            pytest.param((2, 8), (2, 4, 2), id="flat-prediction"),
+            pytest.param((2, 4, 2), (2, 8), id="flat-target"),
+            pytest.param((2, 8), (2, 8), id="flat-corners"),
+        ],
+    )
+    def test_oriented_crowd_absorbs_prediction_in_both_corner_layouts(
+        self,
+        metric_class: type[Precision | Recall | F1Score],
+        scores_field: str,
+        prediction_shape: tuple[int, ...],
+        target_shape: tuple[int, ...],
+    ) -> None:
+        """An oriented crowd absorbs a contained prediction with either layout."""
+        target_boxes = np.array([[0, 0, 20, 20], [100, 0, 200, 100]])
+        prediction_boxes = np.array([[0, 0, 20, 20], [110, 10, 130, 60]])
+        targets = Detections(
+            xyxy=target_boxes,
+            class_id=np.array([0, 0]),
+            data={
+                ISCROWD_DATA_FIELD: np.array([0, 1]),
+                ORIENTED_BOX_COORDINATES: xyxy_to_polygons(target_boxes).reshape(
+                    target_shape
+                ),
+            },
+        )
+        predictions = Detections(
+            xyxy=prediction_boxes,
+            class_id=np.array([0, 0]),
+            confidence=np.array([0.9, 0.8]),
+            data={
+                ORIENTED_BOX_COORDINATES: xyxy_to_polygons(prediction_boxes).reshape(
+                    prediction_shape
+                )
+            },
+        )
+        metric = metric_class(MetricTarget.ORIENTED_BOUNDING_BOXES)
+
+        result = metric.update(predictions, targets).compute()
+
+        np.testing.assert_array_equal(getattr(result, scores_field), np.ones(10))
 
     def test_class_with_only_crowd_targets_is_left_out(self) -> None:
         """A class seen only as a crowd region with predictions inside is untracked."""
