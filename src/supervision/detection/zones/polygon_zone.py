@@ -484,7 +484,7 @@ class PolygonZone:
         if np.issubdtype(polygon.dtype, np.integer):
             x_max, y_max = int(x_max), int(y_max)
         self.mask = polygon_to_mask(
-            polygon=polygon, resolution_wh=(x_max + 2, y_max + 2)
+            polygon=polygon, resolution_wh=(max(x_max + 2, 0), max(y_max + 2, 0))
         )
 
     @property
@@ -756,6 +756,9 @@ class PolygonZone:
         # Non-finite anchors test as outside below, but they do not show that the
         # object left, so the caller keeps them out of the crossing state.
         located = np.isfinite(anchor_coordinates).all(axis=(0, 2))
+        # An empty mask has no pixel (0, 0) to look up for out-of-bounds anchors.
+        if self.mask.size == 0:
+            return np.zeros_like(located), located
         anchor_coordinates = np.nan_to_num(
             anchor_coordinates, nan=-1.0, posinf=-1.0, neginf=-1.0
         )
