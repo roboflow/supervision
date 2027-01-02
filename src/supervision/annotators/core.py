@@ -257,8 +257,8 @@ def _drawable_box_corners(detections: Detections) -> npt.NDArray[np.int_]:
         Integer points of shape `(N, K, 2)`, where `K` is the number of corners.
 
     Raises:
-        ValueError: If the corners are neither flat nor contours, or have fewer rows
-            than detections.
+        ValueError: If the corners are neither flat, contours nor grids of points, or
+            have fewer rows than detections.
 
     Examples:
         ```pycon
@@ -283,8 +283,10 @@ def _drawable_box_corners(detections: Detections) -> npt.NDArray[np.int_]:
     )
     # OpenCV also reads two bare numbers as one point, and draws nothing without any.
     is_contour = layout in contour_layouts or layout == (2,) or corners.size == 0
+    # Drawing without OpenCV also joined a grid of points, such as two by two corners.
+    is_grid = not is_contour and len(layout) == 3 and layout[-1] == 2
     count = len(detections)
-    if not is_contour or len(corners) < count:
+    if not (is_contour or is_grid) or len(corners) < count:
         return _oriented_box_corners(detections).astype(int)
     if len(corners) > count:
         warn_deprecated(
@@ -297,6 +299,12 @@ def _drawable_box_corners(detections: Detections) -> npt.NDArray[np.int_]:
             f"Drawing oriented boxes with a corner count of {corner_count} is "
             "deprecated in `0.34.4` and raises `ValueError` from `0.37.0`. Pass four "
             "corners per detection."
+        )
+    if is_grid:
+        warn_deprecated(
+            f"Drawing oriented boxes from corners of shape `{corners.shape}` is "
+            "deprecated in `0.34.4` and raises `ValueError` from `0.37.0`. Pass "
+            "corners of shape `(N, 4, 2)`."
         )
     return corners[:count].reshape(count, corner_count, 2).astype(int)
 
@@ -671,8 +679,9 @@ class OrientedBoxAnnotator(BaseAnnotator):
                 `(N, 4, 1, 2)`, `(N, 1, 4, 2)` or `(N, 4, 2, 1)`. Nested corners
                 and contours with another number of points, including one point per
                 box of shape `(N, 2)`, are deprecated in `0.34.4` and raise
-                `ValueError` from `0.37.0`. So are more rows than detections, of
-                which the first ones are drawn.
+                `ValueError` from `0.37.0`. So are grids of points, such as
+                `(N, 2, 2, 2)`, and more rows than detections, of which the first
+                ones are drawn.
             custom_color_lookup: Custom color lookup array.
                 Allows to override the default color mapping strategy.
 
@@ -5278,8 +5287,9 @@ class ComparisonAnnotator:
     Useful for comparing results from two different models, or the difference between a
     ground truth and a prediction.
 
-    If present, uses the oriented bounding box data. Otherwise, if present, uses a mask.
-    Otherwise, uses the bounding box data.
+    If present, uses the oriented bounding box data, with corners of shape `(N, 4, 2)`
+    or `(N, 8)`. Otherwise, if present, uses a mask. Otherwise, uses the bounding box
+    data.
     """
 
     # Not a BaseAnnotator subclass — duck-typing callers can still check requires_mask

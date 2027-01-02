@@ -187,6 +187,24 @@ class TestMeanAverageRecallTargetSelection:
         np.testing.assert_array_equal(np.asarray(targets.mask), masks)
         np.testing.assert_array_equal(targets.data[AREA_DATA_FIELD], areas)
 
+    @pytest.mark.parametrize("hidden_area", [-1.0, 1e12])
+    def test_masked_target_area_does_not_change_recall(
+        self, hidden_area: float
+    ) -> None:
+        """A target whose area is masked counts by its box, whatever the mask hides."""
+        boxes = np.array([[0, 0, 10, 10], [20, 20, 30, 30]], dtype=np.float32)
+        predictions = Detections(
+            xyxy=boxes[:1], confidence=np.array([0.9]), class_id=np.array([0])
+        )
+        areas = np.ma.array([100.0, hidden_area], mask=[False, True])
+        targets = Detections(
+            xyxy=boxes, class_id=np.array([0, 0]), data={AREA_DATA_FIELD: areas}
+        )
+
+        result = MeanAverageRecall().update(predictions, targets).compute()
+
+        assert result.mAR_at_100 == 0.5
+
     @pytest.mark.parametrize(
         "metric_target",
         [
@@ -194,8 +212,9 @@ class TestMeanAverageRecallTargetSelection:
             pytest.param(MetricTarget.MASKS, id="masks"),
         ],
     )
+    @pytest.mark.parametrize("masked_area", [False, True])
     def test_size_bucket_recall_accepts_previously_validated_legacy_mask(
-        self, metric_target: MetricTarget
+        self, metric_target: MetricTarget, masked_area: bool
     ) -> None:
         """A previously accepted non-bool mask retains its values without warnings."""
         boxes = np.array([[0, 0, 2, 1]], dtype=np.float32)
@@ -205,11 +224,15 @@ class TestMeanAverageRecallTargetSelection:
             confidence=np.array([0.9]),
             class_id=np.array([0]),
         )
+        area_data: dict[str, np.ndarray | list[Any]] = {}
+        if masked_area:
+            area_data = {AREA_DATA_FIELD: np.ma.array([1.0], mask=[True])}
         with pytest.warns(SupervisionWarnings, match="mask of type uint8"):
             targets = Detections(
                 xyxy=boxes,
                 mask=np.array([[[2, 0]]], dtype=np.uint8),
                 class_id=np.array([0]),
+                data=area_data,
             )
         metric = MeanAverageRecall(metric_target=metric_target)
 
