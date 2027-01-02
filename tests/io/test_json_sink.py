@@ -574,6 +574,33 @@ class TestJSONSinkLifecycle:
             }
         ]
 
+    def test_append_before_open_rejects_unsavable_rows(self, tmp_path: Path) -> None:
+        """Reject rows that opening the sink would discard."""
+        sink = sv.JSONSink(str(tmp_path / "detections.json"))
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]]))
+
+        with pytest.raises(ValueError, match="before opening"):
+            sink.append(detections)
+
+        assert sink.data == []
+
+    def test_append_after_context_exit_requires_reopen(self, tmp_path: Path) -> None:
+        """Only accept new rows once the sink has reopened."""
+        path = tmp_path / "detections.json"
+        detections = sv.Detections(xyxy=np.array([[0, 0, 10, 10]]))
+        with sv.JSONSink(str(path)) as sink:
+            sink.append(detections)
+
+        with pytest.raises(ValueError, match="closed JSONSink"):
+            sink.append(detections)
+        sink.open()
+        try:
+            sink.append(detections, {"frame": 2})
+        finally:
+            sink.write_and_close()
+
+        assert [row["frame"] for row in json.loads(path.read_text())] == [2]
+
     def test_append_after_close_rejects_unsavable_rows(self, tmp_path: Path) -> None:
         """A closed sink must not accept rows it can no longer write."""
         path = tmp_path / "detections.json"
