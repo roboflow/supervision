@@ -6,20 +6,24 @@ callers fall back transparently to NumPy.
 
 from __future__ import annotations
 
-from typing import cast
+import importlib
+from collections.abc import Callable
+from typing import Any, cast
 
 import numpy as np
 import numpy.typing as npt
 
-try:
-    from nytro.stdlib.vision import (  # type: ignore[import-not-found]
-        box_iou_matrix_f32 as _nytro_box_iou_matrix_f32,
-    )
-    from nytro.stdlib.vision import (  # type: ignore[import-not-found]
-        nms_xyxy_f32 as _nytro_nms_xyxy_f32,
-    )
+_nytro_box_iou_matrix_f32: Callable[..., Any] | None = None
+_nytro_nms_xyxy_f32: Callable[..., Any] | None = None
+HAS_NYTRO_VISION = False
 
-    HAS_NYTRO_VISION = True
+try:
+    _vision_mod = importlib.import_module("nytro.stdlib.vision")
+    _nytro_box_iou_matrix_f32 = getattr(_vision_mod, "box_iou_matrix_f32", None)
+    _nytro_nms_xyxy_f32 = getattr(_vision_mod, "nms_xyxy_f32", None)
+    HAS_NYTRO_VISION = (
+        _nytro_box_iou_matrix_f32 is not None and _nytro_nms_xyxy_f32 is not None
+    )
 except Exception:  # pragma: no cover - optional acceleration
     _nytro_box_iou_matrix_f32 = None
     _nytro_nms_xyxy_f32 = None
@@ -38,7 +42,9 @@ def box_iou_f32(
     """
     if not HAS_NYTRO_VISION or _nytro_box_iou_matrix_f32 is None:
         return None
-    if np.ma.isMaskedArray(boxes_true) or np.ma.isMaskedArray(boxes_detection):
+    if isinstance(boxes_true, np.ma.MaskedArray) or isinstance(
+        boxes_detection, np.ma.MaskedArray
+    ):
         return None
     if boxes_true.ndim != 2 or boxes_detection.ndim != 2:
         return None
@@ -71,7 +77,7 @@ def nms_xyxy_keep(
     """Class-agnostic greedy NMS returning kept indices in descending score order."""
     if not HAS_NYTRO_VISION or _nytro_nms_xyxy_f32 is None:
         return None
-    if np.ma.isMaskedArray(boxes) or np.ma.isMaskedArray(scores):
+    if isinstance(boxes, np.ma.MaskedArray) or isinstance(scores, np.ma.MaskedArray):
         return None
     if boxes.ndim != 2 or boxes.shape[1] != 4 or boxes.shape[0] < 64:
         return None
