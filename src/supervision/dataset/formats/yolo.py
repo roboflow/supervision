@@ -1263,7 +1263,9 @@ def detections_to_yolo_annotations(
             detection must also carry ``detections.data['xyxyxyxy']`` with
             shape ``(N, 4, 2)`` or flat ``(N, 8)``.
         image_shape: The ``(height, width)`` or ``(height, width, channels)``
-            shape of the source image, used to normalize coordinates to ``[0, 1]``.
+            shape of the source image. Coordinates are divided by width and
+            height. In-frame values normalize to ``[0, 1]``. Oriented box
+            corners outside the image can produce values outside that range.
         min_image_area_percentage: Minimum area of each mask contour, relative to
             the mask's height times width. This limit is skipped when the mask
             yields just one valid contour. Ignored when ``is_obb=True``.
@@ -1298,8 +1300,9 @@ def detections_to_yolo_annotations(
     Raises:
         ValueError: If any detection has ``class_id=None``.
         ValueError: If any detection has a non-integer ``class_id``.
-        ValueError: If ``is_obb=True`` and any non-empty detection is missing
-            ``'xyxyxyxy'`` in ``detections.data``.
+        ValueError: If ``is_obb=True`` and a non-empty detection is missing
+            ``'xyxyxyxy'`` in ``detections.data`` or its corners have a shape other
+            than ``(4, 2)`` or ``(8,)``.
 
     Examples:
         ```pycon

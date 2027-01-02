@@ -435,26 +435,46 @@ def test_preserves_rectangle_area_and_category(
     np.testing.assert_array_equal(categories, [expected_category])
 
 
-@pytest.mark.parametrize("dtype", [np.int64, np.float32])
-def test_flat_oriented_box_corners_keep_area_and_category(dtype: type) -> None:
-    """Flat (N, 8) corners are measured like nested (N, 4, 2) corners."""
-    corners: np.ndarray = np.array(
-        [[0, 0, 10, 0, 10, 10, 0, 10], [0, 0, 50, 0, 50, 50, 0, 50]], dtype=dtype
+@pytest.mark.parametrize(
+    ("dtype", "offset"),
+    [
+        pytest.param(np.int64, 2**54, id="large-integer-offset"),
+        pytest.param(np.float32, 0, id="floating-corners"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("measure", "expected"),
+    [
+        pytest.param(get_detection_areas, [882.0, 6498.0], id="area"),
+        pytest.param(
+            get_detection_size_category,
+            [ObjectSizeCategory.SMALL.value, ObjectSizeCategory.MEDIUM.value],
+            id="size-category",
+        ),
+    ],
+)
+def test_flat_oriented_corners_use_polygon_geometry(
+    dtype: type,
+    offset: int,
+    measure: Callable[[Detections, MetricTarget], np.ndarray],
+    expected: list[float] | list[str],
+) -> None:
+    """Rotated flat corners determine area and category independently of envelopes."""
+    corners: np.ndarray = (
+        np.array(
+            [[0, 21, 21, 0, 42, 21, 21, 42], [0, 57, 57, 0, 114, 57, 57, 114]],
+            dtype=dtype,
+        )
+        + offset
     )
     detections = Detections(
-        xyxy=np.array([[0, 0, 10, 10], [0, 0, 50, 50]], dtype=np.float32),
+        xyxy=np.array([[0, 0, 42, 42], [0, 0, 114, 114]], dtype=dtype) + offset,
         data={ORIENTED_BOX_COORDINATES: corners},
     )
 
-    areas = get_detection_areas(detections, MetricTarget.ORIENTED_BOUNDING_BOXES)
-    categories = get_detection_size_category(
-        detections, MetricTarget.ORIENTED_BOUNDING_BOXES
-    )
+    result = measure(detections, MetricTarget.ORIENTED_BOUNDING_BOXES)
 
-    np.testing.assert_array_equal(areas, [100.0, 2500.0])
-    np.testing.assert_array_equal(
-        categories, [ObjectSizeCategory.SMALL.value, ObjectSizeCategory.MEDIUM.value]
-    )
+    np.testing.assert_array_equal(result, expected)
 
 
 def _box_detection_areas(xyxy: np.ndarray) -> np.ndarray:
