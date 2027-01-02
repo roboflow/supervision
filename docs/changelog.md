@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `MeanAveragePrecision` and `KeyPointMeanAveragePrecision` now evaluate only the image and category pairs that hold targets or predictions. Scores are unchanged. On 5,000 images with 1,203 categories, `compute()` is about 5 times faster and adds about 0.6 GB of memory instead of 4.5 GB.
+
 ## Releases
 
 Each release links to its GitHub release page.

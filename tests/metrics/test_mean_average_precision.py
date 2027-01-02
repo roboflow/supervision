@@ -1898,6 +1898,77 @@ class TestMeanAveragePrecisionPycocotoolsParity:
         assert result.map50_95 == pytest.approx(reference.stats[0])
 
 
+def _sparse_category_detections() -> tuple[list[Detections], list[Detections]]:
+    """Build predictions and targets where each image holds few of the 40 classes.
+
+    Scores repeat across images, so the result depends on the image order too.
+    """
+    rng = np.random.default_rng(0)
+    predictions, targets = [], []
+    for _ in range(12):
+        xyxy = np.array([[0, 0, 20, 20], [50, 0, 110, 60], [0, 150, 120, 270]])
+        class_id = rng.integers(0, 40, len(xyxy))
+        targets.append(Detections(xyxy=xyxy, class_id=class_id))
+        # Move one box off its target and give another one a random class.
+        shifted = xyxy + np.array([[0], [30], [2]])
+        predicted_class_id = class_id.copy()
+        predicted_class_id[2] = rng.choice([class_id[2], rng.integers(0, 40)])
+        predictions.append(
+            Detections(
+                xyxy=np.vstack([xyxy, shifted]),
+                class_id=np.concatenate([class_id, predicted_class_id]),
+                confidence=rng.choice([0.3, 0.6, 0.9], 2 * len(xyxy)),
+            )
+        )
+    return predictions, targets
+
+
+class TestMeanAveragePrecisionSparseCategories:
+    """Images hold few of the categories, as in LVIS and other long-tailed sets."""
+
+    def test_scores_match_pycocotools(self) -> None:
+        """Every headline and per-class score equals the pycocotools one."""
+        predictions, targets = _sparse_category_detections()
+
+        result = MeanAveragePrecision().update(predictions, targets).compute()
+
+        reference = evaluate_detections(predictions, targets)
+        np.testing.assert_allclose(_size_bucket_scores(result), reference.stats[3:6])
+        # The reference also has rows for classes that only predictions name.
+        rows = np.isin(reference.params.catIds, result.matched_classes)
+        reference_precision = reference.eval["precision"][:, :, rows, 0, -1]
+        np.testing.assert_allclose(
+            result.ap_per_class, reference_precision.mean(axis=1).T
+        )
+
+    def test_evaluates_only_pairs_with_annotations(self) -> None:
+        """Image and category pairs without any box cost no IoU and no result."""
+        # Arrange
+        predictions, targets = _sparse_category_detections()
+        metric = MeanAveragePrecision()
+        dataset = EvaluationDataset(metric._prepare_targets(targets))
+        evaluator = COCOEvaluator(
+            dataset, dataset.load_predictions(metric._prepare_predictions(predictions))
+        )
+        annotations = [
+            *dataset.dataset["annotations"],
+            *evaluator.coco_predictions.dataset["annotations"],
+        ]
+        # Classes without any target are not scored, so their boxes do not count.
+        expected_pairs = {
+            (annotation["image_id"], annotation["category_id"])
+            for annotation in annotations
+            if annotation["category_id"] in evaluator.params.cat_ids
+        }
+
+        # Act
+        evaluator.evaluate()
+
+        # Assert
+        assert set(evaluator.ious) == expected_pairs
+        assert len(evaluator.eval_imgs) == 4 * len(expected_pairs)
+
+
 def _rectangle_detections(
     xyxy: list[list[int]],
     confidence: list[float] | None = None,

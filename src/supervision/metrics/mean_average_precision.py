@@ -893,10 +893,10 @@ class COCOEvaluator:
         self.coco_targets = coco_targets
         self.coco_predictions = coco_predictions
         self.metric_target = metric_target
-        # List of dictionaries containing the evaluation results
-        # len(eval_imgs) = (categories) * (area_ranges) * (images)
-        # For COCO 2017: len(eval_images) = 80 * 4 * 5000 = 1600000
-        self.eval_imgs: list[_TypeEvaluationImageResult | None] = []
+        # Evaluation results of every (image, category) pair that holds targets or
+        # predictions, once per area range. Empty pairs are left out: they cannot
+        # change a score, and with many categories they outnumber the others.
+        self.eval_imgs: list[_TypeEvaluationImageResult] = []
         # Dictionary of accumulated results
         self.results: dict[str, object] = {}
         # Dictionary of targets for evaluation
@@ -910,7 +910,7 @@ class COCOEvaluator:
         self.params = COCOEvaluatorParameters()
         # List of results summarization
         self.stats: list[object] = []
-        # Dictionary of IOUs between all targets and predictions
+        # IoUs between the targets and predictions of each non-empty pair
         self.ious: dict[tuple[int, int], npt.NDArray[np.float64]] = {}
         # Set image and category ids
         self.params.img_ids = sorted(self.coco_targets.get_image_ids())
@@ -1133,7 +1133,6 @@ class COCOEvaluator:
         num_categories = len(self.params.cat_ids)
         num_area_ranges = len(self.params.area_range)
         num_max_detections = len(self.params.max_dets)
-        num_imgs = len(self.params.img_ids)
 
         # Initialize precision, recall, and scores arrays
         # -1 means absent categories
@@ -1168,7 +1167,6 @@ class COCOEvaluator:
             tuple(a) for a in self.params.area_range
         }
         set_max_detections = set(self.params.max_dets)
-        set_image_ids = set(self.params.img_ids)
 
         # Select category indexes to evaluate
         selected_category_ids = [
@@ -1184,35 +1182,32 @@ class COCOEvaluator:
             for idx, area in enumerate(self.params.area_range)
             if tuple(area) in set_area_ranges
         ]
-        # Select image indexes to evaluate
-        image_inds = [
-            n for n, i in enumerate(self.params.img_ids) if i in set_image_ids
-        ]
+        # Group the image results by category and area range, in image order
+        grouped_eval_imgs: defaultdict[
+            tuple[int, tuple[float, ...]], list[_TypeEvaluationImageResult]
+        ] = defaultdict(list)
+        for result in self.eval_imgs:
+            group = (result["category_id"], tuple(result["area_range"]))
+            grouped_eval_imgs[group].append(result)
 
         # Evaluating at all categories, area ranges, max number of detections, and
         # IoU thresholds
 
         # Loop through categories
         for cat_idx, cat_eval_idx in enumerate(selected_category_ids):
-            cat_offset = cat_eval_idx * num_area_ranges * num_imgs
+            cat_id = self.params.cat_ids[cat_eval_idx]
 
             # Loop through area ranges
             for area_idx, area_eval_idx in enumerate(selected_area_ranges_ids):
-                area_offset = area_eval_idx * num_imgs
+                area_range = tuple(self.params.area_range[area_eval_idx])
+                eval_img_data = grouped_eval_imgs.get((cat_id, area_range), [])
+
+                # No image to evaluate
+                if len(eval_img_data) == 0:
+                    continue
 
                 # Loop through max detections
                 for max_det_idx, max_det in enumerate(selected_max_detections):
-                    eval_img_data_raw = [
-                        self.eval_imgs[cat_offset + area_offset + i] for i in image_inds
-                    ]
-                    eval_img_data: list[_TypeEvaluationImageResult] = [
-                        e for e in eval_img_data_raw if e is not None
-                    ]
-
-                    # No image to evaluate
-                    if len(eval_img_data) == 0:
-                        continue
-
                     # Sort detected scores in descending order
                     dt_scores = np.concatenate(
                         [e["dtScores"][0:max_det] for e in eval_img_data]
@@ -1483,23 +1478,27 @@ class COCOEvaluator:
 
         self._prepare_targets_and_predictions()
 
-        # Compute IOUs between all targets and predictions for all images and categories
-        self.ious = {
-            (img_id, cat_id): self._compute_iou(img_id, cat_id)
-            for img_id in self.params.img_ids
-            for cat_id in self.params.cat_ids
-        }
+        # Visit only the (image, category) pairs that hold targets or predictions.
+        # Images stay in sorted order within a category, because `_accumulate`
+        # breaks ties between equal scores by image order.
+        pairs = sorted(
+            self._targets.keys() | self._predictions.keys(),
+            key=lambda pair: (pair[1], pair[0]),
+        )
+
+        # Compute IOUs between the targets and predictions of each pair
+        self.ious = {pair: self._compute_iou(*pair) for pair in pairs}
 
         # Evaluate at the largest configured prediction limit.
         max_det = self.params.max_dets[-1]
 
-        # Evaluate each image with all categories, area range and max detections
-        self.eval_imgs = [
+        # Evaluate each pair with all area ranges
+        results = (
             self._evaluate_image(img_id, cat_id, area_range, max_det)
-            for cat_id in self.params.cat_ids
+            for img_id, cat_id in pairs
             for area_range in self.params.area_range
-            for img_id in self.params.img_ids
-        ]
+        )
+        self.eval_imgs = [result for result in results if result is not None]
 
         # Accumulate results
         self._accumulate()
