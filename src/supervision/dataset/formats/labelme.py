@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import struct
 import warnings
 from itertools import chain
 from pathlib import Path, PureWindowsPath
@@ -8,9 +9,11 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
+from PIL import Image
 
 from supervision.dataset.utils import (
     _check_class_index,
+    _image_file_resolution_wh,
     _index_class_names,
     approximate_mask_with_polygons,
     check_no_basename_collisions,
@@ -50,6 +53,32 @@ __all__ = [
     "load_labelme_annotations",
     "save_labelme_annotations",
 ]
+
+
+def _shape_type(shape: LabelMeDict) -> str:
+    """Return the type of a LabelMe shape, ``"polygon"`` if it has none.
+
+    LabelMe had only polygons before version 3.4, so its files name no type. LabelMe
+    3.4 to 5 read such shapes as polygons too.
+
+    Args:
+        shape: One entry of the ``shapes`` list in a LabelMe file.
+
+    Returns:
+        The ``shape_type`` value, or ``"polygon"`` if it is missing or null.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.labelme import _shape_type
+        >>> _shape_type({"label": "dog", "points": [[0, 0], [4, 0], [4, 4]]})
+        'polygon'
+        >>> _shape_type({"label": "dog", "shape_type": "circle"})
+        'circle'
+
+        ```
+    """
+    shape_type = shape.get("shape_type")
+    return "polygon" if shape_type is None else shape_type
 
 
 def _rectangle_to_xyxy(points: npt.NDArray[np.float32]) -> npt.NDArray[np.float32]:
@@ -204,6 +233,8 @@ def labelme_shapes_to_detections(
 
     Only ``rectangle`` and ``polygon`` shapes are imported; other shape types
     (``circle``, ``line``, ``point``, ``linestrip``) are skipped with a warning.
+    A shape without a ``shape_type``, as LabelMe wrote before version 3.4, is a
+    ``polygon``.
     When ``with_masks`` is ``True``, both ``rectangle`` and ``polygon`` shapes
     produce masks: rectangles via a four-corner polygon fill.
     Shapes sharing a label and non-null ``group_id`` become one detection with
@@ -248,7 +279,7 @@ def labelme_shapes_to_detections(
     skipped_types: set[str] = set()
 
     for shape in shapes:
-        shape_type = shape.get("shape_type")
+        shape_type = _shape_type(shape)
         if shape_type not in SUPPORTED_SHAPE_TYPES:
             skipped_types.add(str(shape_type))
             continue
@@ -356,8 +387,9 @@ def load_labelme_annotations(
         ValueError: If an annotation's ``imagePath`` is missing, empty, or
             resolves to ``..`` or ``.``.
         ValueError: If two annotation files reference the same image basename.
-        ValueError: If a polygon mask is requested for a file missing
-            ``imageWidth`` / ``imageHeight``.
+        ValueError: If a mask is needed for a file whose ``imageWidth`` or
+            ``imageHeight`` is missing, null or zero, and the image size cannot be
+            read from the image.
 
     Examples:
         ```python
@@ -390,7 +422,7 @@ def load_labelme_annotations(
         shape.get("label")
         for entry in entries
         for shape in entry.get("shapes", [])
-        if shape.get("shape_type") in SUPPORTED_SHAPE_TYPES
+        if _shape_type(shape) in SUPPORTED_SHAPE_TYPES
     } - {None}
     classes, class_to_index = _index_class_names(class_names)
 
@@ -427,21 +459,35 @@ def load_labelme_annotations(
             # Forced for every file, so the shape scan is skipped.
             force_masks
             # At least one polygon in this file.
-            or any(shape.get("shape_type") == "polygon" for shape in shapes)
+            or any(_shape_type(shape) == "polygon" for shape in shapes)
         )
         resolution_wh = (0, 0)
         if with_masks:
-            # Only mask rasterization needs the annotation's image dimensions.
-            if not (entry.get("imageWidth") and entry.get("imageHeight")):
-                raise ValueError(
-                    f"LabelMe annotation for {image_name!r} requires "
-                    "'imageWidth' and 'imageHeight' to build masks, but they are "
-                    "missing or zero."
+            # Only mask rasterization needs the image dimensions.
+            if entry.get("imageWidth") and entry.get("imageHeight"):
+                resolution_wh = (
+                    int(entry["imageWidth"]),
+                    int(entry["imageHeight"]),
                 )
-            resolution_wh = (
-                int(entry["imageWidth"]),
-                int(entry["imageHeight"]),
-            )
+            else:
+                # LabelMe wrote no image size before version 3.6.
+                try:
+                    resolution_wh = _image_file_resolution_wh(image_path)
+                except (
+                    OSError,
+                    # The image is over Pillow's pixel limit.
+                    Image.DecompressionBombError,
+                    # Pillow raises these for malformed EXIF data.
+                    SyntaxError,
+                    ValueError,
+                    struct.error,
+                ) as exc:
+                    raise ValueError(
+                        f"LabelMe annotation for {image_name!r} requires "
+                        "'imageWidth' and 'imageHeight' to build masks, but they are "
+                        "missing, null or zero, and the image size cannot be read from "
+                        f"{image_path!r}."
+                    ) from exc
         annotations[image_path] = labelme_shapes_to_detections(
             shapes=shapes,
             class_to_index=class_to_index,

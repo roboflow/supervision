@@ -17,6 +17,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
+- **Datasets and metrics**: `sv.DetectionDataset.from_labelme` loads shapes without a `shape_type`, as LabelMe wrote before 3.4, as polygons instead of dropping them, and reads an image size that is missing, null or zero in the JSON from the image. Such a file used to load empty; it now raises a `ValueError` if masks need an image size that neither the JSON nor the image gives. ([#3594](https://github.com/roboflow/supervision/pull/3594))
+
 ## Releases
 
 Each release links to its GitHub release page.
