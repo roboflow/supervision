@@ -285,7 +285,7 @@ def run_inference_once(
             model.infer(
                 image,
                 confidence=confidence,
-                iou=iou,
+                iou_threshold=iou,
                 response_mask_format=RESPONSE_MASK_FORMAT,
             )[0]
         )
