@@ -58,6 +58,22 @@ def _shape_type(shape: LabelMeDict) -> str:
 
     LabelMe had only polygons before version 3.4, so its files name no type. LabelMe
     3.4 to 5 read such shapes as polygons too.
+
+    Args:
+        shape: One entry of the ``shapes`` list in a LabelMe file.
+
+    Returns:
+        The ``shape_type`` value, or ``"polygon"`` if it is missing or null.
+
+    Example:
+        ```pycon
+        >>> from supervision.dataset.formats.labelme import _shape_type
+        >>> _shape_type({"label": "dog", "points": [[0, 0], [4, 0], [4, 4]]})
+        'polygon'
+        >>> _shape_type({"label": "dog", "shape_type": "circle"})
+        'circle'
+
+        ```
     """
     shape_type = shape.get("shape_type")
     return "polygon" if shape_type is None else shape_type
