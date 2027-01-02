@@ -6,14 +6,16 @@ callers fall back transparently to NumPy.
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
 import numpy.typing as npt
 
 try:
-    from nytro.stdlib.vision import (
+    from nytro.stdlib.vision import (  # type: ignore[import-not-found]
         box_iou_matrix_f32 as _nytro_box_iou_matrix_f32,
     )
-    from nytro.stdlib.vision import (
+    from nytro.stdlib.vision import (  # type: ignore[import-not-found]
         nms_xyxy_f32 as _nytro_nms_xyxy_f32,
     )
 
@@ -58,7 +60,7 @@ def box_iou_f32(
     b = np.ascontiguousarray(boxes_detection, dtype=np.float32)
     if not (np.all(np.isfinite(a)) and np.all(np.isfinite(b))):
         return None
-    return _nytro_box_iou_matrix_f32(a, b)
+    return cast(npt.NDArray[np.float32], _nytro_box_iou_matrix_f32(a, b))
 
 
 def nms_xyxy_keep(
