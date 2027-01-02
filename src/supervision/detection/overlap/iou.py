@@ -425,9 +425,8 @@ def box_iou_batch(
 
         ```
     """
-    if (
-        overlap_metric == OverlapMetric.IOU
-        or (isinstance(overlap_metric, str) and overlap_metric.lower() == "iou")
+    if overlap_metric == OverlapMetric.IOU or (
+        isinstance(overlap_metric, str) and overlap_metric.lower() == "iou"
     ):
         nytro_out = _nytro_box_iou_f32(boxes_true, boxes_detection)
         if nytro_out is not None:
