@@ -2,11 +2,11 @@
 
 Purpose: Provide :func:`~supervision.video.process.process_video`. Scope: Read and write
 frames on worker threads and apply the callback up to the requested frame limit. Usage:
-Call with a source path, target path and callback. Outputs: A processed video with best-
-effort audio remuxing when requested. Failure: Setup errors propagate before processing.
-After worker shutdown, a callback error takes precedence over reader and writer errors,
-which are reported as `RuntimeError` when raised. Failed audio remuxing logs a warning
-and leaves the processed video without audio. Used by: The package-level video API.
+Call with a source path, target path and callback. Outputs: A processed video with
+optional audio remuxing. Failure: Setup errors propagate before processing. After worker
+shutdown, a callback error takes precedence over reader and writer errors, which are
+reported as `RuntimeError` when raised. Failed audio remuxing logs a warning by default
+and raises in strict audio mode. Used by: The package-level video API.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ def process_video(
     show_progress: bool = False,
     progress_message: str = "Processing video",
     preserve_audio: bool = False,
+    strict_audio: bool = False,
 ) -> None:
     """Process video frames asynchronously using a threaded pipeline.
 
@@ -85,12 +86,16 @@ def process_video(
         progress_message: Description shown in the progress bar.
         preserve_audio: If True, copy the audio stream from `source_path` into
             `target_path` after frame processing. Remuxing is done with PyAV;
-            no external `ffmpeg` executable is required. If the mux step
-            fails, a warning is logged and the output video is saved without
-            audio — no exception is raised. When the processed video duration is
-            known, audio packets with a presentation timestamp at or after the
-            video's end are dropped. Packets are copied whole, so a packet that
-            starts before the cutoff can extend past it by less than its duration.
+            no external `ffmpeg` executable is required. When the processed
+            video duration is known, audio packets with a presentation timestamp
+            at or after the video's end are dropped. Packets are copied whole,
+            so a packet that starts before the cutoff can extend past it by less
+            than its duration.
+            Default is False.
+        strict_audio: If True with `preserve_audio=True`, raise on a remux
+            failure. By default, a remux failure logs a warning. In both modes
+            the processed video remains available without audio. Ignored when
+            `preserve_audio=False`. A source with no audio stream is valid.
             Default is False.
 
     Returns:
@@ -109,6 +114,8 @@ def process_video(
         RuntimeError: If writing a processed frame to `target_path` fails, raised
             as `RuntimeError(f"Writer thread raised: {exc!r}")` from the original
             exception. Exceptions raised by `callback` are re-raised unchanged.
+        RuntimeError: If audio remuxing fails while `preserve_audio=True` and
+            `strict_audio=True`, raised from the original exception.
         TypeError: If `callback` returns `None` instead of the processed frame.
 
     Note:
@@ -296,4 +303,8 @@ def process_video(
                 ) from writer_exception
 
     if preserve_audio:
-        _mux_audio(source_path=source_path, video_path=target_path)
+        _mux_audio(
+            source_path=source_path,
+            video_path=target_path,
+            raise_on_failure=strict_audio,
+        )

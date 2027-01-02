@@ -131,7 +131,7 @@ The output is `VideoInfo(width=64, height=48, fps=10.0, total_frames=20)`. In th
 - The callback receives the frame and its zero-based index and must return a frame of the same shape. Returning `None` raises `TypeError`.
 - The target must be a different file from the source: `process_video` compares the two paths and raises `ValueError` before it opens the writer, so the source is never touched.
 - Processing always starts at frame 0, and `max_frames=5` stops early for a quick check.
-- To copy the source audio, pass `preserve_audio=True` to `sv.process_video`. Neither the frame generator nor `VideoSink` accepts this option.
+- To copy the source audio, pass `preserve_audio=True` to `sv.process_video`. Add `strict_audio=True` to raise `RuntimeError` if remuxing fails. The processed video stays available without audio, and the original error is retained as the cause. Neither the frame generator nor `VideoSink` accepts these options.
 
 ### When there is no video to write
 
@@ -149,14 +149,14 @@ Counting, logging or saving detections belongs in `get_video_frames_generator` i
 
 Every limit below has a quick fix you can use today. The fixes were run against this version of `supervision`.
 
-| Trap                                                                                                       | Quick fix                                                                                                                                                                             |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VideoSink` overwrites an existing target file                                                             | Write to a fresh path, such as a file inside `tempfile.TemporaryDirectory()`. `process_video` refuses a target that is the source                                                     |
-| Striding without lowering the output frame rate changes playback speed                                     | `dataclasses.replace(info, fps=info.fps / 3)` as the sink's `video_info`                                                                                                              |
-| A model that expects RGB gets wrong colors, and the returned frame must stay BGR                           | Feed the model `np.ascontiguousarray(frame[:, :, ::-1])` and return the original BGR frame                                                                                            |
-| `total_frames` is not an exact count, and PyAV may decode the file to guess it                             | `sum(1 for _ in sv.get_video_frames_generator(path))` counts the frames that decode successfully, at the cost of one full decode; OpenCV can end the stream early on a decode failure |
-| `ImageSink(overwrite=True)` deletes the whole directory, not only its own files                            | Point it at a new, empty directory used for nothing else                                                                                                                              |
-| If the audio copy of `preserve_audio=True` fails, a warning is logged and the video is saved without audio | No quick fix: the silent file is the result. `VideoSink` alone never carries audio                                                                                                    |
+| Trap                                                                                                               | Quick fix                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VideoSink` overwrites an existing target file                                                                     | Write to a fresh path, such as a file inside `tempfile.TemporaryDirectory()`. `process_video` refuses a target that is the source                                                     |
+| Striding without lowering the output frame rate changes playback speed                                             | `dataclasses.replace(info, fps=info.fps / 3)` as the sink's `video_info`                                                                                                              |
+| A model that expects RGB gets wrong colors, and the returned frame must stay BGR                                   | Feed the model `np.ascontiguousarray(frame[:, :, ::-1])` and return the original BGR frame                                                                                            |
+| `total_frames` is not an exact count, and PyAV may decode the file to guess it                                     | `sum(1 for _ in sv.get_video_frames_generator(path))` counts the frames that decode successfully, at the cost of one full decode; OpenCV can end the stream early on a decode failure |
+| `ImageSink(overwrite=True)` deletes the whole directory, not only its own files                                    | Point it at a new, empty directory used for nothing else                                                                                                                              |
+| If the audio copy of `preserve_audio=True` fails, the default is to log a warning and keep the video without audio | Pass `strict_audio=True` to receive a `RuntimeError` when remuxing fails                                                                                                              |
 
 <!-- Agents: keep the "We are on it" note below while this list has items. One pull request sees only its own change, so this list records what else is planned.
 A pull request that ships an item deletes its line here and updates the table rows and text it changes. Delete the note and this comment together with the last item.
@@ -164,7 +164,6 @@ A pull request that ships an item deletes its line here and updates the table ro
 Planned for this page:
 
 - A `stride` argument for `process_video` that also sets the output frame rate
-- An opt-in strict audio mode that raises when the audio copy fails
 - An opt-in do-not-overwrite flag on `VideoSink` and `ImageSink`
 -->
 

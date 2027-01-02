@@ -15,6 +15,8 @@ Pending changes are listed below. Released changes are grouped by topic, newest 
 
 ## Pending
 
+- **Video and utilities**: `process_video` accepts `strict_audio=True` with `preserve_audio=True` to raise `RuntimeError` on remux failure. Existing calls keep the warning and video without audio. ([#3477](https://github.com/roboflow/supervision/pull/3477))
+
 <!-- Add one bullet per change, starting with a bold topic label: `**Detections**`, `**Masks and key points**`, `**Annotators**`, `**Video and utilities**`, `**Datasets and metrics**`. The release owner moves each entry to its topic page. See AGENTS.md. -->
 
 ## Releases

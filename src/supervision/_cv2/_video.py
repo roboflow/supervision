@@ -676,8 +676,10 @@ def _best_effort_cleanup(action: Callable[[], None], description: str) -> None:
         logger.debug("Cleanup step failed (%s): %s", description, exc)
 
 
-def _mux_audio(source_path: str, video_path: str) -> None:
-    """Remux audio relative to the source video start, preserving its delay."""
+def _mux_audio(
+    source_path: str, video_path: str, *, raise_on_failure: bool = False
+) -> None:
+    """Remux audio and preserve its delay, optionally raising on failure."""
     source_container: Any = None
     video_container: Any = None
     output_container: Any = None
@@ -686,9 +688,13 @@ def _mux_audio(source_path: str, video_path: str) -> None:
         import av
 
         source_container = av.open(source_path, mode="r")
+        if not source_container.streams.audio:
+            logger.info("No audio stream available; leaving output unchanged")
+            return
+
         video_container = av.open(video_path, mode="r")
-        if not source_container.streams.audio or not video_container.streams.video:
-            logger.info("No audio or video stream available; leaving output unchanged")
+        if not video_container.streams.video:
+            logger.info("No video stream available; leaving output unchanged")
             return
 
         source_audio = source_container.streams.audio[0]
@@ -766,6 +772,10 @@ def _mux_audio(source_path: str, video_path: str) -> None:
         os.replace(temporary_path, video_path)
         temporary_path = None
     except Exception as exc:
+        if raise_on_failure:
+            raise RuntimeError(
+                f"Audio remuxing failed for output video {video_path!r}."
+            ) from exc
         logger.warning("Audio remuxing failed: %s. Output video has no audio.", exc)
     finally:
         # Cleanup runs best-effort: a failing close/remove here must not mask the
