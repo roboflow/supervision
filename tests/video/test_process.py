@@ -73,6 +73,56 @@ def test_process_video_success(dummy_video_path: str, tmp_path: Path) -> None:
     assert os.path.exists(target_path)
 
 
+class _FrameWithCustomCopy(np.ndarray):
+    """Model a video frame with a caller-specific copying method."""
+
+    def copy(self, order: str | None = "C") -> NoReturn:
+        """Reject copies through the subclass method."""
+        raise RuntimeError("Frame copying requires its owner")
+
+
+@pytest.mark.parametrize(
+    "frame_type",
+    [
+        pytest.param(np.ndarray, id="plain-array"),
+        pytest.param(_FrameWithCustomCopy, id="custom-copy"),
+    ],
+)
+def test_process_video_writes_every_frame_of_reused_buffer(
+    dummy_video_path: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    frame_type: type[np.ndarray],
+) -> None:
+    """Frames waiting for the writer survive a callback reusing its output buffer."""
+    canvas = np.zeros((480, 640, 3), dtype=np.uint8).view(frame_type)
+    all_processed = threading.Event()
+    written: list[int] = []
+
+    def callback(frame: npt.NDArray[np.uint8], index: int) -> npt.NDArray[np.uint8]:
+        """Draw the frame index into one shared buffer."""
+        canvas[:] = index
+        if index == 2:
+            all_processed.set()
+        return canvas
+
+    def write_late(self: VideoSink, frame: npt.NDArray[np.uint8]) -> None:
+        """Hold the writer until the callback has seen every frame."""
+        assert all_processed.wait(timeout=30)
+        written.append(int(frame[0, 0, 0]))
+
+    monkeypatch.setattr(VideoSink, "write_frame", write_late)
+
+    process_video(
+        source_path=dummy_video_path,
+        target_path=str(tmp_path / "target.mp4"),
+        callback=callback,
+        max_frames=3,
+    )
+
+    assert written == [0, 1, 2]
+
+
 @pytest.mark.parametrize("alias", ["same-path", "symlink", "hard-link"])
 def test_process_video_rejects_output_alias_of_source(
     dummy_video_path: str, tmp_path: Path, alias: str

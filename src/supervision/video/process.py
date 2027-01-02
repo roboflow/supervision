@@ -71,7 +71,8 @@ def process_video(
             refer to a different file from `source_path`.
         callback: Function called for
             each frame, accepting the frame as a numpy array and its zero-based index,
-            returning the processed frame.
+            returning the processed frame. The returned frame is copied before it is
+            queued for writing, so the callback can reuse one output buffer.
         max_frames: Optional maximum number of frames to process.
             Processing stops at this cap or at the end of the stream, whichever
             comes first, even when the reported frame count is inaccurate.
@@ -260,7 +261,11 @@ def process_video(
                             f"`callback` returned None for frame {frame_index}; "
                             "it must return the processed frame."
                         )
-                    frame_write_queue.put(processed_frame)
+                    # The writer encodes frames later. Queue a copy, so a callback that
+                    # reuses its output buffer cannot overwrite the waiting frames.
+                    frame_write_queue.put(
+                        np.array(processed_frame, order="C", copy=True)
+                    )
                     progress_bar.update(1)
                 except BaseException as exc:
                     exception_in_worker = exc
