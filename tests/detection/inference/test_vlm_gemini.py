@@ -652,6 +652,14 @@ _GEMINI_CAT_AND_BROKEN_AND_DOG = _gemini_fenced_array(
             3,
             id="gemini-2.0-broken-entry",
         ),
+        pytest.param(
+            from_google_gemini_2_5,
+            '```json\n{"box_2d": [10, 20, 110, 120], "label": "cat"}\n'
+            '{"box_2d": [30, 40, 130, 140], "label": "dog"}\n'
+            '{"detections": []\nNo other objects found.\n```',
+            5,
+            id="gemini-2.5-unclosed-object-and-text-in-fence",
+        ),
         # The 3.5 parser reuses the 2.5 format and rescales boxes to the resolution.
         pytest.param(
             from_google_gemini_3_5,

@@ -182,6 +182,59 @@ def _pair_without_confidence() -> tuple[Detections, Detections]:
 
 
 class TestMeanAveragePrecision:
+    def test_rejects_too_few_image_indices_across_updates(self) -> None:
+        """Every accumulated image needs its own entry in `image_indices`."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=[7])
+        metric.update(prediction, Detections.empty())
+        metric.update(Detections.empty(), target)
+
+        with pytest.raises(ValueError, match="Not enough image_indices"):
+            metric.compute()
+
+    @pytest.mark.filterwarnings(
+        "ignore::supervision.utils.internal.SupervisionWarnings"
+    )
+    def test_repeated_image_indices_still_match_across_images(self) -> None:
+        """Deprecated repeated IDs keep matching boxes of different images."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=[7, 7])
+        metric.update(prediction, Detections.empty())
+        metric.update(Detections.empty(), target)
+
+        result = metric.compute()
+
+        assert result.map50_95 == pytest.approx(1.0)
+
+    @pytest.mark.parametrize(
+        "indices",
+        [
+            pytest.param([-1, 1], id="ordinary-ids"),
+            pytest.param([-1, 2**63 + 1], id="mixed-signed-and-unsigned-range"),
+        ],
+    )
+    def test_keeps_matches_for_distinct_integer_image_indices(
+        self, indices: list[int]
+    ) -> None:
+        """A perfect match on the second image contributes to average precision."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=indices)
+        metric.update([Detections.empty(), prediction], [Detections.empty(), target])
+
+        result = metric.compute()
+
+        assert result.map50_95 == pytest.approx(1.0)
+
+    def test_uses_only_image_indices_for_accumulated_images(self) -> None:
+        """Sparse IDs keep images separate even if an unused ID repeats."""
+        prediction, target = _agnostic_pair(0, 0)
+        metric = MeanAveragePrecision(image_indices=[7, 42, 7])
+        metric.update([prediction, Detections.empty()], [Detections.empty(), target])
+
+        result = metric.compute()
+
+        assert result.map50_95 == pytest.approx(0.0)
+
     @pytest.mark.parametrize(
         (
             "predictions",
@@ -1926,3 +1979,53 @@ class TestMeanAveragePrecisionSizeBucketParity:
         # Assert
         reference = evaluate_detections(predictions, targets)
         np.testing.assert_allclose(_size_bucket_scores(result), reference.stats[3:6])
+
+
+class _DtypeOnlyAstypeArray(np.ndarray[Any, np.dtype[np.bool_]]):
+    """Provide Boolean backing storage with a dtype-only cast method."""
+
+    def astype(  # type: ignore[override]
+        self, dtype: type[bool]
+    ) -> np.ndarray[Any, np.dtype[np.bool_]]:
+        """Cast the backing data using only a dtype argument."""
+        return np.asarray(self).astype(dtype)
+
+
+@pytest.mark.parametrize(
+    ("use_subclass", "match_visible", "expected_map50"),
+    [
+        pytest.param(False, False, 0.0, id="hidden-pixels-do-not-match"),
+        pytest.param(False, True, 1.0, id="visible-pixels-match"),
+        pytest.param(True, True, 1.0, id="subclass-visible-pixels-match"),
+    ],
+)
+def test_mask_map_treats_masked_array_entries_as_background(
+    use_subclass: bool, match_visible: bool, expected_map50: float
+) -> None:
+    """Score only the visible foreground of a masked target."""
+    # Arrange
+    pixels = np.ones((1, 100, 100), dtype=bool)
+    hidden = np.zeros_like(pixels)
+    hidden[:, 10:90, 10:90] = True
+    target_pixels = pixels.view(_DtypeOnlyAstypeArray) if use_subclass else pixels
+    prediction_pixels = ~hidden if match_visible else pixels
+
+    prediction = Detections(
+        xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
+        mask=prediction_pixels,
+        class_id=np.array([0]),
+        confidence=np.array([0.9]),
+    )
+    target = Detections(
+        xyxy=np.array([[0, 0, 100, 100]], dtype=np.float32),
+        mask=np.ma.array(target_pixels, mask=hidden),
+        class_id=np.array([0]),
+    )
+
+    # Act
+    result = (
+        MeanAveragePrecision(MetricTarget.MASKS).update(prediction, target).compute()
+    )
+
+    # Assert
+    assert result.map50 == pytest.approx(expected_map50)

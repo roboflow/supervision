@@ -39,6 +39,7 @@ from supervision.metrics.core import (
     _scores_to_pandas,
     _show_bar_plot,
 )
+from supervision.utils.internal import warn_deprecated
 from supervision.utils.logger import _get_logger
 
 logger = _get_logger(__name__)
@@ -1474,10 +1475,9 @@ class COCOEvaluator:
             self.stats = _summarize_predictions().tolist()
 
     def evaluate(self) -> None:
-        """Start the per image evaluation on all images and keeep results in
-        self.eval_imgs (a list of dictionaries)."""
-        # Select all parameters to evaluate
-        self.params.img_ids = list(np.unique(self.params.img_ids))
+        """Evaluate all images and retain the per-image results."""
+        # Keep integer keys exact when NumPy would promote mixed ranges to float.
+        self.params.img_ids = sorted(set(self.params.img_ids))
         self.params.cat_ids = list(np.unique(self.params.cat_ids))
         self.params.max_dets = sorted(self.params.max_dets)
 
@@ -1563,7 +1563,12 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 `class_agnostic=True` and any input that has class IDs, it must
                 contain key `-1`, which maps the single merged class. It is not
                 used when no input has class IDs.
-            image_indices: The indices of the images to use.
+            image_indices: One unique ID per image, in update order. Only IDs
+                for images accumulated since the last reset are used. Omit this
+                argument to assign sequential IDs automatically. Repeated IDs are
+                deprecated in `0.34.4` and raise `ValueError` from `0.37.0`; until
+                then predictions can match targets of other images with the same
+                ID.
             max_detection_thresholds: Exactly three strictly increasing positive
                 integer limits, defaulting to COCO's `(1, 10, 100)`. AP uses the
                 largest limit: the highest-confidence predictions per image and
@@ -1672,6 +1677,9 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
                 )
             if isinstance(detections.mask, CompactMask):
                 return detections.mask
+            if np.ma.isMaskedArray(detections.mask):
+                # Filling can preserve the backing subclass and its cast override.
+                return np.asarray(np.ma.filled(detections.mask, False), dtype=bool)
             return detections.mask.astype(bool)
         if self._metric_target == MetricTarget.ORIENTED_BOUNDING_BOXES:
             obb = detections.data.get(ORIENTED_BOX_COORDINATES)
@@ -1703,7 +1711,21 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
         evaluator."""
         images: list[_TypeCocoDict] = [{"id": img_id} for img_id in range(len(targets))]
         if self._image_indices is not None:
-            images = [{"id": self._image_indices[img["id"]]} for img in images]
+            try:
+                images = [{"id": self._image_indices[img["id"]]} for img in images]
+            except IndexError as exc:
+                raise ValueError(
+                    "Not enough image_indices: provide one per image."
+                ) from exc
+            # COCO groups detections by image ID. A repeated ID would let a
+            # prediction match a target from a different image.
+            if len({img["id"] for img in images}) != len(images):
+                warn_deprecated(
+                    "Repeating an ID in `image_indices` is deprecated in `0.34.4` and "
+                    "raises `ValueError` from `0.37.0`. Predictions can match targets "
+                    "of other images with the same ID, so the score can be wrong. "
+                    "Pass one unique ID per image."
+                )
         # Annotations list
         annotations: list[_TypeCocoDict] = []
         for image_id, image_targets in enumerate(targets):
@@ -1864,6 +1886,10 @@ class MeanAveragePrecision(Metric[MeanAveragePrecisionResult]):
 
         Returns:
             The Mean Average Precision result.
+
+        Raises:
+            ValueError: If the accumulated prediction and target counts differ,
+                or if `image_indices` is too short for the accumulated images.
         """
         total_images_predictions = len(self._predictions_list)
         total_images_targets = len(self._targets_list)
