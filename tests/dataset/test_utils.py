@@ -1027,3 +1027,29 @@ class TestImageFileResolutionWh:
 
         assert resolution_wh == (8, 12)
         assert cv2.imread(str(image_path)).shape[:2] == (12, 8)
+
+    @pytest.mark.parametrize(
+        ("kind", "start"),
+        [
+            pytest.param(b"iTXt", b"XML:com.adobe.xmp\0\0\0\0\0", id="xmp"),
+            pytest.param(b"tEXt", b"Raw profile type exif\0", id="raw-profile"),
+        ],
+    )
+    def test_follows_text_orientation_stored_after_png_pixels(
+        self, tmp_path: Path, kind: bytes, start: bytes
+    ) -> None:
+        """An orientation in a text chunk after the pixel data swaps the size too."""
+        image_path = tmp_path / "photo.png"
+        Image.new("RGB", (12, 8)).save(image_path)
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        profile = exif.tobytes()
+        text = {
+            b"iTXt": b'<rdf:Description tiff:Orientation="6"/>',
+            b"tEXt": b"\nexif\n%8d\n%s\n" % (len(profile), profile.hex().encode()),
+        }[kind]
+        _append_png_chunk(image_path, kind=kind, data=start + text)
+
+        resolution_wh = _image_file_resolution_wh(str(image_path))
+
+        assert resolution_wh == (8, 12)
